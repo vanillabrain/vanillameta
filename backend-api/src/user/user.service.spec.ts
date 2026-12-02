@@ -126,7 +126,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(await db.getRepository(User).findOneBy({ id: member })).not.toBeNull();
   });
 
-  it('rolls the artifact delete back when the account cannot be deleted', async () => {
+  it('keeps the rows when deleting the account fails on a foreign key', async () => {
     const blocked = await addUser('blocked');
     await db.query('CREATE TABLE blocker ("userId" integer NOT NULL REFERENCES "user"(id))');
     await db.query('INSERT INTO blocker ("userId") VALUES (?)', [blocked]);
