@@ -34,6 +34,22 @@ const ANONYMOUS_ROUTES: Record<string, string> = {
   'GET /reuse-links/:kind/:uuid': 'reuse availability for a link, reveals no data',
   'GET /studio/publications/:token':
     'public Studio publication read; StudioPublicationGuard lets it through without an Authorization header',
+  'GET /artifacts/shared/:token':
+    'file share link capability: a 43-character token looked up by its SHA-256 hash, 404 when revoked or expired',
+  'GET /artifacts/shared/:token/content': 'content of the same file share link capability',
+  'ALL /mcp':
+    'MCP endpoint; the handler authenticates the OAuth bearer token itself and answers 401 without one',
+  'GET /.well-known/oauth-authorization-server/v1/mcp-oauth':
+    'OAuth authorization server metadata (RFC 8414), public by design',
+  'GET /.well-known/oauth-protected-resource/v1/mcp':
+    'OAuth protected resource metadata (RFC 9728), public by design',
+  'GET /mcp-oauth/.well-known/oauth-authorization-server':
+    'OAuth authorization server metadata, public by design',
+  'GET /mcp-oauth/authorize':
+    'OAuth authorize; only redirects to the consent page, where approval needs a signed-in user',
+  'POST /mcp-oauth/token':
+    'OAuth token exchange; authorization_code only, needs a one-time code and its PKCE verifier',
+  'POST /mcp-oauth/revoke': 'OAuth token revocation (RFC 7009); needs the token being revoked',
 };
 
 /**
