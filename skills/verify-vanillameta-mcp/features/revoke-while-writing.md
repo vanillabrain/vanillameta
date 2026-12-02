@@ -22,18 +22,15 @@ The endpoint and the button, on a kept stack:
 ```sh
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)
 JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
+tools_list() { curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$VM_API_URL/mcp"; }
+tools_list                                                                                           # 200 before the disconnect
 curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-connections"                                  # newest createdAt is the one just granted
 curl -s -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$VM_API_URL/ai-connections/<id>/disconnect"   # {"revoked":true}
+tools_list                                                                                           # 401 after the disconnect
 ```
 
-Expect `tools/list` with that token to answer 200 before and 401 after:
-
-```sh
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$VM_API_URL/mcp"
-```
-
-For the button, sign in as `guest` in a browser with the English locale, open `$VM_WEB_URL/ai-connections`, click an enabled `Disconnect`, press `Keep connection` and expect the active grant count to stay, then press `Disconnect` and `Confirm disconnect` and expect it to drop by one:
+For the button, the endpoint recipe above has just disconnected the grant it created, and a kept stack may have no other active grant, so create another with `grant-token.sh` first. Then sign in as `guest` in a browser with the English locale, open `$VM_WEB_URL/ai-connections`, click an enabled `Disconnect`, press `Keep connection` and expect the active grant count to stay, then press `Disconnect` and `Confirm disconnect` and expect it to drop by one:
 
 ```sh
 docker compose -p "$VM_PROJECT" -f docker-compose.yml exec -T postgres psql -U vanillameta -d vanillameta -Atc "select count(*) from mcp_oauth_grant where revoked=false"

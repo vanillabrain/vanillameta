@@ -20,7 +20,7 @@ env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/conse
 
 The proof is four PASS lines. The read permission is preselected, the write permission is not, the hint `Write access is off by default` is visible, and the person can tick the write permission. Open `consent-default.png` to confirm what the person sees.
 
-Discovery, approval and token without a browser: `skills/verify-vanillameta-mcp/grant-token.sh` prints the token after the whole flow. Pass the scopes as its argument to approve less. Expect the token to work for `tools/list` and the scopes to match the argument. The same steps are steps 2 and 3 of `scripts/verify/mcp-artifacts-e2e.sh`, which print `metadata 에 artifacts 스코프`, `무인증 /v1/mcp 401`, `연결 승인 → 인가 코드` and `토큰 교환`. Do not run the e2e script on a kept stack, it starts with `compose down -v`.
+Approval and token without a browser: `skills/verify-vanillameta-mcp/grant-token.sh` builds the authorize URL itself, approves the request over REST and exchanges the code. It never requests the discovery metadata, so a token from it does not prove discovery works. Pass the scopes as its argument to approve less. Expect the token to work for `tools/list` and the scopes to match the argument. Discovery is checked in step 2 of `scripts/verify/mcp-artifacts-e2e.sh`, which prints `metadata 에 artifacts 스코프` and `무인증 /v1/mcp 401`. Step 3 prints `연결 승인 → 인가 코드` and `토큰 교환`. Do not run the e2e script on a kept stack, it starts with `compose down -v`.
 
 ## Gotchas
 - `consent-check.mjs` only observes. It never approves, so it leaves no grant. Both scripted approvals go through the REST endpoints and never click `Approve connection`. Only the frontend test `sends the write scope once the user ticks it` covers that click.

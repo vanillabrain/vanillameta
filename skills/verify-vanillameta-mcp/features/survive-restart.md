@@ -9,19 +9,28 @@ The upgrade path is the `AddAiArtifact1793550000000` migration. It creates `ai_a
 The operator restarts or upgrades the stack. The links the AI host handed out still open the same content.
 
 ## Driving it with Docker and psql
-Restart on a kept stack and compare the list before and after:
+Restart on a kept stack and compare the list and every artifact body before and after. The stack needs at least one artifact first, so create one with `write-artifacts.md` if the list is empty. `snapshot` stops with a message when a request fails or when there is nothing to compare, so an empty or failed read cannot pass:
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts" > "$VM_EVIDENCE_DIR/before-restart.json"
-skills/verify-vanillameta-mcp/restart.sh
-skills/verify-vanillameta-mcp/doctor.sh
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts" | diff - "$VM_EVIDENCE_DIR/before-restart.json" && echo "same list after restart"
+snapshot() {
+  local jwt list ids id
+  jwt=$(curl -sf -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])') || { echo "sign-in failed" >&2; return 1; }
+  list=$(curl -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts") || { echo "list request failed" >&2; return 1; }
+  ids=$(printf '%s' "$list" | python3 -c 'import sys,json;print("\n".join(i["id"] for i in json.load(sys.stdin)["items"]))') || { echo "list parse failed" >&2; return 1; }
+  [ -n "$ids" ] || { echo "no artifact to compare, create one first" >&2; return 1; }
+  printf '%s\n' "$list"
+  while IFS= read -r id; do curl -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts/$id" || { echo "read of $id failed" >&2; return 1; }; echo; done <<< "$ids"
+}
+snapshot > "$VM_EVIDENCE_DIR/before-restart.txt" \
+  && skills/verify-vanillameta-mcp/restart.sh \
+  && skills/verify-vanillameta-mcp/doctor.sh \
+  && snapshot > "$VM_EVIDENCE_DIR/after-restart.txt" \
+  && diff "$VM_EVIDENCE_DIR/before-restart.txt" "$VM_EVIDENCE_DIR/after-restart.txt" \
+  && echo "same list and content after restart"
 ```
 
-`restart.sh` keeps the ports and the MCP addresses. The proof is an empty `diff`, the same title and content for the ids, and no FAIL line from `doctor.sh`. A 200 from `$VM_WEB_URL/ai-artifacts/<id>` proves nothing, because the web server answers 200 with the app shell for every path. For what a person sees, run the render check from `view-artifacts.md` after the restart. The e2e script does the restart in step 6 and prints `재기동 뒤 web 유지`, `재기동 뒤 document 유지`, `재기동 뒤 sheet 유지` and `재기동 뒤 chart 유지`.
+`restart.sh` keeps the ports and the MCP addresses. The list holds `id`, `kind`, `title`, `revision` and `updatedAt` and leaves out the content, so `snapshot` also reads each `GET /ai-artifacts/<id>`, which carries the content. The proof is the line `same list and content after restart` and no FAIL line from `doctor.sh`. A 200 from `$VM_WEB_URL/ai-artifacts/<id>` proves nothing, because the web server answers 200 with the app shell for every path. For what a person sees, run the render check from `view-artifacts.md` after the restart. The e2e script does the restart in step 6 and prints `재기동 뒤 web 유지`, `재기동 뒤 document 유지`, `재기동 뒤 sheet 유지` and `재기동 뒤 chart 유지`.
 
 Upgrade of a database from before the table, against a throwaway Postgres:
 
@@ -29,14 +38,14 @@ Upgrade of a database from before the table, against a throwaway Postgres:
 docker run -d --name vm-artifacts-verify-pg -e POSTGRES_PASSWORD=verify -p 55432:5432 postgres:17-alpine
 until docker exec vm-artifacts-verify-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 cd backend-api && METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=verify \
-  env -u NODE_OPTIONS /opt/homebrew/bin/node node_modules/jest/bin/jest.js --config package.json src/database/ai-artifact-postgres.spec.ts
+  env -u NODE_OPTIONS "${NODE26:-/opt/homebrew/bin/node}" node_modules/jest/bin/jest.js --config package.json src/database/ai-artifact-postgres.spec.ts
 docker rm -f vm-artifacts-verify-pg
 ```
 
-The proof is `Tests: 2 passed, 2 total`. A line that also shows `skipped` means the spec did not run. The assertions behind it are `ranMigrations: 1` on the first run, `0` on the second, and the kept row.
+Set `NODE26` to a Node 26 binary when `/opt/homebrew/bin/node` does not exist, for example on Linux. Node 24.11 or newer should also fit, untried. The proof is `Tests: 2 passed, 2 total`. A line that also shows `skipped` means the spec did not run. The assertions behind it are `ranMigrations: 1` on the first run, `0` on the second, and the kept row.
 
 ## Gotchas
-- Run the spec with Homebrew Node 26 (`/opt/homebrew/bin/node`), as in the command. On this machine the default `node` is 22, which breaks other specs in this folder. `backend-api/package.json` `engines` says `>=24.11.0 <25`, so a Node 24 should fit too. That was not tried. `env -u NODE_OPTIONS` is for shells whose `NODE_OPTIONS` preloads a file that does not exist.
+- Run the spec with Node 26, the Homebrew one by default (`NODE26` overrides it), as in the command. On this machine the default `node` is 22, which breaks other specs in this folder. `backend-api/package.json` `engines` says `>=24.11.0 <25`, so a Node 24 should fit too. That was not tried. `env -u NODE_OPTIONS` is for shells whose `NODE_OPTIONS` preloads a file that does not exist.
 - Without `VM_MIGRATE_PROD_POSTGRES_PORT` the spec is skipped and jest still exits 0. Read the `skipped` count.
 - The spec needs its own throwaway Postgres. Never point it at the compose database.
 - Recreating containers keeps volumes. `down -v` deletes the artifacts.

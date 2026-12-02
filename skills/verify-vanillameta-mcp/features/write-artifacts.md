@@ -23,16 +23,15 @@ mcp tools/call '{"name":"vm_create_artifact","arguments":{"kind":"document","tit
 The create answer holds `id`, `kind`, `title`, `revision` 1, `updatedAt` and `url`. Then, with that `id`:
 
 ```sh
+JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
 mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"content":{"markdown":"# Maint Note\n\nrevision two"}}}' | text   # "revision":2
+curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                                                                # stored markdown "revision two", revision 2
 mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"title":"stale"}}' | text                                   # isError, revision mismatch
 mcp tools/call '{"name":"vm_delete_artifact","arguments":{"id":"<id>","expectedRevision":2}}' | text                                                   # "deleted":true
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                               # 404
 ```
 
-Read the stored value back with the person's login token. Source of `$JWT`: the `login/signin` call in `SKILL.md`, Drive. Only the owner reads it. The read answers the stored markdown and revision 2 before the delete and 404 after it:
-
-```sh
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"
-```
+The `GET /ai-artifacts/<id>` read uses the person's login token, not the MCP token. Only the owner can read it. It answers the stored markdown and revision 2 before the delete, and 404 after it.
 
 `scripts/verify/mcp-artifacts-e2e.sh`, step 4, creates one artifact of each kind and is the full scripted proof. Do not run it on a kept stack. It starts with `compose down -v` and it revokes every grant in step 7, so the token it made is dead afterwards.
 
