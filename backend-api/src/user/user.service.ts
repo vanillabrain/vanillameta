@@ -131,7 +131,7 @@ export class UserService {
     return serializeMetadataWork(this.userMappingRepository.manager.connection, async () => {
       const findDashboard = await this.userMappingRepository
         .createQueryBuilder('user_mapping')
-        .select('user_mapping.dashboardId')
+        .select('user_mapping.dashboardId', 'dashboardId')
         .where('user_mapping.userInfoId = :userInfoId', { userInfoId: id })
         .getRawMany();
       return findDashboard;

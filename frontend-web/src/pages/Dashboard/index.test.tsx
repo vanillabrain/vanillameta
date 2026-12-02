@@ -111,6 +111,13 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
+// The hub also lists documents, files and AI artifacts next to the dashboard library.
+const HUB_LISTS: Record<string, unknown> = {
+  '/documents': { configured: false, organizationId: 7, documents: [] },
+  '/artifacts/files': { items: [] },
+  '/ai-artifacts': { items: [] },
+};
+const libraryReads = () => api.get.mock.calls.filter(call => call[0] === '/dashboard/library');
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 function Destination() {
@@ -155,6 +162,7 @@ beforeEach(() => {
         canDelete: true,
         dependencies: Object.keys(deletionDependencyLabels).map(kind => ({ kind, count: 0 })),
       });
+    if (path in HUB_LISTS) return { data: HUB_LISTS[path] };
     if (path !== '/dashboard/library') throw new Error('unexpected legacy list request');
     return library(params.view);
   });
@@ -209,7 +217,9 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
   click('Beta dashboard · 수정');
   expect(await screen.findByText(/이동 완료 \/dashboard\/modify/)).toBeTruthy();
   expect(
-    api.get.mock.calls.every(call => call[0] === '/dashboard/library' || call[0] === '/dashboard/28/delete-impact'),
+    api.get.mock.calls.every(
+      call => call[0] === '/dashboard/library' || call[0] === '/dashboard/28/delete-impact' || call[0] in HUB_LISTS,
+    ),
   ).toBe(true);
 });
 it('defaults to active, archives with the confirmed organization/version, and restores from the archive', async () => {
@@ -306,10 +316,12 @@ it('drops a late active list after selecting the archived view', async () => {
 it('isolates account caches using stable login generation and ignores normal token renewal', async () => {
   const { client } = show();
   await screen.findByText('Alpha analysis');
+  const readsBeforeRenewal = api.get.mock.calls.length;
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
-  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(libraryReads()).toHaveLength(1);
+  expect(api.get).toHaveBeenCalledTimes(readsBeforeRenewal);
   const oldScope = personalLibrarySessionScope();
   const pending = deferred();
   api.get.mockReturnValueOnce(pending.promise);
@@ -557,14 +569,14 @@ it('keeps one scope and one mutation callback in StrictMode with malformed optio
   show('/dashboard', true);
   await screen.findByText('Alpha analysis');
   const session = personalLibrarySessionScope();
-  const reads = api.get.mock.calls.length;
+  const reads = libraryReads().length;
   api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'StrictMode next login' }], 22, true, 22));
   act(() => {
     localStorage.setItem('accessToken', JSON.stringify('account-B-token'));
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
   await screen.findByText('StrictMode next login');
-  expect(api.get).toHaveBeenCalledTimes(reads + 1);
+  expect(libraryReads()).toHaveLength(reads + 1);
   expect(personalLibrarySessionScope()).not.toBe(session);
   const pending = deferred();
   api.put.mockReturnValueOnce(pending.promise);

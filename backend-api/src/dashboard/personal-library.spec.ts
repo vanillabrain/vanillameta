@@ -408,6 +408,13 @@ describe('UC055 personal library actual SQLite policy and JWT', () => {
     expect(await counts()).toEqual([0, 0]);
   });
 
+  it('loads no dashboard when the owner mapping comes back without ids', async () => {
+    jest
+      .spyOn((dashboards as any).userService, 'findDashboardId')
+      .mockResolvedValue([{ user_mapping_dashboardId: 2 }]);
+    expect(await dashboards.findAll(2, [])).toEqual({ status: 'SUCCESS', data: [] });
+  });
+
   it('supports active legacy accounts without organization and denies writes', async () => {
     expect((await library.list(4)).data).toMatchObject({
       canArchive: false,
