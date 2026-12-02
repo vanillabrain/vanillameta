@@ -13,7 +13,7 @@ vi.mock('../Reports/reportSharingApi', async importOriginal => {
 import { deletionDependencyLabels } from '@/api/dashboardDeletionService';
 import { fetchPersonalLibrary, savePersonalLibrary, personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { editorDraftSessionEpoch } from '@/helpers/editorDraftStorage';
-import { setToken } from '@/helpers/authHelper';
+import { getToken, setToken } from '@/helpers/authHelper';
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -440,6 +440,104 @@ it('ignores an older account list arriving after the new account list', async ()
   expect(api.put).not.toHaveBeenCalled();
 });
 
+const hubOf = (owner: string, n: number) => ({
+  '/documents': {
+    configured: true,
+    organizationId: 7,
+    documents: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}1`,
+        title: `${owner} document`,
+        sourceUrl: 'https://docs.google.com/document/d/abcdefghij12',
+        currentVersion: 1,
+        connected: true,
+        updatedAt: '2026-10-18T00:00:00Z',
+      },
+    ],
+  },
+  '/artifacts/files': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}2`,
+        kind: 'pdf',
+        title: `${owner} file`,
+        headVersion: 1,
+        revision: 1,
+        size: 1,
+        mimeType: 'application/pdf',
+        updatedAt: '2026-10-18',
+        shareActive: false,
+        safePreview: false,
+      },
+    ],
+  },
+  '/ai-artifacts': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}3`,
+        kind: 'html',
+        title: `${owner} AI artifact`,
+        revision: 1,
+        updatedAt: '2026-10-18',
+      },
+    ],
+  },
+});
+const hubTitles = (owner: string) => [`${owner} document`, `${owner} file`, `${owner} AI artifact`];
+const shownTitles = (owner: string) => hubTitles(owner).filter(title => screen.queryAllByText(title).length > 0);
+function serveHubByAccount(replies: (path: string) => Promise<unknown>) {
+  const fallback = api.get.getMockImplementation();
+  if (!fallback) throw new Error('beforeEach installs the default api.get mock');
+  api.get.mockImplementation(async (path, params) =>
+    path in HUB_LISTS ? { data: await replies(path) } : fallback(path, params),
+  );
+}
+it('clears the previous account documents, files and AI artifacts while the new account lists load', async () => {
+  const pendingB = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? Promise.resolve(hubOf('Account A', 1)[path as keyof typeof pendingB])
+      : pendingB[path as keyof typeof pendingB].promise,
+  );
+  show();
+  await waitFor(() => expect(shownTitles('Account A')).toEqual(hubTitles('Account A')));
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(shownTitles('Account A')).toEqual([]);
+  await screen.findByText('New account');
+  expect(shownTitles('Account A')).toEqual([]);
+  const hubB = hubOf('Account B', 2);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingB)) pending.resolve(hubB[path as keyof typeof hubB]);
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  expect(shownTitles('Account A')).toEqual([]);
+});
+it('drops previous account hub lists that arrive after the login change', async () => {
+  const pendingA = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? pendingA[path as keyof typeof pendingA].promise
+      : Promise.resolve(hubOf('Account B', 2)[path as keyof typeof pendingA]),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  const hubA = hubOf('Account A', 1);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingA)) pending.resolve(hubA[path as keyof typeof hubA]);
+  });
+  expect(shownTitles('Account A')).toEqual([]);
+  expect(shownTitles('Account B')).toEqual(hubTitles('Account B'));
+});
 it('keeps unknown writes blocked when explicit reload fails, then uses the new confirmed organization', async () => {
   show();
   await screen.findByText('Alpha analysis');
