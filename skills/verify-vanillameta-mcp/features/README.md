@@ -6,8 +6,10 @@ This directory is the maintained source for verifying how an AI host creates art
 
 - A Compose stack started by this run with `launch.sh` (`SKILL.md`, Launch). Recipes restore its variables with `vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"`.
 - `doctor.sh` prints no FAIL line.
-- The seeded user `guest` with password `Admin!@12` belongs to an organization. `scripts/verify/mcp-artifacts-e2e.sh` creates one named `Verification`.
-- Chromium is installed for Playwright (`cd frontend-web && npx playwright install chromium`).
+- The seeded user `guest` with password `Admin!@12` starts without an organization. `scripts/verify/mcp-artifacts-e2e.sh`, which `launch.sh` runs, creates one named `Verification` and makes `guest` its admin. On a stack from `launch.sh`, `guest` therefore has it. `grant-token.sh` creates it when it is missing.
+- Playwright and Chromium for the browser steps: `frontend-web/node_modules` exists in the checkout and Chromium is installed (`cd frontend-web && npx playwright install chromium`). A fresh worktree has no `node_modules`.
+- Run the recipes from the repository root. Prefix node commands with `env -u NODE_OPTIONS` when the shell preloads a file that does not exist.
+- A kept stack ends `launch.sh` with no active grant, because the revoke race revokes them all. Recipes that call MCP get a new token from `grant-token.sh`.
 - Never drive a stack this run did not start.
 
 ## Driving conventions

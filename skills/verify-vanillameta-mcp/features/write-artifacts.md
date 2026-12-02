@@ -1,17 +1,44 @@
 # Create, update and delete artifacts over MCP
 
 ## Sub-features
-Tools `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact`, `vm_get_artifact`, `vm_list_artifacts`. Kinds are `html`, `document`, `sheet` and `chart`. Updates need the current `expectedRevision`. Deletion is soft. Artifacts belong to the person who approved the grant.
+The write tools `vm_create_artifact`, `vm_update_artifact` and `vm_delete_artifact` are registered only for a grant that has `artifacts:write`. The read tools `vm_get_artifact` and `vm_list_artifacts` need `artifacts:read`. Kinds are `html`, `document`, `sheet` and `chart`, and the kind of an artifact never changes. Updates need the current `expectedRevision` and can change the title, the content, or both. Deletion is soft. Artifacts belong to the person who approved the grant.
+
+Limits, from `backend-api/src/ai-artifacts/ai-artifacts.service.ts`: a title has 1 to 200 characters. `html` and `markdown` are at most 200,000 characters. A sheet has at most 40 columns and 1,000 rows, cells of at most 10,000 characters, and one cell per column in every row. A chart is `bar` or `line` with at most 8 series and 1,000 points, one value per label. `vm_list_artifacts` returns at most 50 items, newest first. A validation error comes back as `<field>: <message>`.
 
 ## How to get to it (user POV)
 The person asks the AI host to make something. The host calls the tool and replies with a link to `$WEB/ai-artifacts/<id>`.
 
 ## Driving it with curl over MCP
-There is one scripted OAuth client, so drive writes through `scripts/verify/mcp-artifacts-e2e.sh`, step 4. It creates one artifact of each kind plus a throwaway html artifact named `Delete Me`, updates the document to revision 2, deletes the throwaway one, and sends a stale revision.
+On a kept stack, approve a new connection and call the tools directly. `grant-token.sh` skips the consent screen and prints a token that lives 10 minutes.
 
-The proof is these lines in the run log: `도구 vm_create_artifact` and the four other tools, `생성 html`, `생성 document`, `생성 sheet`, `생성 chart`, `수정(document revision 2)`, `삭제`, `삭제 뒤 읽기 404`, `낡은 revision 거절`. Then read each id back with `GET $VM_API_URL/ai-artifacts/<id>` and compare the stored content with what was sent.
+```sh
+vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)
+mcp() { curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$VM_API_URL/mcp"; }
+text() { python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["result"]["content"][0]["text"])'; }
+mcp tools/call '{"name":"vm_create_artifact","arguments":{"kind":"document","title":"Maint Note","content":{"markdown":"# Maint Note\n\nrevision one"}}}' | text
+```
+
+The create answer holds `id`, `kind`, `title`, `revision` 1, `updatedAt` and `url`. Then, with that `id`:
+
+```sh
+mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"content":{"markdown":"# Maint Note\n\nrevision two"}}}' | text   # "revision":2
+mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"title":"stale"}}' | text                                   # isError, revision mismatch
+mcp tools/call '{"name":"vm_delete_artifact","arguments":{"id":"<id>","expectedRevision":2}}' | text                                                   # "deleted":true
+```
+
+Read the stored value back with the person's login token. Source of `$JWT`: the `login/signin` call in `SKILL.md`, Drive. Only the owner reads it. The read answers the stored markdown and revision 2 before the delete and 404 after it:
+
+```sh
+curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"
+```
+
+`scripts/verify/mcp-artifacts-e2e.sh`, step 4, creates one artifact of each kind and is the full scripted proof. Do not run it on a kept stack. It starts with `compose down -v` and it revokes every grant in step 7, so the token it made is dead afterwards.
 
 ## Gotchas
-- A write is refused unless the grant has `artifacts:write`. The refusal text is `The current connection or resource cannot authorize this write. Review access in VanillaMeta.`
+- Without `artifacts:write` the write tools are not registered at all. They are missing from `tools/list` and a call fails as an unknown tool. The text `The current connection or resource cannot authorize this write. Review access in VanillaMeta.` appears only when a registered write is refused, for example after the grant was revoked.
 - An infrastructure failure answers `The write could not be completed right now. Try again shortly.` It is not a permission problem.
 - A revision mismatch returns the text `revision mismatch`, not a permission error.
+- A missing or already deleted id answers `Not Found`.
+- A read through `GET /ai-artifacts` lists only the first 50 items, so it is not a full list of ids.
