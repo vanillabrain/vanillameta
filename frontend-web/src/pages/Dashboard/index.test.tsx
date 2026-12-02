@@ -485,13 +485,17 @@ const hubOf = (owner: string, n: number) => ({
 });
 const hubTitles = (owner: string) => [`${owner} document`, `${owner} file`, `${owner} AI artifact`];
 const shownTitles = (owner: string) => hubTitles(owner).filter(title => screen.queryAllByText(title).length > 0);
-function serveHubByAccount(replies: (path: string) => Promise<unknown>) {
+function serveByAccount(paths: string[], replies: (path: string) => Promise<unknown>) {
   const fallback = api.get.getMockImplementation();
   if (!fallback) throw new Error('beforeEach installs the default api.get mock');
   api.get.mockImplementation(async (path, params) =>
-    path in HUB_LISTS ? { data: await replies(path) } : fallback(path, params),
+    paths.includes(path) ? { data: await replies(path) } : fallback(path, params),
   );
 }
+const serveHubByAccount = (replies: (path: string) => Promise<unknown>) => serveByAccount(Object.keys(HUB_LISTS), replies);
+const RECEIVED = '/enterprise/deliveries/dashboard/received';
+const receivedBy = (title: string) => ({ entries: [{ dashboardId: 5, title, version: 1 }], nextAfterId: null });
+const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
 it('clears the previous account documents, files and AI artifacts while the new account lists load', async () => {
   const pendingB = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
   serveHubByAccount(path =>
@@ -535,8 +539,40 @@ it('drops previous account hub lists that arrive after the login change', async 
   await act(async () => {
     for (const [path, pending] of Object.entries(pendingA)) pending.resolve(hubA[path as keyof typeof hubA]);
   });
+  await flush();
   expect(shownTitles('Account A')).toEqual([]);
   expect(shownTitles('Account B')).toEqual(hubTitles('Account B'));
+});
+it('replaces the previous account received dashboards after a login change', async () => {
+  serveByAccount([RECEIVED], async () => receivedBy(getToken() === TOKEN_A ? 'Received by A' : 'Received by B'));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received by A');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(await screen.findByText('Received by B')).toBeTruthy();
+});
+it('drops a previous account received list that arrives after the login change', async () => {
+  const pendingA = deferred();
+  serveByAccount([RECEIVED], () =>
+    getToken() === TOKEN_A ? pendingA.promise : Promise.resolve(receivedBy('Received by B')),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await screen.findByText('Received by B');
+  await act(async () => pendingA.resolve(receivedBy('Received by A')));
+  await flush();
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(screen.getByText('Received by B')).toBeTruthy();
 });
 it('keeps unknown writes blocked when explicit reload fails, then uses the new confirmed organization', async () => {
   show();
