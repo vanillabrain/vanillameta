@@ -30,3 +30,4 @@ This directory is the maintained source for verifying how an AI host creates art
 | Open an artifact in the browser | [view-artifacts.md](view-artifacts.md) | at least one artifact of the kind |
 | Keep artifacts across a restart and an upgrade | [survive-restart.md](survive-restart.md) | a kept stack with artifacts |
 | Refuse a write while the connection is being revoked | [revoke-while-writing.md](revoke-while-writing.md) | an approved grant |
+| Delete an account together with its AI artifacts | [delete-account.md](delete-account.md) | a kept stack with the seeded `guest` user |
