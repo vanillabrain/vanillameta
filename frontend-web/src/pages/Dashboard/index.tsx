@@ -5,7 +5,7 @@ import FileUploadDialog from '../Artifacts/FileUploadDialog';
 import { documentService } from '@/api/documentService';
 import { fileArtifactService } from '@/api/fileArtifactService';
 import { aiArtifactService } from '@/api/aiArtifactService';
-import { fetchReceivedDashboards, ReceivedDashboard } from '@/api/deliveryService';
+import { fetchReceivedDashboards } from '@/api/deliveryService';
 import { useProtectedReport } from '../Reports/useProtectedReport';
 import { reportSharingApi, ReportLibraryItem } from '../Reports/reportSharingApi';
 import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -13,7 +13,7 @@ import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import { Button } from '@/components/ui/button';
 import { MenuButton } from '@/components/button/AddIconButton';
 import { Plus, Plug } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
 import { LoadingContext } from '@/contexts/LoadingContext';
@@ -88,30 +88,18 @@ function Dashboard() {
   const [needsRead, setNeedsRead] = useState(false);
   const [archiveError, setArchiveError] = useState('');
   const [hubScope, setHubScope] = useState<'mine' | 'shared'>('mine');
-  const [received, setReceived] = useState<ReceivedDashboard[]>([]);
-  const [receivedNext, setReceivedNext] = useState<number | null>(null);
-  const [receivedBusy, setReceivedBusy] = useState(false);
-  const [receivedError, setReceivedError] = useState('');
-  const receivedLoaded = useRef(false);
-  const loadReceived = async (afterId?: number) => {
-    if (receivedBusy) return;
-    setReceivedBusy(true);
-    setReceivedError('');
-    try {
-      const page = await fetchReceivedDashboards(afterId);
-      setReceived(previous => (afterId === undefined ? page.entries : [...previous, ...page.entries]));
-      setReceivedNext(page.nextAfterId);
-    } catch {
-      setReceivedError('받은 자료를 확인하지 못했습니다. 목록 다시 읽기로 재조회해 주세요.');
-    } finally {
-      setReceivedBusy(false);
-    }
-  };
-  useEffect(() => {
-    if (hubScope !== 'shared' || receivedLoaded.current) return;
-    receivedLoaded.current = true;
-    void loadReceived();
-  }, [hubScope]);
+  const receivedQuery = useInfiniteQuery({
+    queryKey: ['artifact-hub', 'received', authScope],
+    queryFn: ({ pageParam }) => fetchReceivedDashboards(pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: page => page.nextAfterId ?? undefined,
+    enabled: authScope !== null && hubScope === 'shared',
+    staleTime: Infinity,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const received = receivedQuery.data?.pages.flatMap(page => page.entries) ?? [];
+  const receivedError = receivedQuery.isError ? '받은 자료를 확인하지 못했습니다. 목록 다시 읽기로 재조회해 주세요.' : '';
   const queryKey = ['dashboards', 'library', authScope, view];
   useEffect(() => {
     mounted.current = true;
@@ -271,6 +259,7 @@ function Dashboard() {
       void filesQuery.refetch();
       void aiArtifactsQuery.refetch();
     }
+    if (hubScope === 'shared') void receivedQuery.refetch();
   };
 
   const [deleteTarget, setDeleteTarget] = useState<DashboardDeleteTarget | null>(null);
@@ -443,15 +432,15 @@ function Dashboard() {
               />
               {hubScope === 'shared' && (
                 <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-                  {receivedBusy && <p role="status">{t('artifact.loading')}</p>}
+                  {receivedQuery.isFetching && <p role="status">{t('artifact.loading')}</p>}
                   {receivedError && <p role="alert">{receivedError}</p>}
-                  {receivedNext !== null && (
+                  {receivedQuery.hasNextPage && (
                     <Button
                       type="button"
                       variant="outline"
                       className="h-10"
-                      disabled={receivedBusy}
-                      onClick={() => void loadReceived(receivedNext)}
+                      disabled={receivedQuery.isFetching}
+                      onClick={() => void receivedQuery.fetchNextPage()}
                     >
                       받은 자료 더 불러오기
                     </Button>
