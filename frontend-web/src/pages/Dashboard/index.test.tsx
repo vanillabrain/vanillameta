@@ -316,10 +316,12 @@ it('drops a late active list after selecting the archived view', async () => {
 it('isolates account caches using stable login generation and ignores normal token renewal', async () => {
   const { client } = show();
   await screen.findByText('Alpha analysis');
+  const readsBeforeRenewal = api.get.mock.calls.length;
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
   expect(libraryReads()).toHaveLength(1);
+  expect(api.get).toHaveBeenCalledTimes(readsBeforeRenewal);
   const oldScope = personalLibrarySessionScope();
   const pending = deferred();
   api.get.mockReturnValueOnce(pending.promise);
