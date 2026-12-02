@@ -485,11 +485,11 @@ const hubOf = (owner: string, n: number) => ({
 });
 const hubTitles = (owner: string) => [`${owner} document`, `${owner} file`, `${owner} AI artifact`];
 const shownTitles = (owner: string) => hubTitles(owner).filter(title => screen.queryAllByText(title).length > 0);
-function serveByAccount(paths: string[], replies: (path: string) => Promise<unknown>) {
+function serveByAccount(paths: string[], replies: (path: string, params?: any) => Promise<unknown>) {
   const fallback = api.get.getMockImplementation();
   if (!fallback) throw new Error('beforeEach installs the default api.get mock');
   api.get.mockImplementation(async (path, params) =>
-    paths.includes(path) ? { data: await replies(path) } : fallback(path, params),
+    paths.includes(path) ? { data: await replies(path, params) } : fallback(path, params),
   );
 }
 const serveHubByAccount = (replies: (path: string) => Promise<unknown>) => serveByAccount(Object.keys(HUB_LISTS), replies);
@@ -573,6 +573,30 @@ it('drops a previous account received list that arrives after the login change',
   await flush();
   expect(screen.queryByText('Received by A')).toBeNull();
   expect(screen.getByText('Received by B')).toBeTruthy();
+});
+it('appends the next received page after the last dashboard and keeps it when a later page fails', async () => {
+  const pages: Record<string, unknown> = {
+    first: { entries: [{ dashboardId: 5, title: 'First received', version: 1 }], nextAfterId: 5 },
+    '5': { entries: [{ dashboardId: 9, title: 'Second received', version: 1 }], nextAfterId: 9 },
+  };
+  serveByAccount([RECEIVED], async (_path, params) => {
+    const page = pages[String(params?.afterId ?? 'first')];
+    if (!page) throw new Error('offline');
+    return page;
+  });
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('First received');
+  click('받은 자료 더 불러오기');
+  await screen.findByText('Second received');
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 5 });
+  click('받은 자료 더 불러오기');
+  expect(await screen.findByText(/받은 자료를 확인하지 못했습니다/)).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 9 });
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(screen.getByText('Second received')).toBeTruthy();
 });
 it('keeps unknown writes blocked when explicit reload fails, then uses the new confirmed organization', async () => {
   show();
