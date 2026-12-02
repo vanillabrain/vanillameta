@@ -132,7 +132,10 @@ describe('UserService.deleteUser and AI artifacts', () => {
     await db.query('INSERT INTO blocker ("userId") VALUES (?)', [blocked]);
     await db
       .getRepository(AiArtifact)
-      .save([artifact('own-live', blocked), { ...artifact('own-trashed', blocked), deletedAt: now }]);
+      .save([
+        artifact('own-live', blocked),
+        { ...artifact('own-trashed', blocked), deletedAt: now },
+      ]);
 
     await expect(service.deleteUser('blocked', 'Secret!123')).rejects.toBeInstanceOf(
       ConflictException,
