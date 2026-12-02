@@ -22,7 +22,7 @@ Set `VM_COLIMA_PROFILE=<profile>` first when Docker runs in a colima profile.
 
 It is ready when the last lines read `결과: PASS=<n> FAIL=0` and `KEEP=1: 스택을 남겼습니다`. A FAIL line is a failure of the proof, not of the launch. The log is `$VM_EVIDENCE_DIR/run.log`, and `VM_EVIDENCE_DIR` is in the state file.
 
-Before a build, check the Docker disk. One build adds about 3.5 GB: `colima ssh -p <profile> -- df -h /var/lib/docker`. Browser checks need Chromium: `cd frontend-web && npx playwright install chromium`.
+Before a build, check the Docker disk. One build adds about 3.5 GB: `colima ssh -p <profile> -- df -h /var/lib/docker`. Browser checks need `frontend-web/node_modules` (a fresh worktree has none) and Chromium: `cd frontend-web && npx playwright install chromium`. When the shell preloads a missing `NODE_OPTIONS` file, start with `env -u NODE_OPTIONS skills/verify-vanillameta-mcp/launch.sh`.
 
 ## Doctor
 
@@ -45,7 +45,7 @@ JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","passwor
 curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"        # {"items":[{id,kind,title,...}]}
 ```
 
-The seeded `guest` user starts without an organization. The e2e script creates one named `Verification`. A consent screen needs that membership.
+The seeded `guest` user starts without an organization. The e2e script that `launch.sh` runs creates one named `Verification`. A consent screen needs that membership. That script also revokes every grant in its last step, so a kept stack has no active grant. Get a token for MCP calls with `grant-token.sh` (see Helpers).
 
 ## Evidence
 
@@ -72,7 +72,20 @@ It removes the containers, network and volumes of the recorded project and nothi
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
-WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/consent node skills/verify-vanillameta-mcp/consent-check.mjs
+env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/consent node skills/verify-vanillameta-mcp/consent-check.mjs
+```
+
+- `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none.
+
+```sh
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)                    # read and write
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh "artifacts:read")   # read only
+```
+
+- `delete-account-check.sh` signs up a test user, seeds artifact rows, deletes the account through the API and checks the rows. It cleans up after itself, also when it aborts. See `features/delete-account.md`.
+
+```sh
+skills/verify-vanillameta-mcp/delete-account-check.sh
 ```
 
 - `scripts/verify/artifact-render-check.mjs` judges one or more artifact pages in a browser. Its input is the `ITEMS` JSON used in the feature recipes.
