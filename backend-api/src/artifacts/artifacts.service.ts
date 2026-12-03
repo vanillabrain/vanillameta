@@ -42,10 +42,12 @@ export async function deleteOwnerArtifactFiles(manager: EntityManager, ownerId: 
 }
 
 export async function removeArtifactFileBlobs(ids: string[]) {
-  await Promise.all(
-    ids
-      .filter(id => ARTIFACT_ID.test(id))
-      .map(id => rm(resolve(artifactStorageRoot(), id), { recursive: true, force: true })),
+  const valid = ids.filter(id => ARTIFACT_ID.test(id));
+  const outcomes = await Promise.allSettled(
+    valid.map(id => rm(resolve(artifactStorageRoot(), id), { recursive: true, force: true })),
+  );
+  return outcomes.flatMap((outcome, at) =>
+    outcome.status === 'rejected' ? [{ id: valid[at], reason: String(outcome.reason) }] : [],
   );
 }
 

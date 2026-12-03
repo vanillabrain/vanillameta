@@ -112,9 +112,8 @@ export class UserService {
       throw error;
     }
     // The account and its rows are already committed as deleted, so a failed byte removal only leaves unreachable files.
-    await removeArtifactFileBlobs(artifactFiles).catch(error =>
-      this.logger.error(`artifact files ${artifactFiles.join(',')} left on disk: ${error}`),
-    );
+    for (const failure of await removeArtifactFileBlobs(artifactFiles))
+      this.logger.error(`artifact file ${failure.id} left on disk: ${failure.reason}`);
     return result;
   }
 
