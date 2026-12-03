@@ -77,7 +77,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, UserMapping, EnterpriseMembership, AiArtifact],
+      entities: [User, UserMapping, EnterpriseMembership, AiArtifact, ...ARTIFACT_ENTITIES],
       synchronize: true,
     }).initialize();
     service = new UserService(

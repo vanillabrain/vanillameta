@@ -7,9 +7,9 @@ import {
 } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { constants } from 'fs';
-import { mkdir, open, rename, unlink } from 'fs/promises';
+import { mkdir, open, rename, rm, unlink } from 'fs/promises';
 import { resolve } from 'path';
-import { DataSource, EntityManager, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { metadataTransaction } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -22,6 +22,33 @@ import {
 } from './artifact-upload';
 
 export type ArtifactActor = { id: number; authVersion?: number };
+
+const artifactStorageRoot = () => resolve(process.env.FILE_UPLOAD_DIR || 'uploads', 'artifacts');
+const ARTIFACT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export async function deleteOwnerArtifactFiles(manager: EntityManager, ownerId: number) {
+  const owned = await manager.find(ArtifactFile, {
+    select: { id: true },
+    where: { ownerId },
+    ...(manager.connection.options.type === 'sqlite'
+      ? {}
+      : { lock: { mode: 'pessimistic_write' as const } }),
+  });
+  const ids = owned.map(file => file.id);
+  for (let at = 0; at < ids.length; at += 500)
+    await manager.delete(ArtifactFileVersion, { artifactId: In(ids.slice(at, at + 500)) });
+  await manager.delete(ArtifactFile, { ownerId });
+  return ids;
+}
+
+export async function removeArtifactFileBlobs(ids: string[]) {
+  await Promise.all(
+    ids
+      .filter(id => ARTIFACT_ID.test(id))
+      .map(id => rm(resolve(artifactStorageRoot(), id), { recursive: true, force: true })),
+  );
+}
+
 @Injectable()
 export class ArtifactsService {
   constructor(private readonly db: DataSource) {}
@@ -214,7 +241,7 @@ export class ArtifactsService {
       )
     )
       throw new NotFoundException();
-    return resolve(process.env.FILE_UPLOAD_DIR || 'uploads', 'artifacts', key);
+    return resolve(artifactStorageRoot(), key);
   }
 
   private async bytes(manager: EntityManager, file: ArtifactFile, version: number) {
