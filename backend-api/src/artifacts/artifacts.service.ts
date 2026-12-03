@@ -318,6 +318,9 @@ export class ArtifactsService {
       ...(this.db.options.type === 'sqlite' ? {} : { lock: { mode: 'pessimistic_read' as const } }),
     });
     if (!file || !this.shareActive(file)) throw new NotFoundException();
+    // Rows left by account deletions made before deleteUser removed them still carry a share hash.
+    // A plain read avoids locking user after artifact_file, the reverse of deleteUser's order.
+    if (!(await manager.findOneBy(User, { id: file.ownerId }))) throw new NotFoundException();
     return file;
   }
 
