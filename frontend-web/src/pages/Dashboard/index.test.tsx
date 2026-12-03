@@ -574,6 +574,21 @@ it('drops a previous account received list that arrives after the login change',
   expect(screen.queryByText('Received by A')).toBeNull();
   expect(screen.getByText('Received by B')).toBeTruthy();
 });
+it('shows dashboards received since the shared tab was last opened', async () => {
+  const titles = ['Received earlier'];
+  serveByAccount([RECEIVED], async () => ({
+    entries: titles.map((title, index) => ({ dashboardId: index + 1, title, version: 1 })),
+    nextAfterId: null,
+  }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received earlier');
+  click('내 아티팩트');
+  titles.push('Received later');
+  click('공유받음');
+  expect(await screen.findByText('Received later')).toBeTruthy();
+});
 it('appends the next received page after the last dashboard and keeps it when a later page fails', async () => {
   const pages: Record<string, unknown> = {
     first: { entries: [{ dashboardId: 5, title: 'First received', version: 1 }], nextAfterId: 5 },
