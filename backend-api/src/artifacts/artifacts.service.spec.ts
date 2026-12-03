@@ -170,6 +170,21 @@ describe('file artifacts with real metadata transactions and isolated files', ()
     expect(await readFile(join(root, 'artifacts', file.id, 'v1.pdf'))).toEqual(pdf.buffer);
   });
 
+  it('returns 404 for a share whose owner account no longer exists', async () => {
+    await db.manager.insert(User, {
+      id: 3,
+      userId: 'gone',
+      email: 'gone@example.invalid',
+      password: 'fixture',
+    });
+    const file = await service.upload({ id: 3 }, pdf);
+    const share = await service.createShare(file.id, { id: 3 }, {});
+    await db.manager.delete(User, 3);
+
+    await expect(service.sharedDetail(share.token)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.sharedContent(share.token)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('rejects inactive and stale sessions, invalid expiry, titles, and version inputs', async () => {
     const file = await service.upload(owner, html());
     await expect(service.upload({ ...owner, authVersion: 1 }, html())).rejects.toBeInstanceOf(
