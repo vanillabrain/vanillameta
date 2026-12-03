@@ -94,7 +94,6 @@ function Dashboard() {
     initialPageParam: undefined as number | undefined,
     getNextPageParam: page => page.nextAfterId ?? undefined,
     enabled: authScope !== null && hubScope === 'shared',
-    staleTime: Infinity,
     retry: false,
     refetchOnWindowFocus: false,
   });
