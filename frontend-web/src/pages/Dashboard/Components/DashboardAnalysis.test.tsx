@@ -905,3 +905,23 @@ it('does not mount legacy data fetchers while a saved analysis result is pending
   await screen.findByText('10');
   expect(legacyQuery).not.toHaveBeenCalled();
 });
+
+it('does not drop to the standard viewer when a loaded definition cannot be refreshed, even if it was unsaved on arrival', async () => {
+  const analysis = scopedAnalysis();
+  api.get.mockResolvedValue(analysis);
+  api.post.mockResolvedValue(response(scopedPreview(10)));
+  const view = render(
+    <DashboardAnalysis dashboardId={3} revision="v1" hasNoSavedDefinition onSaved={vi.fn()}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByText(String(scopedPreview(10).widgets[0].datas[0].requests));
+  api.get.mockRejectedValue({ response: { status: 400, data: { code: 400, data: 'dashboard cannot be analyzed' } } });
+  view.rerender(
+    <DashboardAnalysis dashboardId={3} revision="v2" hasNoSavedDefinition onSaved={vi.fn()}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Fallback')).toBeNull();
+});
