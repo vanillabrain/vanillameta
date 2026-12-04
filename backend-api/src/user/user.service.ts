@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthService } from '../auth/auth.service.js';
@@ -75,6 +76,8 @@ export class UserService {
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
+        // ai_artifact has no foreign key to the user, so the database would not remove these rows.
+        await manager.delete(AiArtifact, { ownerId: current.id });
         await manager.delete(User, current.id);
         return 'success';
       });
@@ -128,7 +131,7 @@ export class UserService {
     return serializeMetadataWork(this.userMappingRepository.manager.connection, async () => {
       const findDashboard = await this.userMappingRepository
         .createQueryBuilder('user_mapping')
-        .select('user_mapping.dashboardId')
+        .select('user_mapping.dashboardId', 'dashboardId')
         .where('user_mapping.userInfoId = :userInfoId', { userInfoId: id })
         .getRawMany();
       return findDashboard;

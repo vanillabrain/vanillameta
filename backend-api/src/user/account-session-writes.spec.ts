@@ -8,6 +8,7 @@ import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { RefreshToken } from '../auth/entites/refresh_token.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { hashPassword } from '../utils/password.util';
 
@@ -25,7 +26,7 @@ const metadataSource = () =>
     type: 'sqlite',
     database: ':memory:',
     synchronize: true,
-    entities: [User, UserMapping, EnterpriseMembership, RefreshToken],
+    entities: [User, UserMapping, EnterpriseMembership, RefreshToken, AiArtifact],
   });
 
 describe('UC051 account and signup metadata coordination (real SQLite)', () => {

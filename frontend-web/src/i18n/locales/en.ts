@@ -1,8 +1,16 @@
 export default {
+  aiArtifact: {
+    back: 'Artifacts',
+    loading: 'Loading artifact…',
+    error: 'This artifact cannot be opened. It was deleted or you do not have access.',
+    revision: 'Revision',
+    chartValues: 'Chart values',
+    category: 'Category',
+  },
   aiConnections: {
     title: 'External AI connections',
     privacy:
-      'An approved AI client can read the selected source schemas and saved document content in your current organization, subject to your existing access. Data is sent to that external client and its processing is governed by its privacy policy. This connection does not run AI, generate content or grant write access.',
+      'Review the permissions you grant to this AI client. It can access your data within the selected scopes. Data sent to the client is subject to its privacy policy.',
     consentTitle: 'Connect {{client}}',
     client: 'AI client',
     account: 'Signed-in account',
@@ -12,9 +20,12 @@ export default {
     grantExpires: 'Approval expires',
     tokenLifetime: 'Access tokens last up to 10 minutes. Reconnect from the AI client after the token expires.',
     created: 'Connected',
-    scopes: 'Allow read access',
+    scopes: 'Permissions',
     sourcesRead: 'Read source schemas and descriptions',
     documentsRead: 'Read saved document content',
+    artifactsRead: 'Read my artifacts',
+    artifactsWrite: 'Create, update and delete my artifacts',
+    writeOptIn: 'Write access is off by default. Tick it only if the AI should create and change your artifacts.',
     approve: 'Approve connection',
     cancel: 'Cancel request',
     loading: 'Loading connections…',
@@ -136,7 +147,8 @@ export default {
     archiveHelp:
       'Archiving changes only your list. The original, sharing, publications and other people’s lists stay unchanged.',
     loadFailed: 'The list could not be loaded. Reload the list to try again.',
-    supplementaryError: 'Some document or file summaries could not be loaded. Other artifacts remain available.',
+    supplementaryError:
+      'Some AI artifact, document or file summaries could not be loaded. Other artifacts remain available.',
     loading: 'Loading artifacts…',
     busy: 'Updating archive status…',
     searchLabel: 'Search artifact titles',
@@ -149,6 +161,10 @@ export default {
     privateReports: 'Private reports',
     google: 'Google document',
     file: 'File artifact',
+    ai: 'AI artifact',
+    aiDocument: 'AI document',
+    aiSheet: 'AI table',
+    aiChart: 'AI chart',
     html: 'HTML',
     pdf: 'PDF',
     pptx: 'PPTX',
