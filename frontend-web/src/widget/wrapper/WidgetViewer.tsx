@@ -24,6 +24,7 @@ import MixedDonutPieChart from '@/widget/modules/mixedchart/MixedDonutPieChart';
 import MixedLineStackedBarChart from '@/widget/modules/mixedchart/MixedLineStackedBarChart';
 import FunnelChart from '@/widget/modules/funnelchart/FunnelChart';
 import { LoadingContext } from '@/contexts/LoadingContext';
+import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 
 export const WidgetEmpty = () => {
   const { t } = useTranslation();
@@ -33,6 +34,15 @@ export const WidgetEmpty = () => {
         {t('share.widgetFetchFailed')} <br />
       </p>
     </div>
+  );
+};
+
+const WidgetRenderFailed = () => {
+  const { t } = useTranslation();
+  return (
+    <p role="alert" className="flex h-full w-full items-center justify-center p-3 text-center text-sm text-foreground">
+      {t('widget.renderFailed')}
+    </p>
   );
 };
 
@@ -505,7 +515,13 @@ const WidgetViewer = props => {
       )}
       <div data-widget-body className="w-full min-h-0 flex-1 overflow-y-auto px-3 pt-2.5 pb-3 sm:px-5 sm:pb-5">
         <div className="relative isolate h-full w-full min-w-0">
-          {isInvalidData ? <WidgetEmpty /> : <Suspense fallback={null}>{module}</Suspense>}
+          {isInvalidData ? (
+            <WidgetEmpty />
+          ) : (
+            <ChartErrorBoundary resetKey={module} fallback={<WidgetRenderFailed />}>
+              <Suspense fallback={null}>{module}</Suspense>
+            </ChartErrorBoundary>
+          )}
           {/*<ReactECharts*/}
           {/*  option={componentOption}*/}
           {/*  style={{ height: '100%', maxHeight: '600px', width: '100%' }}*/}

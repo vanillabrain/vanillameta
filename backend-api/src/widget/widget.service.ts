@@ -1,3 +1,4 @@
+import { widgetOptionJson } from './widget-option';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
 import { DashboardWidget } from '../dashboard/dashboard-widget/entities/dashboard-widget.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
@@ -56,6 +57,7 @@ export class WidgetService {
       'option',
       'delYn',
     ]);
+    const option = widgetOptionJson(createWidget.option);
     return sourceWriteTransaction(this.widgetRepository.manager, async manager => {
       await lockSourceActor(manager, actor, epoch);
       if (![DatasetType.TABLE, DatasetType.DATASET].includes(createWidget.datasetType))
@@ -91,15 +93,13 @@ export class WidgetService {
         createWidget.datasetId = res.id;
       }
       // 데이터셋 선택해서 생성할 경우(DatasetType : DATASET) 그대로 insert
-      createWidget.option = JSON.stringify(createWidget.option);
-
       const saveResult = await manager.save(Widget, {
         title: createWidget.title,
         description: createWidget.description,
         componentId: createWidget.componentId,
         datasetType: createWidget.datasetType,
         datasetId: createWidget.datasetId,
-        option: createWidget.option,
+        option,
         delYn: createWidget.delYn,
       });
       saveResult.option = JSON.parse(saveResult.option);
@@ -247,6 +247,8 @@ export class WidgetService {
       'option',
       'delYn',
     ]);
+    const option =
+      updateWidget.option === undefined ? undefined : widgetOptionJson(updateWidget.option);
     return sourceWriteTransaction(this.widgetRepository.manager, async manager => {
       await lockSourceActor(manager, actor, epoch);
       let find_widget = await manager.findOne(Widget, { where: { id } });
@@ -276,7 +278,7 @@ export class WidgetService {
           throw new ConflictException('Widget source changed.');
         find_widget = currentWidget;
         // 변경 가능한 항목 넣어주기
-        find_widget.option = JSON.stringify(updateWidget.option);
+        if (option !== undefined) find_widget.option = option;
         if (updateWidget.delYn) {
           find_widget.delYn = updateWidget.delYn;
         }

@@ -464,6 +464,8 @@ export default {
     title: '위젯',
     createTitle: '위젯 생성',
     editTitle: '위젯 편집',
+    renderFailed: '위젯을 표시할 수 없습니다. 위젯 설정을 확인해 주세요.',
+    settingsFailed: '위젯 설정을 읽을 수 없습니다. 위젯을 삭제하고 다시 만들어 주세요.',
     steps: ['데이터 선택', '위젯 타입 선택', '위젯 속성 설정'],
     prev: '이전',
     next: '다음',
