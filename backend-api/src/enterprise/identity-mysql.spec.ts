@@ -1,4 +1,5 @@
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import { DataSource } from 'typeorm';
@@ -59,6 +60,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         EnterpriseEnrollment,
         EnterpriseAuditEvent,
         AiArtifact,
+        ...ARTIFACT_ENTITIES,
       ],
       extra: { connectionLimit: 8 },
     }).initialize();

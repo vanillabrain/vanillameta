@@ -450,6 +450,7 @@ describe('UserService.deleteUser organization departure guard', () => {
 
   beforeEach(() => {
     const manager: any = {
+      find: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
       findOne: jest.fn().mockResolvedValue({
         id: 7,

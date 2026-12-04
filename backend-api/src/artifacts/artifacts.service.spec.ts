@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { DataSource } from 'typeorm';
@@ -15,7 +15,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { AddFileArtifacts1793440000000 } from '../migrations/1793440000000-add-file-artifacts';
 import { ARTIFACT_ENTITIES, ArtifactFile, ArtifactFileVersion } from './artifact.entity';
 import { ArtifactUpload, validateArtifactUpload } from './artifact-upload';
-import { ArtifactsService } from './artifacts.service';
+import { ArtifactsService, removeArtifactFileBlobs } from './artifacts.service';
 
 const owner = { id: 1, authVersion: 0 };
 const other = { id: 2, authVersion: 0 };
@@ -170,6 +170,21 @@ describe('file artifacts with real metadata transactions and isolated files', ()
     expect(await readFile(join(root, 'artifacts', file.id, 'v1.pdf'))).toEqual(pdf.buffer);
   });
 
+  it('returns 404 for a share whose owner account no longer exists', async () => {
+    await db.manager.insert(User, {
+      id: 3,
+      userId: 'gone',
+      email: 'gone@example.invalid',
+      password: 'fixture',
+    });
+    const file = await service.upload({ id: 3 }, pdf);
+    const share = await service.createShare(file.id, { id: 3 }, {});
+    await db.manager.delete(User, 3);
+
+    await expect(service.sharedDetail(share.token)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.sharedContent(share.token)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('rejects inactive and stale sessions, invalid expiry, titles, and version inputs', async () => {
     const file = await service.upload(owner, html());
     await expect(service.upload({ ...owner, authVersion: 1 }, html())).rejects.toBeInstanceOf(
@@ -214,6 +229,39 @@ describe('file artifacts with real metadata transactions and isolated files', ()
     await rm(join(root, 'artifacts', file.id, 'v1.pdf'));
     await expect(service.content(file.id, 1, owner)).rejects.toBeInstanceOf(NotFoundException);
   });
+});
+
+describe('removeArtifactFileBlobs', () => {
+  const previousRoot = process.env.FILE_UPLOAD_DIR;
+  let root: string, locked: string;
+  const removable = '11111111-1111-4111-8111-111111111111';
+  const stuck = '22222222-2222-4222-8222-222222222222';
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'artifact-blobs-'));
+    process.env.FILE_UPLOAD_DIR = root;
+    for (const id of [removable, stuck]) {
+      await mkdir(join(root, 'artifacts', id), { recursive: true });
+      await writeFile(join(root, 'artifacts', id, 'v1.pdf'), 'bytes');
+    }
+    locked = join(root, 'artifacts', stuck);
+    await chmod(locked, 0o500);
+  });
+  afterEach(async () => {
+    await chmod(locked, 0o700);
+    await rm(root, { recursive: true, force: true });
+    if (previousRoot === undefined) delete process.env.FILE_UPLOAD_DIR;
+    else process.env.FILE_UPLOAD_DIR = previousRoot;
+  });
+
+  (process.getuid?.() === 0 ? it.skip : it)(
+    'removes every directory it can and reports only the ones it could not remove',
+    async () => {
+      const failed = await removeArtifactFileBlobs([removable, stuck]);
+
+      expect(failed.map(failure => failure.id)).toEqual([stuck]);
+      expect(await readdir(join(root, 'artifacts'))).toEqual([stuck]);
+    },
+  );
 });
 
 describe('upload validation', () => {
