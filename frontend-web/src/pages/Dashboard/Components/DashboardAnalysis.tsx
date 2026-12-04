@@ -113,8 +113,18 @@ const analysisOutlineButtonClassName = cn(analysisButtonClassName, 'bg-backgroun
 const filterChipClassName =
   'min-h-8 max-w-full rounded-md border-primary/20 bg-primary/5 text-left text-xs text-primary [overflow-wrap:anywhere] hover:bg-primary/10';
 
-function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantOpenChange, children }: any) {
+function DashboardAnalysisContent({
+  dashboardId,
+  revision,
+  hasNoSavedDefinition,
+  onSaved,
+  onAssistantOpenChange,
+  children,
+}: any) {
   const { t } = useTranslation();
+  // Read when a request settles, so the answer comes from the latest dashboard response.
+  const noSavedDefinition = useRef(false);
+  noSavedDefinition.current = hasNoSavedDefinition === true;
   const [numberNotation, setNumberNotation] = useState<SavedViewState['numberNotation']>('auto');
   useEffect(() => {
     try {
@@ -258,11 +268,21 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
           );
           return;
         }
-        if (request === loadSerial.current) {
-          setDefinitionError('저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.');
-          setBusy(false);
+        if (request !== loadSerial.current) return;
+        setBusy(false);
+        // A dashboard with no saved definition has no scope to protect. When the server refuses to
+        // analyze one that never loaded a definition here, its standard viewer is the whole answer.
+        // Server and network failures keep the retry notice.
+        if (
+          noSavedDefinition.current &&
+          (cause?.response?.status === 400 || cause?.response?.status === 403) &&
+          loadedDashboard.current !== dashboardId
+        ) {
+          setDefinitionError('');
+          setError('');
+          return;
         }
-        // Unsupported dashboards keep their standard viewer.
+        setDefinitionError('저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.');
       })
       .finally(() => {
         if (request === loadSerial.current) setAnalysisLoading(false);
