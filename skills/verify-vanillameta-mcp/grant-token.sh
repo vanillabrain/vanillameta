@@ -32,7 +32,14 @@ member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | fi
 if [ -z "$member" ] || [ "$member" = null ]; then
   org=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
     -d '{"name":"Verification"}' "$API/enterprise/organizations")
-  case "$org" in 200|201) ;; *) fail "organization ($org)" ;; esac
+  case "$org" in
+    200|201) ;;
+    # Another setup may have added the membership between the check and the create; accept only if it is there now.
+    409)
+      member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
+      { [ -n "$member" ] && [ "$member" != null ]; } || fail "organization (409 without membership)" ;;
+    *) fail "organization ($org)" ;;
+  esac
 fi
 
 read -r verifier challenge state < <(python3 - <<'PY'

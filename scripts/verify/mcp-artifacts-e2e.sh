@@ -128,6 +128,10 @@ else
     -H 'Content-Type: application/json' -d '{"name":"Verification"}' "$API/enterprise/organizations")
   case "$ORG_CODE" in
     200|201) pass "검증용 조직 생성(guest=admin)" ;;
+    409)
+      # 확인과 생성 사이에 다른 준비가 소속을 만들었을 수 있다. 다시 읽어 소속이 있을 때만 진행한다.
+      MEMBER=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | json '"yes" if d.get("membership") else ""')
+      [ -n "$MEMBER" ] && pass "이미 조직에 소속(동시 준비)" || { fail "조직 준비 (409, 소속 없음)"; exit 1; } ;;
     *) fail "조직 준비 ($ORG_CODE)"; exit 1 ;;
   esac
 fi
