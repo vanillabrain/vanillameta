@@ -285,7 +285,7 @@ class EventTracker {
     try {
       // 백엔드로 이벤트 전송
       if (eventsToSend.length > 0) {
-        await apiHelper.post('/v1/events/track', {
+        await apiHelper.post('/events/track', {
           events: eventsToSend,
           sessionInfo: this.sessionInfo,
         });
@@ -293,7 +293,7 @@ class EventTracker {
 
       // 성능 메트릭 전송
       if (metricsToSend.length > 0) {
-        await apiHelper.post('/v1/events/metrics', {
+        await apiHelper.post('/events/metrics', {
           metrics: metricsToSend,
         });
       }

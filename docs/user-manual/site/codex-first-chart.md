@@ -149,6 +149,7 @@ MCP_OAUTH_CLIENTS_JSON='[{"id":"codex","name":"Codex","redirectUris":["http://lo
 ```sh
 docker compose -p vm-demo1123 -f docker-compose.yml -f compose.demo.yml up -d --build --wait
 ```
+브라우저에서는 `http://localhost:3000`으로 엽니다. `127.0.0.1:3000`으로 열면 AI 연결 승인 화면이 403으로 거절됩니다. 서버는 승인 요청의 출처가 설정된 웹 주소(`http://localhost:3000`)와 같은지 확인합니다.
 :::
 
 ## 다음 단계

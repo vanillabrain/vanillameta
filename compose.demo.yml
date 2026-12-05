@@ -1,5 +1,8 @@
 services:
   frontend:
+    # Its own image name: this build bakes in the 4000 API address, so it must not replace the
+    # default stack's frontend image when someone runs it without -p.
+    image: vanillameta-demo-frontend:local
     # The consent screen calls the API on 4000 directly, the host MCP_PUBLIC_API_URL names,
     # so the ai-connections origin check accepts it.
     build:

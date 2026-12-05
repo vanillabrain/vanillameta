@@ -18,22 +18,22 @@ export interface AnalyticsQueryParams {
 class AnalyticsService {
   // 분석 요약 데이터 조회
   async getAnalyticsSummary(params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/summary', params);
+    return get('/events/analytics/summary', params);
   }
 
   // 이벤트 목록 조회
   async getEvents(params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/events', params);
+    return get('/events/analytics/events', params);
   }
 
   // 성능 메트릭 조회
   async getMetrics(params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/metrics', params);
+    return get('/events/analytics/metrics', params);
   }
 
   // 퍼널 분석
   async getFunnelAnalysis(steps: string[], params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/funnel', {
+    return get('/events/analytics/funnel', {
       ...params,
       steps: steps.join(','),
     });
@@ -41,12 +41,12 @@ class AnalyticsService {
 
   // 리텐션 분석
   async getRetentionAnalysis(params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/retention', params);
+    return get('/events/analytics/retention', params);
   }
 
   // 사용자 플로우 분석
   async getUserFlow(params: AnalyticsQueryParams) {
-    return get('/v1/events/analytics/user-flow', params);
+    return get('/events/analytics/user-flow', params);
   }
 }
 

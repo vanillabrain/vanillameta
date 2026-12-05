@@ -154,7 +154,7 @@ describe('EventTracker', () => {
       }
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/track',
+        '/events/track',
         expect.objectContaining({
           events: expect.arrayContaining([
             expect.objectContaining({
@@ -187,7 +187,7 @@ describe('EventTracker', () => {
       vi.advanceTimersByTime(30000); // 플러시 인터벌
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/track',
+        '/events/track',
         expect.objectContaining({
           events: expect.arrayContaining([
             expect.objectContaining({
@@ -218,7 +218,7 @@ describe('EventTracker', () => {
       vi.advanceTimersByTime(30000);
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/metrics',
+        '/events/metrics',
         expect.objectContaining({
           metrics: expect.arrayContaining([
             expect.objectContaining({
@@ -238,7 +238,7 @@ describe('EventTracker', () => {
       vi.advanceTimersByTime(30000);
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/metrics',
+        '/events/metrics',
         expect.objectContaining({
           metrics: expect.arrayContaining([
             expect.objectContaining({
@@ -330,7 +330,7 @@ describe('EventTracker', () => {
 
       // API 호출 확인
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/track',
+        '/events/track',
         expect.objectContaining({
           events: expect.arrayContaining([
             expect.objectContaining({
@@ -361,7 +361,7 @@ describe('EventTracker', () => {
       vi.advanceTimersByTime(30000);
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/track',
+        '/events/track',
         expect.objectContaining({
           events: expect.arrayContaining([
             expect.objectContaining({
@@ -383,7 +383,7 @@ describe('EventTracker', () => {
       vi.advanceTimersByTime(30000);
 
       expect(apiHelper.post).toHaveBeenCalledWith(
-        '/v1/events/track',
+        '/events/track',
         expect.objectContaining({
           events: expect.arrayContaining([
             expect.objectContaining({

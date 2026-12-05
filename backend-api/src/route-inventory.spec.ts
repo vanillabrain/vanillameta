@@ -26,8 +26,8 @@ const ANONYMOUS_ROUTES: Record<string, string> = {
   'GET /access/signup-mode': 'tells the sign-up page which form to show',
   'POST /access/waitlist': 'waiting list, throttled',
   'POST /analytics/events': 'anonymous client analytics (no user id is stored)',
-  'POST /v1/events/track': 'anonymous client analytics (no user id is stored)',
-  'POST /v1/events/metrics': 'anonymous client metrics',
+  'POST /events/track': 'anonymous client analytics (no user id is stored)',
+  'POST /events/metrics': 'anonymous client metrics',
   'GET /share-url/share-dashboard/:uuid':
     'share link capability (uuid), ownership re-checked in the service',
   'GET /publications/:uuid': 'public publication link capability',
