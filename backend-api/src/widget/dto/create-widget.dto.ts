@@ -65,18 +65,16 @@ export class CreateWidgetDto {
   tableName: string;
 
   @ApiProperty({
-    description: '차트 옵션 (ECharts 설정 JSON)',
+    description: '차트 옵션. JSON 객체 또는 그 객체의 JSON 문자열',
     example: JSON.stringify({
       xAxis: { type: 'category', data: ['Jan', 'Feb', 'Mar'] },
       yAxis: { type: 'value' },
       series: [{ type: 'line', data: [820, 932, 901] }],
     }),
-    type: 'string',
-    format: 'json',
+    oneOf: [{ type: 'object' }, { type: 'string', format: 'json' }],
   })
-  @IsString()
   @IsNotEmpty()
-  option: string;
+  option: string | Record<string, unknown>;
 
   @ApiPropertyOptional({
     description: '삭제 여부',

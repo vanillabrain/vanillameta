@@ -31,7 +31,7 @@ vi.mock('@/components/PageViewBox', () => ({
     </>
   ),
 }));
-vi.mock('@/widget/wrapper/WidgetWrapper', () => ({ default: () => null }));
+vi.mock('@/widget/wrapper/WidgetWrapper', () => ({ default: () => <div data-testid="standard-widget" /> }));
 vi.mock('@/components/button/ShareButton', () => ({ default: () => <button>공유 상태</button> }));
 vi.mock('@/api/aiService', () => ({ default: { dashboardInsight: vi.fn() } }));
 vi.mock('react-grid-layout', () => ({
@@ -426,6 +426,72 @@ it('retains a generic analysis400 error for a saved definition rather than decla
   expect(screen.queryByText(emptyMessage)).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
 });
+// A dashboard with widgets but no saved definition has no scope to protect.
+const ordinaryDashboard = {
+  ...emptyDashboard,
+  title: 'Ordinary dashboard',
+  widgets: [{ id: 31, datasetId: 1 }],
+  layout: [{ i: 31, x: 0, y: 0, w: 6, h: 4 }],
+  analysisDefinition: null,
+  structuredDefinition: null,
+  pivotDefinitions: null,
+};
+const failAnalysis = (dashboard: unknown, failure: unknown) => {
+  api.realAnalysis = true;
+  api.get.mockImplementation(async path => {
+    if (path === '/dashboard/7') return envelope(dashboard);
+    throw failure;
+  });
+};
+const refused = (data: unknown, status = 400) => ({ response: { status, data: { success: false, code: status, data } } });
+
+it.each(['only source relation is allowed', 'dashboard cannot be analyzed', 'unsupported widget dataset'])(
+  'keeps the standard viewer when analysis refuses an ordinary dashboard: %s',
+  async reason => {
+    failAnalysis(ordinaryDashboard, refused(reason));
+    show();
+    await screen.findByTestId('standard-widget');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.get.mock.calls.some(([path]) => path === '/ai/dashboard-analysis/7')).toBe(true);
+    expect(api.post).not.toHaveBeenCalled();
+  },
+);
+it('keeps the standard viewer for an ordinary dashboard whose source the reader may not analyze', async () => {
+  failAnalysis(ordinaryDashboard, refused('forbidden', 403));
+  show();
+  await screen.findByTestId('standard-widget');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('does not assume an unscoped dashboard when the response omits the definition fields', async () => {
+  const omitted: Partial<typeof ordinaryDashboard> = { ...ordinaryDashboard };
+  delete omitted.analysisDefinition;
+  delete omitted.structuredDefinition;
+  delete omitted.pivotDefinitions;
+  failAnalysis(omitted, refused('only source relation is allowed'));
+  show();
+  await screen.findByText(analysisReadError);
+  expect(screen.queryByTestId('standard-widget')).toBeNull();
+});
+it.each([
+  ['a server error', { response: { status: 500 } }],
+  ['a network error', new Error('Network Error')],
+  ['an unverifiable saved scope', refused({ code: 'INVALID_STUDIO_SCOPE' })],
+])('does not take %s for an unsupported ordinary dashboard', async (_, failure) => {
+  failAnalysis(ordinaryDashboard, failure);
+  show();
+  await screen.findByRole('alert');
+  expect(screen.queryByTestId('standard-widget')).toBeNull();
+});
+it.each(['analysisDefinition', 'structuredDefinition', 'pivotDefinitions'])(
+  'never shows the unscoped viewer for a dashboard that has %s',
+  async field => {
+    failAnalysis({ ...ordinaryDashboard, [field]: '{}' }, refused('only source relation is allowed'));
+    show();
+    await screen.findByText(analysisReadError);
+    expect(screen.queryByTestId('standard-widget')).toBeNull();
+  },
+);
+
 it('clears a loaded empty state immediately on navigation while the new dashboard is still pending', async () => {
   api.realAnalysis = true;
   const pending = deferred();

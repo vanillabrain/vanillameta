@@ -1,3 +1,4 @@
+import { widgetOptionJson } from './widget-option';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
 import { DashboardWidget } from '../dashboard/dashboard-widget/entities/dashboard-widget.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
@@ -56,6 +57,7 @@ export class WidgetService {
       'option',
       'delYn',
     ]);
+    const option = widgetOptionJson(createWidget.option);
     return sourceWriteTransaction(this.widgetRepository.manager, async manager => {
       await lockSourceActor(manager, actor, epoch);
       if (![DatasetType.TABLE, DatasetType.DATASET].includes(createWidget.datasetType))
@@ -91,15 +93,13 @@ export class WidgetService {
         createWidget.datasetId = res.id;
       }
       // 데이터셋 선택해서 생성할 경우(DatasetType : DATASET) 그대로 insert
-      createWidget.option = JSON.stringify(createWidget.option);
-
       const saveResult = await manager.save(Widget, {
         title: createWidget.title,
         description: createWidget.description,
         componentId: createWidget.componentId,
         datasetType: createWidget.datasetType,
         datasetId: createWidget.datasetId,
-        option: createWidget.option,
+        option,
         delYn: createWidget.delYn,
       });
       saveResult.option = JSON.parse(saveResult.option);
@@ -115,15 +115,16 @@ export class WidgetService {
   ): Promise<PaginatedResponse<any> | any> {
     // 페이지네이션이 없으면 기존 로직 사용 (하위 호환성)
     if (!pagination) {
-      const find_all = await this.widgetRepository
-        .createQueryBuilder('widget')
+      const query = this.widgetRepository.createQueryBuilder('widget');
+      const q = (name: string) => query.escape(name);
+      const find_all = await query
         .innerJoin(Component, 'component', 'component.id = widget.componentId')
         .select([
           'widget.*',
-          'component.type as componentType',
-          'component.icon as icon',
-          'component.title as componentTitle',
-          'component.description as componentDescription',
+          `component.type as ${q('componentType')}`,
+          `component.icon as ${q('icon')}`,
+          `component.title as ${q('componentTitle')}`,
+          `component.description as ${q('componentDescription')}`,
         ])
         .orderBy('widget.updatedAt', 'DESC')
         .addOrderBy('widget.title')
@@ -196,16 +197,22 @@ export class WidgetService {
       .where('id=:id')
       .getQuery();
 
-    const find_widget = await this.componentRepository
-      .createQueryBuilder('component')
+    // Quote aliases for every driver: PostgreSQL folds unquoted identifiers to lower case.
+    const query = this.componentRepository.createQueryBuilder('component');
+    const q = (name: string) => query.escape(name);
+    const find_widget = await query
       .select([
-        'widgetInfo.*',
-        'component.type as componentType',
-        'component.icon as icon',
-        'component.title as componentTitle',
-        'component.description as componentDescription',
+        `${q('widgetInfo')}.*`,
+        `component.type as ${q('componentType')}`,
+        `component.icon as ${q('icon')}`,
+        `component.title as ${q('componentTitle')}`,
+        `component.description as ${q('componentDescription')}`,
       ])
-      .innerJoin(`(${widgetInfo})`, 'widgetInfo', 'widgetInfo.componentId = component.id')
+      .innerJoin(
+        `(${widgetInfo})`,
+        'widgetInfo',
+        `${q('widgetInfo')}.${q('componentId')} = component.id`,
+      )
       .setParameter('id', id)
       .getRawOne();
 
@@ -240,6 +247,8 @@ export class WidgetService {
       'option',
       'delYn',
     ]);
+    const option =
+      updateWidget.option === undefined ? undefined : widgetOptionJson(updateWidget.option);
     return sourceWriteTransaction(this.widgetRepository.manager, async manager => {
       await lockSourceActor(manager, actor, epoch);
       let find_widget = await manager.findOne(Widget, { where: { id } });
@@ -269,7 +278,7 @@ export class WidgetService {
           throw new ConflictException('Widget source changed.');
         find_widget = currentWidget;
         // 변경 가능한 항목 넣어주기
-        find_widget.option = JSON.stringify(updateWidget.option);
+        if (option !== undefined) find_widget.option = option;
         if (updateWidget.delYn) {
           find_widget.delYn = updateWidget.delYn;
         }

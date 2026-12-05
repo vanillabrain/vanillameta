@@ -34,9 +34,6 @@ nano .env
 # 프로덕션 모드로 시작
 ./docker-compose-helper.sh start -d
 
-# 개발 모드로 시작 (핫 리로드 지원)
-./docker-compose-helper.sh dev
-
 # 상태 확인
 ./docker-compose-helper.sh status
 
@@ -46,9 +43,9 @@ nano .env
 
 ### 4. 애플리케이션 접속
 
-- 프론트엔드: http://localhost
-- 백엔드 API: http://localhost/api/v1
-- API 문서: http://localhost/api/v1/docs
+- 프론트엔드: http://localhost:3000
+- 백엔드 API: http://localhost:4000/v1
+- API 문서: http://localhost:4000/v1/docs
 
 ## 아키텍처
 
@@ -86,7 +83,7 @@ nano .env
 - JWT 인증
 - SQLite 데이터베이스 (로컬 개발)
 - Oracle Instant Client 포함
-- 헬스체크 엔드포인트: `/api/v1/health`
+- 헬스체크 엔드포인트: `/v1/health` (백엔드), `/healthz` (프론트엔드 nginx)
 
 #### Frontend (React)
 
@@ -106,19 +103,12 @@ nano .env
 ### 개발 모드 실행
 
 ```bash
-# docker-compose.override.yml이 자동으로 적용됨
-./docker-compose-helper.sh dev
-
-# 또는 직접 실행
-docker-compose -f docker-compose.yml -f docker-compose.override.yml up
+./docker-compose-helper.sh start
 ```
 
-### 개발 모드 특징
+개발용 `docker-compose.override.yml`(핫 리로드)은 제거되었습니다. 기본 스택이 한 줄 기동 경로입니다.
 
-- 소스 코드 볼륨 마운트 (핫 리로드)
-- 디버그 로깅 활성화
-- 프론트엔드 개발 서버 포트 3001
-- Redis 디버그 모드
+개발용 핫 리로드 오버라이드는 제거했습니다. 소스를 바꾸면 이미지를 다시 빌드한다.
 
 ### 특정 서비스만 실행
 
@@ -165,7 +155,7 @@ REDIS_PORT=6379
 ### 프론트엔드 환경 변수
 
 ```env
-REACT_APP_API_URL=http://localhost/api/v1
+REACT_APP_API_URL=http://localhost:4000/v1
 REACT_APP_MODE=local
 GENERATE_SOURCEMAP=false
 ```
@@ -222,10 +212,10 @@ docker-compose exec backend sqlite3 /app/sqlite_data/sqlite.db
 
 ```bash
 # 백엔드 헬스체크
-curl http://localhost/api/v1/health
+curl http://localhost:4000/v1/health
 
-# Nginx 헬스체크
-curl http://localhost/health
+# 프론트엔드 헬스체크
+curl http://localhost:3000/healthz
 
 # Redis 헬스체크
 docker-compose exec redis redis-cli ping
@@ -333,3 +323,21 @@ docker stats
 - [Docker Compose 문서](https://docs.docker.com/compose/)
 - [VanillaMeta 개발 가이드](./docs/개발_가이드.md)
 - [기술 아키텍처](./docs/기술_아키텍처.md)
+
+## 원격 MCP와 AI 아티팩트
+
+`docker compose up --build` 는 원격 MCP 를 기본으로 켠다. AI 호스트(Claude Code 등)는
+`http://localhost:4000/v1/mcp` 에 OAuth 로 연결하고, 승인 화면에서 범위를 고른다.
+승인 화면은 읽기 범위만 미리 선택한다. AI 가 아티팩트를 만들고 바꾸게 하려면 `artifacts:write` 를 직접 선택해야 한다.
+
+- 기본 클라이언트 `claude-code`, 콜백 `http://localhost:53683/callback`
+- 범위: `sources:read`, `documents:read`, `artifacts:read`, `artifacts:write`
+- 아티팩트 도구: `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact`, `vm_get_artifact`, `vm_list_artifacts`
+- 종류와 내용: html `{html}`, document `{markdown}`, sheet `{columns, rows}`, chart `{chartType, labels, series}`
+- 만든 아티팩트는 `http://localhost:3000/ai-artifacts/<id>` 에서 열린다. 소유자만 읽고 쓸 수 있다.
+- 쓰기는 `expectedRevision` 으로 충돌을 막는다.
+
+재판정은 `scripts/verify/mcp-artifacts-e2e.sh` 하나로 한다(빌드, MCP 쓰기, 읽기, 실제 브라우저 렌더, 재기동 유지,
+연결 해제 경합까지). 브라우저 판정은 `frontend-web` 의 Playwright 를 쓰며 `npx playwright install chromium` 이 필요하다.
+운영 DB 는 `npm run migration:run:prod` 로 `ai_artifact` 테이블이 만들어진다(개발 `docker compose` 는 동기화로 만든다).
+끄려면 `MCP_OAUTH_CLIENTS_JSON=`(빈 값)으로 띄운다.

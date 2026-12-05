@@ -174,7 +174,10 @@ export class DashboardService {
     if (!findUser && !readableIds.length) {
       return 'not exist user';
     }
-    const findId = [...new Set([...(findUser ?? []).map(el => el['dashboardId']), ...readableIds])];
+    // A missing id would drop the where clause and load another user's latest dashboard.
+    const findId = [
+      ...new Set([...(findUser ?? []).map(el => el['dashboardId']), ...readableIds]),
+    ].filter(id => Number.isSafeInteger(id) && id > 0);
     if (findId === null) {
       throw new HttpException('not found', HttpStatus.NOT_FOUND);
     }

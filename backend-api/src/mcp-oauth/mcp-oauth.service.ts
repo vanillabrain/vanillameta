@@ -2,7 +2,9 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -15,7 +17,7 @@ import { lockSourceActor, sourceWriteTransaction } from '../database/source-writ
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
 import { User } from '../user/entities/user.entity';
-import { McpConfig, mcpScopeSchema, readMcpConfig } from './config';
+import { McpConfig, mcpScopeSchema, readMcpConfig, supportedMcpScopes } from './config';
 import { McpOAuthCode, McpOAuthGrant, McpOAuthPending, McpOAuthToken } from './mcp-oauth.entities';
 
 export type McpOAuthActor = { actorId: number; authVersion: number };
@@ -41,7 +43,7 @@ const decisionSchema = z
   .object({
     decision: z.enum(['approve', 'cancel']),
     reviewToken: z.string().regex(/^[a-f0-9]{64}$/),
-    scopes: z.array(mcpScopeSchema).max(2),
+    scopes: z.array(mcpScopeSchema).max(8),
   })
   .strict();
 const exchangeSchema = z
@@ -74,6 +76,8 @@ export class McpOAuthService {
   private readonly bearerProofs = new WeakMap<McpOAuthPrincipal, string>();
   private pendingAdmission: Promise<unknown> = Promise.resolve();
 
+  private readonly logger = new Logger(McpOAuthService.name);
+
   constructor(private readonly db: DataSource) {}
 
   private config(fingerprint?: string): McpConfig {
@@ -95,7 +99,7 @@ export class McpOAuthService {
       grant_types_supported: ['authorization_code'],
       token_endpoint_auth_methods_supported: ['none'],
       revocation_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: ['sources:read', 'documents:read'],
+      scopes_supported: supportedMcpScopes(config),
       code_challenge_methods_supported: ['S256'],
     };
   }
@@ -685,6 +689,50 @@ export class McpOAuthService {
     } catch {
       throw new UnauthorizedException('Authorization unavailable.');
     }
+  }
+
+  /**
+   * Runs a write while the grant and its actor stay locked in the same transaction, so a
+   * disconnect or deactivation either waits for the write to commit or is seen by the check.
+   * Lock order (actor, then grant) matches disconnect().
+   */
+  async runAuthorized<T>(
+    principal: McpOAuthPrincipal,
+    work: (manager: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    const tokenHash = this.bearerProofs.get(principal);
+    if (!tokenHash) throw new UnauthorizedException('Authorization unavailable.');
+    return sourceWriteTransaction(this.db, async manager => {
+      try {
+        await lockSourceActor(manager, principal.actorId, principal.authVersion);
+        const config = this.config();
+        const token = await manager.findOneBy(McpOAuthToken, { tokenHash });
+        if (!token || token.expiresAt.getTime() <= Date.now() || token.resource !== config.resource)
+          throw new UnauthorizedException();
+        const grant = await this.checkedGrant(manager, token.grantId, config, true);
+        this.config(config.fingerprint);
+        const current = {
+          grantId: grant.id,
+          actorId: grant.actorId,
+          authVersion: grant.authVersion,
+          organizationId: grant.organizationId,
+          scopes: [...grant.scopes],
+        };
+        if (JSON.stringify(current) !== JSON.stringify(principal))
+          throw new UnauthorizedException();
+      } catch (error) {
+        if (error instanceof HttpException && error.getStatus() < 500)
+          throw new UnauthorizedException('Authorization unavailable.');
+        this.logger.error(
+          'MCP write authorization could not be checked',
+          error instanceof Error ? error.stack : String(error),
+        );
+        throw new ServiceUnavailableException('Authorization could not be checked.', {
+          cause: error,
+        });
+      }
+      return work(manager);
+    });
   }
 
   async revalidate(principal: McpOAuthPrincipal): Promise<void> {
