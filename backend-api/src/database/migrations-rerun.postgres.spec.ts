@@ -2,6 +2,7 @@ import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
 import { migrateProd } from './migrate-prod';
 import { POSTGRES_MIGRATIONS } from '../migrations/postgres';
+import productionDataSource from '../data-source';
 
 // Opt-in against a throwaway PostgreSQL, same switches as migrate-prod.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- migrations-rerun
@@ -71,6 +72,10 @@ suite('PostgreSQL migrations rerun safely and refuse rollback', () => {
     await admin?.destroy();
   });
 
+  it('covers the same migrations the production migrate-prod loads from the directory', () => {
+    expect(productionDataSource.options.migrations).toEqual(POSTGRES_MIGRATIONS);
+  });
+
   it('reruns every migration on an installed schema without changing it', async () => {
     expect(await migrateProd(db)).toEqual({
       mode: 'bootstrapped',
@@ -78,8 +83,9 @@ suite('PostgreSQL migrations rerun safely and refuse rollback', () => {
     });
     const installed = await shape();
 
-    // Forget the history of everything after the baseline, as on a database restored from an older
-    // backup whose tables already exist: every up() must notice its change is there and do nothing.
+    // Bootstrap builds the current schema and records the migrations without running their DDL, so
+    // this checks that a current schema which lost its history reruns without change: every up()
+    // must notice its change is there and do nothing. It does not replay an upgrade from the baseline.
     const after = POSTGRES_MIGRATIONS.length - 1;
     await db.query("DELETE FROM migrations WHERE name <> 'PostgresBaseline1793500000000'");
     expect(await migrateProd(db)).toEqual({ mode: 'migrated', ranMigrations: after });
