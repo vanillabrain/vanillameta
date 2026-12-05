@@ -5,6 +5,8 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 interface Props {
   children: ReactNode;
   fallback?: ReactNode;
+  /** A new value after a failure means new input: try rendering the children again. */
+  resetKey?: unknown;
 }
 
 interface State {
@@ -28,6 +30,11 @@ export default class ChartErrorBoundary extends Component<Props, State> {
     if (process.env.NODE_ENV === 'development') {
       console.error('ChartErrorBoundary caught an error:', error, errorInfo);
     }
+  }
+
+  componentDidUpdate(prevProps: Props, prevState: State) {
+    // Only a failure that was already on screen is cleared, so a child that throws again cannot loop.
+    if (prevState.hasError && this.state.hasError && prevProps.resetKey !== this.props.resetKey) this.handleReset();
   }
 
   handleReset = () => {

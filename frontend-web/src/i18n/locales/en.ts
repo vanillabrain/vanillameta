@@ -475,6 +475,8 @@ export default {
     title: 'Widget',
     createTitle: 'Create widget',
     editTitle: 'Edit widget',
+    renderFailed: 'This widget cannot be displayed. Check the widget settings.',
+    settingsFailed: 'These widget settings cannot be read. Delete the widget and create it again.',
     steps: ['Select data', 'Select widget type', 'Widget settings'],
     prev: 'Previous',
     next: 'Next',

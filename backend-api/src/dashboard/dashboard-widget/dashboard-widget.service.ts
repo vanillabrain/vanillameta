@@ -71,7 +71,12 @@ export class DashboardWidgetService {
       .getRawMany();
 
     result.forEach(el => {
-      el.option = JSON.parse(el.option);
+      // One unreadable row must not fail the whole dashboard.
+      try {
+        el.option = JSON.parse(el.option);
+      } catch {
+        el.option = {};
+      }
     });
 
     return result;
