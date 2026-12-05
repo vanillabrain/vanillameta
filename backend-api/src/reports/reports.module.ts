@@ -36,10 +36,8 @@ import { ReportsService } from './reports.service';
 })
 export class ReportsModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(studioPublicationNoStore).forRoutes(
-      ReportsController,
-      ReportCommentsController,
-      CommentNotificationsController,
-    );
+    consumer
+      .apply(studioPublicationNoStore)
+      .forRoutes(ReportsController, ReportCommentsController, CommentNotificationsController);
   }
 }

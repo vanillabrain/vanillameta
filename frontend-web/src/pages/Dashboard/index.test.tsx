@@ -499,7 +499,8 @@ function serveByAccount(paths: string[], replies: (path: string, params?: any) =
     paths.includes(path) ? { data: await replies(path, params) } : fallback(path, params),
   );
 }
-const serveHubByAccount = (replies: (path: string) => Promise<unknown>) => serveByAccount(['/documents', '/artifacts/files', '/ai-artifacts'], replies);
+const serveHubByAccount = (replies: (path: string) => Promise<unknown>) =>
+  serveByAccount(['/documents', '/artifacts/files', '/ai-artifacts'], replies);
 const RECEIVED = '/enterprise/deliveries/dashboard/received';
 const receivedBy = (title: string) => ({ entries: [{ dashboardId: 5, title, version: 1 }], nextAfterId: null });
 const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));

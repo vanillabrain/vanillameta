@@ -1305,9 +1305,7 @@ describe(`report comments and suggestions with real ${
       // Re-sharing the newer version reveals it and says so; others are untouched.
       await share(8);
       expect((await ids(recipient)).sort()).toEqual([open.thread.id, newer.thread.id].sort());
-      expect(await events(recipient)).toEqual(
-        ['thread.created', 'thread.shared'],
-      );
+      expect(await events(recipient)).toEqual(['thread.created', 'thread.shared']);
       expect(await events(otherRecipient)).toEqual(['thread.created']);
       expect(
         (await service.list(id, owner)).threads.find(row => row.id === newer.thread.id),

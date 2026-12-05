@@ -32,7 +32,9 @@ export async function deleteDashboardComments(manager: EntityManager, dashboardI
     .delete()
     .from(ArtifactCommentReceipt)
     .where('"operation" IN (:...operations)')
-    .andWhere(`("resultId" IN (${threadIds.getQuery()}) OR "resultId" IN (${commentIds.getQuery()}))`)
+    .andWhere(
+      `("resultId" IN (${threadIds.getQuery()}) OR "resultId" IN (${commentIds.getQuery()}))`,
+    )
     .setParameters({ ...parameters, operations: [...DASHBOARD_OPERATIONS] })
     .execute();
   await manager

@@ -691,7 +691,9 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         annotations: { readOnlyHint: false, destructiveHint: false },
       },
       async input =>
-        safeWrite(async manager => artifacts.update({ actorId: principal.actorId }, input, manager)),
+        safeWrite(async manager =>
+          artifacts.update({ actorId: principal.actorId }, input, manager),
+        ),
     );
     server.registerTool(
       'vm_delete_artifact',
@@ -704,7 +706,9 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         annotations: { readOnlyHint: false, destructiveHint: true },
       },
       async input =>
-        safeWrite(async manager => artifacts.delete({ actorId: principal.actorId }, input, manager)),
+        safeWrite(async manager =>
+          artifacts.delete({ actorId: principal.actorId }, input, manager),
+        ),
     );
   }
   registerDashboardTools(server, principal, dashboards, structured);
