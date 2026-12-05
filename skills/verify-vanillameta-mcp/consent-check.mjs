@@ -49,8 +49,9 @@ try {
 
   await page.goto(`${api}/mcp-oauth/authorize?${query}`);
   // Read and write permissions sit in separate groups; the write group carries the opt-in warning.
-  const readGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Allow read access' }) });
-  const writeGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Allow write access' }) });
+  // Both groups exist because the request above asks for artifacts:read and artifacts:write.
+  const readGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Allow read access$/ }) });
+  const writeGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Allow write access$/ }) });
   await readGroup.waitFor({ timeout: 15_000 });
   const read = readGroup.getByLabel('Read my artifacts');
   const write = writeGroup.getByLabel('Create, update and delete my artifacts');
