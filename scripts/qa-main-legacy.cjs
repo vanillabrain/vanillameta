@@ -565,10 +565,10 @@ async function main(args) {
       "POST",
       204
     );
-    // This is the existing EventsController path used by the frontend under the v1 API base.
+    // The frontend posts here under the v1 API base.
     await call(
       "anonymous",
-      "/v1/events/track",
+      "/events/track",
       {
         events: [
           {
