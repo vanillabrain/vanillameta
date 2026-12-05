@@ -12,13 +12,13 @@ Every helper finds the repository root itself, so you can run it from any direct
 ## Launch
 
 ```sh
-skills/verify-vanillameta-mcp/launch.sh            # ports 3710 and 4710, Postgres on 5710
-skills/verify-vanillameta-mcp/launch.sh 3720 4720  # other ports
+skills/verify-vanillameta-mcp/launch.sh            # web on 3710; the API is 3710/v1 through the web proxy
+skills/verify-vanillameta-mcp/launch.sh 3720       # another web port
 ```
 
 Set `VM_COLIMA_PROFILE=<profile>` first when Docker runs in a colima profile.
 
-`launch.sh` refuses to start when the web, API or Postgres port already has a listener. On this machine 3000 and 4000 belong to another stack, and a host process can hold 4100. It names the run `vm-artifacts-verify-<time>`, records the run in `~/.cache/vanillameta-verify/current.env`, then runs `scripts/verify/mcp-artifacts-e2e.sh` with `KEEP=1`. That script starts from an empty volume, builds, runs the scripted OAuth flow, creates the four artifact kinds, checks them in a browser, recreates every container, checks again, and runs the revoke race. A cold run takes about 10 minutes.
+`launch.sh` refuses to start when the web port already has a listener. Compose publishes only that port; the API and Postgres stay inside Docker. On this machine 3000 belongs to another stack. It names the run `vm-artifacts-verify-<time>`, records the run in `~/.cache/vanillameta-verify/current.env`, then runs `scripts/verify/mcp-artifacts-e2e.sh` with `KEEP=1`. That script starts from an empty volume, builds, runs the scripted OAuth flow, creates the four artifact kinds, checks them in a browser, recreates every container, checks again, and runs the revoke race. A cold run takes about 10 minutes.
 
 It is ready when the last lines read `결과: PASS=<n> FAIL=0` and `KEEP=1: 스택을 남겼습니다`. A FAIL line is a failure of the proof, not of the launch. The log is `$VM_EVIDENCE_DIR/run.log`, and `VM_EVIDENCE_DIR` is in the state file.
 
@@ -30,7 +30,7 @@ Before a build, check the Docker disk. One build adds about 3.5 GB: `colima ssh 
 skills/verify-vanillameta-mcp/doctor.sh
 ```
 
-It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the API port to your API, API health, the web root, that unauthenticated `/mcp` answers 401, and that `ai_artifact` exists with its 10 columns. It also prints the processes that listen on the API port. Run it before every drive and again after any failed drive.
+It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the web port to your web container, API health through the web proxy, the web root, that unauthenticated `/mcp` answers 401, and that `ai_artifact` exists with its 10 columns. It also prints the processes that listen on the web port. Run it before every drive and again after any failed drive.
 
 Doctor cannot prove that `localhost:<port>` reaches your containers. If a host process holds the port, Docker still reports your mapping and a second VanillaMeta server can answer the HTTP checks. The launch-time port check is the protection. If the INFO line names a process that is not your Docker VM, stop and investigate. In a colima profile the listener is `ssh`. Docker Desktop shows `com.docker.backend`.
 

@@ -35,22 +35,23 @@ const ANONYMOUS_ROUTES: Record<string, string> = {
   'GET /studio/publications/:token':
     'public Studio publication read; StudioPublicationGuard lets it through without an Authorization header',
   'GET /artifacts/shared/:token':
-    'file share link capability: a 43-character token looked up by its SHA-256 hash, 404 when revoked or expired',
-  'GET /artifacts/shared/:token/content': 'content of the same file share link capability',
+    'file artifact share link capability: 43-char token, sha256 match, active share (ArtifactsService.shared)',
+  'GET /artifacts/shared/:token/content':
+    'same share link capability as GET /artifacts/shared/:token',
   'ALL /mcp':
-    'MCP endpoint; the handler answers 503 without MCP config, 403 for a foreign Host or Origin, and 401 unless the OAuth bearer token is valid',
+    'remote MCP; OAuth bearer checked in the handler (401 + WWW-Authenticate), Host/Origin pinned',
   'GET /.well-known/oauth-authorization-server/v1/mcp-oauth':
-    'OAuth authorization server metadata (RFC 8414), public by design',
+    'RFC 8414 OAuth server metadata, public by design, no user data',
   'GET /.well-known/oauth-protected-resource/v1/mcp':
-    'OAuth protected resource metadata (RFC 9728), public by design',
+    'RFC 9728 protected resource metadata, public by design, no user data',
   'GET /mcp-oauth/.well-known/oauth-authorization-server':
-    'OAuth authorization server metadata, public by design',
+    'RFC 8414 OAuth server metadata behind McpPublicHttpGuard (Host/Origin), no user data',
   'GET /mcp-oauth/authorize':
-    'OAuth authorize; records a pending request (capped, throttled), sets the consent cookie and redirects to the consent page, where approval needs a signed-in user',
+    'OAuth authorize start behind McpPublicHttpGuard; consent itself needs a web login (McpConsentHttpGuard)',
   'POST /mcp-oauth/token':
-    'OAuth token exchange; authorization_code only, needs a one-time code and its PKCE verifier',
+    'OAuth code exchange behind McpPublicHttpGuard; form only, single-use code with PKCE S256',
   'POST /mcp-oauth/revoke':
-    'OAuth token revocation (RFC 7009); needs the token and its matching client_id, and revokes the whole grant',
+    'OAuth token revocation behind McpPublicHttpGuard; form only, affects only the presented token',
 };
 
 /**

@@ -16,9 +16,9 @@ psql_in() {
 
 [ "$(docker ps "${mine[@]}" --filter status=running -q | wc -l | tr -d ' ')" -ge 3 ] \
   && report ok "three containers of $VM_PROJECT are running" || report no "three containers of $VM_PROJECT are running"
-docker ps "${mine[@]}" --format '{{.Ports}}' | grep -q ":$VM_API_PORT->4000/" \
-  && report ok "Docker maps port $VM_API_PORT to the API of $VM_PROJECT" || report no "Docker maps port $VM_API_PORT to the API of $VM_PROJECT"
-echo "INFO: listeners on port $VM_API_PORT: $(lsof -nP -iTCP:"$VM_API_PORT" -sTCP:LISTEN -Fc 2>/dev/null | sed -n 's/^c//p' | sort -u | tr '\n' ' ')"
+docker ps "${mine[@]}" --format '{{.Ports}}' | grep -q ":$VM_WEB_PORT->80/" \
+  && report ok "Docker maps port $VM_WEB_PORT to the web of $VM_PROJECT" || report no "Docker maps port $VM_WEB_PORT to the web of $VM_PROJECT"
+echo "INFO: listeners on port $VM_WEB_PORT: $(lsof -nP -iTCP:"$VM_WEB_PORT" -sTCP:LISTEN -Fc 2>/dev/null | sed -n 's/^c//p' | sort -u | tr '\n' ' ')"
 curl -sf "$VM_API_URL/health" >/dev/null && report ok "API health" || report no "API health"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$VM_WEB_URL/")" = 200 ] && report ok "web serves /" || report no "web serves /"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$VM_API_URL/mcp" -H 'Content-Type: application/json' -d '{}')" = 401 ] \

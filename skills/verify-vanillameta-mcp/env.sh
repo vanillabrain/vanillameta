@@ -22,10 +22,9 @@ case "$VM_PROJECT" in
 esac
 
 VM_WEB_URL=${VM_WEB_URL:-http://localhost:3000}; VM_WEB_URL=${VM_WEB_URL%/}
-VM_API_URL=${VM_API_URL:-http://localhost:4000/v1}; VM_API_URL=${VM_API_URL%/}
+# Compose opens only the web port; /v1 goes through the web proxy to the backend.
+VM_API_URL=${VM_API_URL:-$VM_WEB_URL/v1}; VM_API_URL=${VM_API_URL%/}
 VM_WEB_PORT=${VM_WEB_URL##*:}
-VM_API_PORT=${VM_API_URL%/v1}; VM_API_PORT=${VM_API_PORT##*:}
-VM_PG_PORT=$((VM_API_PORT == 4000 ? 5432 : VM_API_PORT + 1000))
 
 if [ -n "${VM_COLIMA_PROFILE:-}" ]; then
   export DOCKER_HOST="unix://$HOME/.colima/$VM_COLIMA_PROFILE/docker.sock"
@@ -36,13 +35,13 @@ if [ -n "${VM_COLIMA_PROFILE:-}" ]; then
   fi
 fi
 
-export FRONTEND_HOST_PORT=$VM_WEB_PORT BACKEND_HOST_PORT=$VM_API_PORT
-[ "$VM_API_PORT" = 4000 ] || export POSTGRES_HOST_PORT=${POSTGRES_HOST_PORT:-$VM_PG_PORT}
-export MCP_PUBLIC_API_URL=$VM_API_URL MCP_PUBLIC_WEB_URL="$VM_WEB_URL/" CORS_ORIGIN=$VM_WEB_URL REACT_APP_API_URL=$VM_API_URL
+export VM_WEB_PORT MCP_PUBLIC_API_URL=$VM_API_URL MCP_PUBLIC_WEB_URL="$VM_WEB_URL/" CORS_ORIGIN=$VM_WEB_URL
+# The same client scripts/verify/mcp-artifacts-e2e.sh registers; without it a recreate turns MCP off.
+export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write"]}]'
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   for name in VM_PROJECT VM_WEB_URL VM_API_URL VM_EVIDENCE_DIR VM_COLIMA_PROFILE VM_REPO_ROOT DOCKER_HOST DOCKER_CONFIG \
-    FRONTEND_HOST_PORT BACKEND_HOST_PORT POSTGRES_HOST_PORT MCP_PUBLIC_API_URL MCP_PUBLIC_WEB_URL CORS_ORIGIN REACT_APP_API_URL; do
+    VM_WEB_PORT MCP_PUBLIC_API_URL MCP_PUBLIC_WEB_URL MCP_OAUTH_CLIENTS_JSON CORS_ORIGIN; do
     if [ -n "${!name:-}" ]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
   done
 fi

@@ -3,13 +3,13 @@
 #   scripts/verify/mcp-artifacts-e2e.sh          # 빌드 → 기동 → MCP 쓰기 → 화면 URL 확인 → 재기동 유지 → 정리
 #   KEEP=1 scripts/verify/mcp-artifacts-e2e.sh   # 스택을 남겨 둔다(직접 열어 볼 때)
 # 이 스크립트가 만든 compose 프로젝트만 정리한다. 프로젝트 이름은 실행마다 다르고 vm-artifacts-verify- 로 시작해야 한다.
-# 전제: docker compose, curl, python3, node(브라우저 판정), 포트 3000·4000 비어 있음(아니면 VM_WEB_URL·VM_API_URL).
+# 전제: docker compose, curl, python3, node(브라우저 판정), 포트 3000 비어 있음(아니면 VM_WEB_URL).
+# compose 는 웹 포트만 127.0.0.1 에 열고 /v1 은 웹 프록시가 backend 로 넘긴다. 원격 MCP 는 이 스크립트가 켠다.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 PROJECT=${VM_PROJECT:-vm-artifacts-verify-$$}
 WEB=${VM_WEB_URL:-http://localhost:3000}
-API=${VM_API_URL:-http://localhost:4000/v1}
 KEEP=${KEEP:-0}
 EVIDENCE=${VM_EVIDENCE_DIR:-$(pwd)/.verify/mcp-artifacts}
 
@@ -35,14 +35,14 @@ if docker compose version >/dev/null 2>&1; then COMPOSE=(docker compose); else
 fi
 compose() { "${COMPOSE[@]}" -p "$PROJECT" "$@"; }
 
-WEB=${WEB%/}; API=${API%/}
-# 기본 포트(3000·4000)를 다른 스택이 쓰고 있으면 VM_WEB_URL/VM_API_URL 로 바꾼다. 같은 값을 compose 에 넘겨 일관되게 맞춘다.
+WEB=${WEB%/}
+API="$WEB/v1"
+# 기본 포트(3000)를 다른 스택이 쓰고 있으면 VM_WEB_URL 로 바꾼다. 같은 값을 compose 에 넘겨 일관되게 맞춘다.
 WEB_PORT=${WEB##*:}
-API_PORT=${API%/v1}; API_PORT=${API_PORT##*:}
 API_HOST=${API#*://}; API_HOST=${API_HOST%%/*}
-export FRONTEND_HOST_PORT=$WEB_PORT BACKEND_HOST_PORT=$API_PORT
-export MCP_PUBLIC_API_URL=$API MCP_PUBLIC_WEB_URL="$WEB/" CORS_ORIGIN=$WEB REACT_APP_API_URL=$API
-[ "$API_PORT" = 4000 ] || export POSTGRES_HOST_PORT=${POSTGRES_HOST_PORT:-$((API_PORT + 1000))}
+export VM_WEB_PORT=$WEB_PORT CORS_ORIGIN=$WEB
+export MCP_PUBLIC_API_URL=$API MCP_PUBLIC_WEB_URL="$WEB/"
+export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write"]}]'
 
 mkdir -p "$EVIDENCE"
 JAR=$(mktemp)

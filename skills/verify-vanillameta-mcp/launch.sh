@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 # Starts a fresh stack from an empty volume, runs the full proof, and keeps the stack for further driving.
-# Usage: launch.sh [web_port api_port]     defaults 3710 4710. Set VM_COLIMA_PROFILE when Docker runs in colima.
+# Usage: launch.sh [web_port]     default 3710. The API is reached through the web proxy at <web>/v1. Set VM_COLIMA_PROFILE when Docker runs in colima.
 # It records the run in the state file, so doctor.sh, restart.sh and cleanup.sh find the same stack from any shell.
 set -euo pipefail
 
 command -v lsof >/dev/null || { echo "refusing: lsof is required for the port check" >&2; exit 2; }
 
-WEB_PORT=${1:-3710}; API_PORT=${2:-4710}
-PG_PORT=${POSTGRES_HOST_PORT:-$((API_PORT == 4000 ? 5432 : API_PORT + 1000))}
+WEB_PORT=${1:-3710}
 unset VM_PROJECT VM_WEB_URL VM_API_URL VM_EVIDENCE_DIR
 export VM_PROJECT=vm-artifacts-verify-$(date +%y%m%d%H%M%S)
-export VM_WEB_URL=http://localhost:$WEB_PORT VM_API_URL=http://localhost:$API_PORT/v1
+export VM_WEB_URL=http://localhost:$WEB_PORT VM_API_URL=http://localhost:$WEB_PORT/v1
 export VM_EVIDENCE_DIR=$HOME/.cache/vanillameta-verify/$VM_PROJECT
 
-for port in "$WEB_PORT" "$API_PORT" "$PG_PORT"; do
+for port in "$WEB_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "refusing: port $port is already in use. Pick other ports: launch.sh <web_port> <api_port>" >&2
+    echo "refusing: port $port is already in use. Pick another port: launch.sh <web_port>" >&2
     lsof -nP -iTCP:"$port" -sTCP:LISTEN >&2
     exit 2
   fi
