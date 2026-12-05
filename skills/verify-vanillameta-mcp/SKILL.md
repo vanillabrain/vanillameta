@@ -75,6 +75,8 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/consent node skills/verify-vanillameta-mcp/consent-check.mjs
 ```
 
+Against the demo overlay (`compose.demo.yml`, web 3000 and API 4000), pass `WEB=http://localhost:3000 API=http://localhost:4000/v1`. The default `API` is `$WEB/v1`, which the demo's consent check rejects because `MCP_PUBLIC_API_URL` names port 4000. Use `localhost`, not `127.0.0.1`, in both.
+
 - `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none.
 
 ```sh

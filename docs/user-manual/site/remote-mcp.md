@@ -84,6 +84,8 @@ AI 아티팩트 종류는 `html`, `document`, `sheet`, `chart`입니다. 차트�
 docker compose -p vm-demo1123 -f docker-compose.yml -f compose.demo.yml up -d --build --wait
 ```
 
+브라우저에서는 `http://localhost:3000`으로 엽니다. `127.0.0.1:3000`으로 열면 AI 연결 승인 화면이 403으로 거절됩니다. 서버는 승인 요청이 `localhost` 주소에서 왔는지 확인합니다.
+
 도움말은 별도로 빌드하고 미리 봅니다.
 
 ```sh
