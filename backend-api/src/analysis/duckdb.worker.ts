@@ -25,12 +25,17 @@ const normalize = (value: any): any => {
 
 let runningConnection: DuckDBConnection;
 let cancellationRequested = false;
+let interrupting: NodeJS.Timeout;
 parentPort.on('message', async task => {
   if (task.kind === 'cancel') {
     cancellationRequested = true;
+    // The engine drops an interrupt that arrives before a statement starts executing, and the
+    // parent waits for this task to answer. Keep asking until the thread is terminated.
     runningConnection?.interrupt();
+    interrupting = setInterval(() => runningConnection?.interrupt(), 10);
     return;
   }
+  clearInterval(interrupting);
   cancellationRequested = false;
   let instance: DuckDBInstance;
   let connection: DuckDBConnection;
