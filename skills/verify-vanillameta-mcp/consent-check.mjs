@@ -48,13 +48,16 @@ try {
   await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 20_000 });
 
   await page.goto(`${api}/mcp-oauth/authorize?${query}`);
-  const fieldset = page.locator('fieldset', { has: page.locator('legend', { hasText: 'Permissions' }) });
-  await fieldset.waitFor({ timeout: 15_000 });
-  const read = fieldset.getByLabel('Read my artifacts');
-  const write = fieldset.getByLabel('Create, update and delete my artifacts');
+  // Read and write permissions sit in separate groups; the write group carries the opt-in warning.
+  // Both groups exist because the request above asks for artifacts:read and artifacts:write.
+  const readGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Allow read access$/ }) });
+  const writeGroup = page.locator('fieldset', { has: page.locator('legend', { hasText: /^Allow write access$/ }) });
+  await readGroup.waitFor({ timeout: 15_000 });
+  const read = readGroup.getByLabel('Read my artifacts');
+  const write = writeGroup.getByLabel('Create, update and delete my artifacts');
   report(await read.isChecked(), 'the read permission is preselected');
   report(!(await write.isChecked()), 'the write permission is not preselected');
-  report(await fieldset.getByText('Write access is off by default').isVisible(), 'the opt-in hint is visible');
+  report(await writeGroup.getByText('Not selected by default').isVisible(), 'the opt-in hint is visible');
   await page.screenshot({ path: join(shots, 'consent-default.png'), fullPage: true });
 
   await write.check();
