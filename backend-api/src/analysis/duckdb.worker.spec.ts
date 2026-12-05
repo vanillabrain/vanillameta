@@ -12,16 +12,19 @@ describe('DuckDB worker cancellation', () => {
 
   beforeAll(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'analysis-cancel-'));
-    // Holds the statement back and says so, so that the test can send the cancel while the
-    // connection exists but the engine is not executing yet.
+    // Holds the statement back until the worker has handled the cancel, so the cancel always
+    // arrives while the connection exists but the engine is not executing yet.
     fs.writeFileSync(
       path.join(directory, 'hold.cjs'),
       `const { parentPort } = require('worker_threads');
 const { DuckDBConnection } = require(${JSON.stringify(require.resolve('@duckdb/node-api'))});
 const original = DuckDBConnection.prototype.streamAndReadUntil;
 DuckDBConnection.prototype.streamAndReadUntil = async function (...args) {
+  const cancelled = new Promise(resolve =>
+    parentPort.on('message', message => message.kind === 'cancel' && resolve()),
+  );
   parentPort.postMessage({ holding: true });
-  await new Promise(resolve => setTimeout(resolve, 100));
+  await cancelled;
   return original.apply(this, args);
 };`,
     );
