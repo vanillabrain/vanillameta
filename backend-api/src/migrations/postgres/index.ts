@@ -1,0 +1,26 @@
+import { PostgresBaseline1793500000000 } from './1793500000000-postgres-baseline';
+import { AddDocumentSummary1793520000000 } from './1793520000000-add-document-summary';
+import { AddDocumentProvider1793530000000 } from './1793530000000-add-document-provider';
+import { AddDocumentShare1793540000000 } from './1793540000000-add-document-share';
+import { AddAiArtifact1793550000000 } from './1793550000000-add-ai-artifact';
+import { AddArtifactComments1793560000000 } from './1793560000000-add-artifact-comments';
+import { AddMcpOAuthRefresh1793570000000 } from './1793570000000-add-mcp-oauth-refresh';
+import { AddDashboardCommentAnchor1793580000000 } from './1793580000000-add-dashboard-comment-anchor';
+import { AddArtifactCommentNotification1793590000000 } from './1793590000000-add-artifact-comment-notification';
+import { AddCommentThreadVisibility1793600000000 } from './1793600000000-add-comment-thread-visibility';
+import { AddDashboardRevision1793610000000 } from './1793610000000-add-dashboard-revision';
+
+/** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
+export const POSTGRES_MIGRATIONS = [
+  PostgresBaseline1793500000000,
+  AddDocumentSummary1793520000000,
+  AddDocumentProvider1793530000000,
+  AddDocumentShare1793540000000,
+  AddAiArtifact1793550000000,
+  AddArtifactComments1793560000000,
+  AddMcpOAuthRefresh1793570000000,
+  AddDashboardCommentAnchor1793580000000,
+  AddArtifactCommentNotification1793590000000,
+  AddCommentThreadVisibility1793600000000,
+  AddDashboardRevision1793610000000,
+];
