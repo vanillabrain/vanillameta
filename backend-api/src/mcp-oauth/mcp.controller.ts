@@ -13,6 +13,8 @@ import { DocumentsModule } from '../documents/documents.module';
 import { ReportsModule } from '../reports/reports.module';
 import { StudioModule } from '../dashboard-studio/studio.module';
 import { DashboardModule } from '../dashboard/dashboard.module';
+import { AiArtifactsModule } from '../ai-artifacts/ai-artifacts.module';
+import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
 
 export function authorizationMetadata() {
   const c = readMcpConfig();
@@ -50,6 +52,7 @@ export class McpController {
     private readonly read: McpReadService,
     private readonly reports: McpReportService,
     private readonly dashboards: McpDashboardService,
+    private readonly artifacts: AiArtifactsService,
   ) {}
   @All() async handle(@Req() req: Request, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
@@ -77,6 +80,8 @@ export class McpController {
       read: this.read,
       reports: this.reports,
       dashboards: this.dashboards,
+      artifacts: this.artifacts,
+      webBase: c.webBase,
     });
     const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -97,7 +102,8 @@ export class McpController {
  * never call ReportsService.suggest (mcp-server.spec checks the provider is never called). The
  * dashboard tools use StudioService, StudioCreationService (only its spec-based methods, never the
  * model-based ones) and DashboardDeletionService; the dashboard comment tools use DashboardCommentService and read stored
- * structure without running widget SQL. These are the instances people's saves use, so a
+ * structure without running widget SQL. The artifact tools use AiArtifactsService, which writes only the
+ * caller's own AI artifacts. These are the instances people's saves use, so a
  * connection and a person queue behind the same write queue; do not provide them again here.
  */
 @Module({
@@ -108,6 +114,7 @@ export class McpController {
     ReportsModule,
     StudioModule,
     DashboardModule,
+    AiArtifactsModule,
   ],
   controllers: [McpController, McpMetadataController],
   providers: [McpReadService, McpReportService, McpDashboardService],

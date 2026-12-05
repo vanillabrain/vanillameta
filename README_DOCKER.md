@@ -89,3 +89,7 @@ KEEP=1 scripts/docker-smoke.sh    # 확인 후 스택을 남겨 직접 열어 �
 ## 개발 모드
 
 소스 핫 리로드가 필요하면 컨테이너 대신 직접 실행한다. [README의 Local development](README.md#local-development)와 [AGENTS.md](AGENTS.md)를 따른다.
+
+## AI 아티팩트 원격 MCP 확인
+
+원격 MCP를 켜고 클라이언트 범위에 `artifacts:read`, `artifacts:write`를 넣으면 AI가 내 AI 아티팩트(html, document, sheet, chart)를 만들고 고칠 수 있다. 도구는 `vm_list_artifacts`, `vm_get_artifact`, `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact`이고, 쓰기는 `expectedRevision`으로 충돌을 막는다. 만든 아티팩트는 `http://localhost:3000/ai-artifacts/<id>`에서 소유자만 연다. `scripts/verify/mcp-artifacts-e2e.sh`가 이 스택을 띄우고 MCP를 켠 뒤 쓰기·읽기·브라우저 렌더·재기동 유지·연결 해제 경합을 확인한다(브라우저 판정에 `npx playwright install chromium` 필요).

@@ -1,3 +1,4 @@
+import { AiArtifactsModule } from './ai-artifacts/ai-artifacts.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { AddFileArtifacts1793440000000 } from './migrations/1793440000000-add-file-artifacts';
 import { AddReportDeliveries1793270000000 } from './migrations/1793270000000-add-report-deliveries';
@@ -9,6 +10,7 @@ import { AddMcpOAuth1793233000000 } from './migrations/1793233000000-add-mcp-oau
 import { AddDocumentSummary1793520000000 } from './migrations/postgres/1793520000000-add-document-summary';
 import { AddDocumentProvider1793530000000 } from './migrations/postgres/1793530000000-add-document-provider';
 import { AddDocumentShare1793540000000 } from './migrations/postgres/1793540000000-add-document-share';
+import { AddAiArtifact1793550000000 } from './migrations/postgres/1793550000000-add-ai-artifact';
 import { AddArtifactComments1793560000000 } from './migrations/postgres/1793560000000-add-artifact-comments';
 import { AddMcpOAuthRefresh1793570000000 } from './migrations/postgres/1793570000000-add-mcp-oauth-refresh';
 import { AddDashboardCommentAnchor1793580000000 } from './migrations/postgres/1793580000000-add-dashboard-comment-anchor';
@@ -125,6 +127,7 @@ import { PostgresBaseline1793500000000 } from './migrations/postgres/17935000000
 
 @Module({
   imports: [
+    AiArtifactsModule,
     ArtifactsModule,
     DocumentsModule,
     McpRemoteModule,
@@ -165,6 +168,7 @@ import { PostgresBaseline1793500000000 } from './migrations/postgres/17935000000
               AddDocumentSummary1793520000000,
               AddDocumentProvider1793530000000,
               AddDocumentShare1793540000000,
+              AddAiArtifact1793550000000,
               AddArtifactComments1793560000000,
               AddMcpOAuthRefresh1793570000000,
               AddDashboardCommentAnchor1793580000000,

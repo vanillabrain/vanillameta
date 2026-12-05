@@ -18,6 +18,9 @@ const EXPECTED = {
   'dashboards:write': { kind: 'write', capability: 'write' },
   // Deleting needs what the HTTP delete route needs.
   'dashboards:delete': { kind: 'delete', capability: 'write' },
+  'artifacts:read': { kind: 'read', capability: 'read' },
+  // One scope creates, updates and deletes the caller's own AI artifacts, as the HTTP routes do.
+  'artifacts:write': { kind: 'write', capability: 'write' },
 } as const;
 
 describe('MCP scope policy', () => {

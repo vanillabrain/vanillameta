@@ -51,6 +51,8 @@ describe('dashboard tools of the remote MCP server', () => {
       read: {} as never,
       reports: {} as never,
       dashboards: service as never,
+      artifacts: {} as never,
+      webBase: 'http://localhost:3000',
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'spec', version: '1.0.0' });

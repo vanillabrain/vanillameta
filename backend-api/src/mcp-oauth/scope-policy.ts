@@ -34,6 +34,9 @@ export const MCP_SCOPE_POLICY: Readonly<
   'dashboards:write': { kind: 'write', capability: 'write' },
   // Deleting is a `write` capability, as the HTTP delete route is.
   'dashboards:delete': { kind: 'delete', capability: 'write' },
+  'artifacts:read': { kind: 'read', capability: 'read' },
+  // Creating, updating and deleting one's own AI artifacts, enforced in mcp-server's artifact writes.
+  'artifacts:write': { kind: 'write', capability: 'write' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */

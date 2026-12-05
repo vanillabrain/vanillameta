@@ -13,7 +13,7 @@ vi.mock('../Reports/reportSharingApi', async importOriginal => {
 import { deletionDependencyLabels } from '@/api/dashboardDeletionService';
 import { fetchPersonalLibrary, savePersonalLibrary, personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { editorDraftSessionEpoch } from '@/helpers/editorDraftStorage';
-import { setToken } from '@/helpers/authHelper';
+import { getToken, setToken } from '@/helpers/authHelper';
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -105,6 +105,7 @@ const library = (
 const emptySupplementary = (path: string) => {
   if (path === '/documents') return { data: { configured: false, organizationId: 7, documents: [] } };
   if (path === '/artifacts/files') return { data: { items: [] } };
+  if (path === '/ai-artifacts') return { data: { items: [] } };
   return null;
 };
 const receipt = (over: Record<string, unknown> = {}) =>
@@ -118,7 +119,7 @@ const deferred = () => {
 };
 const readsOf = (path: string) => api.get.mock.calls.filter(call => call[0] === path).length;
 const libraryReads = () => readsOf('/dashboard/library');
-const supplementaryReads = () => [readsOf('/documents'), readsOf('/artifacts/files')];
+const supplementaryReads = () => [readsOf('/documents'), readsOf('/artifacts/files'), readsOf('/ai-artifacts')];
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 function Destination() {
@@ -220,7 +221,9 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
   expect(await screen.findByText(/이동 완료 \/dashboard\/modify/)).toBeTruthy();
   expect(
     api.get.mock.calls.every(call =>
-      ['/dashboard/library', '/dashboard/28/delete-impact', '/documents', '/artifacts/files'].includes(call[0]),
+      ['/dashboard/library', '/dashboard/28/delete-impact', '/documents', '/artifacts/files', '/ai-artifacts'].includes(
+        call[0],
+      ),
     ),
   ).toBe(true);
 });
@@ -320,7 +323,7 @@ it('isolates account caches using stable login generation and ignores normal tok
   const { client } = show();
   await screen.findByText('Alpha analysis');
   const supplementary = supplementaryReads();
-  expect(supplementary).toEqual([1, 1]);
+  expect(supplementary).toEqual([1, 1, 1]);
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
@@ -444,6 +447,179 @@ it('ignores an older account list arriving after the new account list', async ()
   expect(api.put).not.toHaveBeenCalled();
 });
 
+const hubOf = (owner: string, n: number) => ({
+  '/documents': {
+    configured: true,
+    organizationId: 7,
+    documents: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}1`,
+        title: `${owner} document`,
+        sourceUrl: 'https://docs.google.com/document/d/abcdefghij12',
+        currentVersion: 1,
+        connected: true,
+        updatedAt: '2026-10-18T00:00:00Z',
+      },
+    ],
+  },
+  '/artifacts/files': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}2`,
+        kind: 'pdf',
+        title: `${owner} file`,
+        headVersion: 1,
+        revision: 1,
+        size: 1,
+        mimeType: 'application/pdf',
+        updatedAt: '2026-10-18',
+        shareActive: false,
+        safePreview: false,
+      },
+    ],
+  },
+  '/ai-artifacts': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}3`,
+        kind: 'html',
+        title: `${owner} AI artifact`,
+        revision: 1,
+        updatedAt: '2026-10-18',
+      },
+    ],
+  },
+});
+const hubTitles = (owner: string) => [`${owner} document`, `${owner} file`, `${owner} AI artifact`];
+const shownTitles = (owner: string) => hubTitles(owner).filter(title => screen.queryAllByText(title).length > 0);
+function serveByAccount(paths: string[], replies: (path: string, params?: any) => Promise<unknown>) {
+  const fallback = api.get.getMockImplementation();
+  if (!fallback) throw new Error('beforeEach installs the default api.get mock');
+  api.get.mockImplementation(async (path, params) =>
+    paths.includes(path) ? { data: await replies(path, params) } : fallback(path, params),
+  );
+}
+const serveHubByAccount = (replies: (path: string) => Promise<unknown>) => serveByAccount(['/documents', '/artifacts/files', '/ai-artifacts'], replies);
+const RECEIVED = '/enterprise/deliveries/dashboard/received';
+const receivedBy = (title: string) => ({ entries: [{ dashboardId: 5, title, version: 1 }], nextAfterId: null });
+const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
+it('clears the previous account documents, files and AI artifacts while the new account lists load', async () => {
+  const pendingB = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? Promise.resolve(hubOf('Account A', 1)[path as keyof typeof pendingB])
+      : pendingB[path as keyof typeof pendingB].promise,
+  );
+  show();
+  await waitFor(() => expect(shownTitles('Account A')).toEqual(hubTitles('Account A')));
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(shownTitles('Account A')).toEqual([]);
+  await screen.findByText('New account');
+  expect(shownTitles('Account A')).toEqual([]);
+  const hubB = hubOf('Account B', 2);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingB)) pending.resolve(hubB[path as keyof typeof hubB]);
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  expect(shownTitles('Account A')).toEqual([]);
+});
+it('drops previous account hub lists that arrive after the login change', async () => {
+  const pendingA = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? pendingA[path as keyof typeof pendingA].promise
+      : Promise.resolve(hubOf('Account B', 2)[path as keyof typeof pendingA]),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  const hubA = hubOf('Account A', 1);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingA)) pending.resolve(hubA[path as keyof typeof hubA]);
+  });
+  await flush();
+  expect(shownTitles('Account A')).toEqual([]);
+  expect(shownTitles('Account B')).toEqual(hubTitles('Account B'));
+});
+it('replaces the previous account received dashboards after a login change', async () => {
+  serveByAccount([RECEIVED], async () => receivedBy(getToken() === TOKEN_A ? 'Received by A' : 'Received by B'));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received by A');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(await screen.findByText('Received by B')).toBeTruthy();
+});
+it('drops a previous account received list that arrives after the login change', async () => {
+  const pendingA = deferred();
+  serveByAccount([RECEIVED], () =>
+    getToken() === TOKEN_A ? pendingA.promise : Promise.resolve(receivedBy('Received by B')),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await screen.findByText('Received by B');
+  await act(async () => pendingA.resolve(receivedBy('Received by A')));
+  await flush();
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(screen.getByText('Received by B')).toBeTruthy();
+});
+it('shows dashboards received since the shared tab was last opened', async () => {
+  const titles = ['Received earlier'];
+  serveByAccount([RECEIVED], async () => ({
+    entries: titles.map((title, index) => ({ dashboardId: index + 1, title, version: 1 })),
+    nextAfterId: null,
+  }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received earlier');
+  click('내 아티팩트');
+  titles.push('Received later');
+  click('공유받음');
+  expect(await screen.findByText('Received later')).toBeTruthy();
+});
+it('appends the next received page after the last dashboard and keeps it when a later page fails', async () => {
+  const pages: Record<string, unknown> = {
+    first: { entries: [{ dashboardId: 5, title: 'First received', version: 1 }], nextAfterId: 5 },
+    '5': { entries: [{ dashboardId: 9, title: 'Second received', version: 1 }], nextAfterId: 9 },
+  };
+  serveByAccount([RECEIVED], async (_path, params) => {
+    const page = pages[String(params?.afterId ?? 'first')];
+    if (!page) throw new Error('offline');
+    return page;
+  });
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('First received');
+  click('받은 자료 더 불러오기');
+  await screen.findByText('Second received');
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 5 });
+  click('받은 자료 더 불러오기');
+  expect(await screen.findByText(/받은 자료를 확인하지 못했습니다/)).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 9 });
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(screen.getByText('Second received')).toBeTruthy();
+});
 it('keeps unknown writes blocked when explicit reload fails, then uses the new confirmed organization', async () => {
   show();
   await screen.findByText('Alpha analysis');
@@ -792,6 +968,30 @@ it('loads the archived URL scope and retains search and grid while switching to 
   expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByDisplayValue('analysis')).toBeTruthy();
   expect(api.get.mock.calls.some(([url, params]) => url === '/dashboard/library' && params.view === 'active')).toBe(true);
+});
+
+it('loads owner AI artifacts into the searchable hub and reopens them with the current list context', async () => {
+  const aiArtifact = {
+    id: '33333333-3333-4333-8333-333333333333',
+    kind: 'chart',
+    title: 'Quarterly revenue',
+    revision: 3,
+    updatedAt: '2026-11-22T00:00:00.000Z',
+  };
+  api.get.mockImplementation(async (path, params) => {
+    if (path === '/ai-artifacts') return { data: { items: [aiArtifact] } };
+    if (path === '/dashboard/library') return library(params.view);
+    throw new Error('unexpected request');
+  });
+  show('/dashboard?artifactQuery=quarterly&artifactKind=ai&artifactDisplay=grid');
+  const link = await screen.findByRole('link', { name: 'Quarterly revenue' });
+  expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/33333333-3333-4333-8333-333333333333\?artifactReturn=/);
+  const params = new URLSearchParams(link.getAttribute('href')?.split('?')[1]);
+  expect(JSON.parse(params.get('artifactReturn') ?? '{}')).toMatchObject({
+    query: 'quarterly',
+    kind: 'ai',
+    display: 'grid',
+  });
 });
 
 it('keeps the active sample preparation through a library reload', async () => {

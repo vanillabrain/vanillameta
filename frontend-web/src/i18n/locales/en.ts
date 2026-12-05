@@ -1,8 +1,16 @@
 export default {
+  aiArtifact: {
+    back: 'Artifacts',
+    loading: 'Loading artifact…',
+    error: 'This artifact cannot be opened. It was deleted or you do not have access.',
+    revision: 'Revision',
+    chartValues: 'Chart values',
+    category: 'Category',
+  },
   aiConnections: {
     title: 'External AI connections',
     privacy:
-      'An approved AI client can read what you select in your current organization (source schemas, saved documents, reports and report comments), subject to your existing access. If you also allow write access, it can add report comments, replies and edit proposals, but never apply, save or publish them. It can share reports you own with members of your organization only if you also allow sharing. Data is sent to that external client and its processing is governed by its privacy policy. This connection does not run AI in VanillaMeta.',
+      'Review the permissions you grant to this AI client. It can access your data within the selected scopes. Data sent to the client is subject to its privacy policy.',
     consentTitle: 'Connect {{client}}',
     client: 'AI client',
     account: 'Signed-in account',
@@ -33,7 +41,9 @@ export default {
       'The AI can delete dashboards I created. A dashboard that is still shared, granted or published is not deleted, but a deleted dashboard cannot be brought back. Confirm each delete request in the connected AI.',
     writeScopes: 'Allow write access',
     writeWarning:
-      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete).',
+      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete). On AI artifacts it can create, update and delete only your own.',
+    artifactsRead: 'Read my artifacts',
+    artifactsWrite: 'Create, update and delete my artifacts',
     approve: 'Approve connection',
     cancel: 'Cancel request',
     loading: 'Loading connections…',
@@ -156,7 +166,8 @@ export default {
     archiveHelp:
       'Archiving changes only your list. The original, sharing, publications and other people’s lists stay unchanged.',
     loadFailed: 'The list could not be loaded. Reload the list to try again.',
-    supplementaryError: 'Some document or file summaries could not be loaded. Other artifacts remain available.',
+    supplementaryError:
+      'Some AI artifact, document or file summaries could not be loaded. Other artifacts remain available.',
     loading: 'Loading artifacts…',
     busy: 'Updating archive status…',
     searchLabel: 'Search artifact titles',
@@ -169,6 +180,10 @@ export default {
     privateReports: 'Private reports',
     google: 'Linked document',
     file: 'File artifact',
+    ai: 'AI artifact',
+    aiDocument: 'AI document',
+    aiSheet: 'AI table',
+    aiChart: 'AI chart',
     html: 'HTML',
     pdf: 'PDF',
     pptx: 'PPTX',
@@ -477,6 +492,8 @@ export default {
     title: 'Widget',
     createTitle: 'Create widget',
     editTitle: 'Edit widget',
+    renderFailed: 'This widget cannot be displayed. Check the widget settings.',
+    settingsFailed: 'These widget settings cannot be read. Delete the widget and create it again.',
     steps: ['Select data', 'Select widget type', 'Widget settings'],
     prev: 'Previous',
     next: 'Next',

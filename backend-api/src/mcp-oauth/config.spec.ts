@@ -27,6 +27,18 @@ describe('MCP canonical configuration', () => {
       resource: 'http://127.0.0.1:4265/v1/mcp',
     });
   });
+  it('advertises each configured scope once across clients', () => {
+    const client = JSON.parse(env.MCP_OAUTH_CLIENTS_JSON)[0];
+    const config = readMcpConfig({
+      ...env,
+      MCP_OAUTH_CLIENTS_JSON: JSON.stringify([
+        { ...client, scopes: ['artifacts:read'] },
+        { ...client, id: 'writer', scopes: ['artifacts:read', 'artifacts:write'] },
+      ]),
+    });
+    if (!config) throw new Error('Expected valid clients');
+    expect(advertisedScopes(config)).toEqual(['artifacts:read', 'artifacts:write']);
+  });
   it('requires complete settings and HTTPS in production', () => {
     expect(readMcpConfig({})).toBeNull();
     expect(readMcpConfig({ ...env, NODE_ENV: 'prod' })).toBeNull();
@@ -106,7 +118,7 @@ describe('MCP canonical configuration', () => {
         MCP_OAUTH_CLIENTS_JSON: JSON.stringify(clients.map(c => ({ ...client, ...c }))),
       });
     // A client set up before the dashboard scopes existed keeps the list it was given.
-    const seven = MCP_SCOPES.filter(scope => !scope.startsWith('dashboards:'));
+    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts):/.test(scope));
     const old = config({ id: 'old', scopes: [...seven] });
     expect(advertisedScopes(old)).toEqual(seven);
     expect(mcpAuthorizationMetadata(old).scopes_supported).toEqual(seven);
@@ -119,7 +131,7 @@ describe('MCP canonical configuration', () => {
   });
   it('keeps the fingerprint of a configuration made before the dashboard scopes existed', () => {
     const client = JSON.parse(env.MCP_OAUTH_CLIENTS_JSON)[0];
-    const seven = MCP_SCOPES.filter(scope => !scope.startsWith('dashboards:'));
+    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts):/.test(scope));
     // A fixed value, taken from the code as it was with seven scopes known: a new scope that is not in
     // a client's list leaves every existing connection valid.
     expect(

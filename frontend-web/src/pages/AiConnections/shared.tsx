@@ -20,6 +20,8 @@ export const SCOPE_LABELS: Record<AiScope, string> = {
   'dashboards:read': 'aiConnections.dashboardsRead',
   'dashboards:write': 'aiConnections.dashboardsWrite',
   'dashboards:delete': 'aiConnections.dashboardsDelete',
+  'artifacts:read': 'aiConnections.artifactsRead',
+  'artifacts:write': 'aiConnections.artifactsWrite',
 };
 export const SCOPE_WARNINGS: Partial<Record<AiScope, string>> = {
   'shares:write': 'aiConnections.sharesWriteWarning',

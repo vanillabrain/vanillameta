@@ -8,4 +8,5 @@
 | Private reports | [reports.md](reports.md) | a saved Studio dashboard |
 | Document connections | [documents.md](documents.md) | organization; Google/Microsoft/Sheets OAuth for live connect |
 | Remote MCP collaboration | [mcp-collaboration.md](mcp-collaboration.md) | a shared report; loopback MCP OAuth client configured |
+| Public customer guide | [customer-guide.md](customer-guide.md) | published guide and matching checkout |
 

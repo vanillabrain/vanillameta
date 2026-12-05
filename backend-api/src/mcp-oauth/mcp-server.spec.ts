@@ -98,6 +98,8 @@ const DASHBOARD_COMMENT_TOOLS = {
 };
 const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'sources:read': ['vm_describe_source', 'vm_list_sources'],
+  'artifacts:read': ['vm_get_artifact', 'vm_list_artifacts'],
+  'artifacts:write': ['vm_create_artifact', 'vm_delete_artifact', 'vm_update_artifact'],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -361,8 +363,9 @@ describe('remote MCP tools/list per scope', () => {
     );
     // The report and document tools never save, apply, publish or revoke; the dashboard tools are the
     // ones the dashboards:* scopes name, and no others.
+    // The artifact tools change only the caller's own AI artifacts (artifacts:write names them).
     const dashboardTools = Object.entries(TOOLS_BY_SCOPE)
-      .filter(([scope]) => scope.startsWith('dashboards:'))
+      .filter(([scope]) => scope.startsWith('dashboards:') || scope === 'artifacts:write')
       .flatMap(([, names]) => names);
     for (const tool of tools.filter(tool => !dashboardTools.includes(tool.name)))
       expect(tool.name).not.toMatch(
@@ -508,6 +511,8 @@ describe('remote MCP report tools with real SQLite transactions', () => {
       read: {} as any,
       reports: mcp,
       dashboards,
+      artifacts: {} as any,
+      webBase: 'http://localhost:3000',
     });
     sessions.push(session);
     const call = async (name: string, args: Record<string, unknown>) => {

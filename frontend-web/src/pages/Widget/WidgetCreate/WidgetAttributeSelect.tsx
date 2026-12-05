@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAlert } from 'react-alert';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import WidgetSetting from '@/widget/wrapper/WidgetSetting';
+import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import DatabaseService from '@/api/databaseService';
 import { STATUS } from '@/constant';
 import { LayoutContext } from '@/contexts/LayoutContext';
@@ -145,17 +146,29 @@ const WidgetAttributeSelect = (props: WidgetAttributeSelectProps) => {
           <div className="mx-auto my-4 h-[300px] max-h-none min-h-[300px] w-[calc(100%-32px)] shrink-0 overflow-hidden rounded-lg border border-border bg-background shadow-sm sm:h-[50vw] md:my-6 md:h-[calc(100%-var(--spacing)*12)] md:min-h-0 md:w-3/5 md:shrink">
             <WidgetViewer title={title} widgetType={widgetOption.componentType} widgetOption={option} dataSet={data} />
           </div>
-          <WidgetSetting
-            widgetTypeName={widgetTypeName}
-            widgetTypeDescription={widgetTypeDescription}
-            title={title}
-            setTitle={setTitle}
-            widgetType={widgetOption.componentType}
-            widgetOption={option}
-            setWidgetOption={setOption}
-            dataSet={data}
-            spec={spec}
-          />
+          <ChartErrorBoundary
+            resetKey={option}
+            fallback={
+              <p
+                role="alert"
+                className="w-full bg-background px-6 py-[30px] text-sm text-foreground md:w-2/5 md:max-w-[440px]"
+              >
+                {t('widget.settingsFailed')}
+              </p>
+            }
+          >
+            <WidgetSetting
+              widgetTypeName={widgetTypeName}
+              widgetTypeDescription={widgetTypeDescription}
+              title={title}
+              setTitle={setTitle}
+              widgetType={widgetOption.componentType}
+              widgetOption={option}
+              setWidgetOption={setOption}
+              dataSet={data}
+              spec={spec}
+            />
+          </ChartErrorBoundary>
         </>
       )}
     </form>

@@ -65,15 +65,21 @@ const DashboardView = () => {
     }
   >(defaultDashboardInfo); // dashboard 정보
   const [loadedDashboardId, setLoadedDashboardId] = useState<string | null>(null);
+  const savedDefinitions = [
+    dashboardInfo.analysisDefinition,
+    dashboardInfo.structuredDefinition,
+    dashboardInfo.pivotDefinitions,
+  ];
   // Only an accepted current-route response can establish an empty legacy dashboard. Any stored
   // definition, including malformed or pivot-only content, keeps the protected analysis path.
   const emptyDashboard =
     loadedDashboardId === dashboardId &&
     dashboardInfo.widgets.length === 0 &&
     dashboardInfo.layout.length === 0 &&
-    [dashboardInfo.analysisDefinition, dashboardInfo.structuredDefinition, dashboardInfo.pivotDefinitions].every(
-      definition => definition === undefined || definition === null || definition === '',
-    );
+    savedDefinitions.every(definition => definition === undefined || definition === null || definition === '');
+  // Stricter than the empty check: an omitted field proves nothing about a saved filter scope.
+  const hasNoSavedDefinition =
+    loadedDashboardId === dashboardId && savedDefinitions.every(definition => definition === null || definition === '');
   const [assistantOpen, setAssistantOpen] = useState(false);
   const dashboardRequest = useRef(0);
   const blockedDashboardId = useRef<string | null>(null);
@@ -457,6 +463,7 @@ const DashboardView = () => {
                   key={dashboardId}
                   dashboardId={dashboardId}
                   revision={dashboardInfo.updatedAt}
+                  hasNoSavedDefinition={hasNoSavedDefinition}
                   onAssistantOpenChange={setAssistantOpen}
                   onSaved={() => getDashboardInfo(dashboardId)}
                   comments={assistantOpen ? undefined : comments.cards}
