@@ -12,7 +12,7 @@ const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const { chromium } = createRequire(join(root, 'frontend-web', 'package.json'))('playwright');
 
 const web = (process.env.WEB ?? 'http://localhost:3000').replace(/\/$/, '');
-const api = (process.env.API ?? 'http://localhost:4000/v1').replace(/\/$/, '');
+const api = (process.env.API ?? `${web}/v1`).replace(/\/$/, '');
 const shots = process.env.SHOTS ?? join(root, '.verify', 'consent');
 mkdirSync(shots, { recursive: true });
 

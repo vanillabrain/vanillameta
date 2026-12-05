@@ -1,5 +1,10 @@
 services:
   frontend:
+    # The consent screen calls the API on 4000 directly, the host MCP_PUBLIC_API_URL names,
+    # so the ai-connections origin check accepts it.
+    build:
+      args:
+        REACT_APP_API_URL: http://localhost:4000/v1
     ports: !override ["127.0.0.1:3000:80"]
   backend:
     ports: !override ["127.0.0.1:4000:4000"]
