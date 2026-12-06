@@ -18,12 +18,12 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/consent node skills/verify-vanillameta-mcp/consent-check.mjs
 ```
 
-The proof is four PASS lines. The read permission is preselected, the write permission is not, the hint `Write access is off by default` is visible, and the person can tick the write permission. Open `consent-default.png` to confirm what the person sees.
+The proof is four PASS lines. The read permission is preselected, the write permission is not, the write group (`Allow write access`) shows its hint starting `Not selected by default`, and the person can tick the write permission. Open `consent-default.png` to confirm what the person sees.
 
 Approval and token without a browser: `skills/verify-vanillameta-mcp/grant-token.sh` builds the authorize URL itself, approves the request over REST and exchanges the code. It never requests the discovery metadata, so a token from it does not prove discovery works. Pass the scopes as its argument to approve less. Expect the token to work for `tools/list` and the scopes to match the argument. Discovery is checked in step 2 of `scripts/verify/mcp-artifacts-e2e.sh`, which prints `metadata 에 artifacts 스코프` and `무인증 /v1/mcp 401`. Step 3 prints `연결 승인 → 인가 코드` and `토큰 교환`. Do not run the e2e script on a kept stack, it starts with `compose down -v`.
 
 ## Gotchas
 - `consent-check.mjs` only observes. It never approves, so it leaves no grant. Both scripted approvals go through the REST endpoints and never click `Approve connection`. Only the frontend test `sends the write scope once the user ticks it` covers that click.
-- The consent request fails without an organization and the page shows an error alert, so `consent-check.mjs` reports `FAIL: consent screen did not load`. `launch.sh` leaves one named `Verification` that `guest` belongs to. On another stack create it with `POST $VM_API_URL/enterprise/organizations` and `{"name":"Verification"}` as `guest`, which `grant-token.sh` does for you.
+- The consent request fails without an organization and the page shows an error alert, so `consent-check.mjs` reports `FAIL: consent screen did not load`. The default install creates `guest`'s organization at startup (`BOOTSTRAP_ADMIN_USER_ID=guest`), so `guest` already belongs to one. Only a stack started with `BOOTSTRAP_ADMIN_USER_ID=` needs one created with `POST $VM_API_URL/enterprise/organizations` and `{"name":"Verification"}` as `guest`; `launch.sh` and `grant-token.sh` check `GET /enterprise/context` first and create it only then.
 - `consent-check.mjs` needs Playwright from `frontend-web/node_modules` and an installed Chromium.
 - Access tokens last 10 minutes. A scripted token from an earlier run is useless.

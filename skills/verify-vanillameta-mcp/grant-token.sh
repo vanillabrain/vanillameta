@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Approves a new MCP connection for the seeded guest user over REST and prints the access token on stdout.
 # Usage: TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh [scopes])    default scopes: "artifacts:read artifacts:write"
-# Needs a kept stack from launch.sh. Creates the "Verification" organization when guest has none.
+# Needs a kept stack from launch.sh. guest already belongs to the organization the default install creates; it creates "Verification" only when guest has none.
 # The token lives 10 minutes. The approval goes through the REST endpoints, not the consent screen.
 # On failure it prints the reason and the server's answer on stderr and exits 1.
 set -euo pipefail
@@ -27,9 +27,20 @@ body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d '{"userId":"gue
 JWT=$(printf '%s' "$body" | field accessToken)
 [ -n "$JWT" ] || fail "guest login: ${body:0:200}"
 
-org=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
-  -d '{"name":"Verification"}' "$API/enterprise/organizations")
-case "$org" in 200|201|409) ;; *) fail "organization ($org)" ;; esac
+# The default (managed) install creates guest's organization at startup; create one only when guest has none.
+member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
+if [ -z "$member" ] || [ "$member" = null ]; then
+  org=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+    -d '{"name":"Verification"}' "$API/enterprise/organizations")
+  case "$org" in
+    200|201) ;;
+    # Another setup may have added the membership between the check and the create; accept only if it is there now.
+    409)
+      member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
+      { [ -n "$member" ] && [ "$member" != null ]; } || fail "organization (409 without membership)" ;;
+    *) fail "organization ($org)" ;;
+  esac
+fi
 
 read -r verifier challenge state < <(python3 - <<'PY'
 import base64, hashlib, secrets
