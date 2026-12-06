@@ -1,0 +1,114 @@
+name: Upgrade check
+
+# 기준(develop·main 의 이전 커밋)이 만든 메타데이터 DB 를 이 변경의 migrate-prod 로 올렸을 때
+# 기존 행이 그대로인지, 빈 DB 부트스트랩과 스키마가 같은지, 새 시드가 새 스키마를 채우는지 증명한다.
+# 근거와 한계는 skills/verify-vanillameta-upgrade/SKILL.md 를 본다.
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  upgrade-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Resolve base commit and skip when no relevant change
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = pull_request ]; then
+            BASE=$(git rev-parse HEAD^1)
+          elif [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ] || [ -z "$PUSH_BEFORE" ]; then
+            echo "::notice::새 브랜치 push 라 비교할 이전 커밋이 없다. 건너뜀"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          else
+            git fetch --depth=1 origin "$PUSH_BEFORE"
+            BASE=$PUSH_BEFORE
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$BASE" HEAD -- backend-api ':!backend-api/**/*.spec.ts' \
+            skills/verify-vanillameta-upgrade .github/workflows/upgrade-check.yml; then
+            echo "::notice::migration·엔티티·업그레이드 도구에 변경이 없다. 건너뜀"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out base commit as the previous state
+        if: steps.scope.outputs.skip != 'true'
+        env:
+          BASE: ${{ steps.scope.outputs.base }}
+        run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+
+      - name: Keep PostgreSQL main cluster from being created
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          sudo mkdir -p /etc/postgresql-common/createcluster.d
+          echo 'create_main_cluster = false' | sudo tee /etc/postgresql-common/createcluster.d/00-no-main.conf >/dev/null
+
+      - name: Install PostgreSQL 17 and lsof
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17 lsof
+
+      - name: Set up Node
+        if: steps.scope.outputs.skip != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend-api/package-lock.json
+
+      - name: Install dependencies (new code and base)
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          (cd backend-api && npm ci --legacy-peer-deps --ignore-scripts)
+          (cd "$RUNNER_TEMP/base/backend-api" && npm ci --legacy-peer-deps --ignore-scripts)
+
+      - name: Export environment for the check
+        if: steps.scope.outputs.skip != 'true'
+        run: |
+          {
+            echo "DEV_CHECKOUT=$RUNNER_TEMP/base"
+            echo "VM_PG_BIN=/usr/lib/postgresql/17/bin"
+            echo "VM_NODE=$(command -v node)"
+            echo "VM_EVIDENCE_DIR=$RUNNER_TEMP/evidence"
+          } >> "$GITHUB_ENV"
+
+      - name: Doctor
+        if: steps.scope.outputs.skip != 'true'
+        run: skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh doctor
+
+      - name: Upgrade check
+        if: steps.scope.outputs.skip != 'true'
+        run: skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
+
+      - name: Upload evidence
+        if: always() && steps.scope.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-check-evidence
+          path: ${{ runner.temp }}/evidence
+          retention-days: 7
+          if-no-files-found: warn

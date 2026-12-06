@@ -9,7 +9,7 @@ description: 운영 형태의 PostgreSQL 17 메타데이터 DB 를 이전 상태
 
 `upgrade-check.sh` 는 macOS 기본 `/bin/bash`(3.2)에서도 돈다.
 
-**전제**: macOS + Homebrew(`/opt/homebrew/opt/postgresql@17`, `/opt/homebrew/bin/node`)에서 확인했다. Linux·CI 에서는 `VM_PG_BIN`, `VM_NODE` 를 지정하고 `lsof` 가 있어야 하며 그 환경은 확인하지 않았다(NOT_RUN).
+**전제**: macOS + Homebrew(`/opt/homebrew/opt/postgresql@17`, `/opt/homebrew/bin/node`)에서 확인했다. Linux 에서는 `VM_PG_BIN`, `VM_NODE` 를 지정하고 `lsof` 가 있어야 한다. CI 워크플로(아래 CI 절)가 Linux 에서 같은 스크립트를 돌리지만, 이 저장소에 올린 뒤 첫 실행 결과를 확인하기 전까지는 CI 실행을 확인했다고 적지 않는다.
 
 Docker 빠른 시작 스택은 `NODE_ENV=dev` 라 스키마를 동기화하고 migration 기록이 없다. 그 DB 는 운영에 승격할 수 없으므로 이 skill 의 대상이 아니다. 새 코드로 앱을 띄운 뒤의 동작은 `scripts/docker-e2e.sh` 와 `../verify-vanillameta-mcp` 가 본다.
 
@@ -27,7 +27,7 @@ export VM_EVIDENCE_DIR="$HOME/.cache/vanillameta-verify/$(date +%Y%m%d-%H%M%S)";
 
 ## Launch
 
-별도 서버가 없다. `upgrade-check.sh` 가 **임시 PostgreSQL 17 클러스터**를 만들고(`initdb`, 짧은 경로의 소켓 디렉터리, 포트 `VM_PG_PORT` 기본 55433) 세 DB(`vm_dev`, `vm_upgrade`, `vm_fresh`)를 만든다. 도커가 아니라 로컬 brew 바이너리다. 준비됨 = `pg_ctl -w start` 가 성공하고 `createdb` 가 끝났다.
+별도 서버가 없다. `upgrade-check.sh` 가 **임시 PostgreSQL 17 클러스터**를 만들고(`initdb`, 짧은 경로의 소켓 디렉터리, 포트 `VM_PG_PORT` 기본 55433) 세 DB(`vm_dev`, `vm_restored`, `vm_fresh`)를 만든다. 도커가 아니라 로컬 brew 바이너리다. 준비됨 = `pg_ctl -w start` 가 성공하고 `createdb` 가 끝났다.
 
 Teardown 은 스크립트가 종료할 때 자기 클러스터(`pg_ctl stop`)와 임시 디렉터리(`/tmp/vmpgdata.*`, `/tmp/vmpg.*`)만 지운다. 증거는 지우지 않는다.
 
@@ -50,19 +50,33 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
 1. 임시 PostgreSQL 17.
 2. 이전 상태: `DEV_CHECKOUT` 의 `migrate-prod` → `vm_dev`.
 3. 100개가 넘는 모든 테이블에 2행씩 시드(`seed.py`)하고 외래 키를 실제 부모 행으로 맞춘다(`seed_fk.py`, 고아 0).
-4. 원본 체크섬(`checksum.py`)을 남기고 `pg_dump` → `vm_upgrade` 복원 → **복원본 == 원본** 확인. 이것이 어긋나면 이후 비교가 무의미하므로 여기서 멈춘다.
-5. 새 코드의 `migrate-prod` → `vm_upgrade`. 기록된 migration 수가 늘고, `ranMigrations` 가 늘어난 수와 같다(스크립트가 확인). 옛 migration 의 이름이 바뀌어 다시 도는 경우는 이 등식으로는 못 잡고, 7단계의 부트스트랩 기록 수 비교가 잡는다(업그레이드 DB 에 옛 이름과 새 이름이 둘 다 남아 하나 많아진다).
+4. 원본 체크섬(`checksum.py`)을 남기고 `pg_dump` → `vm_restored` 복원 → **복원본 == 원본**(데이터 체크섬) 확인. 이것이 어긋나면 이후 비교가 무의미하므로 여기서 멈춘다. 업그레이드 대상 `vm_upgrade` 는 복원본이 아니라 `vm_dev` 의 `createdb -T` 복사다. `pg_restore` 는 `CHECK (... = ANY (ARRAY[...]))` 식의 표기를 바꿔서, 복원본을 대상으로 쓰면 원본 빌드와 스키마 문자열이 달라져 drift 가 거짓 차이를 낸다(실제로 `artifact_comment_thread` 의 CHECK 2건에서 확인했다).
+5. 새 코드의 `migrate-prod` → `vm_upgrade`. 새 migration 이 0개면 `INFO 새 migration 0개: 엔티티와 migration 일치만 확인` 을 찍고 통과한다(엔티티 변경 없이 migration 도 없는 PR 이 정상이다). 1개 이상이면 기록된 migration 수가 늘고 `ranMigrations` 가 늘어난 수와 같아야 한다. 같은 커밋(`DEV_CHECKOUT` 과 새 코드의 HEAD 가 같고 미커밋 변경도 없음)이면 비교할 차이가 없으므로 임시 클러스터를 띄우기 전에 FAIL 한다. 옛 migration 의 이름이 바뀌어 다시 도는 경우는 이 등식으로는 못 잡고, 6단계의 부트스트랩 기록 수 비교가 잡는다(업그레이드 DB 에 옛 이름과 새 이름이 둘 다 남아 하나 많아진다).
 6. `verify.py`: 원래 열 기준으로 **행·값이 달라진 테이블 없음**, **사라진 테이블 없음**, 새 테이블 목록, 기존 테이블에 생긴 새 열과 그 열이 기존 행에서 갖는 값.
-7. 새 코드로 빈 `vm_fresh` 부트스트랩 → 기록된 migration 수가 업그레이드 DB 와 같고, `drift.py vm_upgrade vm_fresh` 가 `TOTAL_DIFF 0`. **음성 대조**: `drift.py vm_dev vm_fresh` 는 0 보다 커야 한다(0 이면 이 비교가 차이를 못 보는 것이라 실패 처리).
-8. 같은 `migrate-prod` 를 한 번 더 돌려 `ranMigrations` 가 0 이고 체크섬·migration 수가 불변인지 확인(멱등).
+7. 새 코드로 빈 `vm_fresh` 부트스트랩 → 기록된 migration 수가 업그레이드 DB 와 같고, `drift.py vm_upgrade vm_fresh` 가 `TOTAL_DIFF 0`. `drift.py vm_dev vm_fresh` 의 차이는 참고용 INFO 로만 남긴다(실패 조건이 아니다).
+8. **새 스키마 시드 게이트**: `vm_fresh` 를 `createdb -T` 로 복제한 `vm_newseed` 에 `seed.py` 와 `seed_fk.py` 를 돌린다. 둘 다 종료 코드 0 이어야 한다. 실패하면 "다음 PR 의 시드가 깨진다"는 뜻이므로 FAIL 이다.
+9. **변이 대조(mutation control)**: 모든 `migrate-prod` 실행이 끝난 뒤 `vm_fresh` 를 `vm_neg` 로 복제하고, `migrations` 테이블에 열 `vm_neg_probe`, 인덱스 `vm_neg_probe_idx`, 체크 제약 `vm_neg_probe_ck` 를 하나씩 더한다. `drift.py vm_fresh vm_neg` 가 `## column`, `## index`, `## constraint` 각각 차이 1개, 합계 `TOTAL_DIFF 3` 을 잡아야 한다. 못 잡으면 drift 도구가 차이를 놓치는 것이므로 FAIL 이다.
+10. 같은 `migrate-prod` 를 한 번 더 돌려 `ranMigrations` 가 0 이고 체크섬·migration 수가 불변인지 확인(멱등).
 
 마지막에 `PASS: ...` 와 `upgrade/result.json` 이 나온다. 과정 중 하나라도 어긋나면 `FAIL: <이유>` 와 로그 위치가 나오고 비정상 종료한다.
 
+## CI
+
+- 워크플로: `.github/workflows/upgrade-check.yml`, 이름 **Upgrade check**.
+- 실행: `pull_request` 전부, `push` 는 `main`·`develop`. 워크플로에 경로 필터는 없고, 작업 안에서 비교한다. `backend-api` 의 `*.spec.ts` 가 아닌 파일, 이 skill, 이 워크플로가 바뀌지 않았으면 건너뛰며 작업은 성공으로 끝난다.
+- 기준: `pull_request` 는 병합 커밋의 첫 부모(`HEAD^1`), `push` 는 `github.event.before`. 새 브랜치 push(`before` 가 0)는 건너뛴다.
+- 러너 `ubuntu-24.04`, 제한 20분. PostgreSQL 17 은 PGDG 저장소에서 설치하고 메인 클러스터는 만들지 않는다. 스크립트가 임시 클러스터를 따로 띄운다.
+- 증거: 작업 아티팩트 **`upgrade-check-evidence`**(보관 7일). 안에 `upgrade/` 디렉터리가 통째로 들어 있다. 실패했으면 `FAIL:` 줄과 `upgrade/` 의 로그를 본다.
+
+**알려진 한계**: migration 이 표·열을 정당하게 지우면 체크섬 단계에서 psql 오류로 실패한다. 아직 예외 장치(허용 목록 등)가 없다. 이 증명 범위는 **기준 커밋의 `migrate-prod` 로 만든 DB** 이며, 실제 운영 DB 의 migration 이력과 데이터는 아니다.
+
 ## Evidence
 
-`$VM_EVIDENCE_DIR/upgrade/` 에 남는다: `result.json`(HEAD 두 개, 테이블·migration 수, 음성 대조 값), `verify.txt`, `drift-upgrade-vs-fresh.txt`, `drift-dev-vs-fresh.txt`, `dev-sums.json`·`upgraded-sums.json`·`upgraded-sums-again.json`, `seed.json`, `seed_fk.json`, 각 단계의 `migrate-*.log`, `dev.dump`.
+`$VM_EVIDENCE_DIR/upgrade/` 에 남는다: `result.json`, `verify.txt`, `drift-upgrade-vs-fresh.txt`, `drift-dev-vs-fresh.txt`(참고), `drift-mutation-control.txt`, `seed-newseed.json`, `seed_fk-newseed.json`, `dev-sums.json`·`upgraded-sums.json`·`upgraded-sums-again.json`, `seed.json`, `seed_fk.json`, 각 단계의 `migrate-*.log`, `mutation-control-ddl.log`, `dev.dump`.
 
-- 결과를 적을 때 **두 체크아웃의 HEAD**, postgres migration 개수(이전 → 이후), 테이블 수(이전 → 이후), 새 테이블 이름, 음성 대조 값을 함께 적는다.
+`result.json` 은 문자열만 있는 평면 객체다. 키: `devCheckout`, `stackCheckout`(두 HEAD), `postgres`, `devTables`, `upgradedTables`, `freshTables`, `migrationsBefore`, `migrationsAfter`, `newMigrations`, `devVsFreshDiff`(참고용), `mutationControl`(3 이어야 함), `result`.
+
+- 결과를 적을 때 **두 체크아웃의 HEAD**, postgres migration 개수(이전 → 이후), 테이블 수(이전 → 이후), 새 테이블 이름, 변이 대조 값(3)을 함께 적는다.
 - "마이그레이션이 성공했다"만으로는 증거가 아니다. 기존 행이 그대로임(체크섬)과 빈 DB 와 같은 스키마(drift 0)가 증거다.
 - 시드 데이터는 합성이다(열 이름 기반 값). 운영 데이터가 아니다. 이 사실을 결과에 적는다.
 
