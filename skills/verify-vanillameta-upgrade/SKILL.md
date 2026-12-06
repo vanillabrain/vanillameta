@@ -71,7 +71,7 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
 스크립트가 종료할 때 스스로 한다. 비정상 종료(Ctrl-C 포함)에서도 `trap` 이 같은 정리를 한다. 그래도 남았는지 확인한다:
 
 ```sh
-lsof -nP -iTCP:55433 -sTCP:LISTEN || echo "클러스터 종료됨"; ls -d /tmp/vmpg* 2>/dev/null || echo "임시 디렉터리 없음"
+lsof -nP -iTCP:${VM_PG_PORT:-55433} -sTCP:LISTEN || echo "클러스터 종료됨"; ls -d /tmp/vmpg* 2>/dev/null || echo "임시 디렉터리 없음"
 ```
 
 남은 클러스터가 **내 것인지**(포트와 `postmaster.pid` 위치) 확인한 뒤에만 `pg_ctl -D <그 디렉터리> -m fast stop` 으로 끈다. 프로세스 이름으로 죽이지 않는다.
@@ -82,7 +82,7 @@ lsof -nP -iTCP:55433 -sTCP:LISTEN || echo "클러스터 종료됨"; ls -d /tmp/v
 - **시드와 FK**: 시드는 FK 트리거를 끄고 넣으므로, `seed_fk.py` 가 외래 키를 맞추지 않으면 `pg_dump` 복원이 FK 위반으로 실패한다(한 번 겪었다). `seed_fk.py` 의 `update_errors` 에 고유 제약 위반이 한 건(`template_item->template`) 보이는 것은 고아가 0 이면 문제가 아니다.
 - **새 열의 값은 사람이 판단한다**: `verify.py` 는 기존 테이블에 생긴 새 열을 모두 찾아 기존 행의 값을 적기만 한다. 그 값(기본값 또는 NULL)이 의도한 것인지는 migration 을 보고 판단한다.
 - **마이그레이션은 되돌릴 수 없다**: 모든 `down()` 이 던진다. 롤백은 업그레이드 전 `pg_dump` 백업으로 복원하는 것이다. 이 skill 은 롤백을 검증하지 않는다.
-- **비교의 한계**: 시드는 NOT NULL 이고 기본값 없는 열만 채우므로, nullable 열의 값을 변환하는 migration 은 검증되지 않는다. 열을 지우는 migration 은 `checksum.py` 가 psql 오류로 멈춰 FAIL 문구 없이 끝나고, `verify.py` 는 사라진 열을 따로 보고하지 않는다. `drift.py` 는 열·인덱스·제약만 비교하고 트리거·함수·뷰·시퀀스·확장은 보지 않는다.
+- **비교의 한계**: 시드는 NOT NULL 이고 기본값 없는 열만 채우므로, nullable 열의 값을 변환하는 migration 은 검증되지 않는다. 테이블이나 열을 지우는 migration 은 `verify.py` 까지 가지 못하고 `checksum.py` 가 psql 오류로 멈춘다(`FAIL: 직전 단계가 실패함` 과 psql 오류가 남는다). 사라진 테이블 보고는 테이블을 지우지 않는 경우의 안전망이다. `drift.py` 는 열·인덱스·제약만 비교하고 트리거·함수·뷰·시퀀스·확장은 보지 않는다.
 - **이 skill 이 증명하지 않는 것**: 실제 운영 데이터 규모와 잠금 시간, 새 제약에 걸리는 기존 이상 데이터, MySQL → PostgreSQL 이관, 동시 접속 중의 업그레이드, 앱을 새 코드로 띄운 뒤의 동작. NOT_RUN 으로 보고한다.
 
 ## Helpers
@@ -90,7 +90,7 @@ lsof -nP -iTCP:55433 -sTCP:LISTEN || echo "클러스터 종료됨"; ls -d /tmp/v
 | 파일 | 호출 |
 | --- | --- |
 | `scripts/upgrade-check.sh` | `upgrade-check.sh [doctor]` (환경변수는 파일 머리 주석) |
-| `scripts/seed.py` | `seed.py <db>` 모든 테이블에 2행. **단독 실행은 거부된다**: FK 트리거를 끄고 행을 넣으므로 `upgrade-check.sh` 가 설정하는 `VM_UPGRADE_SCRATCH=1` 이 없으면 종료한다 |
+| `scripts/seed.py` | `seed.py <db>` 모든 테이블에 2행. **단독 실행은 거부된다**: FK 트리거를 끄고 행을 넣으므로, 접속한 서버의 `data_directory` 가 `upgrade-check.sh` 가 만든 임시 디렉터리(`VM_UPGRADE_SCRATCH`)와 같을 때만 쓴다 |
 | `scripts/seed_fk.py` | `seed_fk.py <db>` 외래 키를 실제 부모 행으로, 고아 0. `seed.py` 와 같은 이유로 임시 클러스터에서만 돈다 |
 | `scripts/checksum.py` | `checksum.py <db> <columns.json>` 테이블별 행 수·md5 (JSON). 해시는 `row(...)::text` 라 NULL·빈 문자열·열 순서를 구분한다 |
 | `scripts/verify.py` | `verify.py <work> <db>` |

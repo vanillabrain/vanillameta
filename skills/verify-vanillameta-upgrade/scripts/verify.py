@@ -33,8 +33,8 @@ new_columns = [(t, c) for t in sorted(known & tables) for c in sorted(now[t] - s
 print(f'기존 테이블의 새 열 {len(new_columns)}개')
 for table, column in new_columns:
     count = pg.out(db, f'select count(*) from "{table}"')
-    values = pg.out(db, f'select string_agg(distinct "{column}"::text, \',\') from "{table}"')
-    # string_agg 는 모든 값이 NULL 이면 NULL 을 돌려준다. 행이 없는 것과 값이 전부 NULL 인 것을 구분해서 적는다.
-    shown = '(행 없음)' if count == '0' else (values or '(전부 NULL)')
+    # json_agg 는 NULL 과 빈 문자열을 구분해 남긴다(null 과 "").
+    values = json.loads(pg.out(db, f'select coalesce(json_agg(distinct "{column}"::text), \'[]\') from "{table}"'))
+    shown = '(행 없음)' if count == '0' else ('(전부 NULL)' if values == [None] else json.dumps(values, ensure_ascii=False))
     print(f'새 열 {table}.{column}: 행 {count}개, 값 {shown}')
 sys.exit(1 if changed or lost else 0)

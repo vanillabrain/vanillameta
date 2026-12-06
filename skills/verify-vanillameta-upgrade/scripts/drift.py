@@ -6,7 +6,8 @@ import sys
 import pg
 
 QUERIES = {
-    'column': "select table_name, column_name, data_type, coalesce(character_maximum_length::text,''), is_nullable, "
+    'column': "select table_name, column_name, data_type, coalesce(character_maximum_length::text,''), "
+    "coalesce(numeric_precision::text,''), coalesce(numeric_scale::text,''), is_nullable, "
     "coalesce(column_default,'') from information_schema.columns where table_schema='public'",
     'index': "select tablename, indexname, indexdef from pg_indexes where schemaname='public'",
     'constraint': "select conrelid::regclass::text, conname, contype, pg_get_constraintdef(oid) from pg_constraint "

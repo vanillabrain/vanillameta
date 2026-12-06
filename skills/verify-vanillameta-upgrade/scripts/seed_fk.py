@@ -1,16 +1,12 @@
 """seed_fk.py <db>: 시드된 이전 상태 DB 의 모든 외래 키를 실제 부모 행으로 맞춘다(자식 i 번째 행 → 부모 i 번째 행).
 끝에 고아 행을 센다. 고아가 남으면 종료 코드 1: 그 DB 를 pg_dump 하면 복원이 FK 위반으로 실패하기 때문이다."""
-import os
+import json
 import sys
 
-if os.environ.get('VM_UPGRADE_SCRATCH') != '1':
-    # 이 도구는 FK 트리거를 끄고(session_replication_role=replica) 행을 넣거나 외래 키 열을 UPDATE 한다.
-    # pg.py 는 VM_PG_PORT 만 바꾸면 어느 서버에든 붙으므로, upgrade-check.sh 가 만든 임시 클러스터가 아니면 실행하지 않는다.
-    sys.exit('upgrade-check.sh 가 띄운 임시 클러스터에서만 실행합니다(VM_UPGRADE_SCRATCH=1 이 설정되지 않음).')
-
-import json
-
 import pg
+
+# FK 트리거를 끄고 행을 넣거나 외래 키 열을 UPDATE 하므로 upgrade-check.sh 가 띄운 임시 클러스터에서만 돈다.
+pg.require_scratch()
 
 db = sys.argv[1]
 FK = """

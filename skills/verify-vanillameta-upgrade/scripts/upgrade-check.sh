@@ -29,7 +29,6 @@ NODE=${VM_NODE:-/opt/homebrew/bin/node}
 export VM_PG_BIN=${VM_PG_BIN:-/opt/homebrew/opt/postgresql@17/bin}
 export VM_PG_PORT=${VM_PG_PORT:-55433}
 export VM_PG_HOST=127.0.0.1 VM_PG_USER=postgres
-export VM_UPGRADE_SCRATCH=1   # seed.py·seed_fk.py 는 이 값이 있어야 돈다(임시 클러스터 전용 방어)
 WORK="$VM_EVIDENCE_DIR/upgrade"
 unset NODE_OPTIONS
 
@@ -56,10 +55,12 @@ if [ "${1:-}" = doctor ]; then
   exit 0
 fi
 mkdir -p "$WORK"
+rm -f "$WORK/result.json"   # 같은 증거 디렉터리를 다시 쓸 때 이전 PASS 가 남지 않게
 
 # 데이터 디렉터리와 소켓 디렉터리를 짧은 경로에 둔다(unix 소켓 경로는 103바이트 제한이라 긴 경로에서 시작이 실패한다).
 DATA=$(mktemp -d /tmp/vmpgdata.XXXX)
 SOCK=$(mktemp -d /tmp/vmpg.XXXX)
+export VM_UPGRADE_SCRATCH=$DATA   # seed.py·seed_fk.py 는 접속한 서버의 data_directory 가 이것일 때만 쓴다
 STARTED=0
 cleanup() {
   status=$?
@@ -68,6 +69,8 @@ cleanup() {
   exit "$status"
 }
 trap cleanup EXIT
+# set -e 로 멈추는 곳(시드·체크섬의 psql 오류 등)에서도 FAIL 과 로그 위치를 남긴다
+trap 'echo "FAIL: 직전 단계가 실패함(위 오류 출력). 로그와 중간 결과: $WORK" >&2' ERR
 
 step "임시 PostgreSQL 17 클러스터(포트 $VM_PG_PORT)"
 "$VM_PG_BIN/initdb" -D "$DATA" -U postgres --auth=trust -E UTF8 >"$WORK/initdb.log" 2>&1 || fail "initdb 실패($WORK/initdb.log)"

@@ -22,3 +22,12 @@ def run(db, sql, sep='\t', check=True):
 
 def out(db, sql, sep='\t'):
     return run(db, sql, sep).stdout.strip()
+
+
+def require_scratch():
+    """접속한 서버가 upgrade-check.sh 가 만든 임시 클러스터인지 데이터 디렉터리로 확인한다. 아니면 종료한다.
+    upgrade-check.sh 는 VM_UPGRADE_SCRATCH 에 자기가 initdb 한 디렉터리를 넣는다."""
+    expected = os.environ.get('VM_UPGRADE_SCRATCH', '')
+    actual = out('postgres', 'show data_directory') if expected else ''
+    if not expected or os.path.realpath(actual) != os.path.realpath(expected):
+        raise SystemExit(f'upgrade-check.sh 가 띄운 임시 클러스터에서만 실행합니다(기대 {expected or "미설정"}, 접속한 서버 {actual or "확인 안 함"}).')
