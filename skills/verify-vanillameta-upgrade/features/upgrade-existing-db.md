@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `migrate-new-only` 기록된 migration 이 늘고 새 것만 실행된다.
+- `migrate-new-only` 새 migration 이 있으면 기록이 늘고 새 것만 실행된다. 없으면(0개) 실행도 0 이다.
 - `rows-preserved` 원래 열 기준으로 모든 기존 테이블의 행·값이 같다.
 - `no-table-lost` 사라진 테이블이 없다.
 - `new-tables` 새 테이블이 의도한 것뿐이다.
@@ -20,7 +20,7 @@
 Preconditions: 기준 상태.
 
 - **Run.** `skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh`. 종료 코드 0 과 `PASS: 업그레이드 경로 통과`.
-- **migrate-new-only.** 스크립트 출력 `OK 기록된 마이그레이션 A → B, 새로 실행 N개`. 스크립트가 `A < B` 와 `N = B − A`(`migrate-stack.log` 마지막 줄의 `ranMigrations`)를 확인하고, 어긋나면 FAIL 이다. 이름이 바뀐 옛 migration 이 다시 도는 경우는 이 등식이 아니라 [빈 DB 부트스트랩](bootstrap-empty-db.md)의 기록 수 비교가 잡는다. 2026-12-06 실행은 이전 상태 `939ce223`(#508 직전 develop)에서 새 코드 `3f31054c` 로 **5 → 11·N=6** 이었다.
+- **migrate-new-only.** 새 migration 이 있으면 스크립트 출력 `OK 기록된 마이그레이션 A → B, 새로 실행 N개`. 스크립트가 `N = B − A`(`migrate-stack.log` 마지막 줄의 `ranMigrations`)를 확인하고, 어긋나면 FAIL 이다. 새 migration 이 0개면 `INFO 새 migration 0개: 엔티티와 migration 일치만 확인` 이 나오고, 그 경우 증명하는 것은 스키마 일치(부트스트랩 drift 0)뿐이다. 두 HEAD 가 같고 미커밋 변경도 없으면 스크립트가 그 실행 자체를 FAIL 한다. 이름이 바뀐 옛 migration 이 다시 도는 경우는 이 등식이 아니라 [빈 DB 부트스트랩](bootstrap-empty-db.md)의 기록 수 비교가 잡는다. 2026-12-06 실행은 이전 상태 `939ce223`(#508 직전 develop)에서 새 코드 `3f31054c` 로 **5 → 11·N=6** 이었다.
 - **rows-preserved, no-table-lost.** `verify.txt` 첫 두 줄: `...행·값이 달라진 테이블: 없음`, `사라진 테이블: 없음`.
 - **new-tables.** `verify.txt` 의 `새 테이블 N개: [...]` 가 그 사이 migration 이 추가한 것과 같다. 2026-12-06 실행(5 → 11)에서는 7개였다: `artifact_comment`, `artifact_comment_notification`, `artifact_comment_receipt`, `artifact_comment_thread`, `artifact_suggestion`, `dashboard_revision`, `mcp_oauth_refresh`. `verify.py` 는 이 목록을 **출력만** 하므로 사람이 대조한다(실패 처리하는 것은 행·값 변경과 테이블 유실뿐이다).
 - **new-column-backfill.** `verify.txt` 의 `기존 테이블의 새 열 N개` 와 그 아래 `새 열 table.column: 행 2개, 값 ...` 줄. 기본값이 있는 열은 그 값(`값 ["0"]` 등), 널 허용 열은 `값 (전부 NULL)`, 빈 문자열은 `""` 로 따로 보인다. `행 0개` 라면 시드가 그 테이블에 못 넣은 것이라 그 열은 검증하지 못한 것이다. 값이 의도한 것인지는 사람이 migration 과 대조한다.

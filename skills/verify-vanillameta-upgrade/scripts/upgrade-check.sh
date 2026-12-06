@@ -3,11 +3,15 @@
 #
 #   1. 임시 PostgreSQL 17 클러스터를 띄운다(도커가 아니라 로컬 brew 바이너리, 이 스크립트가 만든 것만 종료).
 #   2. DEV_CHECKOUT 의 migrate-prod 로 vm_dev 를 만들고 모든 테이블에 2행씩 시드한다(FK 를 실제 부모 행으로 맞춘다).
-#   3. 원본 체크섬을 남기고 pg_dump → vm_upgrade 에 복원해 같은 체크섬인지 확인한다(복원 자체의 건전성).
+#   3. 원본 체크섬을 남기고 pg_dump → vm_restored 에 복원해 데이터 체크섬이 같은지 확인한다(복원 자체의 건전성).
+#      업그레이드 대상 vm_upgrade 는 vm_dev 의 템플릿 복사다(복원본을 쓰면 CHECK 식 표기가 바뀌어 스키마 비교가 거짓 차이를 낸다).
 #   4. STACK_CHECKOUT(새 코드)의 migrate-prod 로 vm_upgrade 를 올린다.
-#   5. 새 migration 만 실행됐는지, 원래 열 기준으로 행·값이 하나도 안 변했는지, 사라진 테이블이 없는지 보고 새 테이블·새 열을 적는다.
-#   6. 같은 새 코드로 빈 vm_fresh 를 부트스트랩해 같은 수의 migration 이 기록됐는지, vm_upgrade 와 스키마 차이가 0 인지 본다(음성 대조: vm_dev 와는 0 보다 커야 한다).
-#   7. 같은 migrate-prod 를 한 번 더 돌려 멱등인지 본다(체크섬·마이그레이션 수 불변).
+#   5. 새 migration 이 실행됐는지(0개도 허용), 원래 열 기준으로 행·값이 하나도 안 변했는지, 사라진 테이블이 없는지 보고 새 테이블·새 열을 적는다.
+#   6. 같은 새 코드로 빈 vm_fresh 를 부트스트랩해 같은 수의 migration 이 기록됐는지, vm_upgrade 와 스키마 차이가 0 인지 본다.
+#      vm_dev 와 vm_fresh 의 차이는 참고용 INFO 로만 남긴다.
+#   7. 새 스키마의 빈 복제(vm_newseed)를 seed.py·seed_fk.py 가 채울 수 있는지 본다. 못 채우면 다음 PR 의 시드가 깨진다.
+#   8. 변이 대조: vm_fresh 복제(vm_neg)에 열·인덱스·제약을 하나씩 더하고, drift 가 각각 1개와 합계 3 으로 잡는지 본다.
+#   9. 같은 migrate-prod 를 한 번 더 돌려 멱등인지 본다(체크섬·마이그레이션 수 불변).
 #
 #   upgrade-check.sh doctor   전제 조건만 읽기 전용으로 확인한다(클러스터를 만들지 않는다).
 #
@@ -50,12 +54,17 @@ if [ "${1:-}" = doctor ]; then
   echo "OK Node: $("$NODE" --version) ($NODE)"
   echo "OK node_modules: $DEV_CHECKOUT, $STACK_CHECKOUT"
   echo "OK 포트 $VM_PG_PORT 비어 있음"
-  echo "INFO 이전 상태 $(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)($(git -C "$DEV_CHECKOUT" branch --show-current)), 새 코드 $(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)($(git -C "$STACK_CHECKOUT" branch --show-current)) 미커밋 $(git -C "$STACK_CHECKOUT" status --porcelain | wc -l | tr -d ' ')개"
+  echo "INFO 이전 상태 $(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)($(git -C "$DEV_CHECKOUT" branch --show-current)), 새 코드 $(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)($(git -C "$STACK_CHECKOUT" branch --show-current)) 미커밋 $(git -C "$STACK_CHECKOUT" status --porcelain -- . ':!backend-api/yarn.lock' | wc -l | tr -d ' ')개"
   echo "INFO 이전 상태 체크아웃의 postgres migration: $(ls "$DEV_CHECKOUT/backend-api/src/migrations/postgres" | grep -c '\.ts$')개, 새 코드: $(ls "$STACK_CHECKOUT/backend-api/src/migrations/postgres" | grep -c '\.ts$')개"
   exit 0
 fi
 mkdir -p "$WORK"
 rm -f "$WORK/result.json"   # 같은 증거 디렉터리를 다시 쓸 때 이전 PASS 가 남지 않게
+DEV_HEAD=$(git -C "$DEV_CHECKOUT" rev-parse HEAD)
+STACK_HEAD=$(git -C "$STACK_CHECKOUT" rev-parse HEAD)
+if [ "$DEV_HEAD" = "$STACK_HEAD" ] && [ -z "$(git -C "$STACK_CHECKOUT" status --porcelain -- . ':!backend-api/yarn.lock')" ]; then  # npm ci 가 yarn.lock 을 다시 쓰므로 뺀다
+  fail "이전 상태와 새 코드가 같은 커밋($(git -C "$STACK_CHECKOUT" rev-parse --short HEAD))이고 미커밋 변경도 없다. 비교할 차이가 없으므로 실행이 의미 없다. DEV_CHECKOUT 을 이전 배포 커밋으로 정한다"
+fi
 
 # 데이터 디렉터리와 소켓 디렉터리를 짧은 경로에 둔다(unix 소켓 경로는 103바이트 제한이라 긴 경로에서 시작이 실패한다).
 DATA=$(mktemp -d /tmp/vmpgdata.XXXX)
@@ -77,7 +86,7 @@ step "임시 PostgreSQL 17 클러스터(포트 $VM_PG_PORT)"
 STARTED=1   # start 앞에서 표시한다: -w 가 타임아웃났지만 서버가 결국 뜬 경우에도 cleanup 이 stop 하게
 "$VM_PG_BIN/pg_ctl" -D "$DATA" -o "-p $VM_PG_PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=$SOCK" -l "$WORK/pg.log" -w start >/dev/null \
   || fail "PostgreSQL 시작 실패($WORK/pg.log)"
-for db in vm_dev vm_upgrade vm_fresh; do "$VM_PG_BIN/createdb" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres "$db"; done
+for db in vm_dev vm_restored vm_fresh; do "$VM_PG_BIN/createdb" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres "$db"; done
 echo "OK PostgreSQL $("$VM_PG_BIN/psql" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -d vm_dev -tAc 'show server_version')"
 
 # migrate <체크아웃> <DB> <로그 이름>
@@ -106,23 +115,31 @@ step "모든 테이블에 2행씩 시드하고 FK 를 실제 부모 행으로 �
 py seed.py vm_dev | tee "$WORK/seed.json"
 py seed_fk.py vm_dev | tee "$WORK/seed_fk.json"
 
-step "원본 체크섬, pg_dump, vm_upgrade 에 복원 후 같은지"
+step "원본 체크섬, pg_dump, 복원본(vm_restored)의 데이터가 같은지"
 rm -f "$WORK/dev-columns.json"
 py checksum.py vm_dev "$WORK/dev-columns.json" >"$WORK/dev-sums.json"
 "$VM_PG_BIN/pg_dump" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -Fc vm_dev -f "$WORK/dev.dump"
-"$VM_PG_BIN/pg_restore" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -d vm_upgrade --no-owner "$WORK/dev.dump" >"$WORK/restore.log" 2>&1 \
+"$VM_PG_BIN/pg_restore" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -d vm_restored --no-owner "$WORK/dev.dump" >"$WORK/restore.log" 2>&1 \
   || { tail -5 "$WORK/restore.log" >&2; fail "pg_restore 실패(시드의 FK 위반이면 seed_fk.py 결과를 확인)"; }
-py checksum.py vm_upgrade "$WORK/dev-columns.json" >"$WORK/restored-sums.json"
+py checksum.py vm_restored "$WORK/dev-columns.json" >"$WORK/restored-sums.json"
 cmp -s "$WORK/dev-sums.json" "$WORK/restored-sums.json" || fail "복원본이 원본과 다름(복원 자체가 건전하지 않아 업그레이드 비교가 무의미)"
-echo "OK 복원본 == 원본(체크섬 동일, 테이블 $(tables vm_upgrade)개)"
+echo "OK 복원본 == 원본(데이터 체크섬 동일, 테이블 $(tables vm_restored)개)"
+# 업그레이드 대상은 vm_dev 의 파일 단위 복사다. pg_restore 는 CHECK 식을 다시 써서(= ANY (ARRAY[...]) 형태가 바뀜)
+# 원본 빌드(synchronize)와 스키마 문자열이 달라지므로, 복원본을 업그레이드 대상으로 쓰면 drift 가 거짓 차이를 낸다.
+"$VM_PG_BIN/createdb" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -T vm_dev vm_upgrade
+echo "INFO 업그레이드 대상 vm_upgrade 는 vm_dev 의 템플릿 복사다(pg_restore 는 CHECK 식의 표기를 바꿔 스키마 비교에 거짓 차이를 만든다)"
 
 step "새 코드(${STACK_CHECKOUT##*/} $(git -C "$STACK_CHECKOUT" rev-parse --short HEAD))의 migrate-prod → vm_upgrade"
 BEFORE_MIGRATIONS=$(migrations vm_upgrade)
 migrate "$STACK_CHECKOUT" vm_upgrade stack
 AFTER_MIGRATIONS=$(migrations vm_upgrade)
-[ "$AFTER_MIGRATIONS" -gt "$BEFORE_MIGRATIONS" ] || fail "새로 기록된 migration 이 없음(이전 상태와 새 코드의 migration 이 같은지 확인)"
-[ "$(reported stack ranMigrations)" = "$((AFTER_MIGRATIONS - BEFORE_MIGRATIONS))" ] || fail "실행한 migration 수($(reported stack ranMigrations))가 늘어난 기록 수($((AFTER_MIGRATIONS - BEFORE_MIGRATIONS)))와 다름"
-echo "OK 기록된 마이그레이션 $BEFORE_MIGRATIONS → $AFTER_MIGRATIONS, 새로 실행 $(reported stack ranMigrations)개"
+NEW_MIGRATIONS=$((AFTER_MIGRATIONS - BEFORE_MIGRATIONS))
+[ "$(reported stack ranMigrations)" = "$NEW_MIGRATIONS" ] || fail "실행한 migration 수($(reported stack ranMigrations))가 늘어난 기록 수($NEW_MIGRATIONS)와 다름"
+if [ "$NEW_MIGRATIONS" -gt 0 ]; then
+  echo "OK 기록된 마이그레이션 $BEFORE_MIGRATIONS → $AFTER_MIGRATIONS, 새로 실행 $(reported stack ranMigrations)개"
+else
+  echo "INFO 새 migration 0개: 엔티티와 migration 일치만 확인"
+fi
 
 step "기존 행·값이 그대로인지, 사라진 테이블이 없는지, 새 테이블은 무엇인지"
 py checksum.py vm_upgrade "$WORK/dev-columns.json" >"$WORK/upgraded-sums.json"
@@ -134,9 +151,30 @@ migrate "$STACK_CHECKOUT" vm_fresh fresh
 py drift.py vm_upgrade vm_fresh | tee "$WORK/drift-upgrade-vs-fresh.txt" | grep -E '^##|TOTAL_DIFF' || true
 grep -q '^TOTAL_DIFF 0$' "$WORK/drift-upgrade-vs-fresh.txt" || fail "업그레이드된 DB 와 빈 DB 부트스트랩의 스키마가 다름($WORK/drift-upgrade-vs-fresh.txt)"
 py drift.py vm_dev vm_fresh >"$WORK/drift-dev-vs-fresh.txt" || true
-NEG=$(sed -n 's/^TOTAL_DIFF //p' "$WORK/drift-dev-vs-fresh.txt")
-[ "${NEG:-0}" -gt 0 ] || fail "음성 대조 실패: 이전 상태와 부트스트랩 DB 의 차이가 0 으로 나옴(이 비교가 차이를 못 봄)"
-echo "OK 업그레이드 DB == 빈 DB 부트스트랩(차이 0), 음성 대조 차이 $NEG"
+DEV_DIFF=$(sed -n 's/^TOTAL_DIFF //p' "$WORK/drift-dev-vs-fresh.txt")
+echo "INFO 이전 상태 대 빈 DB 부트스트랩 차이 ${DEV_DIFF:-?}개(참고용. 실패 조건이 아니다. 변이 대조가 비교 도구를 검사한다)"
+
+step "새 스키마 시드 게이트: 빈 DB 복제(vm_newseed)에 seed.py·seed_fk.py"
+"$VM_PG_BIN/createdb" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -T vm_fresh vm_newseed
+py seed.py vm_newseed >"$WORK/seed-newseed.json" \
+  || fail "새 스키마를 seed.py 가 채우지 못함. 다음 PR 의 시드가 깨진다(로그 $WORK/seed-newseed.json)"
+py seed_fk.py vm_newseed >"$WORK/seed_fk-newseed.json" \
+  || fail "새 스키마의 외래 키를 seed_fk.py 가 맞추지 못함. 다음 PR 의 시드가 깨진다(로그 $WORK/seed_fk-newseed.json)"
+echo "OK 새 스키마 시드 통과(seed.py·seed_fk.py 종료 코드 0)"
+
+step "변이 대조: vm_fresh 복제(vm_neg)에 열·인덱스·제약을 하나씩 더해 drift 가 잡는지"
+"$VM_PG_BIN/createdb" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -T vm_fresh vm_neg
+"$VM_PG_BIN/psql" -h 127.0.0.1 -p "$VM_PG_PORT" -U postgres -d vm_neg -q -v ON_ERROR_STOP=1 -c \
+  "alter table migrations add column vm_neg_probe int; create index vm_neg_probe_idx on migrations(vm_neg_probe); alter table migrations add constraint vm_neg_probe_ck check (vm_neg_probe > 0);" \
+  >"$WORK/mutation-control-ddl.log" 2>&1 || fail "변이 대조 DDL 실패($WORK/mutation-control-ddl.log)"
+py drift.py vm_fresh vm_neg >"$WORK/drift-mutation-control.txt" || true
+for kind in column index constraint; do
+  grep -qE "^## $kind: .*차이 1개\$" "$WORK/drift-mutation-control.txt" \
+    || fail "변이 대조 실패: $kind 차이가 1개로 잡히지 않음($WORK/drift-mutation-control.txt)"
+done
+MUTATION=$(sed -n 's/^TOTAL_DIFF //p' "$WORK/drift-mutation-control.txt")
+[ "$MUTATION" = "3" ] || fail "변이 대조 실패: 합계 차이 $MUTATION (기대 3). drift 가 변이를 놓친다($WORK/drift-mutation-control.txt)"
+echo "OK 변이 대조: 열·인덱스·제약 각 1, 합계 3"
 
 step "멱등성: 같은 migrate-prod 를 한 번 더"
 migrate "$STACK_CHECKOUT" vm_upgrade stack-again
@@ -147,6 +185,6 @@ cmp -s "$WORK/upgraded-sums.json" "$WORK/upgraded-sums-again.json" || fail "두 
 echo "OK 두 번째 실행에서 체크섬·마이그레이션 수 불변"
 
 cat >"$WORK/result.json" <<EOF
-{"devCheckout":"$(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)","stackCheckout":"$(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)","postgres":"17","devTables":"$(tables vm_dev)","upgradedTables":"$(tables vm_upgrade)","freshTables":"$(tables vm_fresh)","migrationsBefore":"$BEFORE_MIGRATIONS","migrationsAfter":"$AFTER_MIGRATIONS","negativeControlDiff":"$NEG","result":"PASS"}
+{"devCheckout":"$(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)","stackCheckout":"$(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)","postgres":"17","devTables":"$(tables vm_dev)","upgradedTables":"$(tables vm_upgrade)","freshTables":"$(tables vm_fresh)","migrationsBefore":"$BEFORE_MIGRATIONS","migrationsAfter":"$AFTER_MIGRATIONS","newMigrations":"$NEW_MIGRATIONS","devVsFreshDiff":"${DEV_DIFF:-}","mutationControl":"$MUTATION","result":"PASS"}
 EOF
 echo "PASS: 업그레이드 경로 통과. 결과: $WORK/result.json"
