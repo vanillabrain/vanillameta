@@ -39,7 +39,11 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           else
-            git fetch --depth=1 origin "$PUSH_BEFORE"
+            if ! git fetch --depth=1 origin "$PUSH_BEFORE"; then
+              echo "::notice::이전 커밋 $PUSH_BEFORE 를 받을 수 없다(force-push 로 사라졌을 수 있음). 건너뜀"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             BASE=$PUSH_BEFORE
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"

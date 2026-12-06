@@ -9,7 +9,7 @@ description: 운영 형태의 PostgreSQL 17 메타데이터 DB 를 이전 상태
 
 `upgrade-check.sh` 는 macOS 기본 `/bin/bash`(3.2)에서도 돈다.
 
-**전제**: macOS + Homebrew(`/opt/homebrew/opt/postgresql@17`, `/opt/homebrew/bin/node`)에서 확인했다. Linux 에서는 `VM_PG_BIN`, `VM_NODE` 를 지정하고 `lsof` 가 있어야 한다. CI 워크플로(아래 CI 절)가 Linux 에서 같은 스크립트를 돌리지만, 이 저장소에 올린 뒤 첫 실행 결과를 확인하기 전까지는 CI 실행을 확인했다고 적지 않는다.
+**전제**: macOS + Homebrew(`/opt/homebrew/opt/postgresql@17`, `/opt/homebrew/bin/node`)에서 확인했다. Linux 에서는 `VM_PG_BIN`, `VM_NODE` 를 지정하고 `lsof` 가 있어야 한다. CI 워크플로(아래 CI 절)가 Linux 에서 같은 스크립트를 돌린다. 2026-12-06 PR #513 의 run 47616339440(ubuntu-24.04, PostgreSQL 17.12 PGDG, Node 24)에서 새 migration 0개 경로가 PASS 했다. 새 migration 이 있는 경로(5 → 11)는 macOS 에서만 확인했다.
 
 Docker 빠른 시작 스택은 `NODE_ENV=dev` 라 스키마를 동기화하고 migration 기록이 없다. 그 DB 는 운영에 승격할 수 없으므로 이 skill 의 대상이 아니다. 새 코드로 앱을 띄운 뒤의 동작은 `scripts/docker-e2e.sh` 와 `../verify-vanillameta-mcp` 가 본다.
 
@@ -68,7 +68,7 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
 - 러너 `ubuntu-24.04`, 제한 20분. PostgreSQL 17 은 PGDG 저장소에서 설치하고 메인 클러스터는 만들지 않는다. 스크립트가 임시 클러스터를 따로 띄운다.
 - 증거: 작업 아티팩트 **`upgrade-check-evidence`**(보관 7일). 안에 `upgrade/` 디렉터리가 통째로 들어 있다. 실패했으면 `FAIL:` 줄과 `upgrade/` 의 로그를 본다.
 
-**알려진 한계**: migration 이 표·열을 정당하게 지우면 체크섬 단계에서 psql 오류로 실패한다. 아직 예외 장치(허용 목록 등)가 없다. 이 증명 범위는 **기준 커밋의 `migrate-prod` 로 만든 DB** 이며, 실제 운영 DB 의 migration 이력과 데이터는 아니다.
+**알려진 한계**: migration 이 표·열을 정당하게 지우면 체크섬 단계에서 psql 오류로 실패한다. 아직 예외 장치(허용 목록 등)가 없다. 이 증명 범위는 **기준 커밋의 `migrate-prod` 로 만든 DB** 이며, 실제 운영 DB 의 migration 이력과 데이터는 아니다. 업그레이드 대상은 vm_dev 의 템플릿 복사라서, pg_restore 로 만든 DB 에 migration 을 올리는 경로와 복원본의 스키마 충실도는 확인하지 않는다(복원본은 데이터 체크섬만 비교한다).
 
 ## Evidence
 
