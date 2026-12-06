@@ -21,7 +21,7 @@ Use the documented `ego-browser nodejs` API. Figma Present renders its design on
 
 ## Evidence
 
-Save action and result screenshots to `/Users/moonklabs/workspace-vanilla/phase2-evidence/existing-screen-catalog-20261026/design-completion/` with unique descriptive names, and write a dated Markdown record there. Record prototype URL, starting frame, theme, steps, observed outcome, and any inaccessible conditions. Inspect each screenshot for clipping, overlap, typography, alignment, theme contrast and visible focus when applicable. A screenshot proves appearance only. State explicitly that sample data and frame transitions are simulated and do not prove persisted side effects. Product data, permissions, and AI must be verified separately against the real app with `vanillameta-verify`.
+Choose a writable evidence directory before driving, outside the repository, and create it (`mkdir -p`). The original runs used `/Users/moonklabs/workspace-vanilla/phase2-evidence/existing-screen-catalog-20261026/design-completion/` on the author's machine; use it only if it exists for you. Save action and result screenshots there with unique descriptive names, and write a dated Markdown record there. Record prototype URL, starting frame, theme, steps, observed outcome, and any inaccessible conditions. Inspect each screenshot for clipping, overlap, typography, alignment, theme contrast and visible focus when applicable. A screenshot proves appearance only. State explicitly that sample data and frame transitions are simulated and do not prove persisted side effects. Product data, permissions, and AI must be verified separately against the real app with `vanillameta-verify`.
 
 ## Cleanup
 
@@ -31,4 +31,4 @@ Finish only the TaskSpace created for this run with `await task.finish({ keep: [
 
 No helper scripts are shipped. Use the installed `ego-browser` documented TaskSpace, screenshot and mouse APIs. If the browser cannot start in the sandbox, follow its instructions and report any approval rejection; do not silently substitute a structural Figma read for a Present click.
 
-After the design or its paths change, use `/maintain-verification-skill` to reconcile this map with observed behavior.
+After the design or its paths change, reconcile this map with observed behavior: rerun each affected feature in Present, then update its steps, labels and gotchas to what the screenshots show. `/maintain-verification-skill` from the pstack plugin automates this; it is not part of this repository, so do it by hand when the plugin is not installed.

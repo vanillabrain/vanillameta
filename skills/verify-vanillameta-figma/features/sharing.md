@@ -12,7 +12,7 @@ The prototype depicts selecting viewing or editing rights for a team and applyin
 
 ## How to get to it (user POV)
 
-From the document editor choose `비공개 저장`, then `공유 설정`.
+From the starting 아티팩트 screen choose `문서 만들기` to open the document editor (see [Document editing and AI](document-ai.md)). In the editor choose `비공개 저장`, then `공유 설정`.
 
 ## Driving it with ego-browser
 

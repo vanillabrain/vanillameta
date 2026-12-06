@@ -21,7 +21,7 @@ The source report is `9월 매출·환불 보고서`. The period is September 20
 
 ## Evidence status
 
-On 2026-10-28, steps 1–3 were clicked in TaskSpace86. After that space disappeared, the user approved a new space. TaskSpace87 verified the remaining main path, selected cancellation/failure/revocation branches, the v1 history, recipient v2, private copy reopening, and theme changes. Copy-list navigation to the original owner's data was found and fixed, then rechecked. Read the latest verification.md in phase2-evidence/existing-screen-catalog-20261026/design-completion/sales-report-journey-20261028 for exact evidence and excluded variations.
+On 2026-10-28, steps 1–3 were clicked in TaskSpace86. After that space disappeared, the user approved a new space. TaskSpace87 verified the remaining main path, selected cancellation/failure/revocation branches, the v1 history, recipient v2, private copy reopening, and theme changes. Copy-list navigation to the original owner's data was found and fixed, then rechecked. The exact evidence and excluded variations are in a local record (`phase2-evidence/existing-screen-catalog-20261026/design-completion/sales-report-journey-20261028/verification.md`) on the author's machine; it is not in this repository. Without it, treat these results as unconfirmed and rerun the steps above.
 
 If Ego screenshot produces black or misplaced canvas pixels, do not count it as a pass. Inspect the page and recover in the same TaskSpace. In this run the same page's documented CDP Page.captureScreenshot with fromSurface:true produced reliable screenshots. Always inspect the captured image. A matching screenshot hash alone is not proof of a rendered page.
 
