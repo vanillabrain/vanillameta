@@ -79,7 +79,7 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
   - 활성 선언의 테이블·열이 이전 상태에 없다.
   - 거짓 선언: 선언한 것이 업그레이드 뒤에도 남아 있다.
   - 열만 선언했는데 그 열의 테이블이 통째로 사라졌다. 이때는 `<Migration> <table>` 테이블 선언을 쓴다.
-  - **선언되지 않은 drop**: 이전 상태의 테이블·열이 사라졌는데 선언이 없다. 메시지는 사라진 `table` 과 `table.column` 을 모두 적고, 이번에 실행된 migration 과 붙여 넣을 후보 줄(`<Migration> table.column`)을 보인다. 실행된 migration 이 하나면 그 이름을, 여럿이면 후보를 모두 보인다.
+  - **선언되지 않은 drop**: 이전 상태의 테이블·열이 사라졌는데 선언이 없다. 메시지는 사라진 `table` 과 `table.column` 을 모두 적고, 이번에 실행된 migration 과 붙여 넣을 후보 줄(`<Migration> table.column`)을 보인다. 실행된 migration 이 하나면 그 이름을, 여럿이면 후보를 모두 보인다. 실행된 migration 이 없는데 사라졌으면 선언으로 면제할 수 없으니 후보 줄 없이 «migration 밖에서 생긴 손실»로 실패한다.
 - **통과 시**: 허용된 drop 마다 이전 상태(`vm_dev`)의 행 수를 적는다. 테이블은 행 수, 열은 행 수와 NULL 아닌 값 수다. 데이터 손실 규모는 사람이 판단한다. 결과 `result.json` 의 `allowedDrops` 에 `"M1 t.c; M1 t2"` 형식으로 남는다(없으면 빈 문자열).
 - 체크섬은 `kept-columns.json` 기준이다. `dev-kept-sums.json`, `upgraded-sums.json`, 멱등 재실행 체크섬, `verify.py` 가 이 기준을 쓴다. `dev-sums.json` 과 `dev-columns.json` 은 복원 확인(`vm_restored`)에만 쓴다.
 - 선언된 drop 은 **엔티티에서도 지운다.** 빈 DB 부트스트랩은 엔티티로 스키마를 만들므로, 엔티티를 두면 `drift.py vm_upgrade vm_fresh` 가 FAIL 한다.
@@ -92,7 +92,7 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
 - 선언은 쌓인다. 적용이 끝난 migration 의 선언은 비활성으로 남고 개수만 INFO 에 나온다. 지우는 것은 선택이다.
 - 선언한 migration 을 코드에서 지우면 오타 가드가 계속 FAIL 한다. 의도한 동작이다.
 
-이 기능은 macOS 에서만 확인했다(로컬 brew PostgreSQL 17, 선언하지 않은 삭제, 일부만 선언, migration 이름 오타, 이미 적용된 migration 이름, 지우지 않은 것을 선언, 엔티티를 고치지 않음의 6가지 FAIL 과 두 가지 PASS 회귀. 형식 오류·중복 선언, 열만 선언했는데 테이블이 통째로 사라진 경우, 이전 상태에 없는 대상을 선언한 경우의 분기는 실행해 보지 않았다). CI(Linux)에서 삭제 경로는 아직 돌려 보지 않았다. `public` 스키마만 본다. 다른 스키마로 옮긴(`SET SCHEMA`) 테이블은 삭제로 잡힌다. 뷰는 검사 대상이 아니다.
+이 기능은 macOS 에서만 확인했다(로컬 brew PostgreSQL 17, 선언하지 않은 삭제, 일부만 선언, migration 이름 오타, 이미 적용된 migration 이름, 지우지 않은 것을 선언, 엔티티를 고치지 않음의 6가지 FAIL 과 두 가지 PASS 회귀. 형식 오류·중복 선언, 열만 선언했는데 테이블이 통째로 사라진 경우, 이전 상태에 없는 대상을 선언한 경우, 실행된 migration 없이 사라진 경우, 뷰를 빼는 거르기의 분기는 실행해 보지 않았다). CI(Linux)에서 삭제 경로는 아직 돌려 보지 않았다. `public` 스키마만 본다. 다른 스키마로 옮긴(`SET SCHEMA`) 테이블은 삭제로 잡힌다. 뷰는 검사 대상이 아니다.
 
 ## CI
 
