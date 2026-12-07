@@ -95,7 +95,9 @@ inactive = len(entries) - len(active)
 if inactive:
     print(f'INFO 비활성 선언 {inactive}개(이번 업그레이드에서 실행되지 않은 migration): 면제로 쓰지 않는다')
 
-dev_columns = json.load(open(f'{work}/dev-columns.json'))
+# dev-columns.json 은 information_schema.columns 로 만들어 뷰도 들어 있다. 지울 수 있는 것은 테이블과 그 열뿐이니 BASE TABLE 만 본다.
+dev_base = tables(dev_db)
+dev_columns = {t: c for t, c in json.load(open(f'{work}/dev-columns.json')).items() if t in dev_base}
 dev_tables = set(dev_columns)
 up_tables = tables(upgraded_db)
 up_columns = columns(upgraded_db)
@@ -143,8 +145,12 @@ if missing_tables or missing_columns:
     print(f'  사라진 테이블({len(missing_tables)}): {missing_tables or "없음"}')
     print(f'  사라진 열({len(missing_columns)}): {missing_columns or "없음"}')
     print(f'  이번 업그레이드에서 실행된 migration: {ran or "없음"}')
+    if not ran:
+        print('  이번 업그레이드에서 실행된 migration 이 없는데 사라졌다. 선언으로 면제할 수 없다(migration 밖에서 생긴 손실이다). 엔티티 동기화나 migrate-prod 가 지웠는지 본다')
+        print(f'  선언 파일: {path}')
+        sys.exit(1)
     print('  의도한 삭제라면 expected-drops.txt 에 아래 줄을 넣는다(삭제한 migration 이름을 쓴다):')
-    migrations_for_lines = ran if len(ran) == 1 else (ran or ['<Migration>'])
+    migrations_for_lines = ran
     for target in targets:
         for migration in migrations_for_lines:
             print(f'    {migration} {target}')

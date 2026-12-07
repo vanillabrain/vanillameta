@@ -92,7 +92,7 @@ skills/verify-vanillameta-upgrade/scripts/upgrade-check.sh
 - 선언은 쌓인다. 적용이 끝난 migration 의 선언은 비활성으로 남고 개수만 INFO 에 나온다. 지우는 것은 선택이다.
 - 선언한 migration 을 코드에서 지우면 오타 가드가 계속 FAIL 한다. 의도한 동작이다.
 
-이 기능은 macOS 에서만 확인했다(로컬 brew PostgreSQL 17, 테이블·열 삭제 각 경우와 실패 모드 8가지). CI(Linux)에서 삭제 경로는 아직 돌려 보지 않았다.
+이 기능은 macOS 에서만 확인했다(로컬 brew PostgreSQL 17, 선언하지 않은 삭제, 일부만 선언, migration 이름 오타, 이미 적용된 migration 이름, 지우지 않은 것을 선언, 엔티티를 고치지 않음의 6가지 FAIL 과 두 가지 PASS 회귀. 형식 오류·중복 선언, 열만 선언했는데 테이블이 통째로 사라진 경우, 이전 상태에 없는 대상을 선언한 경우의 분기는 실행해 보지 않았다). CI(Linux)에서 삭제 경로는 아직 돌려 보지 않았다. `public` 스키마만 본다. 다른 스키마로 옮긴(`SET SCHEMA`) 테이블은 삭제로 잡힌다. 뷰는 검사 대상이 아니다.
 
 ## CI
 
