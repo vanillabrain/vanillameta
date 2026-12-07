@@ -6,7 +6,8 @@
 #   3. 원본 체크섬을 남기고 pg_dump → vm_restored 에 복원해 데이터 체크섬이 같은지 확인한다(복원 자체의 건전성).
 #      업그레이드 대상 vm_upgrade 는 vm_dev 의 템플릿 복사다(복원본을 쓰면 CHECK 식 표기가 바뀌어 스키마 비교가 거짓 차이를 낸다).
 #   4. STACK_CHECKOUT(새 코드)의 migrate-prod 로 vm_upgrade 를 올린다.
-#   5. 새 migration 이 실행됐는지(0개도 허용), 원래 열 기준으로 행·값이 하나도 안 변했는지, 사라진 테이블이 없는지 보고 새 테이블·새 열을 적는다.
+#   5. 새 migration 이 실행됐는지(0개도 허용). 그 migration 이 지운 테이블·열은 expected-drops.txt 에 선언돼 있어야 한다(drops.py).
+#      선언되지 않은 drop 은 FAIL, 선언이 거짓이면 FAIL. 선언된 drop 을 뺀 열 기준으로 행·값이 하나도 안 변했는지 보고 새 테이블·새 열을 적는다.
 #   6. 같은 새 코드로 빈 vm_fresh 를 부트스트랩해 같은 수의 migration 이 기록됐는지, vm_upgrade 와 스키마 차이가 0 인지 본다.
 #      vm_dev 와 vm_fresh 의 차이는 참고용 INFO 로만 남긴다.
 #   7. 새 스키마의 빈 복제(vm_newseed)를 seed.py·seed_fk.py 가 채울 수 있는지 본다. 못 채우면 다음 PR 의 시드가 깨진다.
@@ -23,9 +24,11 @@
 #   VM_NODE          migrate-prod 를 돌릴 Node. 기본 /opt/homebrew/bin/node (기본 node 22 는 ESM 전용 `ai` 패키지를 못 읽는 경우가 있다)
 #   VM_PG_BIN        기본 /opt/homebrew/opt/postgresql@17/bin (제품이 쓰는 PostgreSQL 17)
 #   VM_PG_PORT       기본 55433
+#   VM_EXPECTED_DROPS 의도한 drop 선언 파일. 기본은 이 skill 의 expected-drops.txt(자기 점검이 임시 파일을 가리킬 때 쓴다)
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
+EXPECTED_DROPS=${VM_EXPECTED_DROPS:-$HERE/../expected-drops.txt}
 STACK_CHECKOUT=${STACK_CHECKOUT:-$(git -C "$HERE" rev-parse --show-toplevel)}
 : "${DEV_CHECKOUT:?DEV_CHECKOUT 가 필요합니다(이전 상태를 만들 체크아웃)}"
 : "${VM_EVIDENCE_DIR:?VM_EVIDENCE_DIR 가 필요합니다}"
@@ -141,8 +144,17 @@ else
   echo "INFO 새 migration 0개: 엔티티와 migration 일치만 확인"
 fi
 
-step "기존 행·값이 그대로인지, 사라진 테이블이 없는지, 새 테이블은 무엇인지"
-py checksum.py vm_upgrade "$WORK/dev-columns.json" >"$WORK/upgraded-sums.json"
+step "선언된 drop 확인(expected-drops.txt): 지워진 테이블·열이 모두 선언돼 있고, 선언은 실제로 지워진 것인지"
+py drops.py "$WORK" vm_dev vm_upgrade "$EXPECTED_DROPS" | tee "$WORK/drops.txt" \
+  || fail "선언되지 않았거나 거짓인 drop(위 출력, $WORK/drops.txt)"
+ALLOWED_DROPS=$(python3 -c '
+import json, sys
+print("; ".join(d["migration"] + " " + d["table"] + ("" if d["column"] is None else "." + d["column"]) for d in json.load(open(sys.argv[1]))))
+' "$WORK/allowed-drops.json")
+py checksum.py vm_dev "$WORK/kept-columns.json" >"$WORK/dev-kept-sums.json"
+
+step "기존 행·값이 그대로인지(선언된 drop 제외), 사라진 테이블이 없는지, 새 테이블은 무엇인지"
+py checksum.py vm_upgrade "$WORK/kept-columns.json" >"$WORK/upgraded-sums.json"
 py verify.py "$WORK" vm_upgrade | tee "$WORK/verify.txt" || fail "업그레이드가 기존 행을 바꾸거나 테이블을 잃음(위 출력)"
 
 step "빈 DB 부트스트랩(vm_fresh)과 스키마 비교"
@@ -178,13 +190,13 @@ echo "OK 변이 대조: 열·인덱스·제약 각 1, 합계 3"
 
 step "멱등성: 같은 migrate-prod 를 한 번 더"
 migrate "$STACK_CHECKOUT" vm_upgrade stack-again
-py checksum.py vm_upgrade "$WORK/dev-columns.json" >"$WORK/upgraded-sums-again.json"
+py checksum.py vm_upgrade "$WORK/kept-columns.json" >"$WORK/upgraded-sums-again.json"
 cmp -s "$WORK/upgraded-sums.json" "$WORK/upgraded-sums-again.json" || fail "두 번째 실행이 데이터를 바꿈"
 [ "$(migrations vm_upgrade)" = "$AFTER_MIGRATIONS" ] || fail "두 번째 실행이 마이그레이션 기록을 바꿈"
 [ "$(reported stack-again ranMigrations)" = "0" ] || fail "두 번째 실행이 migration 을 다시 실행함($(reported stack-again ranMigrations)개)"
 echo "OK 두 번째 실행에서 체크섬·마이그레이션 수 불변"
 
 cat >"$WORK/result.json" <<EOF
-{"devCheckout":"$(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)","stackCheckout":"$(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)","postgres":"17","devTables":"$(tables vm_dev)","upgradedTables":"$(tables vm_upgrade)","freshTables":"$(tables vm_fresh)","migrationsBefore":"$BEFORE_MIGRATIONS","migrationsAfter":"$AFTER_MIGRATIONS","newMigrations":"$NEW_MIGRATIONS","devVsFreshDiff":"${DEV_DIFF:-}","mutationControl":"$MUTATION","result":"PASS"}
+{"devCheckout":"$(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)","stackCheckout":"$(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)","postgres":"17","devTables":"$(tables vm_dev)","upgradedTables":"$(tables vm_upgrade)","freshTables":"$(tables vm_fresh)","migrationsBefore":"$BEFORE_MIGRATIONS","migrationsAfter":"$AFTER_MIGRATIONS","newMigrations":"$NEW_MIGRATIONS","allowedDrops":"$ALLOWED_DROPS","devVsFreshDiff":"${DEV_DIFF:-}","mutationControl":"$MUTATION","result":"PASS"}
 EOF
 echo "PASS: 업그레이드 경로 통과. 결과: $WORK/result.json"
