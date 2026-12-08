@@ -22,6 +22,16 @@ export default {
       failed: '처리하지 못했습니다. 다시 시도해 주세요.',
       loadFailed: '공유 상태를 읽지 못했습니다.',
     },
+    versions: {
+      title: '버전 기록',
+      none: '아직 이전 버전이 없습니다. 수정하면 바뀌기 전 내용이 여기에 남습니다.',
+      kept: '최근 {{limit}}개까지 보관합니다. 넘으면 오래된 것부터 지워집니다.',
+      item: '버전 {{revision}}',
+      viewing: '버전 {{revision}} 보는 중 · {{title}}',
+      latest: '최신 보기',
+      loadFailed: '버전 기록을 불러오지 못했습니다.',
+      openFailed: '이 버전을 열 수 없습니다.',
+    },
     delete: {
       action: '아티팩트 삭제',
       title: '이 아티팩트를 삭제할까요?',

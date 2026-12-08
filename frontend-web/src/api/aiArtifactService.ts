@@ -16,6 +16,15 @@ const detailSchema = summarySchema.extend({
   canShare: z.boolean(),
   canDelete: z.boolean(),
 });
+const versionSummarySchema = z.object({
+  revision: z.number().int().positive(),
+  title: z.string().max(200),
+  savedAt: z.string(),
+});
+const versionSchema = versionSummarySchema.extend({
+  kind: summarySchema.shape.kind,
+  content: z.record(z.unknown()),
+});
 const accountId = z.number().int().positive();
 const statusSchema = z.enum(['active', 'suspended']);
 const shareSchema = z.object({ recipientId: accountId, userId: z.string(), team: z.string(), status: statusSchema });
@@ -33,6 +42,7 @@ const adminShareSchema = z.object({
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
+export type AiArtifactVersion = z.infer<typeof versionSchema>;
 export type AiArtifactShare = z.infer<typeof shareSchema>;
 export type AiArtifactPeer = z.infer<typeof peerSchema>;
 export type AiArtifactAdminShare = z.infer<typeof adminShareSchema>;
@@ -54,6 +64,16 @@ export const aiArtifactService = {
     const detail = detailSchema.parse((await get(artifactPath(id), undefined, { signal })).data);
     if (detail.id !== id) throw new Error('Artifact mismatch');
     return detail;
+  },
+  async versions(id: string, signal?: AbortSignal) {
+    const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });
+    return z.object({ items: z.array(versionSummarySchema), limit: z.number().int().positive() }).parse(response.data);
+  },
+  async version(id: string, revision: number, signal?: AbortSignal): Promise<AiArtifactVersion> {
+    const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}`;
+    const found = versionSchema.parse((await get(path, undefined, { signal })).data);
+    if (found.revision !== revision) throw new Error('Version mismatch');
+    return found;
   },
   async shares(id: string, signal?: AbortSignal): Promise<AiArtifactShare[]> {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });

@@ -22,6 +22,16 @@ export default {
       failed: 'That did not work. Try again.',
       loadFailed: 'The sharing state could not be read.',
     },
+    versions: {
+      title: 'Version history',
+      none: 'No earlier versions yet. Each update keeps what it replaced here.',
+      kept: 'The latest {{limit}} earlier versions are kept; older ones are removed.',
+      item: 'Version {{revision}}',
+      viewing: 'Viewing version {{revision}} · {{title}}',
+      latest: 'Back to the latest',
+      loadFailed: 'Could not load the version history.',
+      openFailed: 'Could not open this version.',
+    },
     delete: {
       action: 'Delete artifact',
       title: 'Delete this artifact?',
