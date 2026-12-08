@@ -191,6 +191,9 @@ it('stays on the artifact and says so when deletion fails', async () => {
 it.each([
   ['a fragment', '<h1>Hi</h1>', ''],
   ['a full page', '<!DOCTYPE html><html><head></head><body>Hi</body></html>', '<!DOCTYPE html>'],
+  // Either of these before the doctype would let content load ahead of a policy placed after it.
+  ['a page behind a non-breaking space', '\u00a0<!doctype html><p>Hi</p>', ''],
+  ['a page behind an empty comment', '<!--><img src=x>--><!doctype html>', ''],
 ])('renders HTML from %s behind a policy that allows no outside request', async (_name, html, doctype) => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html } });
   show('/ai-artifacts/' + id);
