@@ -18,7 +18,8 @@ vi.mock('@/api/aiArtifactService', () => ({
     version: vi.fn(),
   },
 }));
-vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'session-a' }));
+const session = vi.hoisted(() => ({ scope: 'session-a' }));
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('echarts-for-react', () => ({
   default: ({ option }: { option: { series: unknown } }) => (
@@ -46,6 +47,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  session.scope = 'session-a';
   vi.mocked(aiArtifactService.shares).mockResolvedValue([]);
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
@@ -360,4 +362,18 @@ it('shows the latest again after moving to another artifact', async () => {
 
   expect(await screen.findByText('Other body')).toBeTruthy();
   expect(screen.queryByText('Old body')).toBeNull();
+});
+
+it('does not show earlier titles that arrive after the session changed', async () => {
+  let arrive: (value: typeof history) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockReturnValue(new Promise(resolve => (arrive = resolve)));
+  show('/ai-artifacts/' + id);
+  await waitFor(() => expect(aiArtifactService.versions).toHaveBeenCalled());
+
+  session.scope = 'session-b';
+  arrive(history);
+
+  expect(await screen.findByText('aiArtifact.versions.loadFailed')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /First draft/ })).toBeNull();
 });

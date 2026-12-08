@@ -21,7 +21,11 @@ export default function VersionHistory({ id, revision, scope, current, renderVer
   const options = { retry: false, refetchOnWindowFocus: false } as const;
   const versions = useQuery({
     queryKey: ['ai-artifact', scope, id, 'versions', revision],
-    queryFn: ({ signal }) => aiArtifactService.versions(id, signal),
+    queryFn: async ({ signal }) => {
+      const found = await aiArtifactService.versions(id, signal);
+      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
+      return found;
+    },
     ...options,
   });
   const version = useQuery({

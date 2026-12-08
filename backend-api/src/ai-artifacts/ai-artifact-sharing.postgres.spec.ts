@@ -175,6 +175,18 @@ suite('AI artifact sharing on PostgreSQL', () => {
 
   const versions = (artifactId: string) =>
     db.getRepository(AiArtifactVersion).countBy({ artifactId });
+  /** Resolves once a session waits on a lock: the write under test has gone as far as it can. */
+  const blocked = async () => {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const [{ waiting }] = await admins.query(
+        `SELECT count(*)::int AS waiting FROM pg_stat_activity
+          WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+      );
+      if (waiting) return;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error('nothing waited on the held write');
+  };
 
   it('keeps no revision for an update that loses to a delete', async () => {
     const id = await artifact();
@@ -188,7 +200,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         () => 'updated',
         error => error,
       );
-    await pause();
+    await blocked();
     await commit();
 
     expect(await attempt).toBeInstanceOf(ConflictException);
@@ -221,7 +233,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
     );
 
     const deletion = users.deleteUser('leaving', 'Secret!123');
-    await pause();
+    await blocked();
     await commit();
 
     expect(await deletion).toBe('success');
