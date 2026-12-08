@@ -20,7 +20,7 @@ import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 import { Request } from 'express';
 
 @ApiTags('Events')
-@Controller('v1/events')
+@Controller('events')
 export class EventsController {
   constructor(private readonly eventsService: EventsService) {}
 

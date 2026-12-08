@@ -5,10 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, expect, it, afterEach, beforeEach } from 'vitest';
 import { LoadingProvider } from '@/contexts/LoadingContext';
 import Dashboard from './index';
+import { reportSharingApi } from '../Reports/reportSharingApi';
+vi.mock('../Reports/reportSharingApi', async importOriginal => {
+  const actual = await importOriginal<typeof import('../Reports/reportSharingApi')>();
+  return { ...actual, reportSharingApi: { ...actual.reportSharingApi, library: vi.fn() } };
+});
 import { deletionDependencyLabels } from '@/api/dashboardDeletionService';
 import { fetchPersonalLibrary, savePersonalLibrary, personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { editorDraftSessionEpoch } from '@/helpers/editorDraftStorage';
-import { setToken } from '@/helpers/authHelper';
+import { getToken, setToken } from '@/helpers/authHelper';
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -18,13 +23,26 @@ const api = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
 }));
+const starter = vi.hoisted(() => ({ enabled: false }));
 vi.mock('@/helpers/apiHelper', () => ({ get: api.get, put: api.put, del: api.del, post: api.post }));
 vi.mock('@/contexts/AlertContext', () => ({ SnackbarContext: {} }));
 vi.mock('@/components/loading', () => ({
   Loading: ({ in: loading }: any) => (loading ? <div role="progressbar" /> : null),
 }));
 vi.mock('react-alert', () => ({ useAlert: () => ({ error: api.error, success: api.success }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async () => {
+  const ko = (await import('@/i18n/locales/ko')).default;
+  return {
+    useTranslation: () => ({
+      t: (key: string, values: Record<string, string | number> = {}) => {
+        const text = key.startsWith('artifact.')
+          ? Object.entries(ko.artifact).find(([name]) => name === key.slice(9))?.[1] ?? key
+          : key;
+        return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? ''));
+      },
+    }),
+  };
+});
 vi.mock('@/components/PageTitleBox', () => ({
   default: ({ button, children }: any) => (
     <>
@@ -42,7 +60,10 @@ vi.mock('@/components/button/AddIconButton', () => ({
     )),
 }));
 vi.mock('@/seo/Seo', () => ({ default: () => null }));
-vi.mock('./Components/GettingStarted', () => ({ default: () => null }));
+vi.mock('./Components/GettingStarted', async importOriginal => {
+  const actual = await importOriginal<typeof import('./Components/GettingStarted')>();
+  return { default: (props: any) => (starter.enabled ? <actual.default {...props} /> : null) };
+});
 vi.mock('./Components/AiDashboardPanel', () => ({
   default: ({ onSaved, open, initialDatabaseId }: any) => (
     <>
@@ -64,14 +85,22 @@ const changeLogin = () => {
   setToken(TOKEN_B);
   localStorage.setItem(AUTH_META, JSON.stringify({ epoch: SESSION_B }));
 };
+const owner = { owned: true, edit: true };
 const alpha = {
+  access: owner,
   id: 45,
   title: 'Alpha analysis',
   updatedAt: '2026-10-18',
   analysisDefinition: '{}',
   library: { archived: false, version: 2 },
 };
-const beta = { id: 28, title: 'Beta dashboard', updatedAt: '2026-10-17', library: { archived: false, version: 0 } };
+const beta = {
+  access: owner,
+  id: 28,
+  title: 'Beta dashboard',
+  updatedAt: '2026-10-17',
+  library: { archived: false, version: 0 },
+};
 const saved = { ...alpha, id: 9, title: 'Archived analysis', library: { archived: true, version: 4 } };
 const response = (data: any) => ({ data: { status: 'SUCCESS', data } });
 const library = (
@@ -81,6 +110,12 @@ const library = (
   canArchive = true,
   actorId = 7,
 ) => response({ entries, view, organizationId, canArchive, actorId });
+const emptySupplementary = (path: string) => {
+  if (path === '/documents') return { data: { configured: false, organizationId: 7, documents: [] } };
+  if (path === '/artifacts/files') return { data: { items: [] } };
+  if (path === '/ai-artifacts') return { data: { items: [] } };
+  return null;
+};
 const receipt = (over: Record<string, unknown> = {}) =>
   response({ dashboardId: 45, organizationId: 7, archived: true, version: 3, ...over });
 const deferred = () => {
@@ -90,6 +125,9 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
+const readsOf = (path: string) => api.get.mock.calls.filter(call => call[0] === path).length;
+const libraryReads = () => readsOf('/dashboard/library');
+const supplementaryReads = () => [readsOf('/documents'), readsOf('/artifacts/files'), readsOf('/ai-artifacts')];
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 function Destination() {
@@ -117,6 +155,9 @@ function show(path = '/dashboard', strict = false) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(reportSharingApi.library).mockResolvedValue({ items: [], nextCursor: null });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  starter.enabled = false;
   localStorage.clear();
   sessionStorage.clear();
   setToken(TOKEN_A);
@@ -131,6 +172,8 @@ beforeEach(() => {
         canDelete: true,
         dependencies: Object.keys(deletionDependencyLabels).map(kind => ({ kind, count: 0 })),
       });
+    const empty = emptySupplementary(path);
+    if (empty) return empty;
     if (path !== '/dashboard/library') throw new Error('unexpected legacy list request');
     return library(params.view);
   });
@@ -185,7 +228,11 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
   click('Beta dashboard · 수정');
   expect(await screen.findByText(/이동 완료 \/dashboard\/modify/)).toBeTruthy();
   expect(
-    api.get.mock.calls.every(call => call[0] === '/dashboard/library' || call[0] === '/dashboard/28/delete-impact'),
+    api.get.mock.calls.every(call =>
+      ['/dashboard/library', '/dashboard/28/delete-impact', '/documents', '/artifacts/files', '/ai-artifacts'].includes(
+        call[0],
+      ),
+    ),
   ).toBe(true);
 });
 it('defaults to active, archives with the confirmed organization/version, and restores from the archive', async () => {
@@ -216,8 +263,9 @@ it('defaults to active, archives with the confirmed organization/version, and re
   expect(button('기본 목록')).toBeTruthy();
 });
 it('keeps legacy no-organization accounts readable without archive controls', async () => {
-  api.get.mockImplementation(async (_path, params) =>
-    library(params.view, params.view === 'active' ? [alpha, beta] : [], null, false),
+  api.get.mockImplementation(
+    async (path, params) =>
+      emptySupplementary(path) ?? library(params.view, params.view === 'active' ? [alpha, beta] : [], null, false),
   );
   show();
   await screen.findByText('Alpha analysis');
@@ -282,10 +330,13 @@ it('drops a late active list after selecting the archived view', async () => {
 it('isolates account caches using stable login generation and ignores normal token renewal', async () => {
   const { client } = show();
   await screen.findByText('Alpha analysis');
+  const supplementary = supplementaryReads();
+  expect(supplementary).toEqual([1, 1, 1]);
   act(() => {
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
-  expect(api.get).toHaveBeenCalledTimes(1);
+  expect(readsOf('/dashboard/library')).toBe(1);
+  expect(supplementaryReads()).toEqual(supplementary);
   const oldScope = personalLibrarySessionScope();
   const pending = deferred();
   api.get.mockReturnValueOnce(pending.promise);
@@ -404,6 +455,180 @@ it('ignores an older account list arriving after the new account list', async ()
   expect(api.put).not.toHaveBeenCalled();
 });
 
+const hubOf = (owner: string, n: number) => ({
+  '/documents': {
+    configured: true,
+    organizationId: 7,
+    documents: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}1`,
+        title: `${owner} document`,
+        sourceUrl: 'https://docs.google.com/document/d/abcdefghij12',
+        currentVersion: 1,
+        connected: true,
+        updatedAt: '2026-10-18T00:00:00Z',
+      },
+    ],
+  },
+  '/artifacts/files': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}2`,
+        kind: 'pdf',
+        title: `${owner} file`,
+        headVersion: 1,
+        revision: 1,
+        size: 1,
+        mimeType: 'application/pdf',
+        updatedAt: '2026-10-18',
+        shareActive: false,
+        safePreview: false,
+      },
+    ],
+  },
+  '/ai-artifacts': {
+    items: [
+      {
+        id: `00000000-0000-4000-8000-0000000001${n}3`,
+        kind: 'html',
+        title: `${owner} AI artifact`,
+        revision: 1,
+        updatedAt: '2026-10-18',
+      },
+    ],
+  },
+});
+const hubTitles = (owner: string) => [`${owner} document`, `${owner} file`, `${owner} AI artifact`];
+const shownTitles = (owner: string) => hubTitles(owner).filter(title => screen.queryAllByText(title).length > 0);
+function serveByAccount(paths: string[], replies: (path: string, params?: any) => Promise<unknown>) {
+  const fallback = api.get.getMockImplementation();
+  if (!fallback) throw new Error('beforeEach installs the default api.get mock');
+  api.get.mockImplementation(async (path, params) =>
+    paths.includes(path) ? { data: await replies(path, params) } : fallback(path, params),
+  );
+}
+const serveHubByAccount = (replies: (path: string) => Promise<unknown>) =>
+  serveByAccount(['/documents', '/artifacts/files', '/ai-artifacts'], replies);
+const RECEIVED = '/enterprise/deliveries/dashboard/received';
+const receivedBy = (title: string) => ({ entries: [{ dashboardId: 5, title, version: 1 }], nextAfterId: null });
+const flush = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
+it('clears the previous account documents, files and AI artifacts while the new account lists load', async () => {
+  const pendingB = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? Promise.resolve(hubOf('Account A', 1)[path as keyof typeof pendingB])
+      : pendingB[path as keyof typeof pendingB].promise,
+  );
+  show();
+  await waitFor(() => expect(shownTitles('Account A')).toEqual(hubTitles('Account A')));
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(shownTitles('Account A')).toEqual([]);
+  await screen.findByText('New account');
+  expect(shownTitles('Account A')).toEqual([]);
+  const hubB = hubOf('Account B', 2);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingB)) pending.resolve(hubB[path as keyof typeof hubB]);
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  expect(shownTitles('Account A')).toEqual([]);
+});
+it('drops previous account hub lists that arrive after the login change', async () => {
+  const pendingA = { '/documents': deferred(), '/artifacts/files': deferred(), '/ai-artifacts': deferred() };
+  serveHubByAccount(path =>
+    getToken() === TOKEN_A
+      ? pendingA[path as keyof typeof pendingA].promise
+      : Promise.resolve(hubOf('Account B', 2)[path as keyof typeof pendingA]),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'New account' }], 22, true, 22));
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await waitFor(() => expect(shownTitles('Account B')).toEqual(hubTitles('Account B')));
+  const hubA = hubOf('Account A', 1);
+  await act(async () => {
+    for (const [path, pending] of Object.entries(pendingA)) pending.resolve(hubA[path as keyof typeof hubA]);
+  });
+  await flush();
+  expect(shownTitles('Account A')).toEqual([]);
+  expect(shownTitles('Account B')).toEqual(hubTitles('Account B'));
+});
+it('replaces the previous account received dashboards after a login change', async () => {
+  serveByAccount([RECEIVED], async () => receivedBy(getToken() === TOKEN_A ? 'Received by A' : 'Received by B'));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received by A');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(await screen.findByText('Received by B')).toBeTruthy();
+});
+it('drops a previous account received list that arrives after the login change', async () => {
+  const pendingA = deferred();
+  serveByAccount([RECEIVED], () =>
+    getToken() === TOKEN_A ? pendingA.promise : Promise.resolve(receivedBy('Received by B')),
+  );
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  act(() => {
+    changeLogin();
+    window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
+  });
+  await screen.findByText('Received by B');
+  await act(async () => pendingA.resolve(receivedBy('Received by A')));
+  await flush();
+  expect(screen.queryByText('Received by A')).toBeNull();
+  expect(screen.getByText('Received by B')).toBeTruthy();
+});
+it('shows dashboards received since the shared tab was last opened', async () => {
+  const titles = ['Received earlier'];
+  serveByAccount([RECEIVED], async () => ({
+    entries: titles.map((title, index) => ({ dashboardId: index + 1, title, version: 1 })),
+    nextAfterId: null,
+  }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('Received earlier');
+  click('내 아티팩트');
+  titles.push('Received later');
+  click('공유받음');
+  expect(await screen.findByText('Received later')).toBeTruthy();
+});
+it('appends the next received page after the last dashboard and keeps it when a later page fails', async () => {
+  const pages: Record<string, unknown> = {
+    first: { entries: [{ dashboardId: 5, title: 'First received', version: 1 }], nextAfterId: 5 },
+    '5': { entries: [{ dashboardId: 9, title: 'Second received', version: 1 }], nextAfterId: 9 },
+  };
+  serveByAccount([RECEIVED], async (_path, params) => {
+    const page = pages[String(params?.afterId ?? 'first')];
+    if (!page) throw new Error('offline');
+    return page;
+  });
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByText('First received');
+  click('받은 자료 더 불러오기');
+  await screen.findByText('Second received');
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 5 });
+  click('받은 자료 더 불러오기');
+  expect(await screen.findByText(/받은 자료를 확인하지 못했습니다/)).toBeTruthy();
+  expect(api.get).toHaveBeenCalledWith(RECEIVED, { afterId: 9 });
+  expect(screen.getByText('First received')).toBeTruthy();
+  expect(screen.getByText('Second received')).toBeTruthy();
+});
 it('keeps unknown writes blocked when explicit reload fails, then uses the new confirmed organization', async () => {
   show();
   await screen.findByText('Alpha analysis');
@@ -533,14 +758,17 @@ it('keeps one scope and one mutation callback in StrictMode with malformed optio
   show('/dashboard', true);
   await screen.findByText('Alpha analysis');
   const session = personalLibrarySessionScope();
-  const reads = api.get.mock.calls.length;
+  const reads = libraryReads();
+  const supplementary = supplementaryReads();
   api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'StrictMode next login' }], 22, true, 22));
   act(() => {
     localStorage.setItem('accessToken', JSON.stringify('account-B-token'));
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
   await screen.findByText('StrictMode next login');
-  expect(api.get).toHaveBeenCalledTimes(reads + 1);
+  expect(readsOf('/dashboard/library')).toBe(reads + 1);
+  // The account switch opens a new account-scoped cache: one supplementary read each, not one per token event.
+  expect(supplementaryReads()).toEqual(supplementary.map(reads => reads + 1));
   expect(personalLibrarySessionScope()).not.toBe(session);
   const pending = deferred();
   api.put.mockReturnValueOnce(pending.promise);
@@ -703,7 +931,7 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
   const impactReads = api.get.mock.calls.filter(call => call[0].endsWith('/delete-impact')).length;
   api.get.mockImplementation(async (path, params) => {
     if (path.endsWith('/delete-impact')) throw { response: { status: 403 } };
-    return library(params.view);
+    return emptySupplementary(path) ?? library(params.view);
   });
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   click('Alpha analysis · 삭제');
@@ -738,4 +966,115 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
   expect((screen.getByRole('button', { name: '대시보드 삭제' }) as HTMLButtonElement).disabled).toBe(false);
   expect(api.get).toHaveBeenLastCalledWith('/dashboard/45/delete-impact', undefined, { signal: expect.anything() });
   expect(api.del).toHaveBeenCalledTimes(2);
+});
+
+it('loads the archived URL scope and retains search and grid while switching to active', async () => {
+  show('/dashboard?artifactView=archived&artifactDisplay=grid&artifactQuery=analysis');
+  expect(await screen.findByRole('link', { name: 'Archived analysis · 열기' })).toBeTruthy();
+  expect(api.get.mock.calls.some(([url, params]) => url === '/dashboard/library' && params.view === 'archived')).toBe(true);
+  click('기본 목록');
+  expect(await screen.findByRole('link', { name: 'Alpha analysis · 열기' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByDisplayValue('analysis')).toBeTruthy();
+  expect(api.get.mock.calls.some(([url, params]) => url === '/dashboard/library' && params.view === 'active')).toBe(true);
+});
+
+it('loads owner AI artifacts into the searchable hub and reopens them with the current list context', async () => {
+  const aiArtifact = {
+    id: '33333333-3333-4333-8333-333333333333',
+    kind: 'chart',
+    title: 'Quarterly revenue',
+    revision: 3,
+    updatedAt: '2026-11-22T00:00:00.000Z',
+  };
+  api.get.mockImplementation(async (path, params) => {
+    if (path === '/ai-artifacts') return { data: { items: [aiArtifact] } };
+    if (path === '/dashboard/library') return library(params.view);
+    throw new Error('unexpected request');
+  });
+  show('/dashboard?artifactQuery=quarterly&artifactKind=ai&artifactDisplay=grid');
+  const link = await screen.findByRole('link', { name: 'Quarterly revenue' });
+  expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/33333333-3333-4333-8333-333333333333\?artifactReturn=/);
+  const params = new URLSearchParams(link.getAttribute('href')?.split('?')[1]);
+  expect(JSON.parse(params.get('artifactReturn') ?? '{}')).toMatchObject({
+    query: 'quarterly',
+    kind: 'ai',
+    display: 'grid',
+  });
+});
+
+it('keeps the active sample preparation through a library reload', async () => {
+  starter.enabled = true;
+  const sample = deferred();
+  api.post.mockReturnValue(sample.promise);
+  show();
+  await screen.findByText('Alpha analysis');
+  fireEvent.click(screen.getByText('파일·샘플로 새 분석 시작하기'));
+  click('샘플 대시보드 보기');
+  await waitFor(() => expect(api.post).toHaveBeenCalledWith('/commerce/sample', {}, { timeout: 300000 }));
+  const list = deferred();
+  api.get.mockImplementation(async (path: string) => {
+    if (path === '/dashboard/library') return list.promise;
+    const empty = emptySupplementary(path);
+    if (empty) return empty;
+    throw new Error('unexpected request');
+  });
+  click('목록 다시 읽기');
+  await screen.findByText('목록을 읽고 있습니다…');
+  await act(async () => list.resolve(library()));
+  await act(async () => sample.resolve(response({ projectId: 37 })));
+  expect(await screen.findByText('이동 완료 /commerce/37?sample=1')).toBeTruthy();
+  expect(api.post).toHaveBeenCalledTimes(1);
+});
+it('keeps hub controls and report links mounted through visibility checks and clears rejected titles', async () => {
+  let rejectRead: (reason: unknown) => void;
+  let checking = false;
+  vi.mocked(reportSharingApi.library).mockImplementation(async () => {
+    if (checking)
+      return new Promise((_resolve, reject) => {
+        rejectRead = reject;
+      });
+    return {
+      items: [
+        {
+          kind: 'report',
+          id: '12345678-1234-4234-8234-123456789abc',
+          title: '허브 보고서',
+          ownership: 'owned',
+          version: 1,
+          updatedAt: '2026-10-29T00:00:00Z',
+        },
+      ],
+      nextCursor: null,
+    };
+  });
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  show('/dashboard?artifactKind=report');
+  const link = await screen.findByRole('link', { name: '허브 보고서' });
+  const grid = button('그리드');
+  const search = screen.getByLabelText('산출물 제목 검색');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  fireEvent(document, new Event('visibilitychange'));
+  expect(button('그리드')).toBe(grid);
+  expect(link.isConnected).toBe(true);
+  expect(link.closest('[hidden]')).toBeTruthy();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(screen.getByRole('link', { name: '허브 보고서' })).toBe(link));
+  expect(button('그리드')).toBe(grid);
+  checking = true;
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+  fireEvent(document, new Event('visibilitychange'));
+  expect(button('그리드')).toBe(grid);
+  expect(screen.getByLabelText('산출물 제목 검색')).toBe(search);
+  expect(link.isConnected).toBe(true);
+  expect(link.closest('[hidden]')).toBeTruthy();
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  fireEvent(document, new Event('visibilitychange'));
+  await act(async () => rejectRead({ response: { status: 403 } }));
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  expect(screen.queryByText('허브 보고서')).toBeNull();
+  expect(button('그리드')).toBe(grid);
+  fireEvent.click(grid);
+  expect(grid.getAttribute('aria-pressed')).toBe('true');
 });

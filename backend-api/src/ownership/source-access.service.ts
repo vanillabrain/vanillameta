@@ -53,6 +53,15 @@ export class SourceAccessService {
         : { read: true, edit: true, publish: true, export: true };
     });
   }
+  /** Which dashboard controls the screens may offer. Read access is the caller's own check. */
+  async dashboardControls(id: number, actor: number) {
+    const owned = !!(await this.db
+      .getRepository(UserMapping)
+      .findOne({ where: { dashboardId: id, userInfoId: actor } }));
+    if (!this.policy) return { owned, edit: owned, publish: owned };
+    const { rights } = await this.policy.capabilities('dashboard', id, actor);
+    return { owned, edit: rights.edit, publish: rights.publish };
+  }
   actor(value: unknown): number {
     if (!Number.isSafeInteger(value) || Number(value) <= 0)
       throw new ForbiddenException('invalid owner');

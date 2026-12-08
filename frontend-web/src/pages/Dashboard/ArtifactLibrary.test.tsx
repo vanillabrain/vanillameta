@@ -1,12 +1,24 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import ArtifactLibrary from './ArtifactLibrary';
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', async () => {
+  const ko = (await import('@/i18n/locales/ko')).default;
+  return {
+    useTranslation: () => ({
+      t: (key: string, values: Record<string, string | number> = {}) => {
+        const [group, name] = key.split('.');
+        const table = group === 'artifact' ? ko.artifact : group === 'docConnection' ? ko.docConnection : undefined;
+        const text = (table && (Object.entries(table).find(([entry]) => entry === name)?.[1] as string)) ?? key;
+        return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? ''));
+      },
+    }),
+  };
+});
 vi.mock('@/components/BoardItem', () => ({
-  default: ({ data, studioHref, handleDeleteSelect, archiveAction }: any) => (
-    <li data-testid="artifact-row">
+  default: ({ data, studioHref, handleDeleteSelect, archiveAction, canEdit, canDelete }: any) => (
+    <li data-testid="artifact-row" data-can-edit={String(canEdit)} data-can-delete={String(canDelete)}>
       <a href={'/dashboard/' + data.id}>{data.title}</a>
       {studioHref && <a href={studioHref}>{data.title} Studio</a>}
       {archiveAction && (
@@ -44,6 +56,7 @@ it('combines normalized title search and type filters, preserves input order and
   expect(screen.queryByTestId('artifact-row')).toBeNull();
   expect(screen.getByText(/조건에 맞는 산출물이 없습니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
+  expect(document.activeElement).toBe(screen.getByLabelText('산출물 제목 검색'));
   expect(titles()).toEqual(['Beta 매출', 'Gamma 환불', 'Alpha 매출']);
   fireEvent.change(screen.getByLabelText('산출물 정렬'), { target: { value: 'title' } });
   expect(titles()).toEqual(['Alpha 매출', 'Beta 매출', 'Gamma 환불']);
@@ -131,4 +144,186 @@ it('hides even provided stale rows on query failure while preserving filters and
   expect((screen.getByLabelText('산출물 제목 검색') as HTMLInputElement).value).toBe('Alpha');
   fireEvent.click(screen.getByRole('button', { name: '목록 다시 읽기' }));
   expect(onReload).toHaveBeenCalledOnce();
+});
+
+function LocationQuery() {
+  return <output data-testid="library-url">{useLocation().search}</output>;
+}
+
+it('restores display and filters from the URL and keeps unrelated parameters when switching or resetting', () => {
+  render(
+    <MemoryRouter
+      initialEntries={[
+        '/dashboard?artifactDisplay=grid&artifactQuery=Alpha&artifactKind=analysis&artifactSort=title&aiSourceId=32',
+      ]}
+    >
+      <ArtifactLibrary items={items} onDelete={vi.fn()} />
+      <LocationQuery />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
+  expect(titles()).toEqual(['Alpha 매출']);
+  fireEvent.click(screen.getByRole('button', { name: '목록', exact: true }));
+  expect(screen.getByRole('list', { name: '산출물 목록' })).toBeTruthy();
+  expect(titles()).toEqual(['Alpha 매출']);
+  expect(screen.getByTestId('library-url').textContent).toContain('aiSourceId=32');
+  fireEvent.click(screen.getByRole('button', { name: '그리드' }));
+  fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
+  expect(titles()).toEqual(['Beta 매출', 'Gamma 환불', 'Alpha 매출']);
+  const params = new URLSearchParams(screen.getByTestId('library-url').textContent ?? '');
+  expect(params.get('artifactDisplay')).toBe('grid');
+  expect(params.get('aiSourceId')).toBe('32');
+  expect(params.has('artifactQuery')).toBe(false);
+});
+
+it('merges Google documents and file artifacts into the same search, filters, and grid', () => {
+  const documents = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      provider: 'google' as const,
+      title: 'Alpha Google notes',
+      sourceUrl: 'https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz/edit',
+      currentVersion: 2,
+      connected: true,
+      updatedAt: '2026-10-04T00:00:00.000Z',
+    },
+  ];
+  const files = [
+    {
+      id: '22222222-2222-4222-8222-222222222222',
+      kind: 'pdf' as const,
+      title: 'Alpha contract',
+      headVersion: 3,
+      revision: 4,
+      size: 1024,
+      mimeType: 'application/pdf',
+      updatedAt: '2026-10-05T00:00:00.000Z',
+      shareActive: true,
+      safePreview: true,
+    },
+  ];
+  render(
+    <MemoryRouter initialEntries={['/dashboard?artifactQuery=alpha&artifactDisplay=grid']}>
+      <ArtifactLibrary items={items} documents={documents} files={files} onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('link', { name: 'Alpha Google notes' }).getAttribute('href')).toMatch(
+    /^\/documents\/11111111-1111-4111-8111-111111111111/,
+  );
+  expect(screen.getByRole('link', { name: 'Alpha contract' }).getAttribute('href')).toMatch(
+    /^\/artifacts\/files\/22222222-2222-4222-8222-222222222222/,
+  );
+  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'file' } });
+  expect(screen.getByRole('link', { name: 'Alpha contract' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Alpha Google notes' })).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('전체 5개 중 1개');
+});
+
+it('labels linked documents by their provider', () => {
+  const documents = [
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      provider: 'microsoft' as const,
+      title: 'Plan in OneDrive',
+      sourceUrl: 'https://onedrive.live.com/?id=plan',
+      currentVersion: 1,
+      connected: false,
+      updatedAt: '2026-10-06T00:00:00.000Z',
+    },
+    {
+      id: '44444444-4444-4444-8444-444444444444',
+      provider: 'google' as const,
+      title: 'Plan in Docs',
+      sourceUrl: 'https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz/edit',
+      currentVersion: 2,
+      connected: true,
+      updatedAt: '2026-10-05T00:00:00.000Z',
+    },
+  ];
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <ArtifactLibrary items={[]} documents={documents} onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  const rowText = (title: string) => screen.getByRole('link', { name: title }).closest('li')?.textContent ?? '';
+  expect(rowText('Plan in OneDrive')).toContain('Microsoft 365 · 버전 1');
+  expect(rowText('Plan in Docs')).toContain('Google Docs · 버전 2');
+});
+
+it('reopens a matching owner AI artifact with the current hub search and keeps it out of archive views', () => {
+  const aiArtifact = {
+    id: '33333333-3333-4333-8333-333333333333',
+    kind: 'document' as const,
+    title: 'Alpha briefing',
+    revision: 4,
+    updatedAt: '2026-10-06T00:00:00.000Z',
+  };
+  const view = render(
+    <MemoryRouter
+      initialEntries={['/dashboard?artifactQuery=alpha&artifactKind=ai&artifactDisplay=grid&artifactSort=title']}
+    >
+      <ArtifactLibrary items={items} aiArtifacts={[aiArtifact]} onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  const link = screen.getByRole('link', { name: 'Alpha briefing' });
+  expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/33333333-3333-4333-8333-333333333333\?/);
+  expect(screen.getAllByText(/AI 문서 · 버전 4/)).toHaveLength(1);
+  expect(screen.getAllByText(/내 문서/)).toHaveLength(1);
+  const returned = new URLSearchParams(link.getAttribute('href')?.split('?')[1]);
+  expect(JSON.parse(returned.get('artifactReturn') ?? '{}')).toMatchObject({
+    query: 'alpha',
+    kind: 'ai',
+    display: 'grid',
+    sort: 'title',
+  });
+  view.rerender(
+    <MemoryRouter initialEntries={['/dashboard?artifactKind=ai']}>
+      <ArtifactLibrary items={items} aiArtifacts={[aiArtifact]} view="archived" onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole('link', { name: 'Alpha briefing' })).toBeNull();
+});
+
+it('shows received reports and deliveries as read-only shared rows', () => {
+  const onDelete = vi.fn();
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <ArtifactLibrary
+        items={[]}
+        scope="shared"
+        deliveries={[{ dashboardId: 9, title: '공유 대시보드', version: 2 }]}
+        reports={[
+          {
+            kind: 'report',
+            id: '12345678-1234-4234-8234-123456789abc',
+            title: '공유 보고서',
+            ownership: 'received',
+            version: 3,
+            updatedAt: '2026-10-30',
+          },
+        ]}
+        onDelete={onDelete}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('link', { name: '공유 대시보드' }).getAttribute('href')).toBe('/dashboard/9');
+  expect(screen.getByRole('link', { name: '공유 보고서' }).getAttribute('href')).toBe(
+    '/reports/12345678-1234-4234-8234-123456789abc/read',
+  );
+  expect(screen.getByText(/받은 분석/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /삭제/ })).toBeNull();
+  expect(onDelete).not.toHaveBeenCalled();
+});
+
+it('passes each dashboard card the rights the server reported for it', () => {
+  show([
+    { id: 1, title: 'Mine', updatedAt: '2026-10-02', access: { owned: true, edit: true, publish: true } },
+    { id: 2, title: 'Shared', updatedAt: '2026-10-01', access: { owned: false, edit: false, publish: false } },
+    { id: 3, title: 'Granted', updatedAt: '2026-09-30', access: { owned: false, edit: true, publish: false } },
+  ] as any);
+  expect(screen.getAllByTestId('artifact-row').map(row => [row.dataset.canEdit, row.dataset.canDelete])).toEqual([
+    ['true', 'true'],
+    ['false', 'false'],
+    ['true', 'false'],
+  ]);
 });

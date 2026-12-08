@@ -24,7 +24,8 @@ import { mergeStudioDraft } from './studioDraftMerge';
 import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { useMinWidth } from '@/components/PageViewBox';
-import { Link as RouterLink, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
+import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import { analysisOptions } from '../analysisOptions';
 import { formatMetric, localizedMetricSuffix } from '@/utils/formatMetric';
@@ -420,6 +421,7 @@ type WorkspaceProps = {
 };
 
 function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storageKey }: WorkspaceProps) {
+  const { listHref, link: artifactLink } = artifactListNavigation(useLocation());
   const canEdit = initial.access?.edit !== false;
   const canPublish = initial.access?.publish !== false;
   const owned = initial.owned !== false;
@@ -1353,7 +1355,6 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
     sourceMeta: '정의 ' + Object.keys(definitions.entries).length + '개 · Studio 문서',
     period: studioDateRangeSummary(state.present.dateRange),
     blockCount: state.present.blocks.length,
-    canvasTitle: state.present.title,
     canvasDescription: canEdit
       ? '블록을 옮기고 수치를 확인한 뒤 저장하세요. 저장 전에는 서버에 반영되지 않습니다.'
       : '열람 권한으로 보고 있습니다. 블록 변경과 저장은 편집 권한이 필요합니다.',
@@ -1435,13 +1436,23 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
     <>
       <div className="studio-edit-toolbar">
         <Button variant="outline" size="sm" asChild>
-          <a href="/dashboard" target="_blank" rel="noopener noreferrer" aria-label="대시보드 목록 새 탭에서 열기">
+          <a href={listHref} target="_blank" rel="noopener noreferrer" aria-label="아티팩트 목록 새 탭에서 열기">
             목록 ↗
           </a>
         </Button>
-        <Button variant="ghost" size="sm" asChild>
-          <RouterLink to={'/dashboard/' + dashboardId}>기존 보기</RouterLink>
+        <Button variant="outline" size="sm" asChild>
+          <RouterLink to={artifactLink('/dashboard/' + dashboardId)}>기존 보기</RouterLink>
         </Button>
+        {owned && canEdit && (
+          <Button variant="outline" size="sm" asChild>
+            <a
+              href={artifactLink(`/reports/new?dashboardId=${dashboardId}`)}
+              title="마지막 저장본의 숫자로 비공개 보고서를 작성합니다. 미저장 변경은 포함되지 않습니다."
+            >
+              비공개 보고서 작성
+            </a>
+          </Button>
+        )}
         {owned && (
           <Button variant="outline" size="sm" asChild>
             <a
@@ -1505,6 +1516,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
         <label>
           블록 추가
           <NativeSelect
+            size="sm"
             aria-label="추가할 블록 정의"
             disabled={state.present.blocks.length >= MAX_STUDIO_BLOCKS}
             value=""
@@ -1525,14 +1537,15 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
         </span>
         {selected && geometry && (
           <div className="studio-placement" role="group" aria-label="선택 블록 배치">
-            <Button variant="ghost" disabled={selectedOrder <= 0} onClick={() => reorder(-1)}>
+            <Button variant="ghost" size="sm" disabled={selectedOrder <= 0} onClick={() => reorder(-1)}>
               앞으로
             </Button>
-            <Button variant="ghost" disabled={selectedOrder >= ordered.length - 1} onClick={() => reorder(1)}>
+            <Button variant="ghost" size="sm" disabled={selectedOrder >= ordered.length - 1} onClick={() => reorder(1)}>
               뒤로
             </Button>
             <Button
               variant="ghost"
+              size="sm"
               onClick={() =>
                 operation({
                   type: 'resizeBlock',
@@ -1559,6 +1572,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
             </Button>
             <Button
               variant="ghost"
+              size="sm"
               onClick={() =>
                 operation({
                   type: 'resizeBlock',

@@ -1,171 +1,490 @@
-import React, { useMemo, useState } from 'react';
-import BoardList from '@/components/BoardList';
+import React, { useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { FileText, File, FileType2, LayoutDashboard, Presentation, RotateCw, Sheet } from 'lucide-react';
+import { artifactListNavigation } from '@/helpers/artifactNavigation';
+import BoardItem from '@/components/BoardItem';
+import { ReportLibraryItem } from '../Reports/reportSharingApi';
+import { DocumentProvider, DocumentSummary } from '@/api/documentService';
+import { FileArtifactSummary } from '@/api/fileArtifactService';
+import type { AiArtifactSummary } from '@/api/aiArtifactService';
 import { TextField } from '@/components/ui/text-field';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { AnalysisChoice, analysisModeGroupClassName } from '@/components/analysis/AnalysisUi';
+import { cn } from '@/lib/utils';
 import { LibraryView } from '@/api/personalLibraryService';
+import type { ReceivedDashboard } from '@/api/deliveryService';
 
-type Artifact = {
+export type Artifact = {
   id: number | string;
   title?: string;
   updatedAt?: string;
   analysisDefinition?: string;
   library?: { archived: boolean; version: number };
+  access?: { owned: boolean; edit: boolean };
 };
 const normalized = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase();
 const time = (value?: string) => {
   const result = value ? Date.parse(value) : NaN;
   return Number.isFinite(result) ? result : 0;
 };
+type Row =
+  | { kind: 'dashboard'; item: Artifact }
+  | { kind: 'delivery'; item: ReceivedDashboard & { id: string; updatedAt: string } }
+  | { kind: 'report'; item: ReportLibraryItem }
+  | { kind: 'google'; item: DocumentSummary }
+  | { kind: 'file'; item: FileArtifactSummary }
+  | { kind: 'ai'; item: AiArtifactSummary };
+type Kind = 'all' | 'analysis' | 'dashboard' | 'report' | 'google' | 'file' | 'ai';
 
-/** UC049: discover only within the existing server-authorized list. */
+const documentLabelKey: Record<DocumentProvider, string> = {
+  google: 'docConnection.provider_google',
+  microsoft: 'docConnection.provider_microsoft',
+};
+
+const iconFor = (row: Row) => {
+  if (row.kind === 'ai') {
+    if (row.item.kind === 'html') return FileText;
+    if (row.item.kind === 'document') return FileType2;
+    if (row.item.kind === 'sheet') return Sheet;
+    return LayoutDashboard;
+  }
+  return row.kind === 'delivery'
+    ? LayoutDashboard
+    : row.kind === 'report'
+    ? FileText
+    : row.kind === 'google'
+    ? FileType2
+    : row.kind === 'file'
+    ? row.item.kind === 'html'
+      ? FileText
+      : row.item.kind === 'pdf'
+      ? File
+      : Presentation
+    : Sheet;
+};
+
+/** UC049 and unified artifacts: search only the existing server-authorized source results. */
 export default function ArtifactLibrary({
   items,
+  reports = [],
+  documents = [],
+  files = [],
+  aiArtifacts = [],
+  deliveries = [],
+  scope = 'mine',
+  reportBoundary,
+  reportsReady = true,
   onDelete,
   view = 'active',
   onViewChange,
   onReload,
   loading = false,
   listError = false,
+  supplementaryLoading = false,
+  supplementaryError = '',
   canArchive = false,
   onArchive,
   archiveDisabled = false,
   archiveError = '',
   busy = false,
+  scopeControl,
 }: {
   items: Artifact[];
+  reports?: ReportLibraryItem[];
+  documents?: DocumentSummary[];
+  files?: FileArtifactSummary[];
+  aiArtifacts?: AiArtifactSummary[];
+  deliveries?: ReceivedDashboard[];
+  scope?: 'mine' | 'shared';
+  reportBoundary?: React.RefObject<HTMLDivElement>;
+  reportsReady?: boolean;
   onDelete: (id: any, title: any) => void;
   view?: LibraryView;
   onViewChange?: (view: LibraryView) => void;
   onReload?: () => void;
   loading?: boolean;
   listError?: boolean;
+  supplementaryLoading?: boolean;
+  supplementaryError?: string;
   canArchive?: boolean;
   onArchive?: (item: any) => void;
   archiveDisabled?: boolean;
   archiveError?: string;
   busy?: boolean;
+  scopeControl?: React.ReactNode;
 }) {
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('all');
-  const [sort, setSort] = useState('recent');
+  const { t } = useTranslation();
+  const navigation = artifactListNavigation(useLocation());
+  const [params, setParams] = useSearchParams();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const query = (params.get('artifactQuery') ?? '').slice(0, 200);
+  const kindParam = params.get('artifactKind');
+  const kinds: Kind[] = ['all', 'analysis', 'dashboard', 'report', 'google', 'file', 'ai'];
+  const kind = kinds.includes(kindParam as Kind) ? (kindParam as Kind) : 'all';
+  const sort = params.get('artifactSort') === 'title' ? 'title' : 'recent';
+  const display = params.get('artifactDisplay') === 'grid' ? 'grid' : 'list';
+  const update = (changes: Record<string, string>) => {
+    setParams(
+      current => {
+        const next = new URLSearchParams(current);
+        for (const [key, value] of Object.entries(changes)) value ? next.set(key, value) : next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const rows: Row[] = [
+    ...(scope === 'shared'
+      ? [
+          ...reports.map(item => ({ kind: 'report' as const, item })),
+          ...deliveries.map(item => ({
+            kind: 'delivery' as const,
+            item: { ...item, id: String(item.dashboardId), updatedAt: '' },
+          })),
+        ]
+      : []),
+    ...(scope === 'shared' ? [] : !loading && !listError ? items.map(item => ({ kind: 'dashboard' as const, item })) : []),
+    ...(scope === 'shared' ? [] : view === 'active' ? reports.map(item => ({ kind: 'report' as const, item })) : []),
+    ...(scope === 'shared' ? [] : view === 'active' ? documents.map(item => ({ kind: 'google' as const, item })) : []),
+    ...(scope === 'shared' ? [] : view === 'active' ? files.map(item => ({ kind: 'file' as const, item })) : []),
+    ...(scope === 'shared' ? [] : view === 'active' ? aiArtifacts.map(item => ({ kind: 'ai' as const, item })) : []),
+  ];
   const results = useMemo(() => {
     const text = normalized(query);
-    return items
-      .filter(item => normalized(item.title ?? '').includes(text))
-      .filter(item => kind === 'all' || (kind === 'analysis' ? !!item.analysisDefinition : !item.analysisDefinition))
+    return rows
+      .filter(row => normalized(row.item.title ?? '').includes(text))
+      .filter(row => {
+        if (kind === 'all') return true;
+        if (row.kind === 'report' || row.kind === 'google' || row.kind === 'file' || row.kind === 'ai')
+          return kind === row.kind;
+        if (row.kind === 'delivery') return kind === 'analysis' || kind === 'dashboard';
+        return kind === 'analysis' ? !!row.item.analysisDefinition : kind === 'dashboard' && !row.item.analysisDefinition;
+      })
       .sort((a, b) => {
-        const byTitle = (a.title ?? '').localeCompare(b.title ?? '', 'ko') || String(a.id).localeCompare(String(b.id));
-        return sort === 'title' ? byTitle : time(b.updatedAt) - time(a.updatedAt) || byTitle;
+        const byTitle =
+          (a.item.title ?? '').localeCompare(b.item.title ?? '', 'ko') || String(a.item.id).localeCompare(String(b.item.id));
+        return sort === 'title' ? byTitle : time(b.item.updatedAt) - time(a.item.updatedAt) || byTitle;
       });
-  }, [items, query, kind, sort]);
+  }, [items, reports, documents, files, aiArtifacts, deliveries, loading, listError, view, query, kind, sort, scope]);
   const reset = () => {
-    setQuery('');
-    setKind('all');
-    setSort('recent');
+    update({ artifactQuery: '', artifactKind: '', artifactSort: '' });
+    searchRef.current?.focus();
   };
+  const boundary = reportBoundary;
   return (
     <section className="min-w-0 w-full" aria-labelledby="artifact-library-heading">
-      <h2 id="artifact-library-heading" className="mb-3 text-sm font-semibold">
-        내 시각화 산출물
+      <h2 id="artifact-library-heading" className="sr-only">
+        {t(scope === 'shared' ? 'artifact.sharedWithMe' : 'artifact.heading')}
       </h2>
-      {onViewChange && (
-        <div className="mb-3 flex min-w-0 flex-wrap gap-2" role="group" aria-label="산출물 보관 보기">
-          <Button
-            size="sm"
-            variant={view === 'active' ? 'default' : 'outline'}
-            aria-pressed={view === 'active'}
-            disabled={busy}
-            onClick={() => onViewChange('active')}
-          >
-            기본 목록
-          </Button>
-          <Button
-            size="sm"
-            variant={view === 'archived' ? 'default' : 'outline'}
-            aria-pressed={view === 'archived'}
-            disabled={busy}
-            onClick={() => onViewChange('archived')}
-          >
-            보관함
-          </Button>
-          {onReload && (
-            <Button size="sm" variant="outline" disabled={busy || loading} onClick={onReload}>
-              목록 다시 읽기
-            </Button>
-          )}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
+        {scopeControl}
+        {onViewChange && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
+              <AnalysisChoice
+                label={t('artifact.active')}
+                selected={view === 'active'}
+                disabled={busy}
+                onClick={() => onViewChange('active')}
+                className="border-0"
+              />
+              <AnalysisChoice
+                label={t('artifact.archived')}
+                selected={view === 'archived'}
+                disabled={busy}
+                onClick={() => onViewChange('archived')}
+                className="border-0"
+              />
+            </div>
+            {onReload && (
+              <Button size="sm" variant="ghost" disabled={busy || loading} onClick={onReload}>
+                <RotateCw />
+                {t('artifact.reload')}
+              </Button>
+            )}
+          </div>
+        )}
+        <div role="group" aria-label={t('artifact.displayLabel')} className={cn(analysisModeGroupClassName, 'ml-auto')}>
+          <AnalysisChoice
+            label={t('artifact.list')}
+            selected={display === 'list'}
+            onClick={() => update({ artifactDisplay: '' })}
+            className="border-0"
+          />
+          <AnalysisChoice
+            label={t('artifact.grid')}
+            selected={display === 'grid'}
+            onClick={() => update({ artifactDisplay: 'grid' })}
+            className="border-0"
+          />
         </div>
-      )}
-      {onViewChange && (
-        <p className="mb-3 break-words text-sm text-muted-foreground">
-          보관은 내 목록만 바꿉니다. 원본·공유·게시·다른 사람의 목록은 유지됩니다.
-        </p>
-      )}
-      {listError && <Notice severity="error">목록을 확인하지 못했습니다. 목록을 다시 읽어 주세요.</Notice>}
+      </div>
+      {onViewChange && <p className="mb-3 break-words text-xs text-muted-foreground">{t('artifact.archiveHelp')}</p>}
+      {listError && <Notice severity="error">{t('artifact.loadFailed')}</Notice>}
+      {supplementaryError && <Notice severity="warning">{supplementaryError}</Notice>}
       {archiveError && <Notice severity="error">{archiveError}</Notice>}
-      {loading && (
+      {(loading || supplementaryLoading) && (
         <p role="status" className="text-sm">
-          목록을 읽고 있습니다…
+          {t('artifact.loading')}
         </p>
       )}
       {busy && (
         <p role="status" className="text-sm">
-          보관·복원 처리 중…
+          {t('artifact.busy')}
         </p>
       )}
-      <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_10rem_10rem_auto]">
+      <div className="grid min-w-0 grid-cols-1 items-end gap-4 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_10rem_12rem_auto]">
         <TextField
+          ref={searchRef}
           type="search"
-          label="산출물 제목 검색"
-          placeholder="제목으로 찾기"
+          maxLength={200}
+          label={t('artifact.searchLabel')}
+          placeholder={t('artifact.searchPlaceholder')}
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          onChange={event => update({ artifactQuery: event.target.value })}
         />
-        <TextField select label="산출물 유형" value={kind} onChange={event => setKind(event.target.value)}>
-          <option value="all">전체</option>
-          <option value="analysis">분석 산출물</option>
-          <option value="dashboard">일반 대시보드</option>
+        <TextField
+          select
+          label={t('artifact.kindLabel')}
+          value={kind}
+          onChange={event => update({ artifactKind: event.target.value === 'all' ? '' : event.target.value })}
+        >
+          <option value="all">{t('artifact.all')}</option>
+          <option value="analysis">{t('artifact.analysis')}</option>
+          <option value="dashboard">{t('artifact.dashboard')}</option>
+          <option value="report">{t('artifact.report')}</option>
+          <option value="google">{t('artifact.google')}</option>
+          <option value="file">{t('artifact.file')}</option>
+          <option value="ai">{t('artifact.ai')}</option>
         </TextField>
-        <TextField select label="산출물 정렬" value={sort} onChange={event => setSort(event.target.value)}>
-          <option value="recent">최근 수정순</option>
-          <option value="title">이름순</option>
+        <TextField
+          select
+          label={t('artifact.sortLabel')}
+          value={sort}
+          onChange={event => update({ artifactSort: event.target.value === 'recent' ? '' : event.target.value })}
+        >
+          <option value="recent">{t('artifact.recent')}</option>
+          <option value="title">{t('artifact.name')}</option>
         </TextField>
         <Button
-          size="sm"
           variant="outline"
           className="justify-self-start"
           onClick={reset}
           disabled={!query && kind === 'all' && sort === 'recent'}
         >
-          검색 조건 초기화
+          {t('artifact.reset')}
         </Button>
       </div>
       <p role="status" className="mt-3 text-xs text-muted-foreground">
-        전체 {items.length}개 중 {results.length}개
+        {t('artifact.count', { total: rows.length, shown: results.length })}
       </p>
-      {!loading &&
-        !listError &&
-        (results.length ? (
-          <BoardList
-            key={JSON.stringify([view, query, kind, sort, results.length])}
-            postList={results}
-            handleDeleteSelect={onDelete}
-            archiveActionForItem={
-              canArchive && onArchive
-                ? item => ({
-                    label: item.library?.archived ? '복원' : '보관',
-                    disabled: archiveDisabled || !item.library,
-                    onClick: () => onArchive(item),
-                  })
-                : undefined
-            }
-            studioHrefForItem={item => (item.analysisDefinition ? `/dashboard/${item.id}/studio` : undefined)}
+      <div
+        ref={boundary}
+        hidden={!reportsReady}
+        onClickCapture={event => {
+          if (!reportsReady) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
+      >
+        {results.length ? (
+          <MixedRows
+            key={JSON.stringify([view, query, kind, sort, display, results.length])}
+            rows={results}
+            display={display}
+            t={t}
+            render={row => (
+              <ArtifactRow
+                key={`${row.kind}-${row.kind === 'delivery' ? row.item.dashboardId : row.item.id}`}
+                row={row}
+                display={display}
+                navigationLink={navigation.link}
+                onDelete={onDelete}
+                canArchive={canArchive}
+                onArchive={onArchive}
+                archiveDisabled={archiveDisabled}
+              />
+            )}
           />
         ) : (
-          <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
-            조건에 맞는 산출물이 없습니다. 검색어나 유형을 바꾸거나 검색 조건을 초기화해 주세요.
-          </p>
-        ))}
+          !loading &&
+          !listError && (
+            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
+              {t(scope === 'shared' ? 'artifact.sharedEmpty' : 'artifact.empty')}
+            </p>
+          )
+        )}
+      </div>
     </section>
+  );
+}
+
+function ArtifactRow({
+  row,
+  display,
+  navigationLink,
+  onDelete,
+  canArchive,
+  onArchive,
+  archiveDisabled,
+}: {
+  row: Row;
+  display: 'list' | 'grid';
+  navigationLink: (target: string) => string;
+  onDelete: (id: any, title: any) => void;
+  canArchive: boolean;
+  onArchive?: (item: any) => void;
+  archiveDisabled: boolean;
+}) {
+  const { t } = useTranslation();
+  if (row.kind === 'dashboard')
+    return (
+      <BoardItem
+        data={{ ...row.item, title: row.item.title ?? '', updatedAt: row.item.updatedAt ?? '' }}
+        display={display}
+        handleDeleteSelect={onDelete}
+        studioHref={row.item.analysisDefinition ? `/dashboard/${row.item.id}/studio` : undefined}
+        showStudioColumn
+        canEdit={!!row.item.access?.edit}
+        canDelete={!!row.item.access?.owned}
+        archiveAction={
+          canArchive && onArchive
+            ? {
+                label: t(row.item.library?.archived ? 'artifact.restore' : 'artifact.archive'),
+                disabled: archiveDisabled || !row.item.library,
+                onClick: () => onArchive(row.item),
+              }
+            : undefined
+        }
+      />
+    );
+  const Icon = iconFor(row);
+  const kindLabel = t(row.kind === 'google' ? documentLabelKey[row.item.provider] : `artifact.${row.kind}`);
+  const href =
+    row.kind === 'delivery'
+      ? `/dashboard/${row.item.dashboardId}`
+      : row.kind === 'report'
+      ? `/reports/${row.item.id}/read`
+      : row.kind === 'google'
+      ? `/documents/${row.item.id}`
+      : row.kind === 'ai'
+      ? `/ai-artifacts/${row.item.id}`
+      : `/artifacts/files/${row.item.id}`;
+  const file = row.kind === 'file' ? row.item : undefined;
+  const aiKind =
+    row.kind === 'ai'
+      ? {
+          html: 'artifact.html',
+          document: 'artifact.aiDocument',
+          sheet: 'artifact.aiSheet',
+          chart: 'artifact.aiChart',
+        }[row.item.kind]
+      : undefined;
+  const detail =
+    row.kind === 'delivery'
+      ? t('artifact.versions', { version: row.item.version })
+      : row.kind === 'report'
+      ? t('artifact.versions', { version: row.item.version })
+      : row.kind === 'google'
+      ? t('artifact.versions', { version: row.item.currentVersion })
+      : file
+      ? `${t(`artifact.${file.kind}`)} · ${t('artifact.versions', { version: file.headVersion })}`
+      : row.kind === 'ai' && aiKind
+      ? `${t(aiKind)} · ${t('artifact.versions', { version: row.item.revision })}`
+      : '';
+  const updatedAt = row.kind === 'google' ? row.item.updatedAt : row.item.updatedAt;
+  const ownership =
+    row.kind === 'delivery'
+      ? t('artifact.received')
+      : row.kind === 'report'
+      ? row.item.ownership === 'owned'
+        ? t('artifact.owned')
+        : t('artifact.received')
+      : row.kind === 'file'
+      ? t(file.shareActive ? 'artifact.shared' : 'artifact.private')
+      : row.kind === 'ai'
+      ? t('artifact.owned')
+      : '';
+  return (
+    <li
+      className={
+        display === 'grid'
+          ? 'flex min-w-0 flex-col items-start gap-2 rounded-xl border border-border bg-card p-4'
+          : 'flex min-w-0 flex-wrap items-center gap-4 rounded-lg border border-border bg-card p-5'
+      }
+    >
+      <Link
+        className={`${
+          display === 'grid' ? 'flex w-full flex-col gap-4' : 'min-w-[240px] flex-1'
+        } min-w-0 break-words font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring`}
+        aria-label={row.item.title}
+        to={navigationLink(href)}
+      >
+        {display === 'grid' && (
+          <span className="flex h-32 w-full items-center justify-center rounded-lg bg-muted">
+            <Icon aria-hidden="true" className="size-9 text-muted-foreground" />
+          </span>
+        )}
+        <span
+          title={display === 'grid' ? row.item.title : undefined}
+          className={display === 'grid' ? 'line-clamp-2 text-base leading-snug [word-break:keep-all]' : ''}
+        >
+          {row.item.title}
+        </span>
+      </Link>
+      <span className="break-words text-sm text-muted-foreground">
+        {kindLabel} · {detail}
+        {ownership ? ` · ${ownership}` : ''}
+      </span>
+      <time className="text-xs text-muted-foreground">{new Date(updatedAt).toLocaleString()}</time>
+    </li>
+  );
+}
+
+function MixedRows<T>({
+  rows,
+  display,
+  render,
+  t,
+}: {
+  rows: T[];
+  display: string;
+  render: (row: T) => React.ReactNode;
+  t: (key: string) => string;
+}) {
+  const [page, setPage] = useState(1);
+  const count = Math.ceil(rows.length / 10);
+  return (
+    <>
+      <ul
+        aria-label={t(display === 'grid' ? 'artifact.gridLabel' : 'artifact.listLabel')}
+        className={display === 'grid' ? 'mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3' : 'mt-6 grid gap-3'}
+      >
+        {rows.slice((page - 1) * 10, page * 10).map(render)}
+      </ul>
+      {count > 1 && (
+        <nav aria-label={t('artifact.pagination')} className="mt-6 flex justify-center gap-2">
+          {Array.from({ length: Math.min(count, 5) }, (_, i) => Math.max(1, Math.min(page - 2, count - 4)) + i).map(
+            number => (
+              <Button asChild className="h-10" key={number} variant={page === number ? 'default' : 'outline'}>
+                <a
+                  href="#"
+                  aria-current={page === number ? 'page' : undefined}
+                  onClick={event => {
+                    event.preventDefault();
+                    setPage(number);
+                  }}
+                >
+                  {number}
+                </a>
+              </Button>
+            ),
+          )}
+        </nav>
+      )}
+    </>
   );
 }

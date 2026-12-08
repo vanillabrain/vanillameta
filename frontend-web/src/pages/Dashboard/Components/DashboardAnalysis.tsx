@@ -43,6 +43,8 @@ import SourceDetails, {
 import { TimeSelection, timeRangeLabel, validTimeRange } from './timeSelection';
 import { validateStudioFilters, validateStudioDateRange, validateStudioConditions } from '../Studio/studioDocument';
 import { cn } from '@/lib/utils';
+import { MessageSquare } from 'lucide-react';
+import type { DashboardCardComments } from '../Comments/DashboardComments';
 
 const valueKey = (value: FilterValue) => encodeURIComponent(JSON.stringify(value));
 export type DefaultFilterParse =
@@ -113,8 +115,22 @@ const analysisOutlineButtonClassName = cn(analysisButtonClassName, 'bg-backgroun
 const filterChipClassName =
   'min-h-8 max-w-full rounded-md border-primary/20 bg-primary/5 text-left text-xs text-primary [overflow-wrap:anywhere] hover:bg-primary/10';
 
-function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantOpenChange, children }: any) {
+function DashboardAnalysisContent({
+  dashboardId,
+  revision,
+  hasNoSavedDefinition,
+  onSaved,
+  onAssistantOpenChange,
+  comments,
+  children,
+  canEdit = true,
+  canAssist = true,
+}: any) {
+  const cardComments = comments as DashboardCardComments | undefined;
   const { t } = useTranslation();
+  // Read when a request settles, so the answer comes from the latest dashboard response.
+  const noSavedDefinition = useRef(false);
+  noSavedDefinition.current = hasNoSavedDefinition === true;
   const [numberNotation, setNumberNotation] = useState<SavedViewState['numberNotation']>('auto');
   useEffect(() => {
     try {
@@ -147,7 +163,8 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
   const [dateError, setDateError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [assistantRequested, setEditing] = useState(false);
+  const editing = assistantRequested && canAssist;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [contribution, setContribution] = useState<{ request: ContributionRequest; title: string } | null>(null);
   const detailsLauncher = useRef<Element | null>(null);
@@ -258,11 +275,21 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
           );
           return;
         }
-        if (request === loadSerial.current) {
-          setDefinitionError('저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.');
-          setBusy(false);
+        if (request !== loadSerial.current) return;
+        setBusy(false);
+        // A dashboard with no saved definition has no scope to protect. When the server refuses to
+        // analyze one that never loaded a definition here, its standard viewer is the whole answer.
+        // Server and network failures keep the retry notice.
+        if (
+          noSavedDefinition.current &&
+          (cause?.response?.status === 400 || cause?.response?.status === 403) &&
+          loadedDashboard.current !== dashboardId
+        ) {
+          setDefinitionError('');
+          setError('');
+          return;
         }
-        // Unsupported dashboards keep their standard viewer.
+        setDefinitionError('저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.');
       })
       .finally(() => {
         if (request === loadSerial.current) setAnalysisLoading(false);
@@ -425,6 +452,10 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
       );
     return analysisLoading ? <Skeleton className="h-32 w-full" aria-label="분석 범위 확인 중" /> : <>{children}</>;
   }
+  const blockComment = (i: number) => {
+    const blockId: string | undefined = draft?.widgets?.[i]?.blockId;
+    return blockId && cardComments?.blocks.has(blockId) ? { blockId, active: cardComments.activeBlockId === blockId } : null;
+  };
   const dimensions = preview?.dimensions || [];
   const temporalColumns = preview?.temporalColumns || [];
   const temporalColumn = dateDraft.column || temporalColumns[0]?.column || '';
@@ -886,15 +917,17 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
         >
           원본 상세 보기
         </Button>
-        <Button
-          ref={assistantButton}
-          size="sm"
-          className={analysisButtonClassName}
-          aria-expanded={editing}
-          onClick={() => setEditing(value => !value)}
-        >
-          Assistant
-        </Button>
+        {canAssist && (
+          <Button
+            ref={assistantButton}
+            size="sm"
+            className={analysisButtonClassName}
+            aria-expanded={editing}
+            onClick={() => setEditing(value => !value)}
+          >
+            Assistant
+          </Button>
+        )}
         <div className="flex min-w-0 flex-col gap-1.5 sm:ml-auto">
           <Label htmlFor="number-notation" className="sr-only">
             {t('settings.numberNotation')}
@@ -1237,7 +1270,12 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
             <Card
               key={draft?.widgets?.[i]?.blockId || i}
               data-block-id={draft?.widgets?.[i]?.blockId}
-              className={cn('h-auto gap-0 border border-border py-0 shadow-sm', widgetBlockClassName(i))}
+              data-comment-active={blockComment(i)?.active || undefined}
+              className={cn(
+                'h-auto gap-0 border border-border py-0 shadow-sm',
+                blockComment(i)?.active && 'ring-2 ring-ring',
+                widgetBlockClassName(i),
+              )}
               style={widgetBlockStyle(i, widget)}
             >
               <div
@@ -1291,6 +1329,21 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
                   contributionDisabled={!!contributionDisabled || !!contributionReason(widget)}
                 />
               </div>
+              {blockComment(i) && (
+                <div className="flex justify-end px-4 pb-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-comment-trigger
+                    aria-label={`차트 ${widget.title || '제목 없음'}에 댓글`}
+                    onClick={event => cardComments?.onComment(draft.widgets[i].blockId, event.currentTarget)}
+                  >
+                    <MessageSquare aria-hidden="true" />
+                    댓글
+                  </Button>
+                </div>
+              )}
               {widget.contribution && (
                 <details className="min-w-0 px-5 py-1">
                   <summary className="cursor-pointer text-xs">집계 원본 확인</summary>
@@ -1432,6 +1485,7 @@ function DashboardAnalysisContent({ dashboardId, revision, onSaved, onAssistantO
         </Notice>
       )}
       <DashboardPivots
+        canEdit={canEdit}
         dashboardId={Number(dashboardId)}
         filters={active.map(([column, values]) => ({ column, values }))}
         dateRange={dateRange ?? undefined}

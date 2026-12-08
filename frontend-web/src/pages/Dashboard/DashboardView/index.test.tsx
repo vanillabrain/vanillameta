@@ -31,7 +31,7 @@ vi.mock('@/components/PageViewBox', () => ({
     </>
   ),
 }));
-vi.mock('@/widget/wrapper/WidgetWrapper', () => ({ default: () => null }));
+vi.mock('@/widget/wrapper/WidgetWrapper', () => ({ default: () => <div data-testid="standard-widget" /> }));
 vi.mock('@/components/button/ShareButton', () => ({ default: () => <button>공유 상태</button> }));
 vi.mock('@/api/aiService', () => ({ default: { dashboardInsight: vi.fn() } }));
 vi.mock('react-grid-layout', () => ({
@@ -120,6 +120,7 @@ beforeEach(() => {
           updatedAt: '2026-10-18',
           shareYn: 'N',
           endDate: null,
+          access: { owned: true, edit: true, publish: true },
         }),
   );
   api.del.mockImplementation(async (path, config) =>
@@ -248,6 +249,8 @@ it('keeps a former owner with content and impact403 blocked without stale data, 
   expect(api.get.mock.calls.filter(([path]) => path === '/dashboard/7')).toHaveLength(1);
   expect(api.get.mock.calls.filter(([path]) => path === '/dashboard/7/delete-impact')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: '삭제 영향 확인' })).toBeNull();
+  expect(api.get.mock.calls.filter(([path]) => path.includes('/comments'))).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: /댓글/ })).toBeNull();
   expect(api.del).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
   expect(screen.queryByText('현재 경로 /dashboard')).toBeNull();
@@ -257,7 +260,8 @@ it('keeps generic loading failures separate from 403 permission denial', async (
   show();
   await waitFor(() => expect(api.error).toHaveBeenCalledWith('dashboard.loadFailed'));
   expect(screen.queryByText(permissionMessage)).toBeNull();
-  expect(screen.getByRole('link', { name: 'Studio 편집' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'dashboard.refresh' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Studio 편집' })).toBeNull();
   expect(api.get).toHaveBeenCalledTimes(1);
 });
 it('clears previously loaded private content on 403 and prevents share-state reset from refetching indefinitely', async () => {
@@ -370,6 +374,7 @@ const emptyDashboard = {
   layout: [],
   updatedAt: '2026-10-25',
   shareYn: 'N',
+  access: { owned: true, edit: true, publish: true },
 };
 const analysisReadError = '저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.';
 it('shows a successfully loaded empty legacy dashboard without invoking real analysis, preserving edit and deletion actions', async () => {
@@ -426,6 +431,72 @@ it('retains a generic analysis400 error for a saved definition rather than decla
   expect(screen.queryByText(emptyMessage)).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
 });
+// A dashboard with widgets but no saved definition has no scope to protect.
+const ordinaryDashboard = {
+  ...emptyDashboard,
+  title: 'Ordinary dashboard',
+  widgets: [{ id: 31, datasetId: 1 }],
+  layout: [{ i: 31, x: 0, y: 0, w: 6, h: 4 }],
+  analysisDefinition: null,
+  structuredDefinition: null,
+  pivotDefinitions: null,
+};
+const failAnalysis = (dashboard: unknown, failure: unknown) => {
+  api.realAnalysis = true;
+  api.get.mockImplementation(async path => {
+    if (path === '/dashboard/7') return envelope(dashboard);
+    throw failure;
+  });
+};
+const refused = (data: unknown, status = 400) => ({ response: { status, data: { success: false, code: status, data } } });
+
+it.each(['only source relation is allowed', 'dashboard cannot be analyzed', 'unsupported widget dataset'])(
+  'keeps the standard viewer when analysis refuses an ordinary dashboard: %s',
+  async reason => {
+    failAnalysis(ordinaryDashboard, refused(reason));
+    show();
+    await screen.findByTestId('standard-widget');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.get.mock.calls.some(([path]) => path === '/ai/dashboard-analysis/7')).toBe(true);
+    expect(api.post).not.toHaveBeenCalled();
+  },
+);
+it('keeps the standard viewer for an ordinary dashboard whose source the reader may not analyze', async () => {
+  failAnalysis(ordinaryDashboard, refused('forbidden', 403));
+  show();
+  await screen.findByTestId('standard-widget');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+it('does not assume an unscoped dashboard when the response omits the definition fields', async () => {
+  const omitted: Partial<typeof ordinaryDashboard> = { ...ordinaryDashboard };
+  delete omitted.analysisDefinition;
+  delete omitted.structuredDefinition;
+  delete omitted.pivotDefinitions;
+  failAnalysis(omitted, refused('only source relation is allowed'));
+  show();
+  await screen.findByText(analysisReadError);
+  expect(screen.queryByTestId('standard-widget')).toBeNull();
+});
+it.each([
+  ['a server error', { response: { status: 500 } }],
+  ['a network error', new Error('Network Error')],
+  ['an unverifiable saved scope', refused({ code: 'INVALID_STUDIO_SCOPE' })],
+])('does not take %s for an unsupported ordinary dashboard', async (_, failure) => {
+  failAnalysis(ordinaryDashboard, failure);
+  show();
+  await screen.findByRole('alert');
+  expect(screen.queryByTestId('standard-widget')).toBeNull();
+});
+it.each(['analysisDefinition', 'structuredDefinition', 'pivotDefinitions'])(
+  'never shows the unscoped viewer for a dashboard that has %s',
+  async field => {
+    failAnalysis({ ...ordinaryDashboard, [field]: '{}' }, refused('only source relation is allowed'));
+    show();
+    await screen.findByText(analysisReadError);
+    expect(screen.queryByTestId('standard-widget')).toBeNull();
+  },
+);
+
 it('clears a loaded empty state immediately on navigation while the new dashboard is still pending', async () => {
   api.realAnalysis = true;
   const pending = deferred();
@@ -470,4 +541,58 @@ it('rejects a missing dashboard ID before showing empty state or mounting real a
   expect(screen.queryByText(emptyDashboard.title)).toBeNull();
   expect(api.get.mock.calls.map(([path]) => path)).toEqual(['/dashboard/7']);
   expect(api.post).not.toHaveBeenCalled();
+});
+
+it('loads dashboard comments with a loaded dashboard and opens the header panel', async () => {
+  const loadDashboard = api.get.getMockImplementation();
+  api.get.mockImplementation(async (path, ...rest) =>
+    path === '/dashboards/7/comments'
+      ? { data: { revision: 'b'.repeat(64), canManage: true, blockAnchors: true, blocks: [], threads: [] } }
+      : loadDashboard?.(path, ...rest),
+  );
+  show();
+  await screen.findByText('Local dashboard 7');
+  await waitFor(() => expect(api.get).toHaveBeenCalledWith('/dashboards/7/comments', undefined, expect.anything()));
+  click('댓글');
+  expect(await screen.findByText('아직 댓글이 없습니다.')).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: '댓글' })).toBeTruthy();
+});
+
+const management = [
+  'dashboardModify.edit',
+  'dashboard.delete',
+  '차트·배치 편집',
+  '복제해서 재사용',
+  'Studio 편집',
+  'dashboard.insight',
+  '게시 버전',
+  '공유 상태',
+];
+it.each([
+  ['a reader', { owned: false, edit: false, publish: false }, []],
+  ['an editor', { owned: false, edit: true, publish: false }, ['dashboardModify.edit', 'Studio 편집']],
+  ['a publisher', { owned: false, edit: false, publish: true }, ['게시 버전']],
+  ['the owner', { owned: true, edit: true, publish: true }, management],
+])('offers %s only the controls the server will accept', async (_who, access, offered) => {
+  api.get.mockImplementation(async () =>
+    envelope({
+      id: 7,
+      title: 'Shared dashboard',
+      widgets: [],
+      layout: [],
+      updatedAt: '2026-10-18',
+      shareYn: 'N',
+      endDate: null,
+      access,
+    }),
+  );
+  show();
+  await screen.findByRole('heading', { name: 'Shared dashboard' });
+  for (const name of management) {
+    const control = screen.queryByRole('link', { name }) ?? screen.queryByRole('button', { name });
+    expect({ name, shown: control !== null }).toEqual({ name, shown: (offered as string[]).includes(name) });
+  }
+  // Linking a new widget is the owner's alone, so an edit grantee is not offered it.
+  expect(screen.queryByRole('link', { name: '위젯 추가하기' }) !== null).toBe(access.owned);
+  expect(screen.getByRole('button', { name: 'dashboard.refresh' })).toBeTruthy();
 });

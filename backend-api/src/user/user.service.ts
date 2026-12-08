@@ -1,6 +1,14 @@
 import { ConflictException } from '@nestjs/common';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
-import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthService } from '../auth/auth.service.js';
 import { EntityManager, QueryFailedError, Repository } from 'typeorm';
@@ -12,6 +20,8 @@ import { metadataTransaction, serializeMetadataWork } from '../common/metadata-w
 
 @Injectable()
 export class UserService {
+  private readonly logger = new Logger(UserService.name);
+
   constructor(
     @InjectRepository(User) private readonly userRepository: Repository<User>,
     @InjectRepository(UserMapping) private readonly userMappingRepository: Repository<UserMapping>,
@@ -35,7 +45,7 @@ export class UserService {
   private async lockedAccount(manager: EntityManager, userId: string, password: string) {
     const user = await manager.findOne(User, {
       where: { userId },
-      ...(['mysql', 'mariadb'].includes(manager.connection.options.type)
+      ...(manager.connection.options.type !== 'sqlite'
         ? { lock: { mode: 'pessimistic_write' as const } }
         : {}),
     });
@@ -59,6 +69,7 @@ export class UserService {
     } catch (error) {
       const code = error instanceof QueryFailedError && (error.driverError as any)?.code;
       if (
+        code === '23505' ||
         code === 'ER_DUP_ENTRY' ||
         (code === 'SQLITE_CONSTRAINT' && /UNIQUE/i.test((error as any).driverError.message))
       )
@@ -68,12 +79,17 @@ export class UserService {
   }
 
   async deleteUser(userId: string, password: string) {
+    let artifactFiles: string[] = [];
+    let result: 'Unauthorized' | 'success';
     try {
-      return await metadataTransaction(this.userRepository.manager, async manager => {
+      result = await metadataTransaction(this.userRepository.manager, async manager => {
         const current = await this.lockedAccount(manager, userId, password);
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
+        // ai_artifact and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        await manager.delete(AiArtifact, { ownerId: current.id });
+        artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await manager.delete(User, current.id);
         return 'success';
       });
@@ -83,14 +99,22 @@ export class UserService {
         [
           'ER_ROW_IS_REFERENCED',
           'ER_ROW_IS_REFERENCED_2',
+          '23503',
           'ER_LOCK_DEADLOCK',
           'ER_LOCK_WAIT_TIMEOUT',
+          '40001',
+          '40P01',
+          '55P03',
         ].includes(code) ||
         (code === 'SQLITE_CONSTRAINT' && /FOREIGN KEY/i.test((error as any).driverError.message))
       )
         throw new ConflictException('계정 연결이 변경되었습니다. 최신 소속을 확인해 주세요.');
       throw error;
     }
+    // The account and its rows are already committed as deleted, so a failed byte removal only leaves unreachable files.
+    for (const failure of await removeArtifactFileBlobs(artifactFiles))
+      this.logger.error(`artifact file ${failure.id} left on disk: ${failure.reason}`);
+    return result;
   }
 
   async reissuanceAccessToken(userId: string, authVersion = 0) {
@@ -123,7 +147,8 @@ export class UserService {
     return serializeMetadataWork(this.userMappingRepository.manager.connection, async () => {
       const findDashboard = await this.userMappingRepository
         .createQueryBuilder('user_mapping')
-        .select('dashboardId')
+        // Explicit alias: callers read `dashboardId`; the default raw key is `user_mapping_dashboardId`.
+        .select('user_mapping.dashboardId', 'dashboardId')
         .where('user_mapping.userInfoId = :userInfoId', { userInfoId: id })
         .getRawMany();
       return findDashboard;

@@ -1,3 +1,4 @@
+import { DashboardRevision } from './entities/dashboard-revision.entity';
 import { SourceCatalogEntry } from '../bi/entities/source-catalog-entry.entity';
 import { User } from '../user/entities/user.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
@@ -46,6 +47,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 
 /*
  * Journey spec for the share-to-fork use case (docs/testing/shared-fork-verification.md, rows
@@ -119,6 +121,7 @@ describe('UC-006 share-to-fork journey: owner, recipient copy, revoke, re-share 
         EnterpriseGroupDelivery,
         EnterpriseDeliveryReceipt,
         Dashboard,
+        DashboardRevision,
         DashboardShare,
         DashboardWidget,
         DashboardPublication,
@@ -135,6 +138,7 @@ describe('UC-006 share-to-fork journey: owner, recipient copy, revoke, re-share 
         StudioPublication,
         StudioPublicationRequest,
         StudioRemixRequest,
+        ...REPORT_COMMENT_ENTITIES,
       ],
     }).initialize();
     await db.manager.insert(

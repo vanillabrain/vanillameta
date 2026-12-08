@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { SquarePen } from 'lucide-react';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import PageTitleBox from '@/components/PageTitleBox';
 import WidgetWrapper from '@/widget/wrapper/WidgetWrapper';
 import { useAlert } from 'react-alert';
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { readLayouts } from '../readLayouts';
 import DashboardAnalysis from '../Components/DashboardAnalysis';
 import DashboardDeleteDialog from '../Components/DashboardDeleteDialog';
+import { DashboardCommentsButton, DashboardCommentsPanel, useDashboardComments } from '../Comments/DashboardComments';
 import { useQueryClient } from '@tanstack/react-query';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
@@ -44,10 +46,14 @@ const defaultDashboardInfo = {
   endDate: null,
 };
 
+// What the server says this user may do. Nothing is offered until that answer has arrived.
+const noControls = { owned: false, edit: false, publish: false };
+
 const DashboardView = () => {
   const { t } = useTranslation();
   const { dashboardId } = useParams();
   const navigate = useNavigate();
+  const { listHref, link: artifactLink } = artifactListNavigation(useLocation());
   const queryClient = useQueryClient();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const alert = useAlert();
@@ -59,22 +65,40 @@ const DashboardView = () => {
       analysisDefinition?: unknown;
       structuredDefinition?: unknown;
       pivotDefinitions?: unknown;
+      access?: typeof noControls;
     }
   >(defaultDashboardInfo); // dashboard 정보
   const [loadedDashboardId, setLoadedDashboardId] = useState<string | null>(null);
+  const savedDefinitions = [
+    dashboardInfo.analysisDefinition,
+    dashboardInfo.structuredDefinition,
+    dashboardInfo.pivotDefinitions,
+  ];
+  const controls = (loadedDashboardId === dashboardId && dashboardInfo.access) || noControls;
   // Only an accepted current-route response can establish an empty legacy dashboard. Any stored
   // definition, including malformed or pivot-only content, keeps the protected analysis path.
   const emptyDashboard =
     loadedDashboardId === dashboardId &&
     dashboardInfo.widgets.length === 0 &&
     dashboardInfo.layout.length === 0 &&
-    [dashboardInfo.analysisDefinition, dashboardInfo.structuredDefinition, dashboardInfo.pivotDefinitions].every(
-      definition => definition === undefined || definition === null || definition === '',
-    );
+    savedDefinitions.every(definition => definition === undefined || definition === null || definition === '');
+  // Stricter than the empty check: an omitted field proves nothing about a saved filter scope.
+  const hasNoSavedDefinition =
+    loadedDashboardId === dashboardId && savedDefinitions.every(definition => definition === null || definition === '');
   const [assistantOpen, setAssistantOpen] = useState(false);
   const dashboardRequest = useRef(0);
   const blockedDashboardId = useRef<string | null>(null);
   const [permissionDenied, setPermissionDenied] = useState(false);
+  // Empty legacy dashboards have nothing to anchor to, and denied views must not probe comment access.
+  const comments = useDashboardComments(
+    dashboardId,
+    dashboardInfo.updatedAt,
+    loadedDashboardId === dashboardId && !permissionDenied && !emptyDashboard,
+  );
+  const dismissComments = comments.dismiss;
+  useEffect(() => {
+    if (assistantOpen && comments.open) dismissComments();
+  }, [assistantOpen, comments.open, dismissComments]);
   const managementScope = personalLibrarySessionScope();
   const [ownerManagement, setOwnerManagement] = useState<{ dashboardId: number; scope: string } | null>(null);
   const [layout, setLayout] = useState([]); // grid layout
@@ -283,15 +307,15 @@ const DashboardView = () => {
 
   const handleDeleted = (receipt: DashboardDeleteReceipt) => {
     void queryClient.invalidateQueries({ queryKey: ['dashboards'] });
-    if (receipt.dashboardId === Number(dashboardId)) navigate('/dashboard', { replace: true });
+    if (receipt.dashboardId === Number(dashboardId)) navigate(listHref, { replace: true });
     snackbar.success(t('dashboard.deleted'));
   };
 
   if (permissionDenied) {
     return (
       <PageTitleBox
-        upperTitle={t('dashboard.view')}
-        upperTitleLink="/dashboard"
+        upperTitle={t('nav.artifacts')}
+        upperTitleLink={listHref}
         title={t('dashboard.view')}
         className="w-full min-w-0 flex-auto p-0 py-6"
       >
@@ -318,8 +342,8 @@ const DashboardView = () => {
 
   return (
     <PageTitleBox
-      upperTitle={t('dashboard.view')}
-      upperTitleLink="/dashboard"
+      upperTitle={t('nav.artifacts')}
+      upperTitleLink={listHref}
       title={t('dashboard.view')}
       className="w-full min-w-0 flex-auto p-0 py-6"
     >
@@ -331,7 +355,12 @@ const DashboardView = () => {
           onOpenChange={setDeleteOpen}
           onDeleted={handleDeleted}
         />
-        <div className={cn('min-w-0', assistantOpen ? 'w-full lg:w-[calc(100%-400px)]' : 'w-full')}>
+        <div
+          className={cn(
+            'min-w-0',
+            assistantOpen || (comments.open && !comments.modal) ? 'w-full lg:w-[calc(100%-400px)]' : 'w-full',
+          )}
+        >
           <PageViewBox
             preserveChildren
             title={dashboardInfo.title}
@@ -363,53 +392,72 @@ const DashboardView = () => {
                       handleRefreshClick();
                     }}
                   />
-                  <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground">
-                    <RouterLink
-                      aria-label={t('dashboardModify.edit')}
-                      to={`/dashboard/modify?id=${dashboardId}&name=${encodeURIComponent(dashboardInfo.title)}`}
-                    >
-                      <SquarePen />
-                    </RouterLink>
-                  </Button>
-                  <DeleteButton
-                    aria-label={t('dashboard.delete')}
-                    onClick={event => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      setDeleteOpen(true);
-                    }}
-                  />
+                  {controls.edit && (
+                    <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground">
+                      <RouterLink
+                        aria-label={t('dashboardModify.edit')}
+                        to={`/dashboard/modify?id=${dashboardId}&name=${encodeURIComponent(dashboardInfo.title)}`}
+                      >
+                        <SquarePen />
+                      </RouterLink>
+                    </Button>
+                  )}
+                  {controls.owned && (
+                    <DeleteButton
+                      aria-label={t('dashboard.delete')}
+                      onClick={event => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setDeleteOpen(true);
+                      }}
+                    />
+                  )}
                 </div>
-                <Button asChild variant="outline" size="sm" className="shrink-0">
-                  <RouterLink to={`/dashboard/${dashboardId}/edit-charts`}>차트·배치 편집</RouterLink>
-                </Button>
-                <Button asChild variant="outline" size="sm" className="shrink-0">
-                  <RouterLink to={`/dashboard/${dashboardId}/reuse`}>복제해서 재사용</RouterLink>
-                </Button>
-                <Button variant="outline" size="sm" asChild>
-                  <RouterLink to={`/dashboard/${dashboardId}/studio`}>Studio 편집</RouterLink>
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleInsightClick}
-                  disabled={insightLoading}
-                  className="shrink-0 bg-background whitespace-nowrap"
-                >
-                  {insightLoading ? t('dashboard.insightLoading') : t('dashboard.insight')}
-                </Button>
-                <Button asChild variant="outline" size="sm" className="shrink-0">
-                  <RouterLink to={`/dashboard/${dashboardId}/publication`}>게시 버전</RouterLink>
-                </Button>
-                <ShareButton
-                  handleShareToggle={handleShareToggle}
-                  isShareOn={isShareOn}
-                  shareId={dashboardInfo.uuid}
-                  dashboardId={dashboardId}
-                  shareLimitDate={shareLimitDate}
-                  setShareLimitDate={setShareLimitDate}
-                  className="h-8"
-                />
+                {loadedDashboardId === dashboardId && (
+                  <DashboardCommentsButton comments={comments} disabled={assistantOpen} />
+                )}
+                {controls.owned && (
+                  <>
+                    <Button asChild variant="outline" size="sm" className="shrink-0">
+                      <RouterLink to={`/dashboard/${dashboardId}/edit-charts`}>차트·배치 편집</RouterLink>
+                    </Button>
+                    <Button asChild variant="outline" size="sm" className="shrink-0">
+                      <RouterLink to={`/dashboard/${dashboardId}/reuse`}>복제해서 재사용</RouterLink>
+                    </Button>
+                  </>
+                )}
+                {controls.edit && (
+                  <Button variant="outline" size="sm" asChild>
+                    <RouterLink to={artifactLink(`/dashboard/${dashboardId}/studio`)}>Studio 편집</RouterLink>
+                  </Button>
+                )}
+                {controls.owned && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleInsightClick}
+                    disabled={insightLoading}
+                    className="shrink-0 bg-background whitespace-nowrap"
+                  >
+                    {insightLoading ? t('dashboard.insightLoading') : t('dashboard.insight')}
+                  </Button>
+                )}
+                {controls.publish && (
+                  <Button asChild variant="outline" size="sm" className="shrink-0">
+                    <RouterLink to={`/dashboard/${dashboardId}/publication`}>게시 버전</RouterLink>
+                  </Button>
+                )}
+                {controls.owned && (
+                  <ShareButton
+                    handleShareToggle={handleShareToggle}
+                    isShareOn={isShareOn}
+                    shareId={dashboardInfo.uuid}
+                    dashboardId={dashboardId}
+                    shareLimitDate={shareLimitDate}
+                    setShareLimitDate={setShareLimitDate}
+                    className="h-8"
+                  />
+                )}
               </div>
             }
           >
@@ -423,21 +471,29 @@ const DashboardView = () => {
               {emptyDashboard ? (
                 <div className="space-y-3 p-4 sm:p-6">
                   <p className="text-sm text-muted-foreground">
-                    아직 추가한 위젯이 없습니다. 편집 화면에서 위젯을 추가해 주세요.
+                    {controls.owned
+                      ? '아직 추가한 위젯이 없습니다. 편집 화면에서 위젯을 추가해 주세요.'
+                      : '아직 추가한 위젯이 없습니다.'}
                   </p>
-                  <Button asChild variant="outline" size="sm">
-                    <RouterLink to={`/dashboard/modify?id=${dashboardId}&name=${encodeURIComponent(dashboardInfo.title)}`}>
-                      위젯 추가하기
-                    </RouterLink>
-                  </Button>
+                  {controls.owned && (
+                    <Button asChild variant="outline" size="sm">
+                      <RouterLink to={`/dashboard/modify?id=${dashboardId}&name=${encodeURIComponent(dashboardInfo.title)}`}>
+                        위젯 추가하기
+                      </RouterLink>
+                    </Button>
+                  )}
                 </div>
               ) : loadedDashboardId === dashboardId ? (
                 <DashboardAnalysis
                   key={dashboardId}
                   dashboardId={dashboardId}
                   revision={dashboardInfo.updatedAt}
+                  hasNoSavedDefinition={hasNoSavedDefinition}
                   onAssistantOpenChange={setAssistantOpen}
                   onSaved={() => getDashboardInfo(dashboardId)}
+                  comments={assistantOpen ? undefined : comments.cards}
+                  canEdit={controls.edit}
+                  canAssist={controls.owned}
                 >
                   <ResponsiveGridLayout
                     key={layoutVersion}
@@ -456,6 +512,7 @@ const DashboardView = () => {
             </div>
           </PageViewBox>
         </div>
+        {loadedDashboardId === dashboardId && <DashboardCommentsPanel comments={comments} />}
       </>
     </PageTitleBox>
   );

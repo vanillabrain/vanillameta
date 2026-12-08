@@ -1,6 +1,7 @@
 import { HttpAdapterHost, NestFactory } from '@nestjs/core';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { RequestMethod } from '@nestjs/common';
 import express from 'express';
 import { config } from 'dotenv';
 import helmet from 'helmet';
@@ -18,7 +19,10 @@ import * as v8 from 'v8';
 import { existsSync } from 'fs';
 import { DataSource } from 'typeorm';
 import { assertProductionConfig, parseTrustProxyHops } from './config/production-guard';
+import { assertOrganizationMode, bootstrapAdminLoginId } from './enterprise/organization-mode';
+import { resolveCorsOrigins } from './config/cors-origins';
 import { User } from './user/entities/user.entity';
+import { assertMetadataDatabaseVersion } from './database/assert-metadata-database';
 
 // 환경 변수 로드
 config({ path: '.env.local' });
@@ -48,6 +52,7 @@ async function bootstrap() {
   // 환경변수 검사: 안전하지 않은 운영 설정이면 DB 연결 전에 중단한다. (guest 계정 검사는 DB 연결 후 아래에서 한다.)
   const localEnvFileExists = existsSync('.env.local');
   assertProductionConfig(process.env, { localEnvFileExists });
+  assertOrganizationMode(process.env);
   if (process.env.SENTRY_DSN) {
     const Sentry = await import('@sentry/nestjs');
     Sentry.init({
@@ -59,6 +64,11 @@ async function bootstrap() {
 
   const expressApp = express();
   expressApp.use(helmet({ contentSecurityPolicy: false }));
+  // Private reports can contain encoded image blocks larger than Express's 100 KiB
+  // default. Parse this API family first; the following global parser skips the body.
+  expressApp.use('/v1/reports', express.json({ limit: '3mb' }));
+  expressApp.use(express.json({ limit: '100kb' }));
+  expressApp.use(express.urlencoded({ limit: '100kb', extended: true }));
 
   // Express 메모리 최적화 설정. 신뢰할 프록시 홉 수는 배포 구성(Caddy→nginx→API 등)에 맞춘다.
   expressApp.set('trust proxy', parseTrustProxyHops(process.env.TRUST_PROXY_HOPS));
@@ -67,17 +77,17 @@ async function bootstrap() {
   const nestApp = await NestFactory.create(AppModule, new ExpressAdapter(expressApp), {
     logger: new CustomLoggerService(),
     cors: {
-      origin: process.env.CORS_ORIGIN
-        ? process.env.CORS_ORIGIN.split(',').map(x => x.trim())
-        : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:4000'],
+      origin: resolveCorsOrigins(process.env.CORS_ORIGIN, process.env.NODE_ENV),
       preflightContinue: false,
       credentials: true,
       optionsSuccessStatus: 200,
       exposedHeaders: ['Content-Disposition'],
     },
-    // 메모리 효율을 위한 버퍼 크기 제한
-    bodyParser: true,
+    // The explicit parsers above keep the default 100 KiB boundary for every other
+    // route while allowing the private-report image payload.
+    bodyParser: false,
   });
+  await assertMetadataDatabaseVersion(nestApp.get(DataSource));
 
   // Global middleware
   nestApp.use(
@@ -95,7 +105,29 @@ async function bootstrap() {
     assertProductionConfig(process.env, { localEnvFileExists, guestUserExists });
   }
 
-  nestApp.setGlobalPrefix('v1');
+  // Managed mode (BOOTSTRAP_ADMIN_USER_ID set): refuse to boot when anyone could register the
+  // administrator's login id first. A missing account is otherwise normal on a new install.
+  const bootstrapLoginId = bootstrapAdminLoginId();
+  if (bootstrapLoginId !== undefined) {
+    const bootstrapUserExists = await nestApp
+      .get(DataSource)
+      .getRepository(User)
+      .exists({ where: { userId: bootstrapLoginId } });
+    assertOrganizationMode(process.env, { bootstrapUserExists });
+    if (!bootstrapUserExists)
+      nestApp
+        .get(CustomLoggerService)
+        .warn(
+          'BOOTSTRAP_ADMIN_USER_ID names an account that does not exist yet; create it, then sign in to create the organization',
+        );
+  }
+
+  nestApp.setGlobalPrefix('v1', {
+    exclude: [
+      { path: '.well-known/oauth-authorization-server/v1/mcp-oauth', method: RequestMethod.GET },
+      { path: '.well-known/oauth-protected-resource/v1/mcp', method: RequestMethod.GET },
+    ],
+  });
   nestApp.use(cookieParser());
   nestApp.useGlobalFilters(
     new ApiExceptionFilter(nestApp.get(HttpAdapterHost).httpAdapter, new HttpExceptionFilter()),

@@ -7,7 +7,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "prebuild": "rimraf dist",
-    "build": "tsc --noEmit && node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js build",
+    "build": "tsc -p tsconfig.build.json --noEmit && node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js start --watch",
     "start:dev": "cross-env NODE_ENV=dev node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js start --watch",
@@ -48,6 +48,7 @@
     "access:cli": "node dist/src/access/access-cli.js",
     "migration:run:prod": "cross-env NODE_ENV=prod node dist/src/database/migrate-prod.js",
     "migration:revert": "node --require ./scripts/typescript-api-compat.cjs -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:revert -d src/data-source.ts",
+    "migration:mysql-to-postgres": "node scripts/migrate-mysql-to-postgres.cjs",
     "migration:generate": "node --require ./scripts/typescript-api-compat.cjs -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:generate -d src/data-source.ts",
     "test:legacy": "jest --config jest.config.js",
     "typecheck": "tsc --noEmit",
@@ -59,10 +60,11 @@
     "@ai-sdk/openai": "^4.0.101",
     "@ai-sdk/openai-compatible": "^3.0.77",
     "@ai-sdk/provider": "^4.0.26",
-    "@duckdb/node-api": "1.5.6-r.1",
+    "@duckdb/node-api": "1.5.6-r.2",
     "@google-cloud/bigquery": "^6.0.3",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "@nestjs-modules/ioredis": "^2.3.1",
-    "@nestjs/axios": "^3.0.0",
     "@nestjs/bull": "^10.0.0",
     "@nestjs/cache-manager": "^2.3.0",
     "@nestjs/common": "^10.0.0",
@@ -80,6 +82,7 @@
     "@nestjs/typeorm": "^12.0.2",
     "@nestjs/websockets": "^10.0.0",
     "@nestjsplus/knex": "^1.0.0",
+    "@node-oauth/oauth2-server": "5.3.1",
     "@sentry/nestjs": "^8.55.2",
     "@types/cookie-parser": "^1.4.3",
     "@types/mustache": "^4.2.1",
@@ -112,6 +115,7 @@
     "lru-cache": "^11.1.0",
     "lz-string": "^1.5.0",
     "mathjs": "^15.2.0",
+    "mcp-zod": "npm:zod@4.6.7",
     "multer": "^2.4.0",
     "mustache": "^4.2.0",
     "mysql2": "^3.24.6",
@@ -150,6 +154,7 @@
     "buffer-equal-constant-time": "$buffer-equal-constant-time"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.3.1",
     "@nestjs/cli": "^10.0.0",
     "@nestjs/schematics": "^10.0.0",
     "@nestjs/testing": "^10.0.0",
@@ -189,12 +194,9 @@
     "typescript-api": "npm:typescript@5.9.3"
   },
   "jest": {
-    "moduleFileExtensions": [
-      "js",
-      "json",
-      "ts"
-    ],
+    "moduleFileExtensions": ["js", "json", "ts"],
     "moduleNameMapper": {
+      "^ai$": "<rootDir>/test/shims/ai.js",
       "^buffer-equal-constant-time$": "<rootDir>/test/shims/buffer-equal-constant-time.js",
       "^src/(.*)$": "<rootDir>/src/$1",
       "^(\\.{1,2}/.*)\\.js$": "$1"
@@ -206,18 +208,11 @@
       "/node_modules/@nestjs/typeorm/.+\\.js$": "<rootDir>/test/typeorm-esm-transformer.cjs",
       "^.+\\.(t|j)s$": "<rootDir>/test/ts-jest-transformer.cjs"
     },
-    "collectCoverageFrom": [
-      "**/*.(t|j)s"
-    ],
+    "collectCoverageFrom": ["**/*.(t|j)s"],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "testPathIgnorePatterns": [
-      "/node_modules/",
-      "<rootDir>/test/"
-    ],
-    "transformIgnorePatterns": [
-      "/node_modules/(?!@nestjs/typeorm/)"
-    ],
+    "testPathIgnorePatterns": ["/node_modules/", "<rootDir>/test/"],
+    "transformIgnorePatterns": ["/node_modules/(?!@nestjs/typeorm/)"],
     "globals": {
       "ts-jest": {
         "compiler": "typescript-api"

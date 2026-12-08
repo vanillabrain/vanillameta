@@ -28,7 +28,7 @@ export class PersonalLibraryService {
   private async scope(actor: number, epoch: number, manager: EntityManager, lock = false) {
     this.access.actor(actor);
     const locking =
-      lock && ['mysql', 'mariadb'].includes(this.db.options.type)
+      lock && this.db.options.type !== 'sqlite'
         ? { lock: { mode: 'pessimistic_write' as const } }
         : {};
     const user = await manager.findOne(User, {
@@ -79,11 +79,18 @@ export class PersonalLibraryService {
               where: { userId: actor, organizationId },
             });
       const byId = new Map(states.map(state => [state.dashboardId, state]));
-      const entries = readable.flatMap(dashboard => {
+      const entries = [];
+      for (const dashboard of readable) {
         const state = byId.get(dashboard.id);
         const library = { archived: state?.archived ?? false, version: this.stateVersion(state) };
-        return library.archived === (view === 'archived') ? [{ ...dashboard, library }] : [];
-      });
+        if (library.archived !== (view === 'archived')) continue;
+        try {
+          const access = await this.access.dashboardControls(dashboard.id, actor);
+          entries.push({ ...dashboard, library, access });
+        } catch (e) {
+          if (!(e instanceof ForbiddenException)) throw e;
+        }
+      }
       if ((await this.scope(actor, expectedEpoch, this.db.manager)) !== organizationId)
         throw new ForbiddenException('현재 조직이 변경되었습니다. 다시 조회해 주세요.');
       return {
@@ -168,7 +175,7 @@ export class PersonalLibraryService {
       return { dashboardId, organizationId, archived, version: next.version };
     };
     try {
-      const data = await (['mysql', 'mariadb'].includes(this.db.options.type)
+      const data = await (this.db.options.type !== 'sqlite'
         ? metadataTransaction(this.db, 'READ COMMITTED', run)
         : metadataTransaction(this.db, run));
       return { status: 'SUCCESS', data };
@@ -182,6 +189,9 @@ export class PersonalLibraryService {
             'ER_DUP_ENTRY',
             'ER_LOCK_DEADLOCK',
             'ER_LOCK_WAIT_TIMEOUT',
+            '40001',
+            '40P01',
+            '55P03',
           ].includes(error.driverError?.code))
       )
         throw new ConflictException('보관 상태 저장이 경합 중입니다. 다시 조회해 주세요.');

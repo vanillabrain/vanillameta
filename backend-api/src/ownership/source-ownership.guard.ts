@@ -39,11 +39,14 @@ export class SourceOwnershipGuard implements CanActivate {
         await this.access.assert('database', body.id, actor);
       else if (handler === 'findData') {
         const q = req.query;
+        // A datasetId runs the stored query of that row, so read is enough. A table name chosen by
+        // the caller stays with the owner.
         if (q.datasetId !== undefined)
           await this.access.assert(
             q.datasetType === 'DATASET' ? 'dataset' : 'table',
             q.datasetId,
             actor,
+            'read',
           );
         else await this.access.assert('database', q.databaseId, actor);
       } else if (

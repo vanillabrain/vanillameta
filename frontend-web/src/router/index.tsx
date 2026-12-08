@@ -8,6 +8,16 @@ import PublicLayout from '@/layouts/PublicLayout';
 
 // 라우트별 코드 스플리팅: 페이지는 lazy chunk로 분리되어 초기 번들 축소
 const Dashboard = React.lazy(() => import('@/pages/Dashboard'));
+const AiConnections = React.lazy(() => import('@/pages/AiConnections'));
+const AiConnectionApprove = React.lazy(() => import('@/pages/AiConnections/Approve'));
+const AiArtifactView = React.lazy(() => import('@/pages/AiArtifacts/AiArtifactView'));
+const FileArtifactDetail = React.lazy(() => import('@/pages/Artifacts/FileArtifactDetail'));
+const SharedFileArtifact = React.lazy(() => import('@/pages/Artifacts/SharedFileArtifact'));
+const Documents = React.lazy(() => import('@/pages/Documents'));
+const DocumentDetail = React.lazy(() => import('@/pages/Documents/DocumentDetail'));
+const GoogleDocumentCallback = React.lazy(() => import('@/pages/Documents/GoogleCallback'));
+const SheetsImport = React.lazy(() => import('@/pages/Documents/SheetsImport'));
+const MicrosoftConnect = React.lazy(() => import('@/pages/Documents/MicrosoftConnect'));
 const DashboardView = React.lazy(() => import('@/pages/Dashboard/DashboardView'));
 const DashboardCreate = React.lazy(() => import('@/pages/Dashboard/DashboardCreate'));
 const Publication = React.lazy(() => import('@/pages/Publication'));
@@ -15,6 +25,9 @@ const PublishedRoute = React.lazy(() => import('./PublishedRoute'));
 const DashboardReuse = React.lazy(() => import('@/pages/Dashboard/DashboardReuse'));
 const DashboardEdit = React.lazy(() => import('@/pages/Dashboard/DashboardEdit'));
 const StudioCreate = React.lazy(() => import('@/pages/Dashboard/Studio/StudioCreate'));
+const ReportReader = React.lazy(() => import('@/pages/Reports/ReportReader'));
+const Reports = React.lazy(() => import('@/pages/Reports/Reports'));
+const ReportEditor = React.lazy(() => import('@/pages/Reports/ReportEditor'));
 const StudioEditor = React.lazy(() => import('@/pages/Dashboard/Studio/StudioEditor'));
 const StudioReceivedRemix = React.lazy(() => import('@/pages/Dashboard/Studio/StudioReceivedRemix'));
 const StudioRemix = React.lazy(() => import('@/pages/Dashboard/Studio/StudioRemix'));
@@ -61,6 +74,15 @@ function Router() {
         >
           <Route index element={<Navigate to="/dashboard" replace={true} />} />
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/ai-connections" element={<AiConnections />} />
+          <Route path="/ai-connections/approve/:ticket" element={<AiConnectionApprove />} />
+          <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
+          <Route path="/artifacts/files/:id" element={<FileArtifactDetail />} />
+          <Route path="/documents" element={<Documents />} />
+          <Route path="/documents/google/callback" element={<GoogleDocumentCallback />} />
+          <Route path="/documents/sheets" element={<SheetsImport />} />
+          <Route path="/documents/microsoft" element={<MicrosoftConnect />} />
+          <Route path="/documents/:id" element={<DocumentDetail />} />
           <Route path="/dashboard/:dashboardId" element={<DashboardView />} />
           <Route path="/dashboard/:dashboardId/publication" element={<Publication />} />
           <Route path="/dashboard/:dashboardId/reuse" element={<DashboardReuse />} />
@@ -102,6 +124,38 @@ function Router() {
           <Route path="/*" element={<Status404 />} />
         </Route>
         <Route
+          path="/reports"
+          element={
+            <ProtectedRoute>
+              <Reports />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reports/new"
+          element={
+            <ProtectedRoute>
+              <ReportEditor key="new-report" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reports/:reportId/read"
+          element={
+            <ProtectedRoute>
+              <ReportReader />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/reports/:reportId"
+          element={
+            <ProtectedRoute>
+              <ReportEditor />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/studio/new"
           element={
             <ProtectedRoute>
@@ -141,6 +195,7 @@ function Router() {
             </ProtectedRoute>
           }
         />
+        <Route path="/artifacts/shared/:token" element={<SharedFileArtifact />} />
         <Route path="/published/:token/remix" element={<StudioRemix />} />
         <Route path="/published/:token" element={<PublishedRoute />} />
         <Route path="/login" element={<Login />} />

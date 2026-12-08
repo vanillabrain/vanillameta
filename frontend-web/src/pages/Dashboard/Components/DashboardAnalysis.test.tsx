@@ -13,7 +13,9 @@ import type { DateRange } from './PersonalSavedViews';
 import { installRadixBrowserAPIs, selectRadixOption } from './dashboardTestUtils';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), timeProps: vi.fn(), pivots: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
-vi.mock('./DashboardAssistant', () => ({ default: () => null }));
+vi.mock('./DashboardAssistant', () => ({
+  default: ({ open }: { open: boolean }) => (open ? <div data-testid="assistant-panel" /> : null),
+}));
 // Saved-view API/UI behavior is exercised by PersonalSavedViews.test.tsx.
 vi.mock('./PersonalSavedViews', async importOriginal => ({
   ...(await importOriginal<typeof import('./PersonalSavedViews')>()),
@@ -904,4 +906,79 @@ it('does not mount legacy data fetchers while a saved analysis result is pending
   await act(async () => resolve(response(preview(10))));
   await screen.findByText('10');
   expect(legacyQuery).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['shows', new Set(['block-a'])],
+  ['omits', new Set<string>()],
+])('%s the chart comment button by the comment block set', async (_label, blocks) => {
+  api.get.mockResolvedValue(response({ databaseId: 3, widgets: [{ blockId: 'block-a' }] }));
+  api.post.mockResolvedValue(response(preview(10)));
+  const onComment = vi.fn();
+  render(
+    <DashboardAnalysis dashboardId={3} onSaved={vi.fn()} comments={{ blocks, activeBlockId: 'block-a', onComment }}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByText('10');
+  const button = screen.queryByRole('button', { name: '차트 Requests에 댓글' });
+  const card = document.querySelector('[data-block-id="block-a"]');
+  if (!blocks.size) {
+    expect(button).toBeNull();
+    expect(card?.getAttribute('data-comment-active')).toBeNull();
+    return;
+  }
+  fireEvent.click(button as HTMLElement);
+  expect(onComment).toHaveBeenCalledWith('block-a', button);
+  expect(card?.getAttribute('data-comment-active')).toBe('true');
+});
+
+it('does not drop to the standard viewer when a loaded definition cannot be refreshed, even if it was unsaved on arrival', async () => {
+  const analysis = scopedAnalysis();
+  api.get.mockResolvedValue(analysis);
+  api.post.mockResolvedValue(response(scopedPreview(10)));
+  const view = render(
+    <DashboardAnalysis dashboardId={3} revision="v1" hasNoSavedDefinition onSaved={vi.fn()}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByText(String(scopedPreview(10).widgets[0].datas[0].requests));
+  api.get.mockRejectedValue({ response: { status: 400, data: { code: 400, data: 'dashboard cannot be analyzed' } } });
+  view.rerender(
+    <DashboardAnalysis dashboardId={3} revision="v2" hasNoSavedDefinition onSaved={vi.fn()}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByRole('alert');
+  expect(screen.queryByText('Fallback')).toBeNull();
+});
+
+it('offers the Assistant only to the dashboard owner', async () => {
+  api.get.mockResolvedValue(response({ databaseId: 3, widgets: [] }));
+  api.post.mockResolvedValue(response(preview(10)));
+  render(
+    <DashboardAnalysis dashboardId={3} canAssist={false}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByRole('button', { name: '원본 상세 보기' });
+  expect(screen.queryByRole('button', { name: 'Assistant' })).toBeNull();
+});
+
+it('closes an open Assistant once the reader loses the right to use it', async () => {
+  api.get.mockResolvedValue(response({ databaseId: 3, widgets: [] }));
+  api.post.mockResolvedValue(response(preview(10)));
+  const onAssistantOpenChange = vi.fn();
+  const content = (canAssist: boolean) => (
+    <DashboardAnalysis dashboardId={3} canAssist={canAssist} onAssistantOpenChange={onAssistantOpenChange}>
+      Fallback
+    </DashboardAnalysis>
+  );
+  const view = render(content(true));
+  await screen.findByRole('button', { name: '원본 상세 보기' });
+  userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+  view.rerender(content(false));
+  expect(screen.queryByTestId('assistant-panel')).toBeNull();
+  expect(onAssistantOpenChange).toHaveBeenLastCalledWith(false);
 });

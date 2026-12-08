@@ -32,10 +32,26 @@ export class ConnectionPoolMonitorService {
   async collectTypeOrmMetrics(): Promise<PoolMetrics | null> {
     try {
       const driver = this.dataSource.driver as any;
-      const pool = driver.pool;
+      // TypeORM's PostgresDriver keeps its pg Pool on `master`; only the MySQL driver has `pool`.
+      const pool = this.dataSource.options.type === 'postgres' ? driver.master : driver.pool;
 
       if (!pool) {
         return null;
+      }
+
+      if (this.dataSource.options.type === 'postgres') {
+        const totalConnections = Number(pool.totalCount ?? 0);
+        const idleConnections = Number(pool.idleCount ?? 0);
+        const activeConnections = Math.max(0, totalConnections - idleConnections);
+        return {
+          totalConnections,
+          activeConnections,
+          idleConnections,
+          waitingRequests: Number(pool.waitingCount ?? 0),
+          connectionUtilization:
+            totalConnections > 0 ? (activeConnections / totalConnections) * 100 : 0,
+          timestamp: new Date(),
+        };
       }
 
       // MySQL2 드라이버의 경우

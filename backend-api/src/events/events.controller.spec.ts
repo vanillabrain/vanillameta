@@ -1,3 +1,4 @@
+import request from 'supertest';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { LegacyOperationsGuard } from '../auth/guards/legacy-operations.guard';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -39,6 +40,29 @@ describe('EventsController', () => {
       accessKeyData: { id: 7, userId: 'test-user-id', authVersion: 3 },
     },
   };
+
+  it('serves the routes once under the global v1 prefix', async () => {
+    const fixture = await Test.createTestingModule({
+      controllers: [EventsController],
+      providers: [{ provide: EventsService, useValue: mockEventsService }],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(LegacyOperationsGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    const app = fixture.createNestApplication();
+    app.setGlobalPrefix('v1');
+    mockEventsService.trackEvents.mockResolvedValue(undefined);
+    try {
+      await app.listen(0, '127.0.0.1');
+      const body = { events: [], sessionId: 's' };
+      await request(app.getHttpServer()).post('/v1/events/track').send(body).expect(204);
+      await request(app.getHttpServer()).post('/v1/v1/events/track').send(body).expect(404);
+    } finally {
+      await app.close();
+    }
+  });
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({

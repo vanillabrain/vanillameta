@@ -1,11 +1,20 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import PageTitleBox from '@/components/PageTitleBox';
 import ArtifactLibrary from './ArtifactLibrary';
-import { Link, Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import FileUploadDialog from '../Artifacts/FileUploadDialog';
+import { documentService } from '@/api/documentService';
+import { fileArtifactService } from '@/api/fileArtifactService';
+import { aiArtifactService } from '@/api/aiArtifactService';
+import { fetchReceivedDashboards } from '@/api/deliveryService';
+import { useProtectedReport } from '../Reports/useProtectedReport';
+import { reportSharingApi, ReportLibraryItem } from '../Reports/reportSharingApi';
+import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import { Button } from '@/components/ui/button';
+import { AnalysisChoice, analysisModeGroupClassName } from '@/components/analysis/AnalysisUi';
 import { MenuButton } from '@/components/button/AddIconButton';
-import { Plus } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus, Plug } from 'lucide-react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
 import { LoadingContext } from '@/contexts/LoadingContext';
@@ -25,13 +34,29 @@ import {
 } from '@/api/personalLibraryService';
 
 function Dashboard() {
+  const { link: artifactLink } = artifactListNavigation(useLocation());
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const sourceParam = searchParams.get('aiSourceId') || '';
   const aiSourceId =
     /^[1-9]\d*$/.test(sourceParam) && Number.isSafeInteger(Number(sourceParam)) ? Number(sourceParam) : undefined;
+  const [reportPages, setReportPages] = useState(1);
+  const reportLibrary = useProtectedReport(async signal => {
+    const items: ReportLibraryItem[] = [];
+    let nextCursor: string | null = null;
+    for (let page = 0; page < reportPages; page += 1) {
+      const result = await reportSharingApi.library(signal, nextCursor ?? undefined);
+      items.push(...result.items);
+      nextCursor = result.nextCursor;
+      if (!nextCursor) break;
+    }
+    return { items, nextCursor };
+  });
+  useEffect(() => {
+    reportLibrary.reload();
+  }, [reportPages]);
   const [aiOpen, setAiOpen] = useState(!!aiSourceId);
-  const title = t('common.dashboard');
+  const title = t('nav.artifacts');
   const { dashboardId } = useParams();
   const alert = useAlert();
   const snackbar = useAlert(SnackbarContext);
@@ -39,7 +64,18 @@ function Dashboard() {
   const { showLoading, hideLoading } = useContext(LoadingContext);
   const queryClient = useQueryClient();
 
-  const [view, setView] = useState<LibraryView>('active');
+  const view: LibraryView = searchParams.get('artifactView') === 'archived' ? 'archived' : 'active';
+  const setView = (nextView: LibraryView) => {
+    setSearchParams(
+      current => {
+        const next = new URLSearchParams(current);
+        if (nextView === 'archived') next.set('artifactView', 'archived');
+        else next.delete('artifactView');
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const [, scopeChanged] = useState(0);
   const authScope = personalLibrarySessionScope();
   const currentView = useRef(view);
@@ -52,6 +88,18 @@ function Dashboard() {
   const [archiveBusy, setArchiveBusy] = useState(false);
   const [needsRead, setNeedsRead] = useState(false);
   const [archiveError, setArchiveError] = useState('');
+  const [hubScope, setHubScope] = useState<'mine' | 'shared'>('mine');
+  const receivedQuery = useInfiniteQuery({
+    queryKey: ['artifact-hub', 'received', authScope],
+    queryFn: ({ pageParam }) => fetchReceivedDashboards(pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: page => page.nextAfterId ?? undefined,
+    enabled: authScope !== null && hubScope === 'shared',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const received = receivedQuery.data?.pages.flatMap(page => page.entries) ?? [];
+  const receivedError = receivedQuery.isError ? '받은 자료를 확인하지 못했습니다. 목록 다시 읽기로 재조회해 주세요.' : '';
   const queryKey = ['dashboards', 'library', authScope, view];
   useEffect(() => {
     mounted.current = true;
@@ -99,7 +147,7 @@ function Dashboard() {
   });
   // Failed/refetching lists never leave stale titles or archive versions actionable.
   const loadedDashboardData = !isFetching && !isError && authScope !== null ? library?.entries ?? [] : [];
-  const noData = loadedDashboardData.length === 0;
+  const emptyLibrary = library !== undefined && library.entries.length === 0;
   const reloadLibrary = async () => {
     if (writeLock.current || isFetching) return;
     const actor = authScope;
@@ -176,6 +224,52 @@ function Dashboard() {
     if (isError) alert.error(t('dashboard.loadFailed'));
   }, [isError]);
 
+  const documentsQuery = useQuery({
+    queryKey: ['artifact-hub', 'documents', authScope],
+    queryFn: ({ signal }) => documentService.list(signal),
+    enabled: authScope !== null && view === 'active',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const filesQuery = useQuery({
+    queryKey: ['artifact-hub', 'files', authScope],
+    queryFn: ({ signal }) => fileArtifactService.list(signal),
+    enabled: authScope !== null && view === 'active',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const aiArtifactsQuery = useQuery({
+    queryKey: ['artifact-hub', 'ai-artifacts', authScope],
+    queryFn: ({ signal }) => aiArtifactService.list(signal),
+    enabled: authScope !== null && hubScope === 'mine' && view === 'active',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const supplementaryLoading =
+    view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
+  const hubEmpty =
+    view === 'active' &&
+    emptyLibrary &&
+    documentsQuery.data?.documents.length === 0 &&
+    filesQuery.data?.length === 0 &&
+    reportLibrary.retained !== null &&
+    reportLibrary.retained.data.items.length === 0 &&
+    aiArtifactsQuery.data?.length === 0;
+  const supplementaryError =
+    view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
+      ? t('artifact.supplementaryError')
+      : '';
+  const reloadArtifacts = () => {
+    void reloadLibrary();
+    reportLibrary.reload();
+    if (view === 'active') {
+      void documentsQuery.refetch();
+      void filesQuery.refetch();
+      void aiArtifactsQuery.refetch();
+    }
+    if (hubScope === 'shared') void receivedQuery.refetch();
+  };
+
   const [deleteTarget, setDeleteTarget] = useState<DashboardDeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const menuList = [
@@ -192,7 +286,7 @@ function Dashboard() {
   const handleMenuSelect = item => {
     if (item.id !== undefined) {
       if (item.id === 'ai') {
-        navigate('/studio/new');
+        navigate(artifactLink('/studio/new'));
       } else if (item.id == 'dashboard') {
         navigate('/dashboard/create?createType=dashboard');
       } else {
@@ -239,42 +333,152 @@ function Dashboard() {
         <>
           <PageTitleBox
             title={title}
+            className="gap-6 lg:py-8"
             button={
-              <MenuButton
-                menuList={menuList}
-                handleSelect={handleMenuSelect}
-                icon={<Plus />}
-                title={t('list.addDashboard')}
-                className="h-8 w-[108px]"
-              />
+              <>
+                {hubScope === 'mine' && view === 'active' && (
+                  <FileUploadDialog
+                    onSaved={() => {
+                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
+                    }}
+                  />
+                )}
+                {hubScope !== 'shared' && (
+                  <MenuButton
+                    menuList={menuList}
+                    handleSelect={handleMenuSelect}
+                    icon={<Plus />}
+                    title={t('list.addDashboard')}
+                    className="h-10 min-w-[160px] w-auto px-4"
+                  />
+                )}
+              </>
             }
           >
-            <GettingStarted returning={!noData} />
-            <div className="mb-4 flex min-w-0 flex-wrap items-center gap-3">
+            <nav className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t('artifact.shortcuts')}>
               <Button asChild variant="outline" size="sm">
-                <Link to="/organizations">조직 분석</Link>
+                <Link to={artifactLink('/reports')}>{t('artifact.privateReports')}</Link>
               </Button>
-              <span className="text-xs text-muted-foreground">
-                그룹별로 허용된 분석을 확인하거나 접근 범위를 관리하세요.
-              </span>
+              <Button asChild variant="outline" size="sm">
+                <Link to={artifactLink('/documents')}>{t('docConnection.title')}</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link to="/ai-connections">
+                  <Plug />
+                  {t('aiConnections.title')}
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link to="/organizations">{t('artifact.organization')}</Link>
+              </Button>
+              <span className="text-xs text-muted-foreground">{t('artifact.organizationHint')}</span>
+            </nav>
+            <div>
+              <ArtifactLibrary
+                scopeControl={
+                  <div role="group" aria-label={t('artifact.scopeLabel')} className={analysisModeGroupClassName}>
+                    <AnalysisChoice
+                      label={t('artifact.mine')}
+                      selected={hubScope === 'mine'}
+                      onClick={() => setHubScope('mine')}
+                      className="border-0"
+                    />
+                    <AnalysisChoice
+                      label={t('artifact.sharedWithMe')}
+                      selected={hubScope === 'shared'}
+                      onClick={() => setHubScope('shared')}
+                      className="border-0"
+                    />
+                  </div>
+                }
+                key={authScope ?? 'unavailable-session'}
+                items={hubScope === 'shared' ? [] : loadedDashboardData}
+                scope={hubScope}
+                deliveries={hubScope === 'shared' ? received : []}
+                reports={
+                  hubScope === 'shared'
+                    ? (reportLibrary.retained?.data.items ?? []).filter(item => item.ownership === 'received')
+                    : view === 'active'
+                    ? reportLibrary.retained?.data.items ?? []
+                    : []
+                }
+                reportBoundary={
+                  hubScope === 'mine' && view === 'active' && reportLibrary.retained?.data.items.length
+                    ? reportLibrary.boundary
+                    : undefined
+                }
+                reportsReady={
+                  hubScope === 'shared' ||
+                  view !== 'active' ||
+                  !reportLibrary.retained?.data.items.length ||
+                  reportLibrary.state.kind === 'ready'
+                }
+                documents={
+                  hubScope === 'mine' && view === 'active' && !documentsQuery.isError
+                    ? documentsQuery.data?.documents ?? []
+                    : []
+                }
+                files={hubScope === 'mine' && view === 'active' && !filesQuery.isError ? filesQuery.data ?? [] : []}
+                aiArtifacts={
+                  hubScope === 'mine' && view === 'active' && !aiArtifactsQuery.isError ? aiArtifactsQuery.data ?? [] : []
+                }
+                supplementaryLoading={supplementaryLoading}
+                supplementaryError={supplementaryError}
+                onDelete={hubScope === 'shared' ? () => undefined : handleDeleteSelect}
+                view={view}
+                onViewChange={hubScope === 'shared' ? undefined : setView}
+                onReload={reloadArtifacts}
+                loading={isFetching}
+                listError={isError || authScope === null}
+                canArchive={hubScope === 'mine' && library?.canArchive === true && !isFetching && !isError}
+                onArchive={archive}
+                archiveDisabled={archiveBusy || needsRead}
+                archiveError={archiveError || (needsRead && !archiveBusy ? t('artifact.needsRead') : '')}
+                busy={archiveBusy}
+              />
+              {hubScope === 'shared' && (
+                <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
+                  {receivedQuery.isFetching && <p role="status">{t('artifact.loading')}</p>}
+                  {receivedError && <p role="alert">{receivedError}</p>}
+                  {receivedQuery.hasNextPage && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10"
+                      disabled={receivedQuery.isFetching}
+                      onClick={() => void receivedQuery.fetchNextPage()}
+                    >
+                      받은 자료 더 불러오기
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
-            <ArtifactLibrary
+            {view === 'active' && reportLibrary.state.kind === 'error' && (
+              <p role="alert" className="mb-4">
+                보고서 목록을 불러오지 못했습니다. 다른 산출물은 표시합니다. {reportLibrary.state.message}
+              </p>
+            )}
+            {view === 'active' && reportLibrary.state.kind === 'loading' && (
+              <p role="status" className="mb-4">
+                보고서 접근권을 확인하고 있습니다.
+              </p>
+            )}
+            {view === 'active' && reportLibrary.state.kind === 'ready' && reportLibrary.state.data.nextCursor && (
+              <Button className="my-4 h-10" variant="outline" onClick={() => setReportPages(value => value + 1)}>
+                보고서 더 불러오기 · 현재 불러온 항목에서 검색
+              </Button>
+            )}
+            <details
               key={authScope ?? 'unavailable-session'}
-              items={loadedDashboardData}
-              onDelete={handleDeleteSelect}
-              view={view}
-              onViewChange={setView}
-              onReload={() => void reloadLibrary()}
-              loading={isFetching}
-              listError={isError || authScope === null}
-              canArchive={library?.canArchive === true && !isFetching && !isError}
-              onArchive={archive}
-              archiveDisabled={archiveBusy || needsRead}
-              archiveError={
-                archiveError || (needsRead && !archiveBusy ? '목록을 다시 읽어 현재 보관 상태를 확인해 주세요.' : '')
-              }
-              busy={archiveBusy}
-            />
+              open={hubEmpty}
+              className="rounded-xl border border-border bg-muted/30 p-5"
+            >
+              <summary className="cursor-pointer text-sm font-medium">{t('artifact.startAnalysis')}</summary>
+              <div className="mt-5">
+                <GettingStarted returning={!hubEmpty} />
+              </div>
+            </details>
           </PageTitleBox>
         </>
       ) : (
