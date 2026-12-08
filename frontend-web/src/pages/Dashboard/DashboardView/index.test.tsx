@@ -374,6 +374,7 @@ const emptyDashboard = {
   layout: [],
   updatedAt: '2026-10-25',
   shareYn: 'N',
+  access: { owned: true, edit: true, publish: true },
 };
 const analysisReadError = '저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.';
 it('shows a successfully loaded empty legacy dashboard without invoking real analysis, preserving edit and deletion actions', async () => {
