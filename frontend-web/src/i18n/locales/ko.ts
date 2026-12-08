@@ -228,7 +228,7 @@ export default {
     scopeLabel: '목록 범위',
     mine: '내 아티팩트',
     sharedWithMe: '공유받음',
-    sharedEmpty: '공유받은 분석이나 보고서가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.',
+    sharedEmpty: '공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.',
     shared: '공유 중',
     private: '비공개',
     pagination: '산출물 페이지',

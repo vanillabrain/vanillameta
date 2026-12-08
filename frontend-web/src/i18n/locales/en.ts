@@ -234,7 +234,7 @@ export default {
     scopeLabel: 'List scope',
     mine: 'My artifacts',
     sharedWithMe: 'Shared with me',
-    sharedEmpty: 'No analyses or reports are shared with you. Received items are read-only.',
+    sharedEmpty: 'No analyses, reports or AI artifacts are shared with you. Received items are read-only.',
     shared: 'Shared',
     private: 'Private',
     pagination: 'Artifact pages',

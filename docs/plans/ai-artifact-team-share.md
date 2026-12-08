@@ -37,7 +37,7 @@ PostgreSQL migration `1793620000000-add-ai-artifact-share` 하나. 기존 테이
 | `GET /` | 본인 것(지금과 동일) | read |
 | `GET /shared` | 공유받은 것 + 소유자 이름 | read |
 | `GET /admin/shares` | 조직 관리자: 조직 안 공유 목록 | read + 서비스에서 admin 확인 |
-| `GET /:id` | 소유자 또는 읽기 규칙을 통과한 사람. `ownership`, `ownerName` 추가 | read |
+| `GET /:id` | 소유자 또는 읽기 규칙을 통과한 사람. `ownership`, `ownerName`, `canShare`, `canDelete` 추가 | read |
 | `GET /:id/shares` | 소유자: 받는 사람과 상태(active/suspended) | read |
 | `GET /:id/peers?q&afterId` | 소유자: 같은 조직 구성원 검색(보고서 peers와 같은 형태) | read |
 | `POST /:id/shares {recipientId}` | 소유자, 아티팩트 조직의 구성원. 다시 보내면 authVersion 갱신. 아티팩트당 50명 | share (editor·admin) |
@@ -48,6 +48,7 @@ PostgreSQL migration `1793620000000-add-ai-artifact-share` 하나. 기존 테이
 - 권한 없는 대상은 404(존재를 알리지 않는다). 받는 사람의 삭제·공유 시도도 404(viewer 등급의 POST는 guard가 먼저 403).
 - 공유 행 삭제는 `AiArtifactsService.delete` 안에서 같은 manager로 한다(MCP 삭제도 같은 길). 공유 목록 두 곳은 삭제되지 않은 아티팩트만 join한다.
 - 50명 한도는 «중지» 행까지 센다(회수하면 행이 지워진다).
+- 공유·회수는 아티팩트 행을 `FOR UPDATE`로 잡고 한다(SQLite 제외). 한도, 같은 사람 중복, 삭제와의 경합이 여기서 정리된다. PostgreSQL 테스트 `ai-artifact-sharing.postgres.spec.ts`는 CI `postgres-integration`에서 돈다.
 - `AiArtifactsService.list/get`은 MCP가 쓰므로 본인 전용 그대로 두고, 화면용 읽기는 별도 메서드로 둔다.
 - 계정 삭제(`UserService.deleteUser`)는 그 사용자가 받은 행과 그 사용자 아티팩트의 행을 지운다(정리 목적. 삭제 가능한 계정은 구성원이 아니라 이미 열리지 않는다). 엔터티를 직접 나열하는 `user.service.spec.ts`(2곳), `account-session-writes.spec.ts`에 새 엔터티를 더한다.
 - `ROUTE_CAPABILITIES`에 `AiArtifactsController.share|revokeShare|remove`를 넣고 스냅샷을 갱신한다.

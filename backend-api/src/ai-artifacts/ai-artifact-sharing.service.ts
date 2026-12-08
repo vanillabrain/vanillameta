@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
+import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import {
@@ -16,6 +17,7 @@ import {
   normalizeRole,
   roleAllows,
 } from '../enterprise/role-capabilities';
+import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifact } from './ai-artifact.entity';
@@ -94,16 +96,25 @@ export class AiArtifactSharingService {
     return new Set(rows.map(row => `${row.artifactId}:${row.recipientId}`));
   }
 
-  private async live(manager: EntityManager, rawId: string): Promise<AiArtifact> {
+  /**
+   * `lock` holds the row FOR UPDATE (not on SQLite, which already runs one write at a time), so
+   * changes to one artifact's shares and its deletion happen one after another.
+   */
+  private async live(manager: EntityManager, rawId: string, lock = false): Promise<AiArtifact> {
     const id = parse(idSchema, rawId);
-    const row = await manager.findOneBy(AiArtifact, { id, deletedAt: IsNull() });
+    const row = await manager.findOne(AiArtifact, {
+      where: { id, deletedAt: IsNull() },
+      ...(lock && manager.connection.options.type !== 'sqlite'
+        ? { lock: { mode: 'pessimistic_write' as const } }
+        : {}),
+    });
     if (!row) throw new NotFoundException();
     return row;
   }
 
   /** Anyone but the owner gets the same 404 as for an artifact that does not exist. */
-  private async owned(manager: EntityManager, actorId: number, rawId: string) {
-    const row = await this.live(manager, rawId);
+  private async owned(manager: EntityManager, actorId: number, rawId: string, lock = false) {
+    const row = await this.live(manager, rawId, lock);
     if (row.ownerId !== actorId) throw new NotFoundException();
     return row;
   }
@@ -162,7 +173,20 @@ export class AiArtifactSharingService {
       ownership: owned ? ('owned' as const) : ('received' as const),
       ownerName: owner?.userId ?? '',
       canShare: owned && (await this.mayShare(manager, row)),
+      canDelete: owned && (await this.mayDelete(manager, actorId)),
     };
+  }
+
+  /** The same answer the route guard gives the delete request, so the screen offers only what works. */
+  private async mayDelete(manager: EntityManager, actorId: number) {
+    const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
+    return !deniedAccess({
+      managed: isManagedMode(),
+      controller: 'AiArtifactsController',
+      handler: 'remove',
+      method: 'DELETE',
+      membership: member ? { role: member.role } : undefined,
+    });
   }
 
   async shares(actorId: number, rawId: string) {
@@ -171,7 +195,12 @@ export class AiArtifactSharingService {
     const rows = await manager
       .createQueryBuilder(AiArtifactShare, 's')
       .leftJoin(User, 'r', 'r.id = s.recipientId')
-      .leftJoin(EnterpriseMembership, 'rm', 'rm.userId = s.recipientId')
+      .leftJoin(
+        EnterpriseMembership,
+        'rm',
+        'rm.userId = s.recipientId AND rm.organizationId = :organizationId',
+        { organizationId: artifact.organizationId },
+      )
       .where('s.artifactId = :artifactId', { artifactId: artifact.id })
       .select('s.recipientId', 'recipientId')
       .addSelect('r.userId', 'userId')
@@ -225,7 +254,7 @@ export class AiArtifactSharingService {
   async share(actorId: number, rawId: string, body: unknown) {
     const { recipientId } = parse(shareSchema, body);
     return metadataTransaction(this.manager, async manager => {
-      const artifact = await this.owned(manager, actorId, rawId);
+      const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
       const owner = await manager.findOneBy(User, { id: actorId, active: true });
       const recipient = await manager.findOneBy(User, { id: recipientId, active: true });
@@ -267,7 +296,7 @@ export class AiArtifactSharingService {
       /^[1-9]\d*$/.test(rawRecipientId) ? Number(rawRecipientId) : rawRecipientId,
     );
     return metadataTransaction(this.manager, async manager => {
-      const artifact = await this.live(manager, rawId);
+      const artifact = await this.live(manager, rawId, true);
       if (artifact.ownerId !== actorId) {
         const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
         if (

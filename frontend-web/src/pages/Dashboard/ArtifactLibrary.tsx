@@ -311,6 +311,7 @@ export default function ArtifactLibrary({
           />
         ) : (
           !loading &&
+          !(scope === 'shared' && supplementaryLoading) &&
           !listError && (
             <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
               {t(scope === 'shared' ? 'artifact.sharedEmpty' : 'artifact.empty')}

@@ -253,7 +253,9 @@ function Dashboard() {
     refetchOnWindowFocus: false,
   });
   const supplementaryLoading =
-    view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
+    hubScope === 'shared'
+      ? sharedAiQuery.isFetching || receivedQuery.isFetching
+      : view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
   const hubEmpty =
     view === 'active' &&
     emptyLibrary &&

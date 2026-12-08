@@ -14,6 +14,7 @@ const detailSchema = summarySchema.extend({
   ownership: z.enum(['owned', 'received']),
   ownerName: z.string(),
   canShare: z.boolean(),
+  canDelete: z.boolean(),
 });
 const accountId = z.number().int().positive();
 const statusSchema = z.enum(['active', 'suspended']);

@@ -252,14 +252,16 @@ export default function AiArtifactView() {
           {query.data.ownership === 'owned' && (
             <>
               <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />
-              <DeleteArtifact
-                id={query.data.id}
-                revision={query.data.revision}
-                onDeleted={() => {
-                  queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
-                  navigate(listHref);
-                }}
-              />
+              {query.data.canDelete && (
+                <DeleteArtifact
+                  id={query.data.id}
+                  revision={query.data.revision}
+                  onDeleted={() => {
+                    queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+                    navigate(listHref);
+                  }}
+                />
+              )}
             </>
           )}
         </>
