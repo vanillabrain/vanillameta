@@ -1,0 +1,78 @@
+import { ExecutionContext, INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactsController } from './ai-artifacts.controller';
+import { AiArtifactsService } from './ai-artifacts.service';
+
+describe('AI artifact routes', () => {
+  let app: INestApplication;
+  const artifacts = { list: jest.fn(), delete: jest.fn() };
+  const sharing = {
+    shared: jest.fn(),
+    adminShares: jest.fn(),
+    view: jest.fn(),
+    shares: jest.fn(),
+    peers: jest.fn(),
+    share: jest.fn(),
+    revoke: jest.fn(),
+  };
+
+  beforeAll(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [AiArtifactsController],
+      providers: [
+        { provide: AiArtifactsService, useValue: artifacts },
+        { provide: AiArtifactSharingService, useValue: sharing },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext) => {
+          context.switchToHttp().getRequest().user = { accessKeyData: { id: 4 } };
+          return true;
+        },
+      })
+      .compile();
+    app = module.createNestApplication();
+    await app.init();
+  });
+  afterAll(() => app.close());
+  beforeEach(() => jest.clearAllMocks());
+
+  const http = () => request(app.getHttpServer());
+
+  it('does not read the fixed paths as artifact ids', async () => {
+    await http().get('/ai-artifacts/shared').expect(200);
+    await http().get('/ai-artifacts/admin/shares?offset=100').expect(200);
+
+    expect(sharing.shared).toHaveBeenCalledWith(4);
+    expect(sharing.adminShares).toHaveBeenCalledWith(4, '100');
+    expect(sharing.view).not.toHaveBeenCalled();
+    expect(sharing.shares).not.toHaveBeenCalled();
+  });
+
+  it('passes the signed-in account and the path to the sharing service', async () => {
+    await http().get('/ai-artifacts/a1').expect(200);
+    await http().get('/ai-artifacts/a1/shares').expect(200);
+    await http().get('/ai-artifacts/a1/peers?q=kim&afterId=3').expect(200);
+    await http().post('/ai-artifacts/a1/shares').send({ recipientId: 9 }).expect(201);
+    await http().delete('/ai-artifacts/a1/shares/9').expect(200);
+
+    expect(sharing.view).toHaveBeenCalledWith(4, 'a1');
+    expect(sharing.shares).toHaveBeenCalledWith(4, 'a1');
+    expect(sharing.peers).toHaveBeenCalledWith(4, 'a1', { q: 'kim', afterId: '3' });
+    expect(sharing.share).toHaveBeenCalledWith(4, 'a1', { recipientId: 9 });
+    expect(sharing.revoke).toHaveBeenCalledWith(4, 'a1', '9');
+  });
+
+  it('deletes with the revision the screen showed', async () => {
+    await http().delete('/ai-artifacts/a1?revision=3').expect(200);
+
+    expect(artifacts.delete).toHaveBeenCalledWith(
+      { actorId: 4 },
+      { id: 'a1', expectedRevision: 3 },
+    );
+  });
+});

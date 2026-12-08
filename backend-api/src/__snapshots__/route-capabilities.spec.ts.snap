@@ -3,6 +3,8 @@
 exports[`route capability classification prints one line per route so a changed classification is a visible diff 1`] = `
 Array [
   "ALL /mcp -> public",
+  "DELETE /ai-artifacts/:id -> write",
+  "DELETE /ai-artifacts/:id/shares/:recipientId -> service",
   "DELETE /artifacts/files/:id -> write",
   "DELETE /artifacts/files/:id/share -> publish",
   "DELETE /background-jobs/:jobId -> write",
@@ -38,6 +40,7 @@ Array [
   "PATCH /user/change-info -> own-account",
   "POST / -> public",
   "POST /access/waitlist -> public",
+  "POST /ai-artifacts/:id/shares -> share",
   "POST /ai-connections/:id/disconnect -> personal",
   "POST /ai-connections/requests/:ticket/decision -> personal",
   "POST /ai/dashboard-assistant -> read",

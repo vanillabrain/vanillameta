@@ -8,6 +8,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
+import { metadataTransaction } from '../common/metadata-work';
+import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
 export type AiArtifactActor = { actorId: number };
@@ -180,7 +182,12 @@ export class AiArtifactsService {
     actor: AiArtifactActor,
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
-  ) {
+  ): Promise<{ id: string; deleted: boolean }> {
+    // The row and its shares go together, whether the delete comes from MCP or from the screen.
+    if (!manager)
+      return metadataTransaction(this.repository.manager, transaction =>
+        this.delete(actor, input, transaction),
+      );
     const id = parse(idSchema, input.id, 'id');
     const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
     const updatedAt = new Date().toISOString();
@@ -199,6 +206,7 @@ export class AiArtifactsService {
       if (!current || current.deletedAt) throw new NotFoundException();
       throw new ConflictException('revision mismatch');
     }
+    await manager.delete(AiArtifactShare, { artifactId: id });
     return { id, deleted: true };
   }
 }

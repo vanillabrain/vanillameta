@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
 import {
   HttpException,
@@ -11,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthService } from '../auth/auth.service.js';
-import { EntityManager, QueryFailedError, Repository } from 'typeorm';
+import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity.js';
@@ -87,7 +88,14 @@ export class UserService {
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
-        // ai_artifact and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        // ai_artifact, ai_artifact_share and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        await manager.delete(AiArtifactShare, { recipientId: current.id });
+        const owned = await manager.find(AiArtifact, {
+          where: { ownerId: current.id },
+          select: { id: true },
+        });
+        if (owned.length)
+          await manager.delete(AiArtifactShare, { artifactId: In(owned.map(row => row.id)) });
         await manager.delete(AiArtifact, { ownerId: current.id });
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await manager.delete(User, current.id);

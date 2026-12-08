@@ -10,6 +10,7 @@ import { AuthService } from '../auth/auth.service';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES, ArtifactFile, ArtifactFileVersion } from '../artifacts/artifact.entity';
@@ -77,7 +78,14 @@ describe('UserService.deleteUser and AI artifacts', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, UserMapping, EnterpriseMembership, AiArtifact, ...ARTIFACT_ENTITIES],
+      entities: [
+        User,
+        UserMapping,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
+        ...ARTIFACT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     service = new UserService(
@@ -104,6 +112,33 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(await remaining()).toEqual(['other-live']);
     expect(await db.getRepository(User).findOneBy({ id: leaving })).toBeNull();
     expect(await db.getRepository(User).findOneBy({ id: staying })).not.toBeNull();
+  });
+
+  it('removes the shares of the deleted account artifacts and the shares it received', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    const share = (artifactId: string, recipientId: number) => ({
+      artifactId,
+      recipientId,
+      ownerAuthVersion: 0,
+      recipientAuthVersion: 0,
+      createdAt: now,
+    });
+    await db
+      .getRepository(AiArtifactShare)
+      .save([share('own-live', staying), share('other-live', leaving), share('other-live', 999)]);
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    expect(
+      (await db.getRepository(AiArtifactShare).find()).map(row => [
+        row.artifactId,
+        row.recipientId,
+      ]),
+    ).toEqual([['other-live', 999]]);
   });
 
   it('keeps the rows when the password is wrong', async () => {
@@ -184,7 +219,14 @@ describe('UserService.deleteUser and file artifacts', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, UserMapping, EnterpriseMembership, AiArtifact, ...ARTIFACT_ENTITIES],
+      entities: [
+        User,
+        UserMapping,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
+        ...ARTIFACT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     service = new UserService(
