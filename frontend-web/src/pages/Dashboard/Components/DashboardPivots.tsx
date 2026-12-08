@@ -19,7 +19,9 @@ export default function DashboardPivots({
   conditions,
   paused,
   onFilter,
+  canEdit = true,
 }: {
+  canEdit?: boolean;
   dashboardId: number;
   filters: ExploreFilter[];
   dateRange?: any;
@@ -92,36 +94,41 @@ export default function DashboardPivots({
           paused={paused}
           onFilter={onFilter}
           removing={removing === item.id}
-          onRemove={async () => {
-            setRemoving(item.id);
-            try {
-              await del(`/bi/dashboard/${dashboardId}/pivots/${item.id}`);
-              setReload(v => v + 1);
-            } catch {
-              setError('Pivot을 제거하지 못했습니다.');
-            } finally {
-              setRemoving('');
-            }
-          }}
+          onRemove={
+            canEdit &&
+            (async () => {
+              setRemoving(item.id);
+              try {
+                await del(`/bi/dashboard/${dashboardId}/pivots/${item.id}`);
+                setReload(v => v + 1);
+              } catch {
+                setError('Pivot을 제거하지 못했습니다.');
+              } finally {
+                setRemoving('');
+              }
+            })
+          }
         />
       ))}
     </section>
   );
 }
-function pivotCardHeader(item: any, removing: boolean, onRemove: () => void) {
+function pivotCardHeader(item: any, removing: boolean, onRemove: false | (() => void)) {
   return (
     <div className="flex items-center justify-between gap-2">
       <h2 className="min-w-0 text-base leading-snug font-semibold sm:text-lg [overflow-wrap:anywhere]">{item.name}</h2>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="min-h-9 shrink-0"
-        disabled={removing}
-        onClick={onRemove}
-        aria-label={`${item.name} 대시보드에서 제거`}
-      >
-        제거
-      </Button>
+      {onRemove && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="min-h-9 shrink-0"
+          disabled={removing}
+          onClick={onRemove}
+          aria-label={`${item.name} 대시보드에서 제거`}
+        >
+          제거
+        </Button>
+      )}
     </div>
   );
 }
@@ -133,9 +140,11 @@ function DashboardPivot(props: any) {
       <CardHeader>{pivotCardHeader(item, removing, onRemove)}</CardHeader>
       <CardContent className="min-w-0 space-y-3">
         <Notice severity="warning">{item.error}</Notice>
-        <p className="text-sm text-muted-foreground">
-          다른 차트와 원본 저장 보기는 유지됩니다. 이 Pivot을 제거하고 탐색 화면에서 갱신한 저장 보기를 다시 추가해 주세요.
-        </p>
+        {onRemove && (
+          <p className="text-sm text-muted-foreground">
+            다른 차트와 원본 저장 보기는 유지됩니다. 이 Pivot을 제거하고 탐색 화면에서 갱신한 저장 보기를 다시 추가해 주세요.
+          </p>
+        )}
       </CardContent>
     </Card>
   );

@@ -42,6 +42,7 @@ export type LibraryEntry = {
   updatedAt?: string;
   analysisDefinition?: string;
   library: { archived: boolean; version: number };
+  access?: { owned: boolean; edit: boolean };
 };
 export type PersonalLibrary = {
   entries: LibraryEntry[];

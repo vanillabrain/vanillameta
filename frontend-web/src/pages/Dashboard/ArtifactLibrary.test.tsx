@@ -320,9 +320,7 @@ it('passes each dashboard card the rights the server reported for it', () => {
     { id: 1, title: 'Mine', updatedAt: '2026-10-02', access: { owned: true, edit: true, publish: true } },
     { id: 2, title: 'Shared', updatedAt: '2026-10-01', access: { owned: false, edit: false, publish: false } },
   ] as any);
-  expect(
-    screen.getAllByTestId('artifact-row').map(row => [row.dataset.canEdit, row.dataset.canDelete]),
-  ).toEqual([
+  expect(screen.getAllByTestId('artifact-row').map(row => [row.dataset.canEdit, row.dataset.canDelete])).toEqual([
     ['true', 'true'],
     ['false', 'false'],
   ]);
