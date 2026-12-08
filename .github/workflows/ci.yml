@@ -38,7 +38,7 @@ jobs:
       - name: Build
         run: npm run build
 
-      # MCP 화면 파일(dist/mcp-view/artifact.html). 위의 build가 dist를 지우므로 그 뒤에 둔다.
+      # MCP 화면 파일(dist/mcp-view/artifact.html)의 빌드와 테스트.
       - name: MCP view page (build and tests)
         working-directory: backend-api/mcp-view
         run: |

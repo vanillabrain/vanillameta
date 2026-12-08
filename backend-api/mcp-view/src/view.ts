@@ -51,6 +51,7 @@ function show(result: unknown): void {
 
 const app = new App({ name: "VanillaMeta", version: "1.0.0" }, {}, { autoResize: true });
 app.ontoolresult = (params) => show(params);
+app.ontoolcancelled = () => showStatus(FAILED_TEXT);
 
 try {
   await app.connect();
