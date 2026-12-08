@@ -43,6 +43,7 @@ export default function AiArtifactShares() {
         size="sm"
         variant="outline"
         aria-expanded={open}
+        disabled={busy && !open}
         onClick={() => {
           if (!open) void read(0);
           setOpen(value => !value);

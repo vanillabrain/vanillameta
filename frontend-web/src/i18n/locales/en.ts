@@ -29,6 +29,7 @@ export default {
       confirm: 'Delete',
       cancel: 'Cancel',
       failed: 'It was not deleted. Reopen the page to see the latest version.',
+      unconfirmed: 'Deletion could not be confirmed. Check the artifact list.',
     },
   },
   aiConnections: {

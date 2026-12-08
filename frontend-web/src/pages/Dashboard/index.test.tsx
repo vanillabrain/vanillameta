@@ -1072,9 +1072,13 @@ it('can read the shared AI artifacts again from the shared tab after a failure',
 
   const reload = screen.getByRole('button', { name: '목록 다시 읽기' });
   await waitFor(() => expect((reload as HTMLButtonElement).disabled).toBe(false));
+  const documentReads = () => api.get.mock.calls.filter(([path]) => path === '/documents').length;
+  const before = documentReads();
   fireEvent.click(reload);
 
   expect(await screen.findByRole('link', { name: 'Shared briefing' })).toBeTruthy();
+  // My own lists are not on this tab, so reading it again leaves them alone.
+  expect(documentReads()).toBe(before);
 });
 
 it('keeps the active sample preparation through a library reload', async () => {

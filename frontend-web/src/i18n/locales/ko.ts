@@ -29,6 +29,7 @@ export default {
       confirm: '삭제',
       cancel: '취소',
       failed: '삭제하지 못했습니다. 화면을 다시 열어 최신 내용을 확인해 주세요.',
+      unconfirmed: '삭제됐는지 확인하지 못했습니다. 아티팩트 목록을 확인해 주세요.',
     },
   },
   aiConnections: {

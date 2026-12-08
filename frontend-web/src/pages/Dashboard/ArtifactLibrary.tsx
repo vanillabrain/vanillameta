@@ -180,24 +180,26 @@ export default function ArtifactLibrary({
       </h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
         {scopeControl}
-        {onViewChange && (
+        {(onViewChange || onReload) && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
-              <AnalysisChoice
-                label={t('artifact.active')}
-                selected={view === 'active'}
-                disabled={busy}
-                onClick={() => onViewChange('active')}
-                className="border-0"
-              />
-              <AnalysisChoice
-                label={t('artifact.archived')}
-                selected={view === 'archived'}
-                disabled={busy}
-                onClick={() => onViewChange('archived')}
-                className="border-0"
-              />
-            </div>
+            {onViewChange && (
+              <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
+                <AnalysisChoice
+                  label={t('artifact.active')}
+                  selected={view === 'active'}
+                  disabled={busy}
+                  onClick={() => onViewChange('active')}
+                  className="border-0"
+                />
+                <AnalysisChoice
+                  label={t('artifact.archived')}
+                  selected={view === 'archived'}
+                  disabled={busy}
+                  onClick={() => onViewChange('archived')}
+                  className="border-0"
+                />
+              </div>
+            )}
             {onReload && (
               <Button size="sm" variant="ghost" disabled={busy || loading} onClick={onReload}>
                 <RotateCw />

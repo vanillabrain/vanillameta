@@ -119,6 +119,24 @@ export class AiArtifactSharingService {
     return row;
   }
 
+  /**
+   * The artifact as a recipient may have it. The share check and the content come from one statement,
+   * so the content cannot be older than the share that opens it.
+   */
+  private async received(manager: EntityManager, actorId: number, artifactId: string) {
+    const open = this.openShares(manager)
+      .andWhere('s.artifactId = x.id AND s.recipientId = :actorId', { actorId })
+      .select('s.recipientId');
+    const row = await manager
+      .createQueryBuilder(AiArtifact, 'x')
+      .where('x.id = :artifactId', { artifactId })
+      .andWhere(`EXISTS (${open.getQuery()})`)
+      .setParameters(open.getParameters())
+      .getOne();
+    if (!row) throw new NotFoundException();
+    return row;
+  }
+
   private async mayShare(manager: EntityManager, artifact: AiArtifact): Promise<boolean> {
     const member = await manager.findOneBy(EnterpriseMembership, { userId: artifact.ownerId });
     return (
@@ -150,18 +168,9 @@ export class AiArtifactSharingService {
 
   async view(actorId: number, rawId: string) {
     const manager = this.manager;
-    const row = await this.live(manager, rawId);
-    const owned = row.ownerId === actorId;
-    if (
-      !owned &&
-      !(await this.openShares(manager)
-        .andWhere('s.artifactId = :artifactId AND s.recipientId = :actorId', {
-          artifactId: row.id,
-          actorId,
-        })
-        .getCount())
-    )
-      throw new NotFoundException();
+    const found = await this.live(manager, rawId);
+    const owned = found.ownerId === actorId;
+    const row = owned ? found : await this.received(manager, actorId, found.id);
     const owner = await manager.findOneBy(User, { id: row.ownerId });
     return {
       id: row.id,

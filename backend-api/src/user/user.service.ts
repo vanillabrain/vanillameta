@@ -94,8 +94,11 @@ export class UserService {
           where: { ownerId: current.id },
           select: { id: true },
         });
-        if (owned.length)
-          await manager.delete(AiArtifactShare, { artifactId: In(owned.map(row => row.id)) });
+        // In batches: one statement takes a limited number of parameters.
+        for (let start = 0; start < owned.length; start += 500) {
+          const ids = owned.slice(start, start + 500).map(row => row.id);
+          await manager.delete(AiArtifactShare, { artifactId: In(ids) });
+        }
         await manager.delete(AiArtifact, { ownerId: current.id });
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await manager.delete(User, current.id);

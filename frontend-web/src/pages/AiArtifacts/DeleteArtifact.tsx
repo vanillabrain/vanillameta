@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import {
@@ -21,19 +21,27 @@ export default function DeleteArtifact({
 }: {
   id: string;
   revision: number;
-  onDeleted: () => void;
+  onDeleted: (stillHere: boolean) => void;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState<'failed' | 'unconfirmed' | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const remove = async () => {
     setBusy(true);
-    setFailed(false);
+    setFailure(null);
     try {
       await aiArtifactService.remove(id, revision);
-      onDeleted();
-    } catch {
-      setFailed(true);
+      onDeleted(mounted.current);
+    } catch (error) {
+      // Without an answer from the server the artifact may already be gone.
+      setFailure((error as { response?: unknown }).response ? 'failed' : 'unconfirmed');
       setBusy(false);
     }
   };
@@ -56,9 +64,9 @@ export default function DeleteArtifact({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {failed && (
+      {failure && (
         <p role="alert" className="text-destructive">
-          {t('aiArtifact.delete.failed')}
+          {t(`aiArtifact.delete.${failure}`)}
         </p>
       )}
     </div>

@@ -265,13 +265,13 @@ function Dashboard() {
     reportLibrary.retained.data.items.length === 0 &&
     aiArtifactsQuery.data?.length === 0;
   const supplementaryError =
-    view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
+    hubScope === 'mine' && view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
       ? t('artifact.supplementaryError')
       : '';
   const reloadArtifacts = () => {
     void reloadLibrary();
     reportLibrary.reload();
-    if (view === 'active') {
+    if (hubScope === 'mine' && view === 'active') {
       void documentsQuery.refetch();
       void filesQuery.refetch();
       void aiArtifactsQuery.refetch();
