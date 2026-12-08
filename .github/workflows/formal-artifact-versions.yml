@@ -23,5 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      # The runner image ships a JDK on PATH; check.sh downloads TLA+ tools v1.7.4 and checks its sha256.
+      # check.sh installs the pinned Java and TLA+ tools through mise.
+      - uses: jdx/mise-action@v5
+        with:
+          install: false
       - run: skills/verify-artifact-versions-formal/check.sh

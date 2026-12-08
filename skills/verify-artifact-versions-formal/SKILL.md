@@ -23,7 +23,7 @@ Tests run the orders of steps someone wrote down. This check runs every order of
 skills/verify-artifact-versions-formal/check.sh
 ```
 
-The last line is `RESULT: PASS` or `RESULT: FAIL`. A pass takes about 5 seconds and reports about 620,000 distinct states. The script needs Java 11 or newer (it tries `JAVA`, then Homebrew `openjdk`, then `java`) and TLA+ tools v1.7.4, which it downloads once to `~/.cache/vanillameta-formal/` and checks by sha256. The jar is never committed.
+The last line is `RESULT: PASS` or `RESULT: FAIL`. A pass takes about 5 seconds and reports about 620,000 distinct states. The script needs [mise](https://mise.jdx.dev) (`brew install mise`). On first use mise installs the pinned Java (`temurin-25`) and TLA+ tools v1.7.4, checking the jar by sha256. These are the same pins `/statechart` uses. Nothing is committed and no `mise.toml` is involved, so no `mise trust` is needed.
 
 Read every result with the pstack `/statechart` skill. On a failure it shows the shortest order of statements that breaks the property, in plain words. On a pass it draws how the system moves between states.
 
