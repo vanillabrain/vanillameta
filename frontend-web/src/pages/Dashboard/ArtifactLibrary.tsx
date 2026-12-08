@@ -22,6 +22,7 @@ export type Artifact = {
   updatedAt?: string;
   analysisDefinition?: string;
   library?: { archived: boolean; version: number };
+  access?: { owned: boolean; edit: boolean };
 };
 const normalized = (value: string) => value.normalize('NFKC').trim().toLocaleLowerCase();
 const time = (value?: string) => {
@@ -347,6 +348,8 @@ function ArtifactRow({
         handleDeleteSelect={onDelete}
         studioHref={row.item.analysisDefinition ? `/dashboard/${row.item.id}/studio` : undefined}
         showStudioColumn
+        canEdit={!!row.item.access?.edit}
+        canDelete={!!row.item.access?.owned}
         archiveAction={
           canArchive && onArchive
             ? {

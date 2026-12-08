@@ -193,6 +193,18 @@ describe('UC055 personal library actual SQLite policy and JWT', () => {
     await db.manager.count(EnterpriseAuditEvent),
   ];
 
+  it('tells each card which controls the reader may use', async () => {
+    expect((await library.list(1)).data.entries[0]).toMatchObject({
+      access: { owned: true, edit: true, publish: true },
+    });
+    expect((await library.list(2)).data.entries).toEqual([
+      expect.objectContaining({ id: 1, access: { owned: false, edit: false, publish: false } }),
+    ]);
+  });
+  it('drops only the card whose rights are revoked while the list is being built', async () => {
+    jest.spyOn(access, 'dashboardControls').mockRejectedValueOnce(new ForbiddenException());
+    expect((await library.list(1)).data.entries.map(entry => entry.id)).toEqual([2]);
+  });
   it('uses actual owner/read-list pipeline; archived is a read-only empty view initially', async () => {
     expect((await library.list(1)).data).toMatchObject({
       canArchive: true,

@@ -85,14 +85,22 @@ const changeLogin = () => {
   setToken(TOKEN_B);
   localStorage.setItem(AUTH_META, JSON.stringify({ epoch: SESSION_B }));
 };
+const owner = { owned: true, edit: true };
 const alpha = {
+  access: owner,
   id: 45,
   title: 'Alpha analysis',
   updatedAt: '2026-10-18',
   analysisDefinition: '{}',
   library: { archived: false, version: 2 },
 };
-const beta = { id: 28, title: 'Beta dashboard', updatedAt: '2026-10-17', library: { archived: false, version: 0 } };
+const beta = {
+  access: owner,
+  id: 28,
+  title: 'Beta dashboard',
+  updatedAt: '2026-10-17',
+  library: { archived: false, version: 0 },
+};
 const saved = { ...alpha, id: 9, title: 'Archived analysis', library: { archived: true, version: 4 } };
 const response = (data: any) => ({ data: { status: 'SUCCESS', data } });
 const library = (

@@ -24,6 +24,8 @@ interface BoardItemProps {
   showStudioColumn?: boolean;
   archiveAction?: { label: string; disabled?: boolean; onClick: () => void };
   display?: 'list' | 'grid';
+  canEdit?: boolean;
+  canDelete?: boolean;
 }
 
 const TitleSpan = ({
@@ -53,6 +55,7 @@ const IconRowHeader = ({ icon }) => (
 function BoardItem(props: BoardItemProps) {
   const { t } = useTranslation();
   const { data, handleDeleteSelect, studioHref, showStudioColumn, archiveAction, display = 'list' } = props;
+  const { canEdit = true, canDelete = true } = props;
   const { id, title, componentType, icon, updatedAt } = data;
   const navigate = useNavigate();
   const location = useLocation();
@@ -110,7 +113,7 @@ function BoardItem(props: BoardItemProps) {
           </RouterLink>
         </Button>
       )}
-      {studioHref && (
+      {studioHref && canEdit && (
         <Button asChild variant="outline" size={grid ? 'lg' : 'sm'} className={grid ? 'w-30 shrink-0' : 'w-24 shrink-0'}>
           <RouterLink
             to={artifactLink(studioHref)}
@@ -121,7 +124,7 @@ function BoardItem(props: BoardItemProps) {
           </RouterLink>
         </Button>
       )}
-      {!grid && !studioHref && showStudioColumn && <span className="w-24 shrink-0" aria-hidden="true" />}
+      {!grid && !(studioHref && canEdit) && showStudioColumn && <span className="w-24 shrink-0" aria-hidden="true" />}
       {archiveAction && (
         <Button
           size={grid ? 'lg' : 'sm'}
@@ -138,31 +141,37 @@ function BoardItem(props: BoardItemProps) {
           {archiveAction.label}
         </Button>
       )}
-      <span
-        className={cn(
-          'shrink-0 items-center gap-2',
-          grid ? 'mt-auto flex w-full justify-end border-t border-border pt-4' : 'hidden sm:ml-5 sm:flex',
-        )}
-      >
-        <ModifyButton
-          className={grid ? 'h-10 w-10' : undefined}
-          aria-label={title + ' · ' + t('artifact.rename')}
-          onClick={event => {
-            event.preventDefault();
-            event.stopPropagation();
-            navigate('modify?id=' + id + '&title=' + title, { state: { from: pathname } });
-          }}
-        />
-        <DeleteButton
-          className={grid ? 'h-10 w-10' : undefined}
-          aria-label={title + ' · ' + t('artifact.delete')}
-          onClick={event => {
-            event.preventDefault();
-            event.stopPropagation();
-            handleDeleteSelect(id, title);
-          }}
-        />
-      </span>
+      {(canEdit || canDelete) && (
+        <span
+          className={cn(
+            'shrink-0 items-center gap-2',
+            grid ? 'mt-auto flex w-full justify-end border-t border-border pt-4' : 'hidden sm:ml-5 sm:flex',
+          )}
+        >
+          {canEdit && (
+            <ModifyButton
+              className={grid ? 'h-10 w-10' : undefined}
+              aria-label={title + ' · ' + t('artifact.rename')}
+              onClick={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                navigate('modify?id=' + id + '&title=' + title, { state: { from: pathname } });
+              }}
+            />
+          )}
+          {canDelete && (
+            <DeleteButton
+              className={grid ? 'h-10 w-10' : undefined}
+              aria-label={title + ' · ' + t('artifact.delete')}
+              onClick={event => {
+                event.preventDefault();
+                event.stopPropagation();
+                handleDeleteSelect(id, title);
+              }}
+            />
+          )}
+        </span>
+      )}
     </li>
   );
 }

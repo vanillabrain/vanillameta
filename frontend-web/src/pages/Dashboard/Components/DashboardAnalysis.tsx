@@ -123,6 +123,8 @@ function DashboardAnalysisContent({
   onAssistantOpenChange,
   comments,
   children,
+  canEdit = true,
+  canAssist = true,
 }: any) {
   const cardComments = comments as DashboardCardComments | undefined;
   const { t } = useTranslation();
@@ -161,7 +163,8 @@ function DashboardAnalysisContent({
   const [dateError, setDateError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [assistantRequested, setEditing] = useState(false);
+  const editing = assistantRequested && canAssist;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [contribution, setContribution] = useState<{ request: ContributionRequest; title: string } | null>(null);
   const detailsLauncher = useRef<Element | null>(null);
@@ -914,15 +917,17 @@ function DashboardAnalysisContent({
         >
           원본 상세 보기
         </Button>
-        <Button
-          ref={assistantButton}
-          size="sm"
-          className={analysisButtonClassName}
-          aria-expanded={editing}
-          onClick={() => setEditing(value => !value)}
-        >
-          Assistant
-        </Button>
+        {canAssist && (
+          <Button
+            ref={assistantButton}
+            size="sm"
+            className={analysisButtonClassName}
+            aria-expanded={editing}
+            onClick={() => setEditing(value => !value)}
+          >
+            Assistant
+          </Button>
+        )}
         <div className="flex min-w-0 flex-col gap-1.5 sm:ml-auto">
           <Label htmlFor="number-notation" className="sr-only">
             {t('settings.numberNotation')}
@@ -1480,6 +1485,7 @@ function DashboardAnalysisContent({
         </Notice>
       )}
       <DashboardPivots
+        canEdit={canEdit}
         dashboardId={Number(dashboardId)}
         filters={active.map(([column, values]) => ({ column, values }))}
         dateRange={dateRange ?? undefined}

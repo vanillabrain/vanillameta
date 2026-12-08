@@ -14,6 +14,7 @@ import { CreateDashboardDto } from './dto/create-dashboard.dto';
 import { UpdateDashboardDto } from './dto/update-dashboard.dto';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { PersonalViewService } from './personal-view.service';
+import { ResponseStatus } from '../common/enum/response-status.enum';
 
 @UseGuards(JwtAuthGuard, SourceOwnershipGuard)
 @Controller('dashboard')
@@ -104,7 +105,10 @@ export class DashboardController {
     const actor = req.user.accessKeyData.id;
     const dashboardId = this.access.id(id);
     await this.access.dashboard(dashboardId, actor, 'read');
-    return this.dashboardService.findOne(dashboardId, actor, 'read');
+    const result: any = await this.dashboardService.findOne(dashboardId, actor, 'read');
+    if (result?.status !== ResponseStatus.SUCCESS) return result;
+    const access = await this.access.dashboardControls(dashboardId, actor);
+    return { ...result, data: { ...result.data, access } };
   }
 
   @Get(':id/views')

@@ -120,6 +120,7 @@ beforeEach(() => {
           updatedAt: '2026-10-18',
           shareYn: 'N',
           endDate: null,
+          access: { owned: true, edit: true, publish: true },
         }),
   );
   api.del.mockImplementation(async (path, config) =>
@@ -259,7 +260,8 @@ it('keeps generic loading failures separate from 403 permission denial', async (
   show();
   await waitFor(() => expect(api.error).toHaveBeenCalledWith('dashboard.loadFailed'));
   expect(screen.queryByText(permissionMessage)).toBeNull();
-  expect(screen.getByRole('link', { name: 'Studio 편집' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'dashboard.refresh' })).toBeTruthy();
+  expect(screen.queryByRole('link', { name: 'Studio 편집' })).toBeNull();
   expect(api.get).toHaveBeenCalledTimes(1);
 });
 it('clears previously loaded private content on 403 and prevents share-state reset from refetching indefinitely', async () => {
@@ -372,6 +374,7 @@ const emptyDashboard = {
   layout: [],
   updatedAt: '2026-10-25',
   shareYn: 'N',
+  access: { owned: true, edit: true, publish: true },
 };
 const analysisReadError = '저장된 대시보드 정의를 다시 읽지 못했습니다. 화면을 다시 열어 주세요.';
 it('shows a successfully loaded empty legacy dashboard without invoking real analysis, preserving edit and deletion actions', async () => {
@@ -553,4 +556,43 @@ it('loads dashboard comments with a loaded dashboard and opens the header panel'
   click('댓글');
   expect(await screen.findByText('아직 댓글이 없습니다.')).toBeTruthy();
   expect(screen.getByRole('complementary', { name: '댓글' })).toBeTruthy();
+});
+
+const management = [
+  'dashboardModify.edit',
+  'dashboard.delete',
+  '차트·배치 편집',
+  '복제해서 재사용',
+  'Studio 편집',
+  'dashboard.insight',
+  '게시 버전',
+  '공유 상태',
+];
+it.each([
+  ['a reader', { owned: false, edit: false, publish: false }, []],
+  ['an editor', { owned: false, edit: true, publish: false }, ['dashboardModify.edit', 'Studio 편집']],
+  ['a publisher', { owned: false, edit: false, publish: true }, ['게시 버전']],
+  ['the owner', { owned: true, edit: true, publish: true }, management],
+])('offers %s only the controls the server will accept', async (_who, access, offered) => {
+  api.get.mockImplementation(async () =>
+    envelope({
+      id: 7,
+      title: 'Shared dashboard',
+      widgets: [],
+      layout: [],
+      updatedAt: '2026-10-18',
+      shareYn: 'N',
+      endDate: null,
+      access,
+    }),
+  );
+  show();
+  await screen.findByRole('heading', { name: 'Shared dashboard' });
+  for (const name of management) {
+    const control = screen.queryByRole('link', { name }) ?? screen.queryByRole('button', { name });
+    expect({ name, shown: control !== null }).toEqual({ name, shown: (offered as string[]).includes(name) });
+  }
+  // Linking a new widget is the owner's alone, so an edit grantee is not offered it.
+  expect(screen.queryByRole('link', { name: '위젯 추가하기' }) !== null).toBe(access.owned);
+  expect(screen.getByRole('button', { name: 'dashboard.refresh' })).toBeTruthy();
 });
