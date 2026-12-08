@@ -84,8 +84,12 @@ export class PersonalLibraryService {
         const state = byId.get(dashboard.id);
         const library = { archived: state?.archived ?? false, version: this.stateVersion(state) };
         if (library.archived !== (view === 'archived')) continue;
-        const access = await this.access.dashboardControls(dashboard.id, actor);
-        entries.push({ ...dashboard, library, access });
+        try {
+          const access = await this.access.dashboardControls(dashboard.id, actor);
+          entries.push({ ...dashboard, library, access });
+        } catch (e) {
+          if (!(e instanceof ForbiddenException)) throw e;
+        }
       }
       if ((await this.scope(actor, expectedEpoch, this.db.manager)) !== organizationId)
         throw new ForbiddenException('현재 조직이 변경되었습니다. 다시 조회해 주세요.');
