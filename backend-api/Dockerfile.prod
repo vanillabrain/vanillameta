@@ -14,12 +14,18 @@ COPY patches ./patches
 # --legacy-peer-deps: @nestjsplus/knex still declares a peer on @nestjs/common@^6. The optional
 # odbc / oracledb drivers cannot build here and are not needed; npm tolerates their failure.
 RUN npm ci --legacy-peer-deps
+# The MCP view page has its own lock file and dependencies (mcp-view/). Installed before `COPY . .` so
+# this layer is cached while the sources change.
+COPY mcp-view/package.json mcp-view/package-lock.json ./mcp-view/
+RUN cd mcp-view && npm ci
 COPY . .
 # `npm run build` also type-checks the specs, one of which imports ../frontend-web (outside this build
 # context); tsconfig.build.json already leaves specs out of the emitted build. CI type-checks the specs.
 # The TypeScript 7 compile of this project needs more than Node's default heap on small builders.
 ARG BUILD_HEAP_MB=3072
 RUN NODE_OPTIONS=--max-old-space-size=$BUILD_HEAP_MB node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js build
+# Writes dist/mcp-view/artifact.html beside the compiled server; the build fails without it.
+RUN cd mcp-view && npm run build && cd .. && test -s dist/mcp-view/artifact.html
 RUN npm prune --omit=dev --legacy-peer-deps
 
 FROM node:24-bookworm-slim

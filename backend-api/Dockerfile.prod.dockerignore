@@ -123,6 +123,9 @@ dist
 sqlite.db
 uploads/
 
+# The MCP view page is built inside the image; its host-side dependencies must not be copied in.
+mcp-view/node_modules/
+
 # A local environment file must never ship in an image (the prod boot guard rejects .env.local)
 .env.local
 

@@ -1,0 +1,84 @@
+// The shared screen (backend-api/src/mcp-oauth/a2ui/screen.ts) fed into the real @a2ui/web_core v1.0
+// MessageProcessor with the basic catalog, and checked with @a2ui/agent's validatePayload.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MessageProcessor, basicCatalog } from "@a2ui/web_core/v1_0";
+import { validatePayload } from "@a2ui/agent";
+import { artifactScreen } from "../../src/mcp-oauth/a2ui/screen.ts";
+
+const ID = "3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10";
+const documentResult = (revision, markdown, title = "Q3 note") => ({
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({
+        id: ID,
+        title,
+        kind: "document",
+        revision,
+        updatedAt: "2026-12-08T10:00:00.000Z",
+        content: { markdown },
+      }),
+    },
+  ],
+});
+const sheetResult = {
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({ id: ID, title: "Sheet", kind: "sheet", revision: 1, updatedAt: "x", content: { columns: ["a"], rows: [] } }),
+    },
+  ],
+};
+const surfaceId = `vm-artifact-${ID}`;
+
+function newProcessor() {
+  return new MessageProcessor([basicCatalog]);
+}
+
+test("the same result processed twice does not throw and leaves one surface", () => {
+  const processor = newProcessor();
+  const messages = artifactScreen(documentResult(1, "# Hello"));
+
+  processor.processMessages(messages);
+  processor.processMessages(artifactScreen(documentResult(1, "# Hello")));
+
+  assert.equal(processor.getSurfaces().size, 1);
+  assert.equal(processor.getSurface(surfaceId).dataModel.get("/body"), "# Hello");
+});
+
+test("a second revision of the same artifact replaces the first without error", () => {
+  const processor = newProcessor();
+  processor.processMessages(artifactScreen(documentResult(1, "# First")));
+  processor.processMessages(artifactScreen(documentResult(2, "# Second", "Q3 note v2")));
+
+  const surface = processor.getSurface(surfaceId);
+  assert.equal(processor.getSurfaces().size, 1);
+  assert.equal(surface.dataModel.get("/body"), "# Second");
+  assert.equal(surface.dataModel.get("/title"), "Q3 note v2");
+  assert.equal(surface.dataModel.get("/meta"), "리비전 2 · 갱신 2026-12-08T10:00:00.000Z");
+});
+
+test("the fixed error screen and the open-in-product screen process cleanly, twice", () => {
+  const processor = newProcessor();
+  for (const result of [sheetResult, { isError: true, content: [{ type: "text", text: "nope" }] }]) {
+    processor.processMessages(artifactScreen(result));
+    processor.processMessages(artifactScreen(result));
+  }
+  // One surface per artifact id: the sheet result and the unreadable result use different surface ids.
+  assert.equal(processor.getSurfaces().size, 2);
+});
+
+test("every message passes validatePayload for the basic catalog", () => {
+  const samples = [
+    documentResult(1, "# Hello\n\n- item"),
+    documentResult(2, "![a](https://x.test/a.png)", "t"),
+    sheetResult,
+    { isError: true, content: [{ type: "text", text: "nope" }] },
+    { content: [] },
+  ];
+  for (const result of samples) {
+    assert.doesNotThrow(() => validatePayload([basicCatalog], artifactScreen(result)));
+    assert.doesNotThrow(() => validatePayload([basicCatalog], artifactScreen(result, { neutralize: true })));
+  }
+});

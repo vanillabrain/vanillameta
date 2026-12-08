@@ -1,0 +1,25 @@
+{
+  "name": "vanillameta-mcp-view",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static MCP Apps view page for vm_get_artifact. Built into dist/mcp-view/artifact.html.",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@a2ui/lit": "0.17.0",
+    "@a2ui/web_core": "0.17.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "lit": "3.3.3",
+    "markdown-it": "14.3.3"
+  },
+  "devDependencies": {
+    "@a2ui/agent": "0.3.0",
+    "esbuild": "0.28.2",
+    "marked": "18.4.1",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0"
+  }
+}
