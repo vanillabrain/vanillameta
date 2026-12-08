@@ -471,11 +471,11 @@ const DashboardView = () => {
               {emptyDashboard ? (
                 <div className="space-y-3 p-4 sm:p-6">
                   <p className="text-sm text-muted-foreground">
-                    {controls.edit
+                    {controls.owned
                       ? '아직 추가한 위젯이 없습니다. 편집 화면에서 위젯을 추가해 주세요.'
                       : '아직 추가한 위젯이 없습니다.'}
                   </p>
-                  {controls.edit && (
+                  {controls.owned && (
                     <Button asChild variant="outline" size="sm">
                       <RouterLink to={`/dashboard/modify?id=${dashboardId}&name=${encodeURIComponent(dashboardInfo.title)}`}>
                         위젯 추가하기

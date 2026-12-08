@@ -163,7 +163,8 @@ function DashboardAnalysisContent({
   const [dateError, setDateError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [assistantRequested, setEditing] = useState(false);
+  const editing = assistantRequested && canAssist;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [contribution, setContribution] = useState<{ request: ContributionRequest; title: string } | null>(null);
   const detailsLauncher = useRef<Element | null>(null);
