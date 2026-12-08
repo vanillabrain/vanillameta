@@ -1,0 +1,77 @@
+---
+name: verify-artifact-versions-formal
+description: Model-check with TLA+ that AI artifact revisions stay correct when MCP writes, the artifact screen's delete and account deletion run at the same time on PostgreSQL. Use for any change to AiArtifactsService create/update/delete, the ai_artifact_version table or MAX_VERSIONS, UserService.deleteUser, or the locking in MCP writes (runAuthorized, lockSourceActor, sourceWriteTransaction).
+---
+
+# verify-artifact-versions-formal
+
+Tests run the orders of steps someone wrote down. This check runs every order of SQL statements among two MCP connections, one browser session and one account deletion, and reports any order that breaks a property below.
+
+## What it promises
+
+| Property (`ArtifactVersions.tla`) | In plain words | Harm if broken |
+|---|---|---|
+| `AccountDeletionLeavesNothing` | After someone deletes their account, none of their artifacts or earlier versions remain. | A deleted person's content stays in the database. |
+| `NoOrphanVersion` | No earlier version outlives its artifact, deleted or soft-deleted. | Deleted content can still be read from version rows. |
+| `VersionsAreTrue` | Every kept version holds what the artifact really contained at that revision. | The owner restores or reads the wrong content. |
+| `RevisionUnique` | No revision number ever stood for two different contents. | One writer silently overwrites another (a lost update). |
+| `HistoryComplete` | A live artifact keeps exactly its last `MAX_VERSIONS` replaced revisions. | History has gaps or grows without bound. |
+
+## Run it
+
+```bash
+skills/verify-artifact-versions-formal/check.sh
+```
+
+The last line is `RESULT: PASS` or `RESULT: FAIL`. A pass takes about 5 seconds and reports about 620,000 distinct states. The script needs Java 11 or newer (it tries `JAVA`, then Homebrew `openjdk`, then `java`) and TLA+ tools v1.7.4, which it downloads once to `~/.cache/vanillameta-formal/` and checks by sha256. The jar is never committed.
+
+Read every result with the pstack `/statechart` skill. On a failure it shows the shortest order of statements that breaks the property, in plain words. On a pass it draws how the system moves between states.
+
+## Does my change touch it?
+
+Coverage, last confirmed against the code at commit `4a943885` (sync commit):
+
+| Model step | Code |
+|---|---|
+| `LockUser` (MCP) | `backend-api/src/mcp-oauth/mcp-oauth.service.ts` `runAuthorized` → `backend-api/src/database/source-write-lock.ts` `lockSourceActor` (pessimistic_write on the user row, inside `sourceWriteTransaction`, READ COMMITTED). One action for several statements: the token read, the grant lock and organization reads (`checkedGrant`), the user lock, and `assertGradeAllows` in `mcp-server.ts` `safeWrite`. Only the user lock matters to the properties. |
+| `LockUser` (account deletion) | `backend-api/src/user/user.service.ts` `lockedAccount` |
+| `Create` | `backend-api/src/ai-artifacts/ai-artifacts.service.ts` `create`: `insert(row)` |
+| `UpdRead`, `UpdWrite`, `UpdIns`, `UpdPrune` | `ai-artifacts.service.ts` `update`: `findOneBy` + revision check, conditional `UPDATE`, `insert(AiArtifactVersion)`, `delete(... LessThanOrEqual(revision - MAX_VERSIONS))` |
+| `DelUpd`, `DelVer` | `ai-artifacts.service.ts` `delete`: conditional `UPDATE ... deletedAt`, `delete(AiArtifactVersion, {artifactId})`. Called by MCP `vm_delete_artifact` (after the user lock) and by `backend-api/src/ai-artifacts/ai-artifacts.controller.ts` delete (no user lock) |
+| `DFind`, `DDelArt`, `DDelVer`, `DUser` | `user.service.ts` `deleteUser`: `find(AiArtifact)`, `delete(AiArtifact, {ownerId})`, `delete(AiArtifactVersion, {artifactId: In(ids)})` (`DDelVer` folds the batches of 500), `delete(User)` |
+| `MaxVersions` | `MAX_VERSIONS` in `ai-artifacts.service.ts` (100 in code, 1 in the model) |
+
+Run the check when a diff touches any of those functions, adds a statement that writes `ai_artifact` or `ai_artifact_version`, or adds a new path that writes them (a new controller, job or tool). `git diff 4a943885 -- <files above>` shows what changed since the sync commit.
+
+## When the code changes on purpose
+
+1. Mirror the change in `ArtifactVersions.tla`. One SQL statement is one action. A statement that waits on a locked row is enabled only when the lock is free, then evaluates its `WHERE` on the committed row. Writes stay in `tx[p]` until `Commit`. An exception is `Abort`: nothing is kept.
+2. A new writer path is a new process kind or a new `op` in `Begin`. Say whether it takes the user row lock.
+3. Run `check.sh`. If it passes, update the table above and move the sync commit to the commit you checked. Move it only after you have read the covered code at that commit and confirmed every row of the table.
+
+## Pass or real bug?
+
+- `RESULT: FAIL` with `Invariant ... is violated`: take the trace through `/statechart`, then check each step against the table. If every step matches a real statement, it is a bug in the code. Reproduce it on PostgreSQL with two connections the way `backend-api/src/ai-artifacts/ai-artifact-sharing.postgres.spec.ts` holds a row (its `holding` helper) before calling it confirmed. Do not weaken an invariant or the model to make it pass. This repository is public: report a confirmed data-retention bug to the owner privately first, not in an issue, PR or commit message.
+- `Deadlock reached`: some process waits forever. Either the model's wait condition is wrong, or the code can deadlock; check lock order (user row, then artifact rows).
+- `Error:` from the parser or `unable to fingerprint`: a modeling error, not a finding.
+
+## Shown to fail
+
+Each safeguard was removed from the model once, mirroring a code change, to prove the check can fail:
+
+| Removed | Caught by |
+|---|---|
+| the user row lock in MCP writes (`lockSourceActor`) | `AccountDeletionLeavesNothing`: a create committed between `find` and `delete` in `deleteUser` survives the account |
+| `"deletedAt" IS NULL` in the update `WHERE` | `NoOrphanVersion`: a screen delete commits between the update's read and write, and the update adds a version to a deleted artifact |
+| the `MAX_VERSIONS` delete in `update` | `HistoryComplete` |
+| `revision = :revision` in the update `WHERE`, or the version primary key | not caught, and that is correct today: every update comes from MCP, and the user row lock already keeps two updates from running together. These checks are a second guard. Removing the user lock as well breaks `RevisionUnique` |
+
+## Scope and assumptions
+
+- Today only `"deletedAt" IS NULL` in the update faces a real concurrent writer (the screen delete). Everything else is serialized by the user row lock. A new writer that skips that lock is where bugs would appear.
+
+- PostgreSQL only. SQLite (`NODE_ENV=local`) runs metadata writes one at a time through `serializeMetadataWork`, so ordering problems cannot arise there.
+- One owner, two artifacts (one created during the run), two MCP connections with two transactions each, one browser delete, one account deletion, `MAX_VERSIONS = 1`, `expectedRevision` in 1..3.
+- A statement that waits sees rows committed while it waited. PostgreSQL keeps the start snapshot and rechecks only the rows it waited on. The model may therefore delete rows that PostgreSQL would miss. This matters only for rows inserted during the wait. Today every insert of `ai_artifact` holds the user row lock that `deleteUser` also holds.
+- Not modelled: share rows (`ai_artifact_share`, deleted in `delete` and `deleteUser`), `deleteOwnerArtifactFiles`, the membership check that makes `deleteUser` roll back, the read on `delete`'s failure path, titles and request validation. `AiArtifactSharingService` locks the artifact row to share or revoke but writes only share rows, so it adds waits, not data changes.
+- If a writer is ever added that inserts `ai_artifact` without the user lock, split `DDelArt` into a start step that records the committed targets and a finish step that waits and rechecks only those rows. Otherwise the model can miss rows PostgreSQL would leave behind.
