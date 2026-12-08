@@ -18,7 +18,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: backend-api/package-lock.json
+          cache-dependency-path: |
+            backend-api/package-lock.json
+            backend-api/mcp-view/package-lock.json
 
       # 네이티브 모듈(odbc, oracledb 등) 빌드를 건너뛰고 설치
       - run: npm ci --legacy-peer-deps --ignore-scripts
@@ -35,6 +37,15 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # MCP 화면 파일(dist/mcp-view/artifact.html). 위의 build가 dist를 지우므로 그 뒤에 둔다.
+      - name: MCP view page (build and tests)
+        working-directory: backend-api/mcp-view
+        run: |
+          npm ci
+          npm run build
+          npm test
+          test -s ../dist/mcp-view/artifact.html
 
       - name: Unit tests
         # src 전체 회귀. native DuckDB 테스트를 두 worker로 분리하고 PostgreSQL 검증은 아래 별도 job에서 수행한다.
