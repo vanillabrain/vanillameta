@@ -114,6 +114,7 @@ const emptySupplementary = (path: string) => {
   if (path === '/documents') return { data: { configured: false, organizationId: 7, documents: [] } };
   if (path === '/artifacts/files') return { data: { items: [] } };
   if (path === '/ai-artifacts') return { data: { items: [] } };
+  if (path === '/ai-artifacts/shared') return { data: { items: [] } };
   return null;
 };
 const receipt = (over: Record<string, unknown> = {}) =>
@@ -1001,6 +1002,31 @@ it('loads owner AI artifacts into the searchable hub and reopens them with the c
     kind: 'ai',
     display: 'grid',
   });
+});
+
+it('lists AI artifacts that teammates shared under the shared tab with the owner name', async () => {
+  serveByAccount(['/ai-artifacts/shared'], async () => ({
+    items: [
+      {
+        id: '44444444-4444-4444-8444-444444444444',
+        kind: 'document',
+        title: 'Shared briefing',
+        revision: 1,
+        updatedAt: '2026-12-08T00:00:00.000Z',
+        ownerName: 'kim',
+      },
+    ],
+  }));
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  expect(screen.queryByText('Shared briefing')).toBeNull();
+  click('공유받음');
+  const link = await screen.findByRole('link', { name: 'Shared briefing' });
+  expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/44444444-4444-4444-8444-444444444444/);
+  expect(link.closest('li')?.textContent).toContain('kim');
+  click('내 아티팩트');
+  expect(screen.queryByText('Shared briefing')).toBeNull();
 });
 
 it('keeps the active sample preparation through a library reload', async () => {
