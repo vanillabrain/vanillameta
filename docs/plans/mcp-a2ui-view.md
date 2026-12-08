@@ -20,7 +20,7 @@ MCP 클라이언트가 그릴 수 있으면, `vm_get_artifact`가 읽은 내 아
 | 둘 다 아님 | 도구 결과는 그대로 | 없음 |
 
 - 화면 메시지는 `deleteSurface` 뒤 `createSurface`다. 같은 아티팩트를 다시 읽으면 `createSurface`만으로는 렌더러가 «이미 있음» 오류를 낸다.
-- A2UI 선언: 요청의 `rendererCapabilities`(extensions 다음 `_meta.a2ui` 순서로 처음 있는 것)가 있으면 그 `"1.0"` 목록에 기본 카탈로그가 있을 때만, 없으면 `extensions["org.a2ui/ui"]` 항목이 있을 때만. 이 서버는 무상태라 `initialize`의 선언은 보지 못한다.
+- A2UI 선언: 요청의 `rendererCapabilities`(extensions 다음 `_meta.a2ui` 순서로 처음 비어 있지 않은 것)가 있으면 그 `"1.0"` 목록에 기본 카탈로그가 있을 때만, 없으면 `extensions["org.a2ui/ui"]` 항목이 있을 때만. 이 서버는 무상태라 `initialize`의 선언은 보지 못한다.
 - 화면 생성은 결과를 만든 뒤 따로 한다. 실패하거나 `_meta`가 도구 결과 한도(256KiB)를 넘으면 화면만 빼고 성공 결과를 그대로 준다.
 
 ### 알리지 않은 클라이언트에게 달라지는 것
