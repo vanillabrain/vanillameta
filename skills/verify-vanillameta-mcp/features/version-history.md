@@ -16,7 +16,7 @@ curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>/versions"
 curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>/versions/1"   # the markdown before the update
 ```
 
-In the browser, `share-history-check.mjs` (see `sharing.md` for the command) covers it. It creates a document with `first words`, updates it to `second words`, opens it as `guest`, clicks the button `/^Version 1 · /` inside the region `Version history`, and expects the status `Viewing version 1 · <title>` and `first words` in `main`. `Back to the latest` must bring back `second words`. At the end it deletes the artifact in the browser and expects `/versions` to answer 404. Screenshot: `version-1.png`.
+In the browser, `share-history-check.mjs` (see `sharing.md` for the command) covers it. It creates a document with `first words`, updates it to `second words`, opens it as `guest`, clicks the button `/^Version 1 · /` inside the region `Version history`, and expects the status `Viewing version 1 · <title>` and `first words` in `main`. `Back to the latest` must bring back `second words`. At the end it deletes the artifact in the browser and expects `/versions` to answer 404. That 404 alone does not prove the rows are gone, because a deleted artifact answers 404 either way. The row removal is proven by `delete-account-check.sh` and can be read directly with `select count(*) from ai_artifact_version where "artifactId"='<id>'`. Screenshot: `version-1.png`.
 
 ## Gotchas
 - While an earlier version is shown, the `Revision N` line under the title still shows the latest revision. Read the status line, not that line.

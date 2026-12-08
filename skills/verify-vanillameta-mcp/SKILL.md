@@ -90,7 +90,7 @@ TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh "artifacts:read")   # read 
 skills/verify-vanillameta-mcp/delete-account-check.sh
 ```
 
-- `revoke-race-check.sh` races a write against the real disconnect endpoint and prints `RESULT: PASS=9 FAIL=0`. See `features/revoke-while-writing.md`.
+- `revoke-race-check.sh` races a write against the real disconnect endpoint and prints `RESULT: PASS=11 FAIL=0`. See `features/revoke-while-writing.md`.
 
 ```sh
 skills/verify-vanillameta-mcp/revoke-race-check.sh
@@ -101,7 +101,7 @@ skills/verify-vanillameta-mcp/revoke-race-check.sh
 ```sh
 skills/verify-vanillameta-mcp/add-member.sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
-TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
 ```
 
 - `a2ui-check.py` checks what `vm_get_artifact` sends to MCP Apps hosts, A2UI renderers and plain clients. See `features/mcp-screens.md`.

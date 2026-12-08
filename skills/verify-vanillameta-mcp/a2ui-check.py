@@ -5,11 +5,12 @@ Usage, from the repository root:
   vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
   TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify-vanillameta-mcp/grant-token.sh artifacts:write) \
     python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
-Prints one PASS or FAIL line per check, then PASS=<n> FAIL=<n>, and exits 1 on any failure.
+Prints one PASS or FAIL line per check, then RESULT: PASS=<n> FAIL=<n>, and exits 1 on any failure.
 Writes the declared-client result and the served page to $VM_EVIDENCE_DIR/a2ui/a2ui-live.json.
-It creates two artifacts and deletes them again at the end.
+It creates two artifacts and deletes them again when it exits, also after a failure.
 """
 
+import atexit
 import hashlib
 import json
 import os
@@ -56,12 +57,28 @@ def call(name, arguments, meta=None, token=TOKEN):
 INIT = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "verify", "version": "1"}}
 MARKDOWN = "# 분기 요약\n\n- 매출 **12%** 증가\n\n![x](https://attacker.invalid/p.png) <img src=x> `List<T>`"
 
+made = []
+
+
+@atexit.register
+def delete_made():
+    # Runs on every exit, so a failed check or an exception leaves no artifact on the kept stack.
+    for item in made:
+        try:
+            gone = call("vm_delete_artifact", {"id": item["id"], "expectedRevision": item["revision"]})
+            print(f"INFO: deleted {item['id']}: {gone['content'][0]['text'][:60]}")
+        except Exception as error:
+            print(f"WARN: could not delete {item['id']}: {error}")
+
+
 document = json.loads(
     call("vm_create_artifact", {"kind": "document", "title": "A2UI 확인 문서", "content": {"markdown": MARKDOWN}})["content"][0]["text"]
 )
+made.append(document)
 html = json.loads(
     call("vm_create_artifact", {"kind": "html", "title": "웹", "content": {"html": "<h1>SECRET-MARKUP</h1>"}})["content"][0]["text"]
 )
+made.append(html)
 
 capabilities = rpc("initialize", INIT)["result"]["capabilities"]
 check("initialize offers resources to artifacts:read", "resources" in capabilities, json.dumps(capabilities))
@@ -98,15 +115,12 @@ capabilities = rpc("initialize", INIT, WRITE_ONLY)["result"]["capabilities"]
 check("write-only connection sees no resources", "resources" not in capabilities, json.dumps(capabilities))
 try:
     answer = rpc("resources/read", {"uri": URI}, WRITE_ONLY)
-    check("write-only connection cannot read the page", "error" in answer, json.dumps(answer)[:120])
+    check("write-only connection cannot read the page", answer.get("error", {}).get("message") == "Method not found", json.dumps(answer)[:120])
 except urllib.error.HTTPError as error:
-    check("write-only connection cannot read the page", True, str(error.code))
-
-for made in (document, html):
-    call("vm_delete_artifact", {"id": made["id"], "expectedRevision": made["revision"]})
+    check("write-only connection cannot read the page", False, f"HTTP {error.code}, expected a JSON-RPC Method not found")
 
 os.makedirs(EVIDENCE, exist_ok=True)
 with open(os.path.join(EVIDENCE, "a2ui-live.json"), "w", encoding="utf-8") as out:
     json.dump({"result": declared, "page": page["text"]}, out, ensure_ascii=False)
-print(f"PASS={sum(results)} FAIL={len(results) - sum(results)}")
+print(f"RESULT: PASS={sum(results)} FAIL={len(results) - sum(results)}")
 sys.exit(1 if not all(results) else 0)

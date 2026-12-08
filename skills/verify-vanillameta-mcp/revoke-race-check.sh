@@ -25,12 +25,22 @@ grant=$(comm -13 <(printf '%s\n' "$before") <(sql "SELECT id FROM mcp_oauth_gran
 JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin" \
   | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
 [ -n "$JWT" ] || abort "guest login"
+# If the run stops before the disconnect, disconnect the grant it created so no active grant is left behind.
+finish() { [ "$(sql "SELECT revoked FROM mcp_oauth_grant WHERE id = '$grant'")" = f ] && curl -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" \
+  -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"; }
+trap finish EXIT
 mcp() { curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -d "$1" "$API/mcp"; }
 list='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 check "tools/list before the disconnect" 200 "$(mcp "$list" | tail -1)"
 rows() { sql "SELECT COUNT(*) FROM ai_artifact WHERE title = '$TITLE'"; }
 check "no row with the probe title yet" 0 "$(rows)"
+# Positive control: the same token can write before the race, so a later refusal is the race and not a bad token.
+created=$(mcp "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"vm_create_artifact\",\"arguments\":{\"kind\":\"html\",\"title\":\"$TITLE control\",\"content\":{\"html\":\"<p>control</p>\"}}}}" | sed '$d')
+control=$(printf '%s' "$created" | python3 -c 'import sys,json
+r=json.load(sys.stdin)["result"]; print("" if r.get("isError") else json.loads(r["content"][0]["text"])["id"])' 2>/dev/null)
+[ -n "$control" ] && check "the token writes before the race" yes yes || abort "the token could not write before the race: ${created:0:200}"
+mcp "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"vm_delete_artifact\",\"arguments\":{\"id\":\"$control\",\"expectedRevision\":1}}}" >/dev/null
 
 actor=$(sql "SELECT \"actorId\" FROM mcp_oauth_grant WHERE id = '$grant'")
 docker exec "$pg" psql -U vanillameta -d vanillameta -Atc \
@@ -44,10 +54,15 @@ sleep 1
 check "the disconnect is waiting on the user row" t \
   "$(sql "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%from \"user\"%' AND pid <> pg_backend_pid())")"
 start=$(date +%s)
-write=$(mcp "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"vm_create_artifact\",\"arguments\":{\"kind\":\"html\",\"title\":\"$TITLE\",\"content\":{\"html\":\"<p>raced</p>\"}}}}")
+mcp "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"vm_create_artifact\",\"arguments\":{\"kind\":\"html\",\"title\":\"$TITLE\",\"content\":{\"html\":\"<p>raced</p>\"}}}}" >"$out/write.raw" &
+writer=$!
+sleep 1
+check "the write is waiting on the grant row" t \
+  "$(sql "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%mcp_oauth_grant%' AND pid <> pg_backend_pid())")"
+wait "$writer"
 waited=$(( $(date +%s) - start ))
 wait "$disconnect"; wait "$holder"
-printf '%s\n' "$write" | sed '$d' >"$out/write-response.json"
+sed '$d' "$out/write.raw" >"$out/write-response.json"
 echo "INFO: the write answered after ${waited}s"
 [ "$waited" -ge 3 ] && check "the write waited behind the disconnect" yes yes || check "the write waited behind the disconnect" ">=3s" "${waited}s"
 check "disconnect answered" '200 {"revoked":true}' "$(cat "$out/disconnect.code") $(cat "$out/disconnect.json")"

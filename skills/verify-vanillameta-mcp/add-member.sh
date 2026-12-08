@@ -34,4 +34,9 @@ if [ -z "$(printf '%s' "$context" | field membership.role)" ]; then
     -d "{\"userId\":\"retshare\",\"team\":\"QA\",\"role\":\"editor\",\"expectedVersion\":$version,\"enrollmentCode\":\"$code\"}" "$API/enterprise/members")
   [ "$(printf '%s' "$added" | field member.role)" = editor ] || fail "add member: ${added:0:200}"
 fi
-curl -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context" | field membership.userId
+# Whatever path ran, accept only an editor in guest's organization.
+mine=$(curl -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
+want=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field organization.id)
+[ "$(printf '%s' "$mine" | field organization.id)" = "$want" ] || fail "retshare belongs to another organization: ${mine:0:200}"
+[ "$(printf '%s' "$mine" | field membership.role)" = editor ] || fail "retshare is not an editor: ${mine:0:200}"
+printf '%s' "$mine" | field membership.userId

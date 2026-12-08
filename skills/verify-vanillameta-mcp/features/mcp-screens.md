@@ -20,7 +20,7 @@ TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify
   python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
 ```
 
-It creates a document whose markdown holds an image link and an `<img>` tag, and an `html` artifact with a marker, runs the 15 checks above, and deletes both. The proof is `PASS=15 FAIL=0` and exit code 0. `$VM_EVIDENCE_DIR/a2ui/a2ui-live.json` keeps the declared-client result and the served page.
+It creates a document whose markdown holds an image link and an `<img>` tag, and an `html` artifact with a marker, runs the 15 checks above, and deletes both when it exits, also after a failure. The proof is `RESULT: PASS=15 FAIL=0` and exit code 0. `$VM_EVIDENCE_DIR/a2ui/a2ui-live.json` keeps the declared-client result and the served page.
 
 ## Gotchas
 - This proves what the server sends. It does not draw the page or the A2UI screen in a real host. The page's own behaviour is covered by the tests in `backend-api/mcp-view/test`.

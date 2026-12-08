@@ -46,6 +46,10 @@ const shown = locator => locator.waitFor({ timeout: 10_000 }).then(() => true, (
 const status = async (token, path) =>
   (await fetch(`${api}${path}`, { headers: { Authorization: `Bearer ${token}` } })).status;
 
+if (!process.env.TOKEN) {
+  console.log('FAIL: TOKEN is empty. Did grant-token.sh fail?');
+  process.exit(1);
+}
 const title = `Share History ${Date.now()}`;
 const made = await mcp('vm_create_artifact', { kind: 'document', title, content: { markdown: `# ${title}\n\nfirst words` } });
 await mcp('vm_update_artifact', { id: made.id, expectedRevision: 1, content: { markdown: `# ${title}\n\nsecond words` } });
@@ -120,6 +124,11 @@ try {
   report(false, `drive stopped: ${error.message.split('\n')[0]}`);
 } finally {
   await browser.close();
+  // A stopped run must not leave a shared artifact behind on the kept stack. Deleting also removes its shares and versions.
+  if ((await status(owner, `/ai-artifacts/${made.id}`)) === 200) {
+    await fetch(`${api}/ai-artifacts/${made.id}?revision=2`, { method: 'DELETE', headers: { Authorization: `Bearer ${owner}` } });
+    console.log(`INFO: deleted ${made.id} after the stop`);
+  }
 }
 console.log(`RESULT: PASS=${passed} FAIL=${failed}`);
 process.exit(failed ? 1 : 0);
