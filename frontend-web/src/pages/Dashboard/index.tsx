@@ -245,6 +245,13 @@ function Dashboard() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const sharedAiQuery = useQuery({
+    queryKey: ['artifact-hub', 'ai-artifacts-shared', authScope],
+    queryFn: ({ signal }) => aiArtifactService.shared(signal),
+    enabled: authScope !== null && hubScope === 'shared',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
   const supplementaryLoading =
     view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
   const hubEmpty =
@@ -267,7 +274,10 @@ function Dashboard() {
       void filesQuery.refetch();
       void aiArtifactsQuery.refetch();
     }
-    if (hubScope === 'shared') void receivedQuery.refetch();
+    if (hubScope === 'shared') {
+      void receivedQuery.refetch();
+      void sharedAiQuery.refetch();
+    }
   };
 
   const [deleteTarget, setDeleteTarget] = useState<DashboardDeleteTarget | null>(null);
@@ -420,7 +430,13 @@ function Dashboard() {
                 }
                 files={hubScope === 'mine' && view === 'active' && !filesQuery.isError ? filesQuery.data ?? [] : []}
                 aiArtifacts={
-                  hubScope === 'mine' && view === 'active' && !aiArtifactsQuery.isError ? aiArtifactsQuery.data ?? [] : []
+                  hubScope === 'shared'
+                    ? sharedAiQuery.isError
+                      ? []
+                      : sharedAiQuery.data ?? []
+                    : view === 'active' && !aiArtifactsQuery.isError
+                    ? aiArtifactsQuery.data ?? []
+                    : []
                 }
                 supplementaryLoading={supplementaryLoading}
                 supplementaryError={supplementaryError}
@@ -440,6 +456,7 @@ function Dashboard() {
                 <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
                   {receivedQuery.isFetching && <p role="status">{t('artifact.loading')}</p>}
                   {receivedError && <p role="alert">{receivedError}</p>}
+                  {sharedAiQuery.isError && <p role="alert">{t('artifact.sharedAiError')}</p>}
                   {receivedQuery.hasNextPage && (
                     <Button
                       type="button"

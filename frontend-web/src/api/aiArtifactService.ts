@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { get } from '@/helpers/apiHelper';
+import { del, get, post } from '@/helpers/apiHelper';
 
 const summarySchema = z.object({
   id: z.string().uuid(),
@@ -8,22 +8,71 @@ const summarySchema = z.object({
   revision: z.number().int().positive(),
   updatedAt: z.string(),
 });
-const detailSchema = summarySchema.extend({ content: z.record(z.unknown()) });
+const receivedSchema = summarySchema.extend({ ownerName: z.string() });
+const detailSchema = summarySchema.extend({
+  content: z.record(z.unknown()),
+  ownership: z.enum(['owned', 'received']),
+  ownerName: z.string(),
+  canShare: z.boolean(),
+});
+const accountId = z.number().int().positive();
+const statusSchema = z.enum(['active', 'suspended']);
+const shareSchema = z.object({ recipientId: accountId, userId: z.string(), team: z.string(), status: statusSchema });
+const peerSchema = z.object({ id: accountId, userId: z.string(), team: z.string() });
+const adminShareSchema = z.object({
+  artifactId: z.string().uuid(),
+  title: z.string(),
+  ownerName: z.string(),
+  recipientId: accountId,
+  recipientName: z.string(),
+  createdAt: z.string(),
+  status: statusSchema,
+});
 
-export type AiArtifactSummary = z.infer<typeof summarySchema>;
+export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
+export type AiArtifactShare = z.infer<typeof shareSchema>;
+export type AiArtifactPeer = z.infer<typeof peerSchema>;
+export type AiArtifactAdminShare = z.infer<typeof adminShareSchema>;
 
 const root = '/ai-artifacts';
 const artifactPath = (id: string) => `${root}/${z.string().uuid().parse(id)}`;
+// A write is not replayed after a token refresh; the screen reads again instead.
+const once = { _retry: true };
 
 export const aiArtifactService = {
   async list(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
     return z.object({ items: z.array(summarySchema) }).parse((await get(root, undefined, { signal })).data).items;
   },
+  async shared(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
+    return z.object({ items: z.array(receivedSchema) }).parse((await get(`${root}/shared`, undefined, { signal })).data)
+      .items;
+  },
   async detail(id: string, signal?: AbortSignal): Promise<AiArtifactDetail> {
     const detail = detailSchema.parse((await get(artifactPath(id), undefined, { signal })).data);
     if (detail.id !== id) throw new Error('Artifact mismatch');
     return detail;
+  },
+  async shares(id: string, signal?: AbortSignal): Promise<AiArtifactShare[]> {
+    const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
+    return z.object({ items: z.array(shareSchema) }).parse(response.data).items;
+  },
+  async peers(id: string, q: string, afterId: number) {
+    const response = await get(`${artifactPath(id)}/peers`, { q, afterId });
+    return z.object({ items: z.array(peerSchema), nextCursor: accountId.nullable() }).parse(response.data);
+  },
+  async share(id: string, recipientId: number): Promise<void> {
+    await post(`${artifactPath(id)}/shares`, { recipientId: accountId.parse(recipientId) }, once);
+  },
+  async revoke(id: string, recipientId: number): Promise<void> {
+    await del(`${artifactPath(id)}/shares/${accountId.parse(recipientId)}`, once);
+  },
+  async remove(id: string, revision: number): Promise<void> {
+    await del(`${artifactPath(id)}?revision=${z.number().int().positive().parse(revision)}`, once);
+  },
+  async adminShares(offset: number) {
+    const response = await get(`${root}/admin/shares`, { offset });
+    return z.object({ items: z.array(adminShareSchema), nextOffset: z.number().int().nullable() }).parse(response.data);
   },
 };

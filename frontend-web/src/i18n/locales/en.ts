@@ -6,6 +6,30 @@ export default {
     revision: 'Revision',
     chartValues: 'Chart values',
     category: 'Category',
+    sharedBy: 'Shared by {{name}}',
+    share: {
+      title: 'Share with teammates',
+      search: 'Search by name or team',
+      find: 'Search',
+      add: 'Share',
+      revoke: 'Revoke',
+      more: 'More',
+      none: 'Not shared with anyone.',
+      noPeers: 'No matching teammates.',
+      suspended: 'Suspended',
+      suspendedHint: 'An account or membership changed, so it does not open. Share again to restore it.',
+      notAllowed: 'Your role cannot share this. You can still revoke.',
+      failed: 'That did not work. Try again.',
+      loadFailed: 'The sharing state could not be read.',
+    },
+    delete: {
+      action: 'Delete artifact',
+      title: 'Delete this artifact?',
+      description: 'People you shared it with lose access too. This cannot be undone on screen.',
+      confirm: 'Delete',
+      cancel: 'Cancel',
+      failed: 'It was not deleted. Reopen the page to see the latest version.',
+    },
   },
   aiConnections: {
     title: 'External AI connections',
@@ -166,6 +190,7 @@ export default {
     archiveHelp:
       'Archiving changes only your list. The original, sharing, publications and other people’s lists stay unchanged.',
     loadFailed: 'The list could not be loaded. Reload the list to try again.',
+    sharedAiError: 'AI artifacts shared with you could not be loaded. Reload the list.',
     supplementaryError:
       'Some AI artifact, document or file summaries could not be loaded. Other artifacts remain available.',
     loading: 'Loading artifacts…',
