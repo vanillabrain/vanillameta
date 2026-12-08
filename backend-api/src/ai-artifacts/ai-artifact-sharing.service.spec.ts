@@ -4,6 +4,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { User } from '../user/entities/user.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
 
@@ -35,7 +36,7 @@ describe('AI artifact sharing', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare],
+      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare, AiArtifactVersion],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
@@ -283,5 +284,62 @@ describe('AI artifact sharing', () => {
     await shareWithMate();
     await expect(shareWithMate()).resolves.toBeDefined();
     expect(await rows()).toBe(50);
+  });
+
+  const revise = (expectedRevision: number, markdown: string, title?: string) =>
+    artifacts.update(
+      { actorId: owner },
+      { id: artifactId, expectedRevision, content: { markdown }, title },
+    );
+
+  it('lists and opens the earlier revisions for the owner', async () => {
+    await expect(sharing.versions(owner, artifactId)).resolves.toEqual({ items: [], limit: 100 });
+    await revise(1, '# two', 'Second');
+    await revise(2, '# three');
+
+    const { items } = await sharing.versions(owner, artifactId);
+    expect(items).toEqual([
+      { revision: 2, title: 'Second', savedAt: expect.any(String) },
+      { revision: 1, title: 'Plan', savedAt: expect.any(String) },
+    ]);
+    await expect(sharing.version(owner, artifactId, '1')).resolves.toEqual({
+      revision: 1,
+      kind: 'document',
+      title: 'Plan',
+      content: { markdown: '# Plan' },
+      savedAt: items[1].savedAt,
+    });
+  });
+
+  it('answers 404 for the current revision and for one that never existed, 400 for nonsense', async () => {
+    await revise(1, '# two');
+
+    await expect(sharing.version(owner, artifactId, '2')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(sharing.version(owner, artifactId, '9')).rejects.toBeInstanceOf(NotFoundException);
+    for (const revision of ['0', '-1', '1.5', 'x', '', '9999999999'])
+      await expect(sharing.version(owner, artifactId, revision)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+  });
+
+  it('shows earlier revisions to nobody but the owner, recipients and administrators included', async () => {
+    await revise(1, '# two');
+    await shareWithMate();
+    await expect(sharing.view(mate, artifactId)).resolves.toMatchObject({ ownership: 'received' });
+
+    for (const actor of [mate, admin, peer, outsider]) {
+      await expect(sharing.versions(actor, artifactId)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(sharing.version(actor, artifactId, '1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    }
+  });
+
+  it('has no revisions to show once the artifact is deleted', async () => {
+    await revise(1, '# two');
+    await artifacts.delete({ actorId: owner }, { id: artifactId, expectedRevision: 2 });
+
+    await expect(sharing.versions(owner, artifactId)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(sharing.version(owner, artifactId, '1')).rejects.toBeInstanceOf(NotFoundException);
   });
 });

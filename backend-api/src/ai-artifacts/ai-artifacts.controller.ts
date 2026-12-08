@@ -38,6 +38,20 @@ export class AiArtifactsController {
     return this.sharing.view(actorOf(req).actorId, id);
   }
 
+  @Get(':id/versions')
+  versions(@Req() req: AiArtifactRequest, @Param('id') id: string) {
+    return this.sharing.versions(actorOf(req).actorId, id);
+  }
+
+  @Get(':id/versions/:revision')
+  version(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('revision') revision: string,
+  ) {
+    return this.sharing.version(actorOf(req).actorId, id, revision);
+  }
+
   @Get(':id/shares')
   shares(@Req() req: AiArtifactRequest, @Param('id') id: string) {
     return this.sharing.shares(actorOf(req).actorId, id);

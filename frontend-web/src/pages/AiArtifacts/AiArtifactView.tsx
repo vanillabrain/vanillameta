@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import DeleteArtifact from './DeleteArtifact';
 import SharePanel from './SharePanel';
+import VersionHistory from './VersionHistory';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -200,7 +201,7 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Body({ artifact }: { artifact: AiArtifactDetail }) {
+function Body({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content'> }) {
   if (artifact.kind === 'html') return <HtmlBody content={artifact.content} />;
   if (artifact.kind === 'document') return <DocumentBody content={artifact.content} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
@@ -248,7 +249,18 @@ export default function AiArtifactView() {
               </>
             )}
           </p>
-          <Body artifact={query.data} />
+          {query.data.ownership === 'owned' ? (
+            <VersionHistory
+              key={`${scope}:${query.data.id}`}
+              id={query.data.id}
+              revision={query.data.revision}
+              scope={scope}
+              current={<Body artifact={query.data} />}
+              renderVersion={version => <Body key={version.revision} artifact={version} />}
+            />
+          ) : (
+            <Body artifact={query.data} />
+          )}
           {query.data.ownership === 'owned' && (
             <>
               <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />

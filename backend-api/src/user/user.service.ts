@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
 import {
   HttpException,
@@ -88,18 +89,20 @@ export class UserService {
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
-        // ai_artifact, ai_artifact_share and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        // ai_artifact, its shares and earlier revisions, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
         const owned = await manager.find(AiArtifact, {
           where: { ownerId: current.id },
           select: { id: true },
         });
+        // The artifacts go first, so an update running alongside cannot add a revision after its removal.
+        await manager.delete(AiArtifact, { ownerId: current.id });
         // In batches: one statement takes a limited number of parameters.
         for (let start = 0; start < owned.length; start += 500) {
           const ids = owned.slice(start, start + 500).map(row => row.id);
           await manager.delete(AiArtifactShare, { artifactId: In(ids) });
+          await manager.delete(AiArtifactVersion, { artifactId: In(ids) });
         }
-        await manager.delete(AiArtifact, { ownerId: current.id });
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await manager.delete(User, current.id);
         return 'success';

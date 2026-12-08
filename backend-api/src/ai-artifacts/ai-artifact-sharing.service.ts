@@ -20,7 +20,9 @@ import {
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
+import { MAX_VERSIONS } from './ai-artifacts.service';
 
 const MAX_RECIPIENTS = 50;
 const SHARED_LIMIT = 50;
@@ -38,6 +40,7 @@ const peerSchema = z
   })
   .strict();
 const offsetSchema = z.coerce.number().int().nonnegative().default(0);
+const revisionSchema = z.coerce.number().int().positive().max(2_147_483_647);
 
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
   const result = schema.safeParse(value);
@@ -183,6 +186,35 @@ export class AiArtifactSharingService {
       ownerName: owner?.userId ?? '',
       canShare: owned && (await this.mayShare(manager, row)),
       canDelete: owned && (await this.mayDelete(manager, actorId)),
+    };
+  }
+
+  /** Earlier revisions are the owner's alone: they may hold what was removed before sharing. */
+  async versions(actorId: number, rawId: string) {
+    const manager = this.manager;
+    const artifact = await this.owned(manager, actorId, rawId);
+    const items = await manager.find(AiArtifactVersion, {
+      where: { artifactId: artifact.id },
+      select: { revision: true, title: true, savedAt: true },
+      order: { revision: 'DESC' },
+    });
+    return { items, limit: MAX_VERSIONS };
+  }
+
+  async version(actorId: number, rawId: string, rawRevision: string) {
+    const manager = this.manager;
+    const artifact = await this.owned(manager, actorId, rawId);
+    const row = await manager.findOneBy(AiArtifactVersion, {
+      artifactId: artifact.id,
+      revision: parse(revisionSchema, rawRevision),
+    });
+    if (!row) throw new NotFoundException();
+    return {
+      revision: row.revision,
+      kind: artifact.kind,
+      title: row.title,
+      content: row.content,
+      savedAt: row.savedAt,
     };
   }
 

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
 
@@ -13,7 +14,7 @@ describe('AI artifacts', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [AiArtifact, AiArtifactShare],
+      entities: [AiArtifact, AiArtifactShare, AiArtifactVersion],
       synchronize: true,
     }).initialize();
     service = new AiArtifactsService(db.getRepository(AiArtifact));
@@ -99,5 +100,95 @@ describe('AI artifacts', () => {
     await expect(
       service.delete(owner, { id: created.id, expectedRevision: 1 }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  const versions = (artifactId: string) =>
+    db.getRepository(AiArtifactVersion).find({ where: { artifactId }, order: { revision: 'ASC' } });
+  const draft = () =>
+    service.create(owner, 7, { kind: 'document', title: 'Draft', content: { markdown: '# v1' } });
+
+  it('keeps what each update replaced', async () => {
+    const created = await draft();
+    expect(await versions(created.id)).toEqual([]);
+
+    const second = await service.update(owner, {
+      id: created.id,
+      expectedRevision: 1,
+      content: { markdown: '# v2' },
+    });
+    await service.update(owner, { id: created.id, expectedRevision: 2, title: 'Final' });
+
+    expect(await versions(created.id)).toEqual([
+      {
+        artifactId: created.id,
+        revision: 1,
+        title: 'Draft',
+        content: { markdown: '# v1' },
+        savedAt: created.updatedAt,
+      },
+      {
+        artifactId: created.id,
+        revision: 2,
+        title: 'Draft',
+        content: { markdown: '# v2' },
+        savedAt: second.updatedAt,
+      },
+    ]);
+  });
+
+  it('keeps nothing for an update it refuses', async () => {
+    const created = await draft();
+
+    await expect(
+      service.update(owner, { id: created.id, expectedRevision: 2, title: 'stale' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.update(other, { id: created.id, expectedRevision: 1, title: 'not mine' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(await versions(created.id)).toEqual([]);
+  });
+
+  it('does not change the artifact when the replaced revision cannot be kept', async () => {
+    const created = await draft();
+    await db
+      .getRepository(AiArtifactVersion)
+      .insert({ artifactId: created.id, revision: 1, title: 'x', content: {}, savedAt: 'x' });
+
+    await expect(
+      service.update(owner, { id: created.id, expectedRevision: 1, content: { markdown: '# v2' } }),
+    ).rejects.toThrow();
+
+    expect(await service.get(owner, created.id)).toMatchObject({
+      revision: 1,
+      content: { markdown: '# v1' },
+    });
+  });
+
+  it('keeps the latest 100 replaced revisions and drops the oldest', async () => {
+    const created = await draft();
+    for (let revision = 1; revision <= 101; revision++)
+      await service.update(owner, {
+        id: created.id,
+        expectedRevision: revision,
+        title: `t${revision}`,
+      });
+
+    const kept = (await versions(created.id)).map(row => row.revision);
+    expect(kept).toHaveLength(100);
+    expect([kept[0], kept[99]]).toEqual([2, 101]);
+  });
+
+  it('removes the kept revisions with the artifact, but not when the delete is refused', async () => {
+    const created = await draft();
+    await service.update(owner, { id: created.id, expectedRevision: 1, title: 'Next' });
+
+    await expect(
+      service.delete(owner, { id: created.id, expectedRevision: 1 }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(await versions(created.id)).toHaveLength(1);
+
+    await service.delete(owner, { id: created.id, expectedRevision: 2 });
+    expect(await versions(created.id)).toEqual([]);
   });
 });

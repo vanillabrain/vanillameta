@@ -6,13 +6,17 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { z } from 'zod';
 import { metadataTransaction } from '../common/metadata-work';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
 export type AiArtifactActor = { actorId: number };
+
+/** How many replaced revisions each artifact keeps; older ones are dropped. */
+export const MAX_VERSIONS = 100;
 
 const htmlContent = z.object({ html: z.string().min(1).max(200_000) }).strict();
 const documentContent = z.object({ markdown: z.string().min(1).max(200_000) }).strict();
@@ -141,7 +145,12 @@ export class AiArtifactsService {
     actor: AiArtifactActor,
     input: { id: unknown; expectedRevision: unknown; title?: unknown; content?: unknown },
     manager?: EntityManager,
-  ) {
+  ): Promise<AiArtifactSummary> {
+    // The new revision and the one it replaces are written together or not at all.
+    if (!manager)
+      return metadataTransaction(this.repository.manager, transaction =>
+        this.update(actor, input, transaction),
+      );
     const id = parse(idSchema, input.id, 'id');
     const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
     const current = await this.repo(manager).findOneBy({
@@ -173,6 +182,18 @@ export class AiArtifactsService {
       })
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
+    // Only after the conditional update: `current` is what it replaced.
+    await manager.insert(AiArtifactVersion, {
+      artifactId: id,
+      revision: current.revision,
+      title: current.title,
+      content: current.content,
+      savedAt: current.updatedAt,
+    });
+    await manager.delete(AiArtifactVersion, {
+      artifactId: id,
+      revision: LessThanOrEqual(current.revision - MAX_VERSIONS),
+    });
     return {
       ...this.summary({ ...current, title, content, revision: current.revision + 1, updatedAt }),
     };
@@ -183,7 +204,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row and its shares go together, whether the delete comes from MCP or from the screen.
+    // The row, its shares and its earlier revisions go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -207,6 +228,7 @@ export class AiArtifactsService {
       throw new ConflictException('revision mismatch');
     }
     await manager.delete(AiArtifactShare, { artifactId: id });
+    await manager.delete(AiArtifactVersion, { artifactId: id });
     return { id, deleted: true };
   }
 }

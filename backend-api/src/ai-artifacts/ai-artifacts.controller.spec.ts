@@ -17,6 +17,8 @@ describe('AI artifact routes', () => {
     peers: jest.fn(),
     share: jest.fn(),
     revoke: jest.fn(),
+    versions: jest.fn(),
+    version: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -65,6 +67,15 @@ describe('AI artifact routes', () => {
     expect(sharing.peers).toHaveBeenCalledWith(4, 'a1', { q: 'kim', afterId: '3' });
     expect(sharing.share).toHaveBeenCalledWith(4, 'a1', { recipientId: 9 });
     expect(sharing.revoke).toHaveBeenCalledWith(4, 'a1', '9');
+  });
+
+  it('passes the version routes through with the revision from the path', async () => {
+    await http().get('/ai-artifacts/a1/versions').expect(200);
+    await http().get('/ai-artifacts/a1/versions/2').expect(200);
+
+    expect(sharing.versions).toHaveBeenCalledWith(4, 'a1');
+    expect(sharing.version).toHaveBeenCalledWith(4, 'a1', '2');
+    expect(sharing.view).not.toHaveBeenCalled();
   });
 
   it('deletes with the revision the screen showed', async () => {

@@ -14,9 +14,12 @@ vi.mock('@/api/aiArtifactService', () => ({
     share: vi.fn(),
     revoke: vi.fn(),
     remove: vi.fn(),
+    versions: vi.fn(),
+    version: vi.fn(),
   },
 }));
-vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'session-a' }));
+const session = vi.hoisted(() => ({ scope: 'session-a' }));
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('echarts-for-react', () => ({
   default: ({ option }: { option: { series: unknown } }) => (
@@ -25,12 +28,14 @@ vi.mock('echarts-for-react', () => ({
 }));
 
 const id = '33333333-3333-4333-8333-333333333333';
+const otherId = '44444444-4444-4444-8444-444444444444';
 const context = { version: 1, query: 'alpha', kind: 'ai', sort: 'title', display: 'grid', view: 'active' };
 function show(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Link to="/elsewhere">go elsewhere</Link>
+        <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
         <Routes>
           <Route path="/elsewhere" element={<p>another screen</p>} />
           <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
@@ -42,7 +47,9 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  session.scope = 'session-a';
   vi.mocked(aiArtifactService.shares).mockResolvedValue([]);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
 afterEach(cleanup);
 
@@ -253,4 +260,120 @@ it.each([
   expect(source.startsWith(`${doctype}<meta http-equiv="Content-Security-Policy" content="default-src 'none';`)).toBe(true);
   expect(source.endsWith(html.slice(doctype.length))).toBe(true);
   expect(frame.getAttribute('sandbox')).toBe('');
+});
+
+const history = {
+  items: [{ revision: 1, title: 'First draft', savedAt: '2026-11-20T00:00:00.000Z' }],
+  limit: 100,
+};
+const firstDraft = {
+  revision: 1,
+  kind: 'document' as const,
+  title: 'First draft',
+  content: { markdown: 'Old body' },
+  savedAt: '2026-11-20T00:00:00.000Z',
+};
+const openFirstDraft = async () => {
+  const section = await screen.findByRole('region', { name: 'aiArtifact.versions.title' });
+  fireEvent.click(await within(section).findByRole('button', { name: /First draft/ }));
+};
+
+it('lets the owner open an earlier revision and come back to the latest', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+
+  await openFirstDraft();
+
+  expect(await screen.findByText('Old body')).toBeTruthy();
+  expect(screen.queryByText('Readable body')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('aiArtifact.versions.viewing');
+  expect(aiArtifactService.version).toHaveBeenCalledWith(id, 1, expect.anything());
+
+  click('aiArtifact.versions.latest');
+
+  expect(screen.getByText('Readable body')).toBeTruthy();
+  expect(screen.queryByText('Old body')).toBeNull();
+});
+
+it('says there are no earlier revisions yet', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id);
+
+  expect(await screen.findByText('aiArtifact.versions.none')).toBeTruthy();
+});
+
+it('offers no history to someone the artifact was shared with', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received' });
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+
+  expect(screen.queryByRole('region', { name: 'aiArtifact.versions.title' })).toBeNull();
+  expect(aiArtifactService.versions).not.toHaveBeenCalled();
+});
+
+it('keeps the outside-request policy on an earlier HTML revision', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'html',
+    content: { html: '<p>now</p>' },
+  });
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue({
+    ...firstDraft,
+    kind: 'html',
+    content: { html: '<img src="https://example.com/x">' },
+  });
+  show('/ai-artifacts/' + id);
+
+  await openFirstDraft();
+
+  await waitFor(() => expect(screen.getByTitle('artifact').getAttribute('srcdoc')).toContain('example.com'));
+  expect(screen.getByTitle('artifact').getAttribute('srcdoc')).toMatch(
+    /^<meta http-equiv="Content-Security-Policy" content="default-src 'none';/,
+  );
+});
+
+it('says so when a revision cannot be opened and still offers the latest', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockRejectedValue(new Error('gone'));
+  show('/ai-artifacts/' + id);
+
+  await openFirstDraft();
+
+  expect(await screen.findByText('aiArtifact.versions.openFailed')).toBeTruthy();
+  click('aiArtifact.versions.latest');
+  expect(screen.getByText('Readable body')).toBeTruthy();
+});
+
+it('shows the latest again after moving to another artifact', async () => {
+  vi.mocked(aiArtifactService.detail).mockImplementation(async wanted =>
+    wanted === id ? briefing : { ...briefing, id: otherId, content: { markdown: 'Other body' } },
+  );
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  await screen.findByText('Old body');
+
+  fireEvent.click(screen.getByText('go to the other one'));
+
+  expect(await screen.findByText('Other body')).toBeTruthy();
+  expect(screen.queryByText('Old body')).toBeNull();
+});
+
+it('does not show earlier titles that arrive after the session changed', async () => {
+  let arrive: (value: typeof history) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockReturnValue(new Promise(resolve => (arrive = resolve)));
+  show('/ai-artifacts/' + id);
+  await waitFor(() => expect(aiArtifactService.versions).toHaveBeenCalled());
+
+  session.scope = 'session-b';
+  arrive(history);
+
+  expect(await screen.findByText('aiArtifact.versions.loadFailed')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /First draft/ })).toBeNull();
 });
