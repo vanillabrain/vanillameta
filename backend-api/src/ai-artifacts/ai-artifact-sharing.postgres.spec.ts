@@ -1,0 +1,161 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { randomBytes } from 'crypto';
+import { DataSource } from 'typeorm';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { User } from '../user/entities/user.entity';
+import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifact } from './ai-artifact.entity';
+import { AiArtifactsService } from './ai-artifacts.service';
+
+// Opt-in against a throwaway PostgreSQL, same switches as migrate-prod.postgres.spec.ts.
+// VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- ai-artifact-sharing.postgres
+const enabled = Boolean(process.env.VM_MIGRATE_PROD_POSTGRES_PORT);
+const suite = enabled ? describe : describe.skip;
+const ORG = 7;
+const pause = () => new Promise(resolve => setTimeout(resolve, 500));
+
+suite('AI artifact sharing on PostgreSQL', () => {
+  jest.setTimeout(180000);
+  const schema = 'vm_ai_share_' + randomBytes(8).toString('hex');
+  const connection = {
+    type: 'postgres' as const,
+    host: process.env.VM_MIGRATE_PROD_POSTGRES_HOST || '127.0.0.1',
+    port: Number(process.env.VM_MIGRATE_PROD_POSTGRES_PORT),
+    username: process.env.VM_MIGRATE_PROD_POSTGRES_USER || 'postgres',
+    password: process.env.VM_MIGRATE_PROD_POSTGRES_PASSWORD,
+    database: process.env.VM_MIGRATE_PROD_POSTGRES_DB || 'postgres',
+  };
+  let admins: DataSource, db: DataSource;
+  let artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
+  let owner: number, boss: number, mates: number[];
+
+  const person = async (name: string, role: string) => {
+    const user = await db
+      .getRepository(User)
+      .save({ userId: name, email: `${name}@example.com`, password: 'x' });
+    await db
+      .getRepository(EnterpriseMembership)
+      .insert({ userId: user.id, organizationId: ORG, role: role as any, team: 'sales' });
+    return user.id;
+  };
+  const artifact = async () =>
+    (
+      await artifacts.create({ actorId: owner }, ORG, {
+        kind: 'document',
+        title: 'Plan',
+        content: { markdown: '# Plan' },
+      })
+    ).id;
+  const rows = (artifactId: string) => db.getRepository(AiArtifactShare).countBy({ artifactId });
+  /** Holds the artifact row the way a concurrent writer would, until `release`. */
+  const holding = async (
+    write: (runner: ReturnType<DataSource['createQueryRunner']>) => Promise<unknown>,
+  ) => {
+    const runner = db.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    await write(runner);
+    return async () => {
+      await runner.commitTransaction();
+      await runner.release();
+    };
+  };
+  /** Lets shares read but not write, so two of them are certain to overlap. */
+  const holdShareWrites = () =>
+    holding(runner => runner.query('LOCK TABLE ai_artifact_share IN SHARE MODE'));
+
+  beforeAll(async () => {
+    admins = await new DataSource(connection).initialize();
+    await admins.query(`CREATE SCHEMA "${schema}"`);
+    db = await new DataSource({
+      ...connection,
+      schema,
+      extra: { options: `-c search_path=${schema},public` },
+      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare],
+      synchronize: true,
+    }).initialize();
+    artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    owner = await person('owner', 'editor');
+    boss = await person('boss', 'admin');
+    mates = [];
+    for (let index = 0; index < 51; index++) mates.push(await person(`mate${index}`, 'viewer'));
+  });
+  afterAll(async () => {
+    await db?.destroy();
+    await admins?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await admins?.destroy();
+  });
+
+  it('answers every sharing query', async () => {
+    const id = await artifact();
+    await sharing.share(owner, id, { recipientId: mates[0] });
+
+    expect((await sharing.shared(mates[0])).items).toEqual([
+      expect.objectContaining({ id, ownerName: 'owner', revision: 1 }),
+    ]);
+    await expect(sharing.view(mates[0], id)).resolves.toMatchObject({ ownership: 'received' });
+    expect((await sharing.shares(owner, id)).items).toEqual([
+      expect.objectContaining({ recipientId: mates[0], userId: 'mate0', status: 'active' }),
+    ]);
+    expect((await sharing.peers(owner, id, { q: 'mate1' })).items.length).toBeGreaterThan(0);
+    expect((await sharing.adminShares(boss)).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ artifactId: id, recipientName: 'mate0', status: 'active' }),
+      ]),
+    );
+    await sharing.revoke(boss, id, String(mates[0]));
+    await expect(sharing.view(mates[0], id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('does not share an artifact that is being deleted', async () => {
+    const id = await artifact();
+    const commit = await holding(runner =>
+      artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 }, runner.manager),
+    );
+
+    const attempt = sharing.share(owner, id, { recipientId: mates[0] }).then(
+      () => 'shared',
+      error => error,
+    );
+    await pause();
+    await commit();
+
+    expect(await attempt).toBeInstanceOf(NotFoundException);
+    expect(await rows(id)).toBe(0);
+  });
+
+  it('keeps the recipient limit when two shares arrive together', async () => {
+    const id = await artifact();
+    for (const recipientId of mates.slice(0, 49)) await sharing.share(owner, id, { recipientId });
+    const commit = await holdShareWrites();
+
+    const attempts = Promise.allSettled(
+      mates.slice(49, 51).map(recipientId => sharing.share(owner, id, { recipientId })),
+    );
+    await pause();
+    await commit();
+
+    const results = await attempts;
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(result => result.status === 'rejected')).toMatchObject({
+      reason: expect.any(BadRequestException),
+    });
+    expect(await rows(id)).toBe(50);
+  });
+
+  it('accepts the same share twice at once', async () => {
+    const id = await artifact();
+    const commit = await holdShareWrites();
+
+    const attempts = Promise.allSettled(
+      [1, 2].map(() => sharing.share(owner, id, { recipientId: mates[0] })),
+    );
+    await pause();
+    await commit();
+
+    expect((await attempts).map(result => result.status)).toEqual(['fulfilled', 'fulfilled']);
+    expect(await rows(id)).toBe(1);
+  });
+});

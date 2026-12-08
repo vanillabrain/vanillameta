@@ -1,13 +1,15 @@
 import React from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
 import { aiArtifactService, AiArtifactDetail } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { Button } from '@/components/ui/button';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
+import DeleteArtifact from './DeleteArtifact';
+import SharePanel from './SharePanel';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -21,6 +23,17 @@ const chartSchema = z.object({
   series: z.array(z.object({ name: z.string(), data: z.array(z.number()) })),
 });
 
+const HTML_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+
+/**
+ * The HTML may be a teammate's, so the policy travels inside the document. Only plain HTML whitespace and
+ * a doctype may come before it: anything else could start the body, where a policy meta is ignored.
+ */
+function withPolicy(html: string) {
+  const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
+  return `${doctype}<meta http-equiv="Content-Security-Policy" content="${HTML_POLICY}">${html.slice(doctype.length)}`;
+}
+
 function HtmlBody({ content }: { content: Record<string, unknown> }) {
   const { html } = htmlSchema.parse(content);
   return (
@@ -29,9 +42,9 @@ function HtmlBody({ content }: { content: Record<string, unknown> }) {
       sandbox=""
       referrerPolicy="no-referrer"
       {...({
-        csp: "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        csp: HTML_POLICY,
       } as unknown as React.IframeHTMLAttributes<HTMLIFrameElement>)}
-      srcDoc={html}
+      srcDoc={withPolicy(html)}
       className="min-h-[480px] w-full rounded-xl border border-border bg-white"
     />
   );
@@ -198,6 +211,8 @@ export default function AiArtifactView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { listHref } = artifactListNavigation(useLocation());
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const scope = personalLibrarySessionScope();
   const query = useQuery({
     queryKey: ['ai-artifact', scope, id],
@@ -226,8 +241,30 @@ export default function AiArtifactView() {
           <h1 className="break-words text-2xl font-semibold">{query.data.title}</h1>
           <p className="text-sm text-muted-foreground">
             {t('aiArtifact.revision')} {query.data.revision}
+            {query.data.ownership === 'received' && (
+              <>
+                {' · '}
+                <span>{t('aiArtifact.sharedBy', { name: query.data.ownerName })}</span>
+              </>
+            )}
           </p>
           <Body artifact={query.data} />
+          {query.data.ownership === 'owned' && (
+            <>
+              <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />
+              {query.data.canDelete && (
+                <DeleteArtifact
+                  key={query.data.id}
+                  id={query.data.id}
+                  revision={query.data.revision}
+                  onDeleted={stillHere => {
+                    queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+                    if (stillHere) navigate(listHref);
+                  }}
+                />
+              )}
+            </>
+          )}
         </>
       )}
     </main>

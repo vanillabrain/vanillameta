@@ -149,7 +149,7 @@ export default function ArtifactLibrary({
     ...(scope === 'shared' ? [] : view === 'active' ? reports.map(item => ({ kind: 'report' as const, item })) : []),
     ...(scope === 'shared' ? [] : view === 'active' ? documents.map(item => ({ kind: 'google' as const, item })) : []),
     ...(scope === 'shared' ? [] : view === 'active' ? files.map(item => ({ kind: 'file' as const, item })) : []),
-    ...(scope === 'shared' ? [] : view === 'active' ? aiArtifacts.map(item => ({ kind: 'ai' as const, item })) : []),
+    ...(scope === 'shared' || view === 'active' ? aiArtifacts.map(item => ({ kind: 'ai' as const, item })) : []),
   ];
   const results = useMemo(() => {
     const text = normalized(query);
@@ -180,24 +180,26 @@ export default function ArtifactLibrary({
       </h2>
       <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
         {scopeControl}
-        {onViewChange && (
+        {(onViewChange || onReload) && (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
-              <AnalysisChoice
-                label={t('artifact.active')}
-                selected={view === 'active'}
-                disabled={busy}
-                onClick={() => onViewChange('active')}
-                className="border-0"
-              />
-              <AnalysisChoice
-                label={t('artifact.archived')}
-                selected={view === 'archived'}
-                disabled={busy}
-                onClick={() => onViewChange('archived')}
-                className="border-0"
-              />
-            </div>
+            {onViewChange && (
+              <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
+                <AnalysisChoice
+                  label={t('artifact.active')}
+                  selected={view === 'active'}
+                  disabled={busy}
+                  onClick={() => onViewChange('active')}
+                  className="border-0"
+                />
+                <AnalysisChoice
+                  label={t('artifact.archived')}
+                  selected={view === 'archived'}
+                  disabled={busy}
+                  onClick={() => onViewChange('archived')}
+                  className="border-0"
+                />
+              </div>
+            )}
             {onReload && (
               <Button size="sm" variant="ghost" disabled={busy || loading} onClick={onReload}>
                 <RotateCw />
@@ -311,6 +313,7 @@ export default function ArtifactLibrary({
           />
         ) : (
           !loading &&
+          !(scope === 'shared' && supplementaryLoading) &&
           !listError && (
             <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
               {t(scope === 'shared' ? 'artifact.sharedEmpty' : 'artifact.empty')}
@@ -406,7 +409,9 @@ function ArtifactRow({
       : row.kind === 'file'
       ? t(file.shareActive ? 'artifact.shared' : 'artifact.private')
       : row.kind === 'ai'
-      ? t('artifact.owned')
+      ? row.item.ownerName !== undefined
+        ? `${t('artifact.received')} · ${row.item.ownerName}`
+        : t('artifact.owned')
       : '';
   return (
     <li

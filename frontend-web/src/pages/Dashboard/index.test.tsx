@@ -114,6 +114,7 @@ const emptySupplementary = (path: string) => {
   if (path === '/documents') return { data: { configured: false, organizationId: 7, documents: [] } };
   if (path === '/artifacts/files') return { data: { items: [] } };
   if (path === '/ai-artifacts') return { data: { items: [] } };
+  if (path === '/ai-artifacts/shared') return { data: { items: [] } };
   return null;
 };
 const receipt = (over: Record<string, unknown> = {}) =>
@@ -1001,6 +1002,83 @@ it('loads owner AI artifacts into the searchable hub and reopens them with the c
     kind: 'ai',
     display: 'grid',
   });
+});
+
+it('lists AI artifacts that teammates shared under the shared tab with the owner name', async () => {
+  serveByAccount(['/ai-artifacts/shared'], async () => ({
+    items: [
+      {
+        id: '44444444-4444-4444-8444-444444444444',
+        kind: 'document',
+        title: 'Shared briefing',
+        revision: 1,
+        updatedAt: '2026-12-08T00:00:00.000Z',
+        ownerName: 'kim',
+      },
+    ],
+  }));
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  expect(screen.queryByText('Shared briefing')).toBeNull();
+  click('공유받음');
+  const link = await screen.findByRole('link', { name: 'Shared briefing' });
+  expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/44444444-4444-4444-8444-444444444444/);
+  expect(link.closest('li')?.textContent).toContain('kim');
+  click('내 아티팩트');
+  expect(screen.queryByText('Shared briefing')).toBeNull();
+});
+
+it('does not call the shared tab empty while shared AI artifacts are still loading', async () => {
+  const pending = deferred();
+  serveByAccount(['/ai-artifacts/shared'], () => pending.promise);
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await flush();
+  expect(
+    screen.queryByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+  ).toBeNull();
+  await act(async () => pending.resolve({ items: [] }));
+  expect(
+    await screen.findByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+  ).toBeTruthy();
+});
+
+it('can read the shared AI artifacts again from the shared tab after a failure', async () => {
+  let online = false;
+  serveByAccount(['/ai-artifacts/shared'], async () => {
+    if (!online) throw new Error('offline');
+    return {
+      items: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          kind: 'document',
+          title: 'Shared briefing',
+          revision: 1,
+          updatedAt: '2026-12-08T00:00:00.000Z',
+          ownerName: 'kim',
+        },
+      ],
+    };
+  });
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByRole('alert');
+  online = true;
+
+  const reload = screen.getByRole('button', { name: '목록 다시 읽기' });
+  await waitFor(() => expect((reload as HTMLButtonElement).disabled).toBe(false));
+  const documentReads = () => api.get.mock.calls.filter(([path]) => path === '/documents').length;
+  const before = documentReads();
+  fireEvent.click(reload);
+
+  expect(await screen.findByRole('link', { name: 'Shared briefing' })).toBeTruthy();
+  // My own lists are not on this tab, so reading it again leaves them alone.
+  expect(documentReads()).toBe(before);
 });
 
 it('keeps the active sample preparation through a library reload', async () => {

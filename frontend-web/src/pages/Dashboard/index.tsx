@@ -245,8 +245,17 @@ function Dashboard() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const sharedAiQuery = useQuery({
+    queryKey: ['artifact-hub', 'ai-artifacts-shared', authScope],
+    queryFn: ({ signal }) => aiArtifactService.shared(signal),
+    enabled: authScope !== null && hubScope === 'shared',
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
   const supplementaryLoading =
-    view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
+    hubScope === 'shared'
+      ? sharedAiQuery.isFetching || receivedQuery.isFetching
+      : view === 'active' && (documentsQuery.isFetching || filesQuery.isFetching || aiArtifactsQuery.isFetching);
   const hubEmpty =
     view === 'active' &&
     emptyLibrary &&
@@ -256,18 +265,21 @@ function Dashboard() {
     reportLibrary.retained.data.items.length === 0 &&
     aiArtifactsQuery.data?.length === 0;
   const supplementaryError =
-    view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
+    hubScope === 'mine' && view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
       ? t('artifact.supplementaryError')
       : '';
   const reloadArtifacts = () => {
     void reloadLibrary();
     reportLibrary.reload();
-    if (view === 'active') {
+    if (hubScope === 'mine' && view === 'active') {
       void documentsQuery.refetch();
       void filesQuery.refetch();
       void aiArtifactsQuery.refetch();
     }
-    if (hubScope === 'shared') void receivedQuery.refetch();
+    if (hubScope === 'shared') {
+      void receivedQuery.refetch();
+      void sharedAiQuery.refetch();
+    }
   };
 
   const [deleteTarget, setDeleteTarget] = useState<DashboardDeleteTarget | null>(null);
@@ -420,7 +432,13 @@ function Dashboard() {
                 }
                 files={hubScope === 'mine' && view === 'active' && !filesQuery.isError ? filesQuery.data ?? [] : []}
                 aiArtifacts={
-                  hubScope === 'mine' && view === 'active' && !aiArtifactsQuery.isError ? aiArtifactsQuery.data ?? [] : []
+                  hubScope === 'shared'
+                    ? sharedAiQuery.isError
+                      ? []
+                      : sharedAiQuery.data ?? []
+                    : view === 'active' && !aiArtifactsQuery.isError
+                    ? aiArtifactsQuery.data ?? []
+                    : []
                 }
                 supplementaryLoading={supplementaryLoading}
                 supplementaryError={supplementaryError}
@@ -438,8 +456,8 @@ function Dashboard() {
               />
               {hubScope === 'shared' && (
                 <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-                  {receivedQuery.isFetching && <p role="status">{t('artifact.loading')}</p>}
                   {receivedError && <p role="alert">{receivedError}</p>}
+                  {sharedAiQuery.isError && <p role="alert">{t('artifact.sharedAiError')}</p>}
                   {receivedQuery.hasNextPage && (
                     <Button
                       type="button"

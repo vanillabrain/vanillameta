@@ -1,5 +1,6 @@
-import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
 
 type AiArtifactRequest = { user: { accessKeyData: { id: number } } };
@@ -11,15 +12,62 @@ function actorOf(request: AiArtifactRequest): AiArtifactActor {
 @UseGuards(JwtAuthGuard)
 @Controller('ai-artifacts')
 export class AiArtifactsController {
-  constructor(private readonly artifacts: AiArtifactsService) {}
+  constructor(
+    private readonly artifacts: AiArtifactsService,
+    private readonly sharing: AiArtifactSharingService,
+  ) {}
 
   @Get()
   list(@Req() req: AiArtifactRequest) {
     return this.artifacts.list(actorOf(req));
   }
 
+  // The fixed paths come before every ':id' route, or ':id' would take them.
+  @Get('shared')
+  shared(@Req() req: AiArtifactRequest) {
+    return this.sharing.shared(actorOf(req).actorId);
+  }
+
+  @Get('admin/shares')
+  adminShares(@Req() req: AiArtifactRequest, @Query('offset') offset?: string) {
+    return this.sharing.adminShares(actorOf(req).actorId, offset);
+  }
+
   @Get(':id')
   get(@Req() req: AiArtifactRequest, @Param('id') id: string) {
-    return this.artifacts.get(actorOf(req), id);
+    return this.sharing.view(actorOf(req).actorId, id);
+  }
+
+  @Get(':id/shares')
+  shares(@Req() req: AiArtifactRequest, @Param('id') id: string) {
+    return this.sharing.shares(actorOf(req).actorId, id);
+  }
+
+  @Get(':id/peers')
+  peers(@Req() req: AiArtifactRequest, @Param('id') id: string, @Query() query: unknown) {
+    return this.sharing.peers(actorOf(req).actorId, id, query);
+  }
+
+  @Post(':id/shares')
+  share(@Req() req: AiArtifactRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.sharing.share(actorOf(req).actorId, id, body);
+  }
+
+  @Delete(':id/shares/:recipientId')
+  revokeShare(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('recipientId') recipientId: string,
+  ) {
+    return this.sharing.revoke(actorOf(req).actorId, id, recipientId);
+  }
+
+  @Delete(':id')
+  remove(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Query('revision') revision?: string,
+  ) {
+    return this.artifacts.delete(actorOf(req), { id, expectedRevision: Number(revision) });
   }
 }
