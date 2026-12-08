@@ -1,7 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import { aiArtifactService } from '@/api/aiArtifactService';
@@ -26,12 +26,13 @@ vi.mock('echarts-for-react', () => ({
 
 const id = '33333333-3333-4333-8333-333333333333';
 const context = { version: 1, query: 'alpha', kind: 'ai', sort: 'title', display: 'grid', view: 'active' };
-function show(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function show(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
+        <Link to="/elsewhere">go elsewhere</Link>
         <Routes>
+          <Route path="/elsewhere" element={<p>another screen</p>} />
           <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
           <Route path="/dashboard" element={<p>artifact list</p>} />
         </Routes>
@@ -193,7 +194,7 @@ it('deletes only after confirmation and returns to the list', async () => {
 
 it('stays on the artifact and says so when deletion fails', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  vi.mocked(aiArtifactService.remove).mockRejectedValue(new Error('409'));
+  vi.mocked(aiArtifactService.remove).mockRejectedValue(Object.assign(new Error('409'), { response: { status: 409 } }));
   show('/ai-artifacts/' + id);
   await screen.findByRole('heading', { name: 'Alpha briefing' });
 
@@ -202,6 +203,39 @@ it('stays on the artifact and says so when deletion fails', async () => {
 
   await screen.findByText('aiArtifact.delete.failed');
   expect(screen.getByRole('heading', { name: 'Alpha briefing' })).toBeTruthy();
+});
+
+it('does not call a delete rejected when no answer came back', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.remove).mockRejectedValue(new Error('timeout'));
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+
+  click('aiArtifact.delete.action');
+  click('aiArtifact.delete.confirm');
+
+  await screen.findByText('aiArtifact.delete.unconfirmed');
+  expect(screen.queryByText('aiArtifact.delete.failed')).toBeNull();
+});
+
+it('leaves the user where they went when the delete finishes later, and still drops the list', async () => {
+  let finish: () => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.remove).mockReturnValue(new Promise<void>(resolve => (finish = resolve)));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const listKey = ['artifact-hub', 'ai-artifacts', 'session-a'];
+  client.setQueryData(listKey, [briefing]);
+  show('/ai-artifacts/' + id, client);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+
+  click('aiArtifact.delete.action');
+  click('aiArtifact.delete.confirm');
+  fireEvent.click(screen.getByText('go elsewhere'));
+  await act(async () => finish());
+
+  expect(screen.getByText('another screen')).toBeTruthy();
+  expect(screen.queryByText('artifact list')).toBeNull();
+  expect(client.getQueryData(listKey)).toBeUndefined();
 });
 
 it.each([

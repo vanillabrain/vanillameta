@@ -1046,6 +1046,37 @@ it('does not call the shared tab empty while shared AI artifacts are still loadi
   ).toBeTruthy();
 });
 
+it('can read the shared AI artifacts again from the shared tab after a failure', async () => {
+  let online = false;
+  serveByAccount(['/ai-artifacts/shared'], async () => {
+    if (!online) throw new Error('offline');
+    return {
+      items: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          kind: 'document',
+          title: 'Shared briefing',
+          revision: 1,
+          updatedAt: '2026-12-08T00:00:00.000Z',
+          ownerName: 'kim',
+        },
+      ],
+    };
+  });
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await screen.findByRole('alert');
+  online = true;
+
+  const reload = screen.getByRole('button', { name: '목록 다시 읽기' });
+  await waitFor(() => expect((reload as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(reload);
+
+  expect(await screen.findByRole('link', { name: 'Shared briefing' })).toBeTruthy();
+});
+
 it('keeps the active sample preparation through a library reload', async () => {
   starter.enabled = true;
   const sample = deferred();

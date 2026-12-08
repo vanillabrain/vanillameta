@@ -196,6 +196,25 @@ describe('AI artifact sharing', () => {
     expect(await rows()).toBe(1);
   });
 
+  it('never hands a recipient content from before the share was opened', async () => {
+    const read = db.manager.findOne.bind(db.manager);
+    // The owner replaces the content and shares it right after the recipient's first read.
+    jest.spyOn(db.manager, 'findOne').mockImplementationOnce(async (...args: [any, any]) => {
+      const stale = await read(...args);
+      await artifacts.update(
+        { actorId: owner },
+        { id: artifactId, expectedRevision: 1, content: { markdown: '# Cleaned' } },
+      );
+      await shareWithMate();
+      return stale;
+    });
+
+    await expect(sharing.view(mate, artifactId)).resolves.toMatchObject({
+      revision: 2,
+      content: { markdown: '# Cleaned' },
+    });
+  });
+
   it('removes the shares when the artifact is deleted', async () => {
     await shareWithMate();
 

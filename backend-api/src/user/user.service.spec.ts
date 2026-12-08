@@ -114,6 +114,25 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(await db.getRepository(User).findOneBy({ id: staying })).not.toBeNull();
   });
 
+  it('removes an account that owns more artifacts than one statement can name', async () => {
+    const leaving = await addUser('leaving');
+    const many = Array.from({ length: 33_000 }, (_, index) => artifact(`a${index}`, leaving));
+    for (let start = 0; start < many.length; start += 500)
+      await db.getRepository(AiArtifact).insert(many.slice(start, start + 500) as any);
+    await db.getRepository(AiArtifactShare).insert({
+      artifactId: 'a32999',
+      recipientId: 999,
+      ownerAuthVersion: 0,
+      recipientAuthVersion: 0,
+      createdAt: now,
+    });
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    expect(await db.getRepository(AiArtifactShare).count()).toBe(0);
+    expect(await db.getRepository(AiArtifact).count()).toBe(0);
+  }, 60_000);
+
   it('removes the shares of the deleted account artifacts and the shares it received', async () => {
     const leaving = await addUser('leaving');
     const staying = await addUser('staying');

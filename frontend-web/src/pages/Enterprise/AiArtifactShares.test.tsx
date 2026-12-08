@@ -60,3 +60,14 @@ it('keeps the row and says so when revocation fails', async () => {
   await screen.findByRole('alert');
   expect(screen.getByRole('button', { name: 'Alpha briefing · mate 회수' })).toBeTruthy();
 });
+
+it('does not start a second read when reopened before the first one answered', () => {
+  vi.mocked(aiArtifactService.adminShares).mockReturnValue(new Promise(() => undefined));
+  render(<AiArtifactShares />);
+
+  click('AI 아티팩트 공유 열기');
+  click('AI 아티팩트 공유 접기');
+  click('AI 아티팩트 공유 열기');
+
+  expect(aiArtifactService.adminShares).toHaveBeenCalledTimes(1);
+});
