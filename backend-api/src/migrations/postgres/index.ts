@@ -10,6 +10,7 @@ import { AddArtifactCommentNotification1793590000000 } from './1793590000000-add
 import { AddCommentThreadVisibility1793600000000 } from './1793600000000-add-comment-thread-visibility';
 import { AddDashboardRevision1793610000000 } from './1793610000000-add-dashboard-revision';
 import { AddAiArtifactShare1793620000000 } from './1793620000000-add-ai-artifact-share';
+import { AddAiArtifactVersion1793630000000 } from './1793630000000-add-ai-artifact-version';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -25,4 +26,5 @@ export const POSTGRES_MIGRATIONS = [
   AddCommentThreadVisibility1793600000000,
   AddDashboardRevision1793610000000,
   AddAiArtifactShare1793620000000,
+  AddAiArtifactVersion1793630000000,
 ];

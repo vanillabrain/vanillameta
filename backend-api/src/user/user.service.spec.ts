@@ -11,6 +11,7 @@ import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES, ArtifactFile, ArtifactFileVersion } from '../artifacts/artifact.entity';
@@ -84,6 +85,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         EnterpriseMembership,
         AiArtifact,
         AiArtifactShare,
+        AiArtifactVersion,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,
@@ -126,10 +128,14 @@ describe('UserService.deleteUser and AI artifacts', () => {
       recipientAuthVersion: 0,
       createdAt: now,
     });
+    await db
+      .getRepository(AiArtifactVersion)
+      .insert({ artifactId: 'a32999', revision: 1, title: 'old', content: {}, savedAt: now });
 
     expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
 
     expect(await db.getRepository(AiArtifactShare).count()).toBe(0);
+    expect(await db.getRepository(AiArtifactVersion).count()).toBe(0);
     expect(await db.getRepository(AiArtifact).count()).toBe(0);
   }, 60_000);
 
@@ -158,6 +164,33 @@ describe('UserService.deleteUser and AI artifacts', () => {
         row.recipientId,
       ]),
     ).toEqual([['other-live', 999]]);
+  });
+
+  it('removes the earlier revisions of the deleted account artifacts, trashed ones included', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([
+        artifact('own-live', leaving),
+        { ...artifact('own-trashed', leaving), deletedAt: now },
+        artifact('other-live', staying),
+      ]);
+    await db.getRepository(AiArtifactVersion).insert(
+      ['own-live', 'own-trashed', 'other-live'].map(artifactId => ({
+        artifactId,
+        revision: 1,
+        title: 'old',
+        content: {},
+        savedAt: now,
+      })),
+    );
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    expect((await db.getRepository(AiArtifactVersion).find()).map(row => row.artifactId)).toEqual([
+      'other-live',
+    ]);
   });
 
   it('keeps the rows when the password is wrong', async () => {
@@ -244,6 +277,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         EnterpriseMembership,
         AiArtifact,
         AiArtifactShare,
+        AiArtifactVersion,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,

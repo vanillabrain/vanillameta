@@ -11,6 +11,7 @@ import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { RefreshToken } from '../auth/entites/refresh_token.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { hashPassword } from '../utils/password.util';
 
@@ -35,6 +36,7 @@ const metadataSource = () =>
       RefreshToken,
       AiArtifact,
       AiArtifactShare,
+      AiArtifactVersion,
       ...ARTIFACT_ENTITIES,
     ],
   });

@@ -1,10 +1,16 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { DataSource } from 'typeorm';
+import type { AuthService } from '../auth/auth.service';
+import { hashPassword } from '../utils/password.util';
+import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { UserMapping } from '../user/entities/user-mapping.entity';
+import { UserService } from '../user/user.service';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
 
@@ -72,7 +78,15 @@ suite('AI artifact sharing on PostgreSQL', () => {
       ...connection,
       schema,
       extra: { options: `-c search_path=${schema},public` },
-      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare],
+      entities: [
+        User,
+        UserMapping,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
+        AiArtifactVersion,
+        ...ARTIFACT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
@@ -157,5 +171,61 @@ suite('AI artifact sharing on PostgreSQL', () => {
 
     expect((await attempts).map(result => result.status)).toEqual(['fulfilled', 'fulfilled']);
     expect(await rows(id)).toBe(1);
+  });
+
+  const versions = (artifactId: string) =>
+    db.getRepository(AiArtifactVersion).countBy({ artifactId });
+
+  it('keeps no revision for an update that loses to a delete', async () => {
+    const id = await artifact();
+    const commit = await holding(runner =>
+      artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 }, runner.manager),
+    );
+
+    const attempt = artifacts
+      .update({ actorId: owner }, { id, expectedRevision: 1, title: 'late' })
+      .then(
+        () => 'updated',
+        error => error,
+      );
+    await pause();
+    await commit();
+
+    expect(await attempt).toBeInstanceOf(ConflictException);
+    expect(await versions(id)).toBe(0);
+  });
+
+  it('leaves no revision behind when the account is deleted while an update commits', async () => {
+    const leaving = await db.getRepository(User).save({
+      userId: 'leaving',
+      email: 'leaving@example.com',
+      password: hashPassword('Secret!123'),
+    });
+    const { id } = await artifacts.create({ actorId: leaving.id }, ORG, {
+      kind: 'document',
+      title: 'Mine',
+      content: { markdown: '# Mine' },
+    });
+    // A writer that does not take the account lock, with the replaced revision not yet committed.
+    const commit = await holding(runner =>
+      artifacts.update(
+        { actorId: leaving.id },
+        { id, expectedRevision: 1, title: 'Next' },
+        runner.manager,
+      ),
+    );
+    const users = new UserService(
+      db.getRepository(User),
+      db.getRepository(UserMapping),
+      {} as unknown as AuthService,
+    );
+
+    const deletion = users.deleteUser('leaving', 'Secret!123');
+    await pause();
+    await commit();
+
+    expect(await deletion).toBe('success');
+    expect(await db.getRepository(AiArtifact).countBy({ id })).toBe(0);
+    expect(await versions(id)).toBe(0);
   });
 });
