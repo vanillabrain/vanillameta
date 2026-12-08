@@ -1,5 +1,7 @@
-import { All, Controller, Get, Header, Module, Req, Res } from '@nestjs/common';
+import { All, Controller, Get, Header, Logger, Module, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { McpOAuthService } from './mcp-oauth.service';
 import { advertisedScopes, mcpAuthorizationMetadata, readMcpConfig } from './config';
@@ -45,8 +47,19 @@ export class McpMetadataController {
   }
 }
 
+/** The page `mcp-view` builds. Read from the working directory the server is started in. */
+export function loadArtifactView(path = resolve(process.cwd(), 'dist/mcp-view/artifact.html')) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    new Logger('McpController').warn(`No MCP Apps page at ${path}; tools offer none.`);
+    return undefined;
+  }
+}
+
 @Controller('mcp')
 export class McpController {
+  private readonly artifactView = loadArtifactView();
   constructor(
     private readonly auth: McpOAuthService,
     private readonly read: McpReadService,
@@ -82,6 +95,7 @@ export class McpController {
       dashboards: this.dashboards,
       artifacts: this.artifacts,
       webBase: c.webBase,
+      artifactView: this.artifactView,
     });
     const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
