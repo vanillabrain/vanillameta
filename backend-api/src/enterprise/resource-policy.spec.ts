@@ -16,6 +16,8 @@ import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { Database } from '../database/entities/database.entity';
 import { Dataset } from '../dataset/entities/dataset.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
+import { SourceOwnershipGuard } from '../ownership/source-ownership.guard';
+import { TableQuery } from '../widget/tabel-query/entity/table-query.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { Widget } from '../widget/entities/widget.entity';
@@ -99,6 +101,7 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
         Widget,
         DashboardWidget,
         Dataset,
+        TableQuery,
       ],
     }).initialize();
     policy = new EnterpriseResourcePolicyService(db);
@@ -127,6 +130,7 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
     await links.clear();
     await widgets.clear();
     await datasets.clear();
+    await db.getRepository(TableQuery).clear();
     await grants.clear();
     await audits.clear();
     await mappings.clear();
@@ -913,6 +917,60 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
     await expect(access.assert('dashboard', 51, 3, 'read')).resolves.toBeUndefined();
     await expect(access.readableSourceIds(3)).resolves.toEqual([101]);
     await expect(access.readableDashboardIds(3)).resolves.toEqual([51]);
+  });
+  const sourceRoute = (actor: number, handler: string, query: object, body: object = {}) => {
+    const named = () => undefined;
+    Object.defineProperty(named, 'name', { value: handler });
+    return new SourceOwnershipGuard(access).canActivate({
+      getClass: () => ({ name: 'DatabaseController' }),
+      getHandler: () => named,
+      switchToHttp: () => ({
+        getRequest: () => ({
+          user: { accessKeyData: { id: actor } },
+          params: {},
+          query,
+          body,
+          method: handler === 'findData' ? 'GET' : 'POST',
+        }),
+      }),
+    } as any);
+  };
+
+  it('lets a source read grantee load saved dataset results but not name a table or run SQL', async () => {
+    await datasets.save({ id: 11, title: 'Orders', databaseId: 101, query: 'SELECT 1' });
+    await db.getRepository(TableQuery).save({ id: 31, databaseId: 101, query: 'SELECT 1' });
+    const saved = [
+      { datasetType: 'DATASET', datasetId: '11' },
+      { datasetType: 'TABLE', datasetId: '31' },
+    ];
+    for (const query of saved)
+      await expect(sourceRoute(2, 'findData', query)).rejects.toThrow(ForbiddenException);
+
+    await policy.set('source', 101, 1, {
+      recipientId: 2,
+      expectedVersion: 0,
+      rights: rights({ read: true }),
+    });
+
+    for (const query of saved) {
+      await expect(sourceRoute(1, 'findData', query)).resolves.toBe(true);
+      await expect(sourceRoute(2, 'findData', query)).resolves.toBe(true);
+      await expect(sourceRoute(3, 'findData', query)).rejects.toThrow(ForbiddenException);
+    }
+    await expect(
+      sourceRoute(2, 'findData', { datasetType: 'TABLE', databaseId: '101', tableName: 'orders' }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      sourceRoute(2, 'executeQuery', {}, { id: 101, query: 'SELECT 1' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    await policy.set('source', 101, 1, {
+      recipientId: 2,
+      expectedVersion: 1,
+      rights: rights(),
+    });
+    for (const query of saved)
+      await expect(sourceRoute(2, 'findData', query)).rejects.toThrow(ForbiddenException);
   });
   it('keeps an orphaned grant visible and revocable so recreated membership cannot re-arm it', async () => {
     await policy.set('source', 101, 1, {
