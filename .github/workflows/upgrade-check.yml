@@ -110,7 +110,7 @@ jobs:
 
       - name: Upload evidence
         if: always() && steps.scope.outputs.skip != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: upgrade-check-evidence
           path: ${{ runner.temp }}/evidence
