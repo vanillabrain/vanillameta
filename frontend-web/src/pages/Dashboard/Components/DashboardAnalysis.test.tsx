@@ -13,7 +13,9 @@ import type { DateRange } from './PersonalSavedViews';
 import { installRadixBrowserAPIs, selectRadixOption } from './dashboardTestUtils';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), timeProps: vi.fn(), pivots: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
-vi.mock('./DashboardAssistant', () => ({ default: () => null }));
+vi.mock('./DashboardAssistant', () => ({
+  default: ({ open }: { open: boolean }) => (open ? <div data-testid="assistant-panel" /> : null),
+}));
 // Saved-view API/UI behavior is exercised by PersonalSavedViews.test.tsx.
 vi.mock('./PersonalSavedViews', async importOriginal => ({
   ...(await importOriginal<typeof import('./PersonalSavedViews')>()),
@@ -961,4 +963,22 @@ it('offers the Assistant only to the dashboard owner', async () => {
   );
   await screen.findByRole('button', { name: '원본 상세 보기' });
   expect(screen.queryByRole('button', { name: 'Assistant' })).toBeNull();
+});
+
+it('closes an open Assistant once the reader loses the right to use it', async () => {
+  api.get.mockResolvedValue(response({ databaseId: 3, widgets: [] }));
+  api.post.mockResolvedValue(response(preview(10)));
+  const onAssistantOpenChange = vi.fn();
+  const content = (canAssist: boolean) => (
+    <DashboardAnalysis dashboardId={3} canAssist={canAssist} onAssistantOpenChange={onAssistantOpenChange}>
+      Fallback
+    </DashboardAnalysis>
+  );
+  const view = render(content(true));
+  await screen.findByRole('button', { name: '원본 상세 보기' });
+  userEvent.click(screen.getByRole('button', { name: 'Assistant' }));
+  expect(await screen.findByTestId('assistant-panel')).toBeTruthy();
+  view.rerender(content(false));
+  expect(screen.queryByTestId('assistant-panel')).toBeNull();
+  expect(onAssistantOpenChange).toHaveBeenLastCalledWith(false);
 });

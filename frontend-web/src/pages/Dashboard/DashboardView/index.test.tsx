@@ -592,6 +592,7 @@ it.each([
     const control = screen.queryByRole('link', { name }) ?? screen.queryByRole('button', { name });
     expect({ name, shown: control !== null }).toEqual({ name, shown: (offered as string[]).includes(name) });
   }
-  expect(screen.queryByRole('link', { name: '위젯 추가하기' }) !== null).toBe(access.edit);
+  // Linking a new widget is the owner's alone, so an edit grantee is not offered it.
+  expect(screen.queryByRole('link', { name: '위젯 추가하기' }) !== null).toBe(access.owned);
   expect(screen.getByRole('button', { name: 'dashboard.refresh' })).toBeTruthy();
 });
