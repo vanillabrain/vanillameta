@@ -151,3 +151,22 @@ it('offers separate view, Studio and archive controls in the grid without invent
   expect(remove).toHaveBeenCalledWith(45, '실제 저장된 분석');
   expect(screen.getByText(/분석 산출물 · 최근 수정 ·/)).toBeTruthy();
 });
+
+it('hides the rename, Studio and delete controls a reader may not use', () => {
+  render(
+    <MemoryRouter>
+      <ul>
+        <BoardItem
+          data={{ id: 45, title: 'Shared dashboard', updatedAt: '2026-10-15T00:00:00.000Z' }}
+          handleDeleteSelect={remove}
+          studioHref="/dashboard/45/studio"
+          canEdit={false}
+          canDelete={false}
+        />
+      </ul>
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole('link').getAttribute('href')).toBe('/45');
+  expect(screen.queryByRole('button', { name: /Shared dashboard/ })).toBeNull();
+  expect(screen.queryByRole('link', { name: /Studio/ })).toBeNull();
+});

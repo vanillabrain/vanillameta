@@ -9,6 +9,7 @@ import { EnterpriseDashboardDelivery } from './entities/enterprise-dashboard-del
 import { EnterpriseNotificationState } from './entities/enterprise-notification-state.entity';
 import { EnterpriseNotificationService } from './notification.service';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { DashboardController } from '../dashboard/dashboard.controller';
 import { DataSource, Repository } from 'typeorm';
 import { DatasetType } from '../common/enum/dataset-type.enum';
 import { DashboardWidget } from '../dashboard/dashboard-widget/entities/dashboard-widget.entity';
@@ -975,6 +976,62 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
     });
     for (const query of saved)
       await expect(sourceRoute(2, 'findData', query)).rejects.toThrow(ForbiddenException);
+  });
+  it('tells the dashboard screens which controls the reader may use', async () => {
+    await datasets.save({ id: 11, title: 'Orders', databaseId: 101, query: 'SELECT 1' });
+    await widgets.save({
+      id: 41,
+      title: 'Revenue',
+      description: '',
+      componentId: 1,
+      datasetType: DatasetType.DATASET,
+      datasetId: 11,
+      option: '{}',
+      delYn: 'N',
+    });
+    await links.save({ dashboardId: 51, widgetId: 41 });
+    await dashboards.save({ id: 51, title: 'Synthetic dashboard', delYn: 'N' });
+    await own(51, 1);
+    const grantBoth = async (recipientId: number, granted: Rights) => {
+      await policy.set('source', 101, 1, {
+        recipientId,
+        expectedVersion: 0,
+        rights: rights({ read: true }),
+      });
+      await policy.set('dashboard', 51, 1, {
+        recipientId,
+        expectedVersion: 0,
+        rights: rights(granted),
+      });
+    };
+    await grantBoth(2, { read: true });
+    await grantBoth(3, { read: true, edit: true });
+
+    const stored = () => ({ status: 'SUCCESS', data: { id: 51 } });
+    const controller = new DashboardController(
+      {
+        findOne: async () => stored(),
+        findAll: async () => ({ status: 'SUCCESS', data: [{ id: 51 }] }),
+      } as any,
+      access,
+      {} as any,
+    );
+    const expected = [
+      [1, { owned: true, edit: true, publish: true }],
+      [2, { owned: false, edit: false, publish: false }],
+      [3, { owned: false, edit: true, publish: false }],
+    ] as const;
+    for (const [id, controls] of expected) {
+      const req = { user: { accessKeyData: { id } } };
+      await expect(controller.findOne('51', req)).resolves.toEqual({
+        status: 'SUCCESS',
+        data: { id: 51, access: controls },
+      });
+      await expect(controller.findAll(req)).resolves.toEqual({
+        status: 'SUCCESS',
+        data: [{ id: 51, access: controls }],
+      });
+    }
   });
   it('keeps an orphaned grant visible and revocable so recreated membership cannot re-arm it', async () => {
     await policy.set('source', 101, 1, {

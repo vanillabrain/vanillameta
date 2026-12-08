@@ -17,8 +17,8 @@ vi.mock('react-i18next', async () => {
   };
 });
 vi.mock('@/components/BoardItem', () => ({
-  default: ({ data, studioHref, handleDeleteSelect, archiveAction }: any) => (
-    <li data-testid="artifact-row">
+  default: ({ data, studioHref, handleDeleteSelect, archiveAction, canEdit, canDelete }: any) => (
+    <li data-testid="artifact-row" data-can-edit={String(canEdit)} data-can-delete={String(canDelete)}>
       <a href={'/dashboard/' + data.id}>{data.title}</a>
       {studioHref && <a href={studioHref}>{data.title} Studio</a>}
       {archiveAction && (
@@ -313,4 +313,17 @@ it('shows received reports and deliveries as read-only shared rows', () => {
   expect(screen.getByText(/받은 분석/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /삭제/ })).toBeNull();
   expect(onDelete).not.toHaveBeenCalled();
+});
+
+it('passes each dashboard card the rights the server reported for it', () => {
+  show([
+    { id: 1, title: 'Mine', updatedAt: '2026-10-02', access: { owned: true, edit: true, publish: true } },
+    { id: 2, title: 'Shared', updatedAt: '2026-10-01', access: { owned: false, edit: false, publish: false } },
+  ] as any);
+  expect(
+    screen.getAllByTestId('artifact-row').map(row => [row.dataset.canEdit, row.dataset.canDelete]),
+  ).toEqual([
+    ['true', 'true'],
+    ['false', 'false'],
+  ]);
 });

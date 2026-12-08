@@ -950,3 +950,15 @@ it('does not drop to the standard viewer when a loaded definition cannot be refr
   await screen.findByRole('alert');
   expect(screen.queryByText('Fallback')).toBeNull();
 });
+
+it('offers the Assistant only to the dashboard owner', async () => {
+  api.get.mockResolvedValue(response({ databaseId: 3, widgets: [] }));
+  api.post.mockResolvedValue(response(preview(10)));
+  render(
+    <DashboardAnalysis dashboardId={3} canAssist={false}>
+      Fallback
+    </DashboardAnalysis>,
+  );
+  await screen.findByRole('button', { name: '원본 상세 보기' });
+  expect(screen.queryByRole('button', { name: 'Assistant' })).toBeNull();
+});

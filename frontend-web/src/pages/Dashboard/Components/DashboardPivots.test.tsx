@@ -196,3 +196,13 @@ it('does not dispatch a segment Pivot under unsupported business conditions', as
   expect(api.segment).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: /조건 다시 탐색/ })).toBeNull();
 });
+
+it('offers no Pivot removal to a user who cannot edit the dashboard', async () => {
+  api.get.mockResolvedValue({
+    data: { status: 'SUCCESS', data: [{ id: 'stale', name: 'Stale', error: 'Pivot 정의가 변경되었습니다.' }] },
+  });
+  const ui = render(<DashboardPivots dashboardId={2} filters={[]} paused={false} onFilter={vi.fn()} canEdit={false} />);
+  await waitFor(() => expect(ui.getByRole('alert').textContent).toContain('Pivot 정의가 변경되었습니다.'));
+  expect(ui.queryByRole('button', { name: 'Stale 대시보드에서 제거' })).toBeNull();
+  expect(ui.queryByText(/이 Pivot을 제거하고/)).toBeNull();
+});
