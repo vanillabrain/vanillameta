@@ -242,7 +242,10 @@ export default function AiArtifactView() {
           <p className="text-sm text-muted-foreground">
             {t('aiArtifact.revision')} {query.data.revision}
             {query.data.ownership === 'received' && (
-              <span> · {t('aiArtifact.sharedBy', { name: query.data.ownerName })}</span>
+              <>
+                {' · '}
+                <span>{t('aiArtifact.sharedBy', { name: query.data.ownerName })}</span>
+              </>
             )}
           </p>
           <Body artifact={query.data} />
