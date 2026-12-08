@@ -1,0 +1,27 @@
+name: Formal check (artifact versions)
+
+# Runs the TLA+ model only when the code it covers, or the model itself, changes.
+# The covered code is listed in skills/verify-artifact-versions-formal/SKILL.md.
+on:
+  push:
+    branches: [main, develop]
+    paths: &covered
+      - backend-api/src/ai-artifacts/ai-artifacts.service.ts
+      - backend-api/src/ai-artifacts/ai-artifacts.controller.ts
+      - backend-api/src/user/user.service.ts
+      - backend-api/src/mcp-oauth/mcp-oauth.service.ts
+      - backend-api/src/mcp-oauth/mcp-server.ts
+      - backend-api/src/database/source-write-lock.ts
+      - skills/verify-artifact-versions-formal/**
+      - .github/workflows/formal-artifact-versions.yml
+  pull_request:
+    paths: *covered
+
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # The runner image ships a JDK on PATH; check.sh downloads TLA+ tools v1.7.4 and checks its sha256.
+      - run: skills/verify-artifact-versions-formal/check.sh

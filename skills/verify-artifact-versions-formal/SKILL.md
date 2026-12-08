@@ -41,6 +41,8 @@ Coverage, last confirmed against the code at commit `4a943885` (sync commit):
 | `DFind`, `DDelArt`, `DDelVer`, `DUser` | `user.service.ts` `deleteUser`: `find(AiArtifact)`, `delete(AiArtifact, {ownerId})`, `delete(AiArtifactVersion, {artifactId: In(ids)})` (`DDelVer` folds the batches of 500), `delete(User)` |
 | `MaxVersions` | `MAX_VERSIONS` in `ai-artifacts.service.ts` (100 in code, 1 in the model) |
 
+CI runs the check on every push and pull request that changes one of these files (`.github/workflows/formal-artifact-versions.yml`). When you add a file to this table, add it to that workflow's `paths` too.
+
 Run the check when a diff touches any of those functions, adds a statement that writes `ai_artifact` or `ai_artifact_version`, or adds a new path that writes them (a new controller, job or tool). `git diff 4a943885 -- <files above>` shows what changed since the sync commit.
 
 ## When the code changes on purpose
