@@ -61,8 +61,9 @@ suite('AI artifact sharing on PostgreSQL', () => {
       await runner.release();
     };
   };
-  const lockRow = (id: string) =>
-    holding(runner => runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]));
+  /** Lets shares read but not write, so two of them are certain to overlap. */
+  const holdShareWrites = () =>
+    holding(runner => runner.query('LOCK TABLE ai_artifact_share IN SHARE MODE'));
 
   beforeAll(async () => {
     admins = await new DataSource(connection).initialize();
@@ -128,7 +129,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
   it('keeps the recipient limit when two shares arrive together', async () => {
     const id = await artifact();
     for (const recipientId of mates.slice(0, 49)) await sharing.share(owner, id, { recipientId });
-    const commit = await lockRow(id);
+    const commit = await holdShareWrites();
 
     const attempts = Promise.allSettled(
       mates.slice(49, 51).map(recipientId => sharing.share(owner, id, { recipientId })),
@@ -146,7 +147,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
 
   it('accepts the same share twice at once', async () => {
     const id = await artifact();
-    const commit = await lockRow(id);
+    const commit = await holdShareWrites();
 
     const attempts = Promise.allSettled(
       [1, 2].map(() => sharing.share(owner, id, { recipientId: mates[0] })),

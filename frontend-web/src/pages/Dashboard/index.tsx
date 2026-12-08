@@ -456,7 +456,6 @@ function Dashboard() {
               />
               {hubScope === 'shared' && (
                 <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-                  {receivedQuery.isFetching && <p role="status">{t('artifact.loading')}</p>}
                   {receivedError && <p role="alert">{receivedError}</p>}
                   {sharedAiQuery.isError && <p role="alert">{t('artifact.sharedAiError')}</p>}
                   {receivedQuery.hasNextPage && (
