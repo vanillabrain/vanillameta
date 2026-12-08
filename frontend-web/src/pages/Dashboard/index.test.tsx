@@ -1029,6 +1029,23 @@ it('lists AI artifacts that teammates shared under the shared tab with the owner
   expect(screen.queryByText('Shared briefing')).toBeNull();
 });
 
+it('does not call the shared tab empty while shared AI artifacts are still loading', async () => {
+  const pending = deferred();
+  serveByAccount(['/ai-artifacts/shared'], () => pending.promise);
+  serveByAccount([RECEIVED], async () => ({ entries: [], nextAfterId: null }));
+  show();
+  await screen.findByText('Alpha analysis');
+  click('공유받음');
+  await flush();
+  expect(
+    screen.queryByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+  ).toBeNull();
+  await act(async () => pending.resolve({ items: [] }));
+  expect(
+    await screen.findByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+  ).toBeTruthy();
+});
+
 it('keeps the active sample preparation through a library reload', async () => {
   starter.enabled = true;
   const sample = deferred();

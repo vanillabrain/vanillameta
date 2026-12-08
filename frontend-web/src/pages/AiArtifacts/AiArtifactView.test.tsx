@@ -56,6 +56,7 @@ it('returns from the viewer to the same filtered hub', async () => {
     ownership: 'owned',
     ownerName: 'owner',
     canShare: false,
+    canDelete: false,
   });
   show('/ai-artifacts/' + id + '?artifactReturn=' + encodeURIComponent(JSON.stringify(context)));
   await screen.findByRole('heading', { name: 'Alpha briefing' });
@@ -77,6 +78,7 @@ it('shows real chart values as visible rows and labels bars without replacing su
     ownership: 'received',
     ownerName: 'owner',
     canShare: false,
+    canDelete: false,
     content: {
       chartType: 'bar',
       labels: ['Jan', 'Feb'],
@@ -114,12 +116,18 @@ const briefing = {
   ownership: 'owned' as const,
   ownerName: 'owner',
   canShare: true,
+  canDelete: true,
 };
 const mate = { recipientId: 5, userId: 'mate', team: 'sales', status: 'active' as const };
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
 it('shows a recipient who shared it and offers no sharing or deletion', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received', canShare: false });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    ownership: 'received',
+    canShare: false,
+    canDelete: false,
+  });
   show('/ai-artifacts/' + id);
   await screen.findByRole('heading', { name: 'Alpha briefing' });
 
@@ -159,6 +167,14 @@ it('keeps revocation available to an owner who may no longer share', async () =>
   await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
   expect(screen.getByText('aiArtifact.share.suspended')).toBeTruthy();
   expect(screen.queryByLabelText('aiArtifact.share.search')).toBeNull();
+});
+
+it('offers no deletion to an owner whose role no longer allows it', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false, canDelete: false });
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('region', { name: 'aiArtifact.share.title' });
+
+  expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
 });
 
 it('deletes only after confirmation and returns to the list', async () => {

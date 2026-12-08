@@ -59,6 +59,24 @@ describe('AI artifact sharing', () => {
 
   const shareWithMate = () => sharing.share(owner, artifactId, { recipientId: mate });
 
+  it('does not show the team a moved recipient has in another organization', async () => {
+    await shareWithMate();
+    await setMember(mate, { organizationId: OTHER_ORG, team: 'their-new-team' });
+
+    expect((await sharing.shares(owner, artifactId)).items).toEqual([
+      expect.objectContaining({ recipientId: mate, team: '', status: 'suspended' }),
+    ]);
+  });
+
+  it('tells the screen whether the owner may still delete', async () => {
+    await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({ canDelete: true });
+    await setMember(owner, { role: 'viewer' as any });
+    await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({ canDelete: false });
+    await setMember(owner, { role: 'editor' as any });
+    await shareWithMate();
+    await expect(sharing.view(mate, artifactId)).resolves.toMatchObject({ canDelete: false });
+  });
+
   it('lets the recipient find and read a shared artifact', async () => {
     await shareWithMate();
 
