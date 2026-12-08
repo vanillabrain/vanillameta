@@ -1,13 +1,21 @@
 # Refuse a write while the connection is being revoked
 
 ## Sub-features
-A write checks the grant and commits in one transaction. It locks the user row first and the grant row second, the same order as disconnect. A disconnect that is in progress makes the write wait, then refuses it. No row is created. The refused write answers HTTP 200 with `isError` and the text `The current connection or resource cannot authorize this write. Review access in VanillaMeta.` Only requests that come after the disconnect get a real HTTP 401, `{"error":"invalid_token"}`.
+A write checks the grant and commits in one transaction. It locks the grant row first and the user row second, the same order as disconnect, token exchange and token revocation (`runAuthorized` and `disconnect` in `backend-api/src/mcp-oauth/mcp-oauth.service.ts`). A disconnect that is in progress makes the write wait, then refuses it. No row is created. The refused write answers HTTP 200 with `isError` and the text `The current connection or resource cannot authorize this write. Review access in VanillaMeta.` Only requests that come after the disconnect get a real HTTP 401, `{"error":"invalid_token"}`.
 
 ## How to get to it (user POV)
 The person opens `/ai-connections`, clicks `Disconnect` on the connection while the AI host is still writing, and confirms. The button opens a dialog `Disconnect Claude Code?` with `Keep connection` and `Confirm disconnect`. After the confirm the row shows `Disconnected` and its button is disabled. Revoked connections stay in the list.
 
 ## Driving it with psql and curl
-The race itself is step 7 of `scripts/verify/mcp-artifacts-e2e.sh`. It holds the revoke transaction open for 10 seconds with a raw SQL transaction, sends `vm_create_artifact` during that time, and then compares row counts. It proves the lock protocol. It does not call the disconnect endpoint or click the button. It cannot be run alone, because it needs the token and the `call` helper from steps 3 and 4 and step 1 runs `compose down -v`. It runs as the last part of `launch.sh`. Read its result from that run:
+The race through the real endpoint, on a kept stack:
+
+```sh
+skills/verify-vanillameta-mcp/revoke-race-check.sh
+```
+
+It approves its own grant with `grant-token.sh`, holds `guest`'s user row in a SQL transaction for 8 seconds, and calls `POST /ai-connections/<id>/disconnect`. The disconnect locks the grant row and waits for the user row. A `vm_create_artifact` sent then waits behind the grant row. When the SQL transaction ends the disconnect commits and the write is refused. The proof is `RESULT: PASS=9 FAIL=0`: the disconnect waits on the user row, the write waits (normally about 6 seconds), the disconnect answers `{"revoked":true}`, the write answers the refusal text, no row has the probe title, the grant is revoked, and `tools/list` answers 401. The responses go to `$VM_EVIDENCE_DIR/revoke-race/`. Grants it did not create stay as they were.
+
+The older race is step 7 of `scripts/verify/mcp-artifacts-e2e.sh`. It locks the user row, then revokes every active grant with a raw `UPDATE`, holds that transaction for 10 seconds, sends `vm_create_artifact` during that time, and then compares row counts. It proves that a write waits behind an uncommitted revoke and is then refused. It does not call the disconnect endpoint, so it does not prove the endpoint's lock order. It cannot be run alone, because it needs the token and the `call` helper from steps 3 and 4 and step 1 runs `compose down -v`. It runs as the last part of `launch.sh`. Read its result from that run:
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"

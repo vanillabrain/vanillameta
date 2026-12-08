@@ -1,6 +1,6 @@
 ---
 name: verify-vanillameta-mcp
-description: Drive the VanillaMeta Docker Compose stack with Postgres to prove that an AI host can connect over MCP, create html, document, sheet and chart artifacts, and that a person can open them in the browser. Use for changes to the MCP OAuth flow, the ai_artifact table or migration, the artifact viewer, or the compose quickstart. Use verify-vanillameta for the SQLite dev servers.
+description: Drive the VanillaMeta Docker Compose stack with Postgres to prove that an AI host can connect over MCP, create html, document, sheet and chart artifacts, get them back as MCP Apps or A2UI screens, and that a person can open, share, page through earlier versions of and delete them in the browser. Use for changes to the MCP OAuth flow, the ai_artifact, ai_artifact_share or ai_artifact_version tables or migrations, artifact sharing or version history, the MCP artifact screens, the artifact viewer, or the compose quickstart. Use verify-vanillameta for the SQLite dev servers.
 ---
 
 # verify-vanillameta-mcp
@@ -30,7 +30,7 @@ Before a build, check the Docker disk. One build adds about 3.5 GB: `colima ssh 
 skills/verify-vanillameta-mcp/doctor.sh
 ```
 
-It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the web port to your web container, API health through the web proxy, the web root, that unauthenticated `/mcp` answers 401, and that `ai_artifact` exists with its 10 columns. It also prints the processes that listen on the web port. Run it before every drive and again after any failed drive.
+It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the web port to your web container, API health through the web proxy, the web root, that unauthenticated `/mcp` answers 401, that `ai_artifact` exists with its 10 columns, and that `ai_artifact_share` and `ai_artifact_version` exist. It also prints the processes that listen on the web port. Run it before every drive and again after any failed drive.
 
 Doctor cannot prove that `localhost:<port>` reaches your containers. If a host process holds the port, Docker still reports your mapping and a second VanillaMeta server can answer the HTTP checks. The launch-time port check is the protection. If the INFO line names a process that is not your Docker VM, stop and investigate. In a colima profile the listener is `ssh`. Docker Desktop shows `com.docker.backend`.
 
@@ -45,11 +45,11 @@ JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","passwor
 curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"        # {"items":[{id,kind,title,...}]}
 ```
 
-The seeded `guest` user starts without an organization. The e2e script that `launch.sh` runs creates one named `Verification`. A consent screen needs that membership. That script also revokes every grant in its last step, so a kept stack has no active grant. Get a token for MCP calls with `grant-token.sh` (see Helpers).
+The seeded `guest` user is the admin of the organization `VanillaMeta`, which the default install creates at startup. A consent screen needs that membership. The e2e script that `launch.sh` runs, and `grant-token.sh`, create one named `Verification` only when `guest` has none. That script also revokes every grant in its last step, so a kept stack has no active grant. Get a token for MCP calls with `grant-token.sh` (see Helpers).
 
 ## Evidence
 
-Everything lands in `$VM_EVIDENCE_DIR`, outside the repo: `run.log`, `metadata.json`, `tools.json`, `consent-review.json`, `read-*.json`, `race-response.json`, and the `render-fresh/` and `render-restarted/` screenshots. Prove the action and the resulting state. A passing HTTP status alone is not proof.
+Everything lands in `$VM_EVIDENCE_DIR`, outside the repo: `run.log`, `metadata.json`, `tools.json`, `consent-review.json`, `read-*.json`, `race-response.json`, and the `render-fresh/` and `render-restarted/` screenshots from `launch.sh`, plus `revoke-race/`, `a2ui/` and `share-history/` from the helpers below. Prove the action and the resulting state. A passing HTTP status alone is not proof.
 
 - Artifact proof is the MCP call response, the REST read of the same id, and the browser screenshot of `/ai-artifacts/<id>`.
 - A chart passes only if the canvas holds coloured data pixels. Axes and labels are grey and do not count.
@@ -77,17 +77,38 @@ env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/conse
 
 Against the demo overlay (`compose.demo.yml`, web 3000 and API 4000), pass `WEB=http://localhost:3000 API=http://localhost:4000/v1`. With the default `API` (`$WEB/v1`) the helper reaches `/mcp-oauth/authorize` through port 3000, and the public guard's Host check answers 403 because `MCP_PUBLIC_API_URL` names port 4000. Separately, the consent step checks that the request Origin is the configured web address, so open the web at `localhost`, not `127.0.0.1`.
 
-- `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none.
+- `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none. Every call adds an active grant.
 
 ```sh
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)                    # read and write
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh "artifacts:read")   # read only
 ```
 
-- `delete-account-check.sh` signs up a test user, seeds artifact rows, deletes the account through the API and checks the rows. It cleans up after itself, also when it aborts. See `features/delete-account.md`.
+- `delete-account-check.sh` signs up a test user, seeds artifact, version and share rows, deletes the account through the API and checks the rows. It cleans up after itself, also when it aborts. See `features/delete-account.md`.
 
 ```sh
 skills/verify-vanillameta-mcp/delete-account-check.sh
+```
+
+- `revoke-race-check.sh` races a write against the real disconnect endpoint and prints `RESULT: PASS=9 FAIL=0`. See `features/revoke-while-writing.md`.
+
+```sh
+skills/verify-vanillameta-mcp/revoke-race-check.sh
+```
+
+- `add-member.sh` makes the test user `retshare` an `editor` in `guest`'s organization and prints its account id. `share-history-check.mjs` then drives version history, sharing and deletion in a browser as `guest` and `retshare`. See `features/sharing.md` and `features/version-history.md`.
+
+```sh
+skills/verify-vanillameta-mcp/add-member.sh
+vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
+```
+
+- `a2ui-check.py` checks what `vm_get_artifact` sends to MCP Apps hosts, A2UI renderers and plain clients. See `features/mcp-screens.md`.
+
+```sh
+vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify-vanillameta-mcp/grant-token.sh artifacts:write) python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
 ```
 
 - `scripts/verify/artifact-render-check.mjs` judges one or more artifact pages in a browser. Its input is the `ITEMS` JSON used in the feature recipes.
@@ -97,5 +118,5 @@ skills/verify-vanillameta-mcp/delete-account-check.sh
 - `env.sh` prefers variables already exported in the shell over the state file. After a new `launch.sh` in a terminal that kept an earlier run, open a new shell or run `unset VM_PROJECT VM_WEB_URL VM_API_URL VM_EVIDENCE_DIR` first.
 - The state file records only the project, the two URLs, the evidence directory and the colima profile. Any other Compose override you set at launch is not restored, so set it again in the shell that runs `restart.sh`.
 - Request the API with the exact host of `VM_API_URL`. The `/mcp` and `mcp-oauth` endpoints compare the `Host` header with it, so `127.0.0.1` against a `localhost` URL answers 403.
-- The revoke probe holds the user row lock for 10 seconds. Do not write through the same account while it runs.
+- The revoke probe of `launch.sh` holds the user row lock for 10 seconds, and `revoke-race-check.sh` for 8. Do not write through the same account while either runs.
 - In a colima profile without a Docker credential helper, `env.sh` points `DOCKER_CONFIG` at an empty directory under `~/.cache/vanillameta-verify/`. Do not read or edit `~/.docker/config.json`.

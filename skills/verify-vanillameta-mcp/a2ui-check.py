@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Checks over real HTTP what vm_get_artifact gives each kind of MCP client on a kept stack.
+
+Usage, from the repository root:
+  vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
+  TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify-vanillameta-mcp/grant-token.sh artifacts:write) \
+    python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
+Prints one PASS or FAIL line per check, then PASS=<n> FAIL=<n>, and exits 1 on any failure.
+Writes the declared-client result and the served page to $VM_EVIDENCE_DIR/a2ui/a2ui-live.json.
+It creates two artifacts and deletes them again at the end.
+"""
+
+import hashlib
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+API, TOKEN, WRITE_ONLY = os.environ["VM_API_URL"], os.environ["TOKEN"], os.environ["WRITE_ONLY"]
+EVIDENCE = os.path.join(os.environ["VM_EVIDENCE_DIR"], "a2ui")
+BASIC = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+URI = "ui://vanillameta/screen/vm_get_artifact"
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append(ok)
+    print(f"{'PASS' if ok else 'FAIL'} {name} {detail}"[:300])
+
+
+def rpc(method, params=None, token=TOKEN):
+    body = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        body["params"] = params
+    request = urllib.request.Request(
+        f"{API}/mcp",
+        data=json.dumps(body).encode(),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.loads(response.read())
+
+
+def call(name, arguments, meta=None, token=TOKEN):
+    params = {"name": name, "arguments": arguments}
+    if meta:
+        params["_meta"] = meta
+    return rpc("tools/call", params, token)["result"]
+
+
+INIT = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "verify", "version": "1"}}
+MARKDOWN = "# 분기 요약\n\n- 매출 **12%** 증가\n\n![x](https://attacker.invalid/p.png) <img src=x> `List<T>`"
+
+document = json.loads(
+    call("vm_create_artifact", {"kind": "document", "title": "A2UI 확인 문서", "content": {"markdown": MARKDOWN}})["content"][0]["text"]
+)
+html = json.loads(
+    call("vm_create_artifact", {"kind": "html", "title": "웹", "content": {"html": "<h1>SECRET-MARKUP</h1>"}})["content"][0]["text"]
+)
+
+capabilities = rpc("initialize", INIT)["result"]["capabilities"]
+check("initialize offers resources to artifacts:read", "resources" in capabilities, json.dumps(capabilities))
+tools = {tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]}
+check("vm_get_artifact points at the page", tools["vm_get_artifact"].get("_meta", {}).get("ui", {}).get("resourceUri") == URI)
+check("no other tool carries _meta", [n for n, t in tools.items() if "_meta" in t] == ["vm_get_artifact"])
+listed = rpc("resources/list")["result"]["resources"]
+check("resources/list has the one page", [r["uri"] for r in listed] == [URI])
+page = rpc("resources/read", {"uri": URI})["result"]["contents"][0]
+check(
+    "resources/read serves the built page from the image",
+    page["mimeType"] == "text/html;profile=mcp-app" and "Content-Security-Policy" in page["text"] and "script-src 'sha256-" in page["text"],
+    f"bytes={len(page['text'].encode())} sha256={hashlib.sha256(page['text'].encode()).hexdigest()[:16]}",
+)
+
+plain = call("vm_get_artifact", {"id": document["id"]})
+check("undeclared client gets text only", sorted(plain) == ["content"], ",".join(plain))
+declared = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+check("declared client gets the same text", declared["content"] == plain["content"])
+screen = declared.get("_meta", {}).get("org.a2ui/ui", {})
+check("declared client gets a v1.0 screen", [sorted(k for k in m if k != "version")[0] for m in screen.get("messages", [])] == ["deleteSurface", "createSurface"])
+data = screen.get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})
+check("screen text is defused", "![" not in data.get("body", "![") and "<img" not in data.get("body", "<img"), repr(data.get("body", ""))[-90:])
+extension = call("vm_get_artifact", {"id": document["id"]}, {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"org.a2ui/ui": {}}}})
+check("extension opt-in gets a screen", "org.a2ui/ui" in extension.get("_meta", {}))
+other = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": ["https://example.invalid/c.json"]}}}})
+check("client without our catalog gets text only", other == plain)
+web = call("vm_get_artifact", {"id": html["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+check("html markup never enters the screen", "SECRET-MARKUP" not in json.dumps(web.get("_meta")) and "SECRET-MARKUP" in web["content"][0]["text"])
+missing = call("vm_get_artifact", {"id": "00000000-0000-4000-8000-000000000000"}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+check("failed read has no screen", missing.get("isError") is True and "_meta" not in missing)
+
+capabilities = rpc("initialize", INIT, WRITE_ONLY)["result"]["capabilities"]
+check("write-only connection sees no resources", "resources" not in capabilities, json.dumps(capabilities))
+try:
+    answer = rpc("resources/read", {"uri": URI}, WRITE_ONLY)
+    check("write-only connection cannot read the page", "error" in answer, json.dumps(answer)[:120])
+except urllib.error.HTTPError as error:
+    check("write-only connection cannot read the page", True, str(error.code))
+
+for made in (document, html):
+    call("vm_delete_artifact", {"id": made["id"], "expectedRevision": made["revision"]})
+
+os.makedirs(EVIDENCE, exist_ok=True)
+with open(os.path.join(EVIDENCE, "a2ui-live.json"), "w", encoding="utf-8") as out:
+    json.dump({"result": declared, "page": page["text"]}, out, ensure_ascii=False)
+print(f"PASS={sum(results)} FAIL={len(results) - sum(results)}")
+sys.exit(1 if not all(results) else 0)

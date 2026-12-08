@@ -1,0 +1,28 @@
+# Show an artifact as a screen inside the AI host
+
+## Sub-features
+`vm_get_artifact` always answers the artifact as text. Two kinds of MCP client can also get a screen:
+
+- An MCP Apps host. With `artifacts:read` the server offers `resources` at `initialize`. `tools/list` gives `vm_get_artifact`, and only that tool, `_meta.ui.resourceUri` = `ui://vanillameta/screen/vm_get_artifact`. `resources/read` of that address serves one HTML page of type `text/html;profile=mcp-app` with a Content-Security-Policy that allows only hashed scripts. The page is built from `backend-api/mcp-view` into the backend image.
+- An A2UI v1.0 renderer. A call whose `_meta` declares the basic catalog (`_meta.a2ui.rendererCapabilities["1.0"].supportedCatalogIds` holding `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`), or opts in with `_meta["io.modelcontextprotocol/clientCapabilities"].extensions["org.a2ui/ui"]`, gets the same text plus `_meta["org.a2ui/ui"]`: messages `deleteSurface` then `createSurface` with a data model.
+
+The text in the data model is defused: markdown images and HTML tags get a zero-width break, so a renderer shows them as text. The markup of an `html` artifact never enters the screen. A failed read has no screen. A client that declares another catalog, or none, gets the text alone. A connection without `artifacts:read` gets no `resources` and `resources/read` answers `Method not found`. Sources: `backend-api/src/mcp-oauth/mcp-server.ts`, `backend-api/src/mcp-oauth/a2ui/`, `backend-api/mcp-view/`.
+
+## How to get to it (user POV)
+The person asks the AI host to open an artifact. A host that supports MCP Apps or A2UI draws the artifact as a screen in the conversation. Any other host shows the text and the link.
+
+## Driving it with Python over MCP
+On a kept stack, with one token for reading and writing and one for writing only:
+
+```sh
+vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify-vanillameta-mcp/grant-token.sh artifacts:write) \
+  python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
+```
+
+It creates a document whose markdown holds an image link and an `<img>` tag, and an `html` artifact with a marker, runs the 15 checks above, and deletes both. The proof is `PASS=15 FAIL=0` and exit code 0. `$VM_EVIDENCE_DIR/a2ui/a2ui-live.json` keeps the declared-client result and the served page.
+
+## Gotchas
+- This proves what the server sends. It does not draw the page or the A2UI screen in a real host. The page's own behaviour is covered by the tests in `backend-api/mcp-view/test`.
+- Each `grant-token.sh` call adds an active grant. They stay until disconnected or the stack is recreated.
+- `resources/read` serves about 1.3 MB of HTML. Do not print it to a terminal.
