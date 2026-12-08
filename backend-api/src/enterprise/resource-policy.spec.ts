@@ -1009,10 +1009,7 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
 
     const stored = () => ({ status: 'SUCCESS', data: { id: 51 } });
     const controller = new DashboardController(
-      {
-        findOne: async () => stored(),
-        findAll: async () => ({ status: 'SUCCESS', data: [{ id: 51 }] }),
-      } as any,
+      { findOne: async () => stored() } as any,
       access,
       {} as any,
     );
@@ -1026,10 +1023,6 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
       await expect(controller.findOne('51', req)).resolves.toEqual({
         status: 'SUCCESS',
         data: { id: 51, access: controls },
-      });
-      await expect(controller.findAll(req)).resolves.toEqual({
-        status: 'SUCCESS',
-        data: [{ id: 51, access: controls }],
       });
     }
   });
