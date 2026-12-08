@@ -938,6 +938,7 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
 
   it('lets a source read grantee load saved dataset results but not name a table or run SQL', async () => {
     await datasets.save({ id: 11, title: 'Orders', databaseId: 101, query: 'SELECT 1' });
+    await datasets.save({ id: 12, title: 'Salaries', databaseId: 102, query: 'SELECT 1' });
     await db.getRepository(TableQuery).save({ id: 31, databaseId: 101, query: 'SELECT 1' });
     const saved = [
       { datasetType: 'DATASET', datasetId: '11' },
@@ -957,6 +958,9 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
       await expect(sourceRoute(2, 'findData', query)).resolves.toBe(true);
       await expect(sourceRoute(3, 'findData', query)).rejects.toThrow(ForbiddenException);
     }
+    await expect(
+      sourceRoute(2, 'findData', { datasetType: 'DATASET', datasetId: '12' }),
+    ).rejects.toThrow(ForbiddenException);
     await expect(
       sourceRoute(2, 'findData', { datasetType: 'TABLE', databaseId: '101', tableName: 'orders' }),
     ).rejects.toThrow(ForbiddenException);
