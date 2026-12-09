@@ -55,7 +55,7 @@ const title = `Share History ${Date.now()}`;
 const owner = await jwt('guest', 'Admin!@12');
 const member = await jwt('retshare', 'Verify!@12abc');
 if (!owner || !member) {
-  console.log(`FAIL: sign-in failed (guest ${owner ? 'ok' : 'failed'}, retshare ${member ? 'ok' : 'failed'}). Run add-member.sh first.`);
+  console.log(`FAIL: sign-in failed (guest ${owner ? 'ok' : 'failed'}, retshare ${member ? 'ok' : 'failed'}). If sign-in answered 429, wait a minute; otherwise run add-member.sh first.`);
   process.exit(1);
 }
 let made = null;

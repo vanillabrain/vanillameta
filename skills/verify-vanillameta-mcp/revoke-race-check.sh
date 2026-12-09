@@ -31,11 +31,14 @@ finish() {
   local id revision
   while IFS='|' read -r id revision; do
     [ -n "$id" ] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id?revision=$revision"
-  done < <(sql "SELECT id, revision FROM ai_artifact WHERE title LIKE '$TITLE%' AND \"deletedAt\" IS NULL")
+  done < <(sql "SELECT id, revision FROM ai_artifact WHERE \"ownerId\" = ${actor:-0} AND title IN ('$TITLE', '$TITLE control') AND \"deletedAt\" IS NULL")
+  left=$(sql "SELECT COUNT(*) FROM ai_artifact WHERE \"ownerId\" = ${actor:-0} AND title IN ('$TITLE', '$TITLE control') AND \"deletedAt\" IS NULL")
+  [ "${left:-0}" = 0 ] || echo "FAIL: cleanup left $left probe artifact(s) titled '$TITLE'"
   if [ "$(sql "SELECT revoked FROM mcp_oauth_grant WHERE id = '$grant'")" = f ]; then
     curl -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"
   fi
 }
+actor=$(sql "SELECT \"actorId\" FROM mcp_oauth_grant WHERE id = '$grant'")
 trap finish EXIT
 mcp() { curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -d "$1" "$API/mcp"; }
@@ -50,7 +53,6 @@ r=json.load(sys.stdin)["result"]; print("" if r.get("isError") else json.loads(r
 [ -n "$control" ] && check "the token writes before the race" yes yes || abort "the token could not write before the race: ${created:0:200}"
 mcp "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"vm_delete_artifact\",\"arguments\":{\"id\":\"$control\",\"expectedRevision\":1}}}" >/dev/null
 
-actor=$(sql "SELECT \"actorId\" FROM mcp_oauth_grant WHERE id = '$grant'")
 docker exec "$pg" psql -U vanillameta -d vanillameta -Atc \
   "BEGIN; SELECT id FROM \"user\" WHERE id = $actor FOR UPDATE; SELECT pg_sleep(8); COMMIT;" >/dev/null 2>&1 &
 holder=$!

@@ -25,4 +25,4 @@ TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NOD
 - The `Share` and `Revoke` buttons are named `<userId> Share` and `<userId> Revoke`. A bare `Share` matches every row.
 - The admin share list at `/organization` is not in this recipe and was not driven. `GET /ai-artifacts/admin/shares` as `guest` was driven and lists each share with owner, recipient and status.
 - `Suspended` was read from source and not driven.
-- Sign-in allows 20 requests a minute. Every helper signs in, so running several back to back can answer 429. Wait a minute and rerun; `add-member.sh` says so when it happens.
+- Sign-in allows 20 requests a minute. Every helper signs in, so running several back to back can answer 429. Wait a minute and rerun.

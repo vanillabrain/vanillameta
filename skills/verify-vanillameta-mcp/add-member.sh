@@ -22,7 +22,7 @@ if [ -z "$RJWT" ]; then
     -d "{\"userId\":\"retshare\",\"password\":\"$PW\",\"email\":\"retshare@example.com\"}" "$API/login/signup")
   case "$code" in
     200|201) ;;
-    409) fail "retshare exists but could not sign in. Sign-in allows 20 requests a minute; wait a minute and run again" ;;
+    409) fail "retshare exists but could not sign in: a 429 rate limit (20 sign-ins a minute; wait and rerun) or a changed password" ;;
     *) fail "signup answered $code (signup closed or rate limited?)" ;;
   esac
   RJWT=$(login retshare "$PW"); [ -n "$RJWT" ] || fail "retshare login"
