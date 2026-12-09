@@ -51,16 +51,15 @@ if (!process.env.TOKEN) {
   process.exit(1);
 }
 const title = `Share History ${Date.now()}`;
-const made = await mcp('vm_create_artifact', { kind: 'document', title, content: { markdown: `# ${title}\n\nfirst words` } });
-await mcp('vm_update_artifact', { id: made.id, expectedRevision: 1, content: { markdown: `# ${title}\n\nsecond words` } });
+// Sign in first: once the artifact exists, the cleanup below needs the owner's token to remove it.
 const owner = await jwt('guest', 'Admin!@12');
 const member = await jwt('retshare', 'Verify!@12abc');
-console.log(`INFO: artifact ${made.id}`);
-
-const browser = await chromium.launch().catch(error => {
-  console.log(`FAIL: cannot start the browser (cd frontend-web && npx playwright install chromium): ${error.message.split('\n')[0]}`);
+if (!owner || !member) {
+  console.log(`FAIL: sign-in failed (guest ${owner ? 'ok' : 'failed'}, retshare ${member ? 'ok' : 'failed'}). If sign-in answered 429, wait a minute; otherwise run add-member.sh first.`);
   process.exit(1);
-});
+}
+let made = null;
+let browser = null;
 const signIn = async (userId, password) => {
   const page = await (await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 1100 } })).newPage();
   await page.goto(`${web}/login`);
@@ -71,6 +70,12 @@ const signIn = async (userId, password) => {
   return page;
 };
 try {
+  made = await mcp('vm_create_artifact', { kind: 'document', title, content: { markdown: `# ${title}\n\nfirst words` } });
+  console.log(`INFO: artifact ${made.id}`);
+  await mcp('vm_update_artifact', { id: made.id, expectedRevision: 1, content: { markdown: `# ${title}\n\nsecond words` } });
+  browser = await chromium.launch().catch(error => {
+    throw new Error(`cannot start the browser (cd frontend-web && npx playwright install chromium): ${error.message.split('\n')[0]}`);
+  });
   const page = await signIn('guest', 'Admin!@12');
   await page.goto(`${web}/ai-artifacts/${made.id}`);
   const main = page.locator('main');
@@ -123,11 +128,16 @@ try {
 } catch (error) {
   report(false, `drive stopped: ${error.message.split('\n')[0]}`);
 } finally {
-  await browser.close();
+  await browser?.close();
   // A stopped run must not leave a shared artifact behind on the kept stack. Deleting also removes its shares and versions.
-  if ((await status(owner, `/ai-artifacts/${made.id}`)) === 200) {
-    await fetch(`${api}/ai-artifacts/${made.id}?revision=2`, { method: 'DELETE', headers: { Authorization: `Bearer ${owner}` } });
-    console.log(`INFO: deleted ${made.id} after the stop`);
+  // The revision is read back, because the run may have stopped before or after the update.
+  if (made) {
+    const left = await fetch(`${api}/ai-artifacts/${made.id}`, { headers: { Authorization: `Bearer ${owner}` } });
+    if (left.status === 200) {
+      const { revision } = await left.json();
+      await fetch(`${api}/ai-artifacts/${made.id}?revision=${revision}`, { method: 'DELETE', headers: { Authorization: `Bearer ${owner}` } });
+      report((await status(owner, `/ai-artifacts/${made.id}`)) === 404, `cleanup deleted ${made.id} after the stop`);
+    }
   }
 }
 console.log(`RESULT: PASS=${passed} FAIL=${failed}`);
