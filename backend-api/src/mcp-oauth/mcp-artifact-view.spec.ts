@@ -7,7 +7,8 @@ import { NotFoundException } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import * as screen from './a2ui/screen';
-import { McpScope } from './config';
+import { MCP_SCOPES, McpScope } from './config';
+import { TOOL_SCREENS } from './tool-screens';
 import {
   ARTIFACT_LIST_VIEW_URI,
   ARTIFACT_VIEW_URI,
@@ -260,5 +261,34 @@ describe('the MCP Apps view of vm_get_artifact', () => {
 
     expect(session.client.getServerCapabilities().resources).toBeUndefined();
     expect((await tools()).every(tool => tool._meta === undefined)).toBe(true);
+  });
+});
+
+describe('the tool screen map', () => {
+  let session: Awaited<ReturnType<typeof open>>;
+  afterEach(() => session.close());
+
+  it('names every tool the server lists, so a new tool cannot ship without a screen decision', async () => {
+    session = await open({ scopes: [...MCP_SCOPES] });
+
+    const names = (await session.client.listTools()).tools.map(tool => tool.name).sort();
+
+    expect(Object.keys(TOOL_SCREENS).sort()).toEqual(names);
+  });
+
+  it('points exactly the tools it gives a screen at a ui resource', async () => {
+    session = await open({ scopes: [...MCP_SCOPES] });
+
+    const withView = (await session.client.listTools()).tools
+      .filter(tool => (tool._meta as any)?.ui?.resourceUri)
+      .map(tool => tool.name)
+      .sort();
+
+    expect(withView).toEqual(
+      Object.entries(TOOL_SCREENS)
+        .filter(([, entry]) => 'screen' in entry)
+        .map(([name]) => name)
+        .sort(),
+    );
   });
 });

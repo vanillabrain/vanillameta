@@ -79,3 +79,20 @@ MCP 클라이언트가 그릴 수 있으면, `vm_get_artifact`가 읽은 내 아
 - 값이 400개(라벨×계열)를 넘으면 막대가 한 픽셀보다 가늘어지므로 그림을 빼고 «값이 많아 차트 그림은 생략했습니다. VanillaMeta에서 열어 보세요.»를 둔다. 선 차트는 값마다 점을 찍어 라벨이 하나여도 보인다. 좌표는 가장 큰 절댓값으로 나눈 뒤 계산해 ±1.7e308 근처에서도 넘치지 않는다.
 - 서버의 `withScreen`은 `chart` 옵션 없이 부르므로 A2UI 선언 클라이언트의 화면에는 `Image`가 없다(테스트와 a2ui-check로 확인).
 - 모양이 맞지 않는 차트(모르는 종류, 라벨 없음, 길이가 다른 계열, 유한하지 않은 값, 이름 없는 계열)는 «결과를 표시할 수 없습니다.»를 그린다.
+
+## 도구별 화면 목록
+스토리 13의 인수 기준 «모든 MCP 도구가 어떤 화면을 주는지(또는 왜 주지 않는지) 목록이 있다»에 대한 답이다. 코드의 원본은 `backend-api/src/mcp-oauth/tool-screens.ts`의 `TOOL_SCREENS`다. 이 목록과 서버가 실제로 내는 도구 목록이 다르면 테스트(`mcp-artifact-view.spec.ts`, «the tool screen map»)가 실패한다. 화면을 준다고 적힌 도구에만 `ui://` 리소스가 붙는지도 같은 테스트가 확인한다. 그래서 새 도구는 화면을 줄지 말지 정하지 않고는 들어올 수 없다.
+
+| 도구 | 화면 | 이유 |
+| --- | --- | --- |
+| `vm_get_artifact` | 아티팩트 화면 (문서 본문, 시트 표, 차트) | |
+| `vm_list_artifacts` | 아티팩트 목록 화면 | |
+| `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact` | 없음 (쓰기) | 결과는 확인 응답이다. 화면은 A2UI 조작을 정할 때까지 보기 전용이다(결정: «나중에»). |
+| `vm_list_sources`, `vm_describe_source` | 없음 (글로 충분) | 데이터 소스 정보는 AI가 쿼리를 고르는 데 쓴다. 사람에게 화면으로 보여 줄 이득이 없다. |
+| `vm_list_documents`, `vm_read_document` | 없음 (나중) | 저장 문서는 AI가 글 쪽 단위로 읽는다. 읽기 화면은 다음 조각 후보다. |
+| `vm_list_reports`, `vm_read_report`, `vm_list_comments`, `vm_list_report_shares` | 없음 (나중) | 보고서 화면은 다음 조각 후보다. |
+| `vm_add_comment`, `vm_reply_comment`, `vm_propose_report_edit`, `vm_share_report` | 없음 (쓰기) | 위 쓰기와 같다. |
+| `vm_list_dashboards`, `vm_read_dashboard`, `vm_list_commentable_dashboards`, `vm_read_dashboard_outline`, `vm_list_dashboard_comments`, `vm_list_metrics`, `vm_preview_dashboard`, `vm_get_dashboard_removal` | 없음 (나중) | 대시보드 화면은 다음 조각 후보다. |
+| `vm_add_dashboard_comment`, `vm_reply_dashboard_comment`, `vm_create_dashboard`, `vm_update_dashboard`, `vm_remove_dashboard`, `vm_restore_dashboard` | 없음 (쓰기) | 위 쓰기와 같다. |
+
+모두 31개다. 화면을 주는 도구가 2개, 쓰기라서 주지 않는 도구가 13개, 나중으로 미룬 도구가 14개, 글로 충분해서 주지 않는 도구가 2개다.
