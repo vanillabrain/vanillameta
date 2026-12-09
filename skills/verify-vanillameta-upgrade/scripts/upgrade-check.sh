@@ -57,7 +57,7 @@ if [ "${1:-}" = doctor ]; then
   echo "OK Node: $("$NODE" --version) ($NODE)"
   echo "OK node_modules: $DEV_CHECKOUT, $STACK_CHECKOUT"
   echo "OK 포트 $VM_PG_PORT 비어 있음"
-  echo "INFO 이전 상태 $(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)($(git -C "$DEV_CHECKOUT" branch --show-current)), 새 코드 $(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)($(git -C "$STACK_CHECKOUT" branch --show-current)) 미커밋 $(git -C "$STACK_CHECKOUT" status --porcelain -- . ':!backend-api/yarn.lock' | wc -l | tr -d ' ')개"
+  echo "INFO 이전 상태 $(git -C "$DEV_CHECKOUT" rev-parse --short HEAD)($(git -C "$DEV_CHECKOUT" branch --show-current)), 새 코드 $(git -C "$STACK_CHECKOUT" rev-parse --short HEAD)($(git -C "$STACK_CHECKOUT" branch --show-current)) 미커밋 $(git -C "$STACK_CHECKOUT" status --porcelain | wc -l | tr -d ' ')개"
   echo "INFO 이전 상태 체크아웃의 postgres migration: $(ls "$DEV_CHECKOUT/backend-api/src/migrations/postgres" | grep -c '\.ts$')개, 새 코드: $(ls "$STACK_CHECKOUT/backend-api/src/migrations/postgres" | grep -c '\.ts$')개"
   exit 0
 fi
@@ -65,7 +65,7 @@ mkdir -p "$WORK"
 rm -f "$WORK/result.json"   # 같은 증거 디렉터리를 다시 쓸 때 이전 PASS 가 남지 않게
 DEV_HEAD=$(git -C "$DEV_CHECKOUT" rev-parse HEAD)
 STACK_HEAD=$(git -C "$STACK_CHECKOUT" rev-parse HEAD)
-if [ "$DEV_HEAD" = "$STACK_HEAD" ] && [ -z "$(git -C "$STACK_CHECKOUT" status --porcelain -- . ':!backend-api/yarn.lock')" ]; then  # npm ci 가 yarn.lock 을 다시 쓰므로 뺀다
+if [ "$DEV_HEAD" = "$STACK_HEAD" ] && [ -z "$(git -C "$STACK_CHECKOUT" status --porcelain)" ]; then
   fail "이전 상태와 새 코드가 같은 커밋($(git -C "$STACK_CHECKOUT" rev-parse --short HEAD))이고 미커밋 변경도 없다. 비교할 차이가 없으므로 실행이 의미 없다. DEV_CHECKOUT 을 이전 배포 커밋으로 정한다"
 fi
 

@@ -1,15 +1,14 @@
 # 개발 환경용 Dockerfile
-FROM node:18-alpine
+FROM node:24-alpine
 
 # 작업 디렉토리 설정
 WORKDIR /app
 
 # package.json과 관련 파일들 복사
 COPY package*.json ./
-COPY yarn.lock ./
 
 # 의존성 설치
-RUN yarn install --frozen-lockfile
+RUN npm ci --legacy-peer-deps
 
 # 소스 코드는 볼륨으로 마운트됨
 
@@ -22,4 +21,4 @@ ENV REACT_APP_MODE=local
 EXPOSE 3000
 
 # 개발 서버 실행
-CMD ["yarn", "start"]
+CMD ["npm", "start"]

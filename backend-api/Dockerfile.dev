@@ -1,43 +1,34 @@
 # 개발 환경용 Dockerfile
-FROM node:18-alpine
+FROM node:24-bookworm-slim
 
-# 필수 시스템 패키지 설치
-RUN apk add --no-cache \
-    python3 \
-    make \
-    g++ \
-    curl \
-    wget \
-    git
-
-# Oracle Instant Client 설치 (개발 환경용)
-RUN apk add --no-cache libaio libnsl libc6-compat && \
-    cd /tmp && \
-    curl -o instantclient-basiclite.zip https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linuxx64.zip && \
-    unzip instantclient-basiclite.zip && \
-    mv instantclient*/ /usr/lib/instantclient && \
-    rm instantclient-basiclite.zip && \
-    ln -s /usr/lib/instantclient/libclntsh.so.* /usr/lib/libclntsh.so && \
-    ln -s /usr/lib/instantclient/libocci.so.* /usr/lib/libocci.so
+# Oracle Instant Client와 네이티브 모듈(odbc 등) 빌드 도구. 설치 방식은 Dockerfile과 같다.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libaio1 wget unzip curl git unixodbc-dev python3 make g++ ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/oracle
+RUN wget -q https://download.oracle.com/otn_software/linux/instantclient/instantclient-basiclite-linuxx64.zip && \
+    unzip -q instantclient-basiclite-linuxx64.zip && rm -f instantclient-basiclite-linuxx64.zip && \
+    cd /opt/oracle/instantclient* && rm -f *jdbc* *occi* *mysql* *mql1* *ipc1* *jar uidrvci genezi adrci && \
+    echo /opt/oracle/instantclient* > /etc/ld.so.conf.d/oracle-instantclient.conf && ldconfig
 
 # 작업 디렉토리 설정
 WORKDIR /app
 
-# package.json과 yarn.lock 복사
+# package.json과 package-lock.json 복사
 COPY package*.json ./
-COPY yarn.lock ./
+# package.json overrides가 가리키는 패치 파일
+COPY patches ./patches
 
 # 의존성 설치 (개발 의존성 포함)
-RUN yarn install --frozen-lockfile
+RUN npm ci --legacy-peer-deps
 
 # 소스 코드는 볼륨으로 마운트됨
 
 # 환경 변수 설정
 ENV NODE_ENV=development
-ENV LD_LIBRARY_PATH=/usr/lib/instantclient
 
 # 포트 노출
 EXPOSE 3000
 
-# nodemon을 사용한 개발 서버 실행
-CMD ["yarn", "start:dev"]
+# 개발 서버 실행
+CMD ["npm", "run", "start:dev"]

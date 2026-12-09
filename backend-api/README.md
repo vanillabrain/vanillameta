@@ -75,14 +75,14 @@ make down
 
 ```bash
 # 의존성 설치
-yarn install
+npm ci --legacy-peer-deps
 
 # Redis 서버 시작 (별도 터미널)
 redis-server
 
 # 개발 서버 실행
-yarn start:local  # SQLite 사용
-yarn start:dev    # PostgreSQL 17 사용
+npm run start:local  # SQLite 사용
+npm run start:dev    # PostgreSQL 17 사용
 ```
 
 ### 환경별 Docker Compose
@@ -110,8 +110,8 @@ docker-compose -f docker-compose.multi-db.yml up -d
 
 ### 필수 요구사항
 
-- Node.js 16.x 이상
-- npm 또는 yarn
+- Node.js 24.11 이상 25 미만
+- npm
 - Redis Server (캐싱 및 세션 관리용)
 
 ### 의존성 설치

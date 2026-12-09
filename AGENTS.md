@@ -229,7 +229,7 @@
 - 작업 시작 시 현재 브랜치와 `origin/develop` 상태를 확인한다. GitHub 작업 계정은 아래 `drumcap` 지침을 유지한다.
 
 - 통합/출시 검증에서 루트 `npm run build`, `npm test`를 실행한다. 기능 개발 중에는 위 변경 범위 기준으로 선택한다. FE 타입은 `frontend-web`에서 `npx tsc --noEmit`.
-- 기준 패키지 관리자는 npm. `pnpm-lock.yaml`은 이번 통합에서 갱신하지 않았으므로 pnpm 설치·배포는 미검증.
+- 패키지 관리자는 npm 하나다(2026-12-09 결정). 모듈마다 `package-lock.json`만 두고 yarn·pnpm lock은 두지 않는다. 개발용 `Dockerfile.dev`도 `npm ci`를 쓴다.
 - `NODE_ENV=local` 백엔드는 `.env.local` → `.env.dev` 순으로 읽으며 명시한 셸 환경변수가 우선한다. Codex AI 연결은 추적하지 않는 `.env.local`에 설정한다. `SQLITE_PATH`, `FILE_UPLOAD_DIR`로 로컬 DB·업로드 경로를 분리할 수 있다.
 - 자동 seed는 local 환경에서 사용자 테이블이 비어 있을 때만 실행한다. 기존 사용자가 있으면 초기화를 건너뛴다.
 - Swagger JSON은 자동으로 추적 파일을 덮어쓰지 않는다. 내보내기가 필요하면 `SWAGGER_SPEC_PATH`에 출력 경로를 지정한다.
