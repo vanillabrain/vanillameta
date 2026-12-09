@@ -4,13 +4,16 @@ export const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/ba
 
 export type A2uiMessage = Record<string, unknown>;
 
+/** A sheet's header and cell text, ready for a markdown Text, and its full row count. */
+type Table = { columns: string[]; rows: string[][]; total: number };
+
 type Artifact = {
   id: string;
   title: string;
   revision: number;
   updatedAt: string;
-  /** The markdown of a document. Other kinds are only opened in VanillaMeta. */
-  markdown: string | null;
+  /** A document's markdown, a sheet's table, or null for kinds only opened in VanillaMeta. */
+  body: { markdown: string } | { table: Table } | null;
 };
 
 const OPEN_IN_PRODUCT = 'VanillaMeta에서 열어 보세요.';
@@ -26,6 +29,14 @@ const KIND_LABEL: Record<Kind, string> = {
   chart: '차트',
 };
 const NO_ARTIFACTS = '아직 아티팩트가 없습니다.';
+/**
+ * A sheet can hold 40 columns of 1,000 rows. The screen shows at most 50 rows and 400 cells, each cell
+ * cut to 100 characters with control characters replaced, so the largest sheet stays under the 256 KB result limit (see screen.spec.ts).
+ */
+const SHEET_ROWS = 50;
+const SHEET_CELLS = 400;
+const CELL_CHARACTERS = 100;
+const NO_ROWS = '행이 없습니다.';
 
 /** The parsed JSON text of a successful tool result, or null. */
 function valueOf(result: unknown): Record<string, unknown> | null {
@@ -56,9 +67,64 @@ function artifactOf(value: Record<string, unknown> | null): Artifact | null {
   if (!summary || !value) return null;
   const { id, title, revision, updatedAt } = summary;
   const base = { id, title, revision, updatedAt };
-  if (summary.kind !== 'document') return { ...base, markdown: null };
+  if (summary.kind === 'sheet') {
+    const table = tableOf(value.content);
+    return table ? { ...base, body: { table } } : null;
+  }
+  if (summary.kind !== 'document') return { ...base, body: null };
   const markdown = (value.content as { markdown?: unknown } | undefined)?.markdown;
-  return typeof markdown === 'string' ? { ...base, markdown } : null;
+  return typeof markdown === 'string' ? { ...base, body: { markdown } } : null;
+}
+
+/** A sheet's content as text cells, written as VanillaMeta's sheet view writes them. */
+function tableOf(content: unknown): Table | null {
+  const { columns, rows } = (content ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(columns) || columns.length === 0) return null;
+  if (!columns.every(column => typeof column === 'string')) return null;
+  if (!Array.isArray(rows)) return null;
+  const limit = Math.max(1, Math.min(SHEET_ROWS, Math.floor(SHEET_CELLS / columns.length)));
+  // JSON writes a control character other than tab, newline and return, or a lone surrogate, as six
+  // bytes; both become U+FFFD, the second after the cut so that it cannot split a pair.
+  const short = (value: string) => {
+    const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '\ufffd');
+    const cut = clean.length > CELL_CHARACTERS ? `${clean.slice(0, CELL_CHARACTERS)}…` : clean;
+    // A pair is kept and anything else in the surrogate range replaced, without a lookbehind,
+    // which Safari before 16.4 cannot parse.
+    return cut.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, unit =>
+      unit.length === 2 ? unit : '\ufffd',
+    );
+  };
+  // Numbers and booleans cannot make markdown, so only text is escaped.
+  const cell = (value: unknown) =>
+    value === null
+      ? ''
+      : typeof value === 'string'
+      ? literal(short(value))
+      : typeof value === 'number' || typeof value === 'boolean'
+      ? String(value)
+      : null;
+  const shown: string[][] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== columns.length) return null;
+    const texts = row.map(cell);
+    if (texts.some(text => text === null)) return null;
+    if (shown.length < limit) shown.push(texts as string[]);
+  }
+  return {
+    columns: columns.map(column => literal(short(column))),
+    rows: shown,
+    total: rows.length,
+  };
+}
+
+/**
+ * Text that a markdown renderer shows as written: every ASCII punctuation mark is backslash-escaped
+ * and leading spaces become no-break spaces, so nothing turns into a heading, list, code, link or tag.
+ */
+function literal(value: string) {
+  return value
+    .replace(/[!-/:-@[-`{-~]/g, mark => `\\${mark}`)
+    .replace(/^[ \t]+/gm, space => '\u00a0'.repeat(space.length));
 }
 
 /** The items of a `vm_list_artifacts` result, or null when any item is malformed. */
@@ -94,15 +160,18 @@ function surface(
   surfaceId: string,
   data: Record<string, string>,
   buttons: Button[] = [],
+  table?: { after: string; table: Table },
 ): A2uiMessage[] {
+  const grid = table ? gridOf(table.table) : null;
   const texts = Object.keys(data).map(name => ({
     id: name,
     component: 'Text',
     text: { '@path': `/${name}` },
-    ...(name.startsWith('meta') ? { variant: 'caption' } : {}),
+    ...(name.startsWith('meta') || name === 'note' ? { variant: 'caption' } : {}),
   }));
   const children = Object.keys(data).flatMap(name => [
     name,
+    ...(table?.after === name ? ['table'] : []),
     ...buttons.filter(button => button.after === name).map(button => button.id),
   ]);
   children.push(...buttons.filter(button => !button.after).map(button => button.id));
@@ -118,7 +187,7 @@ function surface(
     },
     { id: `${button.id}Label`, component: 'Text', text: button.label },
   ]);
-  const components = [...texts, ...controls];
+  const components = [...texts, ...(grid?.components ?? []), ...controls];
   return [
     { version: '1.0', deleteSurface: { surfaceId } },
     {
@@ -126,11 +195,44 @@ function surface(
       createSurface: {
         surfaceId,
         catalogId: BASIC_CATALOG_ID,
-        dataModel: data,
+        dataModel: { ...data, ...grid?.data },
         components: [{ id: 'root', component: 'Column', children }, ...components],
       },
     },
   ];
+}
+
+/**
+ * A table as a Column of Rows of equal-width Texts: the basic catalog has no table component. Cell
+ * text travels in the data model under th{column} and td{row}_{column}.
+ */
+function gridOf({ columns, rows }: Table) {
+  const data: Record<string, string> = {};
+  const components: Record<string, unknown>[] = [];
+  const row = (id: string, cells: string[], key: (column: number) => string) => {
+    components.push({ id, component: 'Row', children: cells.map((_, column) => key(column)) });
+    cells.forEach((text, column) => {
+      data[key(column)] = text;
+      components.push({
+        id: key(column),
+        component: 'Text',
+        text: { '@path': `/${key(column)}` },
+        weight: 1,
+      });
+    });
+  };
+  row(
+    'thead',
+    columns.map(column => `**${column}**`),
+    column => `th${column}`,
+  );
+  rows.forEach((cells, index) => row(`tr${index}`, cells, column => `td${index}_${column}`));
+  components.unshift({
+    id: 'table',
+    component: 'Column',
+    children: ['thead', ...rows.map((_, index) => `tr${index}`)],
+  });
+  return { data, components };
 }
 
 /** The screen for one `vm_get_artifact` result. Its text only ever travels in the data model. */
@@ -144,15 +246,25 @@ export function artifactScreen(
   const artifact = artifactOf(valueOf(result));
   if (!artifact) return surface('vm-artifact', { body: UNREADABLE }, buttons);
   const text = neutralize ? defused : (value: string) => value;
-  return surface(
-    `vm-artifact-${artifact.id}`,
-    {
-      title: text(artifact.title),
-      meta: text(`리비전 ${artifact.revision} · 갱신 ${artifact.updatedAt}`),
-      body: artifact.markdown === null ? OPEN_IN_PRODUCT : text(artifact.markdown),
-    },
-    buttons,
-  );
+  const id = `vm-artifact-${artifact.id}`;
+  const head = {
+    title: text(artifact.title),
+    meta: text(`리비전 ${artifact.revision} · 갱신 ${artifact.updatedAt}`),
+  };
+  const { body } = artifact;
+  if (!body) return surface(id, { ...head, body: OPEN_IN_PRODUCT }, buttons);
+  if ('markdown' in body) return surface(id, { ...head, body: text(body.markdown) }, buttons);
+  const { total, rows } = body.table;
+  const note =
+    total === 0
+      ? NO_ROWS
+      : total > rows.length
+      ? `전체 ${total}행 중 처음 ${rows.length}행입니다. 나머지는 ${OPEN_IN_PRODUCT}`
+      : null;
+  return surface(id, note ? { ...head, note } : head, buttons, {
+    after: 'meta',
+    table: body.table,
+  });
 }
 
 /** The screen for one `vm_list_artifacts` result: each artifact's title over its kind and revision. */

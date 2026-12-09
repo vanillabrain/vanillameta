@@ -47,7 +47,7 @@ async function cleanup() {
   while (made.length) {
     const item = made.pop();
     const gone = await call("vm_delete_artifact", { id: item.id, expectedRevision: item.revision }).catch((e) => ({ isError: true, e: String(e) }));
-    if (gone.isError) console.log(`FAIL could not delete ${item.id}`);
+    if (!gone || gone.isError) console.log(`FAIL could not delete ${item.id}`);
   }
 }
 
@@ -150,6 +150,20 @@ try {
   await tab.evaluate((r) => window.vmHost.send(r), direct);
   await waitFor("열기 단추로 연 문서");
   check("an artifact opened directly has no «목록으로»", (await frame().getByRole("button", { name: "목록으로" }).count()) === 0);
+
+  // A sheet: a table of literal cell text, the first 50 rows, and a note with the full count.
+  const tricky = ["#1", "- 3", "1. a", "*", "a|b", "![x](https://e.example/p.png)", "<b>x</b>", "`code`", "a_b_c"];
+  const sheetRows = [[tricky.join(" ; "), true, null], ...Array.from({ length: 54 }, (_, n) => [`행${n + 1}`, n, false])];
+  const sheet = JSON.parse((await call("vm_create_artifact", { kind: "sheet", title: `${MARK} 시트`, content: { columns: ["## 이름", "값", "비고"], rows: sheetRows } })).content[0].text);
+  made.push(sheet);
+  await tab.evaluate((r) => window.vmHost.send(r), await call("vm_get_artifact", { id: sheet.id }));
+  await waitFor("전체 55행");
+  const sheetText = (await text()).replace(/\u00a0/g, " ");
+  check("a sheet shows its header and cells as written", ["## 이름", "값", "비고", tricky.join(" ; "), "true", "행49", "false"].every((value) => sheetText.includes(value)), sheetText.slice(0, 160));
+  check("…the first 50 rows only, with the full count", !sheetText.includes("행50") && sheetText.includes("전체 55행 중 처음 50행입니다."));
+  const markup = await frame().locator("h1, h2, li, code, img, a, b").evaluateAll((nodes) => nodes.map((node) => node.outerHTML.slice(0, 80)));
+  check("…with no markup made from cell text", markup.length === 0, JSON.stringify(markup));
+  await tab.screenshot({ path: `${OUT}/4-sheet.png`, fullPage: true });
 
   // A host that does not forward the page's tool calls: the list has no «열기».
   await tab.goto(`${ORIGIN}/host.html?notools`);

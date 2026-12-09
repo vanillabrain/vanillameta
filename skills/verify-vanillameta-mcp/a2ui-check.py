@@ -90,6 +90,15 @@ html = json.loads(
     call("vm_create_artifact", {"kind": "html", "title": "웹", "content": {"html": "<h1>SECRET-MARKUP</h1>"}})["content"][0]["text"]
 )
 made.append(html)
+sheet = json.loads(
+    call("vm_create_artifact", {"kind": "sheet", "title": "시트", "content": {"columns": ["이름"], "rows": [["![x](https://e.example/p.png)"]]}})["content"][0]["text"]
+)
+made.append(sheet)
+wide_columns = [f"열{n}" for n in range(40)]
+wide = json.loads(
+    call("vm_create_artifact", {"kind": "sheet", "title": "넓은 시트", "content": {"columns": wide_columns, "rows": [["x.y-z!" * 5 for _ in wide_columns] for _ in range(60)]}})["content"][0]["text"]
+)
+made.append(wide)
 
 capabilities = rpc("initialize", INIT)["result"]["capabilities"]
 check("initialize offers resources to artifacts:read", "resources" in capabilities, json.dumps(capabilities))
@@ -146,6 +155,20 @@ other = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapab
 check("client without our catalog gets text only", other == plain)
 web = call("vm_get_artifact", {"id": html["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
 check("html markup never enters the screen", "SECRET-MARKUP" not in json.dumps(web.get("_meta")) and "SECRET-MARKUP" in web["content"][0]["text"])
+table = call("vm_get_artifact", {"id": sheet["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+cells = table.get("_meta", {}).get("org.a2ui/ui", {}).get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})
+check(
+    "declared client gets a sheet as a table with escaped cells",
+    cells.get("th0") == "**이름**" and cells.get("td0_0") == "\\!\\[x\\]\\(https\\:\\/\\/e\\.example\\/p\\.png\\)",
+    json.dumps(cells, ensure_ascii=False)[:160],
+)
+wide_screen = call("vm_get_artifact", {"id": wide["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+wide_model = wide_screen.get("_meta", {}).get("org.a2ui/ui", {}).get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})
+check(
+    "a 40-column sheet still gets a table, cut to 10 rows",
+    "td9_39" in wide_model and "td10_0" not in wide_model and wide_model.get("note", "").startswith("전체 60행 중 처음 10행"),
+    wide_model.get("note", "no screen"),
+)
 missing = call("vm_get_artifact", {"id": "00000000-0000-4000-8000-000000000000"}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
 check("failed read has no screen", missing.get("isError") is True and "_meta" not in missing)
 
