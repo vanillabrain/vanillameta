@@ -388,6 +388,14 @@ it('accepts pending storage up to one minute ahead of the reading clock', async 
   expect(readDashboardLifecyclePending(key, 12, 7, writtenAt)).toEqual(request);
   expect(sessionStorage.getItem(key)).toBe(JSON.stringify(stored));
 });
+it('expires pending storage by the current clock when no time is given', async () => {
+  const key = await dashboardLifecyclePendingKey(12, 7);
+  writeDashboardLifecyclePending(key, 12, request);
+  const writtenAt = JSON.parse(sessionStorage.getItem(key)).updatedAt;
+  vi.spyOn(Date, 'now').mockReturnValue(writtenAt + DASHBOARD_LIFECYCLE_PENDING_TTL);
+  expect(readDashboardLifecyclePending(key, 12, 7)).toBeNull();
+  expect(sessionStorage.getItem(key)).toBeNull();
+});
 it('reports storage failure before posting and clears pending storage on logout', async () => {
   const key = await dashboardLifecyclePendingKey(12, 7);
   writeDashboardLifecyclePending(key, 12, request);
