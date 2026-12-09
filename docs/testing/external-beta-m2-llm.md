@@ -9,7 +9,7 @@
 ## 실행 환경(재현에 필요한 사실)
 
 - 권위 있는 실행기는 **Node 26.12.1**(Homebrew)이다. 프로젝트 `engines`는 Node 24를 요구하지만 이 머신에는 없고, 기본 `node`(22.23.1)에서는 DuckDB를 쓰는 모든 스펙이 기준 커밋에서도 실패한다. 백엔드: `node node_modules/jest/bin/jest.js --config package.json`.
-- 의존성은 `npm ci --legacy-peer-deps`(스크립트 포함)로 설치한다. `npm ci`는 추적 중인 `backend-api/yarn.lock`을 다시 쓰므로 커밋 전에 되돌린다.
+- 의존성은 `npm ci --legacy-peer-deps`(스크립트 포함)로 설치한다.
 - 빌드는 Node 26에서 `--require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js build`로 성공한다.
 
 ## M2-1 ~ M2-2b (제공자 레지스트리, 게이트웨이, 모든 호출 지점의 이전, Codex 전용 거절 제거)
