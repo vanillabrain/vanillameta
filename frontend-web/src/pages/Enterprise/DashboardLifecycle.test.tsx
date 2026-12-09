@@ -368,14 +368,24 @@ it.each(['expired', 'future', 'oversized', 'extra', 'bad-body'])('rejects %s pen
   const key = await dashboardLifecyclePendingKey(12, 7);
   writeDashboardLifecyclePending(key, 12, request);
   const stored = JSON.parse(sessionStorage.getItem(key));
+  const writtenAt = stored.updatedAt;
   if (mode === 'expired') stored.updatedAt -= DASHBOARD_LIFECYCLE_PENDING_TTL;
   if (mode === 'future') stored.updatedAt += 60001;
   if (mode === 'extra') stored.title = 'private';
   if (mode === 'bad-body') stored.request.expectedOrganizationId = 8;
   sessionStorage.setItem(key, mode === 'oversized' ? 'x'.repeat(8193) : JSON.stringify(stored));
-  expect(readDashboardLifecyclePending(key, 12, 7)).toBeNull();
+  expect(readDashboardLifecyclePending(key, 12, 7, writtenAt)).toBeNull();
   expect(sessionStorage.getItem(key)).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
+});
+it('accepts pending storage up to one minute ahead of the reading clock', async () => {
+  const key = await dashboardLifecyclePendingKey(12, 7);
+  writeDashboardLifecyclePending(key, 12, request);
+  const stored = JSON.parse(sessionStorage.getItem(key));
+  const writtenAt = stored.updatedAt;
+  stored.updatedAt += 60000;
+  sessionStorage.setItem(key, JSON.stringify(stored));
+  expect(readDashboardLifecyclePending(key, 12, 7, writtenAt)).toEqual(request);
 });
 it('reports storage failure before posting and clears pending storage on logout', async () => {
   const key = await dashboardLifecyclePendingKey(12, 7);
