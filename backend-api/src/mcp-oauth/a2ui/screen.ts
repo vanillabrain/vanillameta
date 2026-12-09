@@ -129,13 +129,14 @@ const CHART_COLORS = [
 ];
 
 /**
- * Text cut to `length` characters with control characters (other than tab, newline and return) and
+ * Text cut to `length` characters with control characters (other than tab, newline and return), the
+ * noncharacters U+FFFE and U+FFFF, and
  * lone surrogates replaced by U+FFFD: JSON writes each as six bytes, XML forbids the first, and
  * encodeURIComponent throws on the second. Surrogates are fixed after the cut so it cannot split a pair,
  * and without a lookbehind, which Safari before 16.4 cannot parse.
  */
 function cutText(value: string, length: number) {
-  const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '\ufffd');
+  const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '\ufffd');
   const cut = clean.length > length ? `${clean.slice(0, length)}…` : clean;
   return cut.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, unit =>
     unit.length === 2 ? unit : '\ufffd',
@@ -153,7 +154,10 @@ function xml(value: string) {
 
 /** A number for an axis label: at most four significant digits, without a trailing exponent mess. */
 function tick(value: number) {
-  return String(Number(value.toPrecision(4)));
+  const short = value.toPrecision(4);
+  const number = Number(short);
+  // Rounding Number.MAX_VALUE up to four digits overflows to Infinity, so the string is kept then.
+  return Number.isFinite(number) ? String(number) : short;
 }
 
 /**

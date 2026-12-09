@@ -541,13 +541,14 @@ describe('chart', () => {
   it('cleans labels and names cut at a pair or holding control characters, so the image still draws', () => {
     const content = {
       chartType: 'bar',
-      labels: ['1234567😀', 'a\u0001b', '\ud800'],
-      series: [{ name: `${'n'.repeat(15)}😀`, data: [1, 2, 3] }],
+      labels: ['1234567😀', 'a\u0001b', '\ud800', 'x\ufffey\uffff'],
+      series: [{ name: `${'n'.repeat(15)}😀`, data: [1, 2, 3, 4] }],
     };
     const svg = svgOf(surfaceOf(artifactScreen(chart(content), { chart: true })));
 
     expect(svg).toContain('>1234567\ufffd…<');
     expect(svg).toContain('>a\ufffdb<');
+    expect(svg).toContain('>x\ufffdy\ufffd<');
     expect(svg).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
   });
 
@@ -601,6 +602,7 @@ describe('chart', () => {
   it.each([
     ['all zero', [0, 0]],
     ['near the largest numbers', [1.7e308, -1.7e308]],
+    ['at the largest numbers', [Number.MAX_VALUE, -Number.MAX_VALUE]],
   ])('keeps every coordinate a number for values %s', (_name, data) => {
     const svg = svgOf(
       surfaceOf(
