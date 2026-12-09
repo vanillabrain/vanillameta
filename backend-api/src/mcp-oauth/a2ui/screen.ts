@@ -223,8 +223,8 @@ function gridOf({ columns, rows }: Table) {
   };
   row(
     'thead',
-    // Markdown cannot close emphasis next to a space, so such a header is left plain.
-    columns.map(column => (/^\s|\s$/.test(column) ? column : `**${column}**`)),
+    // Markdown cannot close emphasis next to a space, and **** is a rule, so such a header is left plain.
+    columns.map(column => (column && !/^\s|\s$/.test(column) ? `**${column}**` : column)),
     column => `th${column}`,
   );
   rows.forEach((cells, index) => row(`tr${index}`, cells, column => `td${index}_${column}`));
