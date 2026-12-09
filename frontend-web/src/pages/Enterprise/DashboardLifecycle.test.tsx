@@ -386,6 +386,7 @@ it('accepts pending storage up to one minute ahead of the reading clock', async 
   stored.updatedAt += 60000;
   sessionStorage.setItem(key, JSON.stringify(stored));
   expect(readDashboardLifecyclePending(key, 12, 7, writtenAt)).toEqual(request);
+  expect(sessionStorage.getItem(key)).toBe(JSON.stringify(stored));
 });
 it('reports storage failure before posting and clears pending storage on logout', async () => {
   const key = await dashboardLifecyclePendingKey(12, 7);
