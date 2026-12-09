@@ -70,7 +70,7 @@ services:
       - ./test:/app/test:ro
       - ./coverage:/app/coverage
       - /app/node_modules
-    command: yarn test:cov
+    command: npm run test:cov
 
 networks:
   vanillameta_test:

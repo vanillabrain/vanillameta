@@ -44,12 +44,6 @@
     "*.{json,md,yml,yaml}": "prettier --write"
   },
   "engines": {
-    "node": ">=24.11.0 <25",
-    "pnpm": ">=8.0.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "sqlite3"
-    ]
+    "node": ">=24.11.0 <25"
   }
 }
