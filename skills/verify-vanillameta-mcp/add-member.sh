@@ -20,7 +20,11 @@ RJWT=$(login retshare "$PW" 2>/dev/null || true)
 if [ -z "$RJWT" ]; then
   code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
     -d "{\"userId\":\"retshare\",\"password\":\"$PW\",\"email\":\"retshare@example.com\"}" "$API/login/signup")
-  case "$code" in 200|201) ;; *) fail "signup answered $code (signup closed or rate limited?)" ;; esac
+  case "$code" in
+    200|201) ;;
+    409) fail "retshare exists but could not sign in. Sign-in allows 20 requests a minute; wait a minute and run again" ;;
+    *) fail "signup answered $code (signup closed or rate limited?)" ;;
+  esac
   RJWT=$(login retshare "$PW"); [ -n "$RJWT" ] || fail "retshare login"
 fi
 context=$(curl -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
