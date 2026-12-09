@@ -8,7 +8,12 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import * as screen from './a2ui/screen';
 import { McpScope } from './config';
-import { ARTIFACT_VIEW_URI, buildMcpServer, McpServerDeps } from './mcp-server';
+import {
+  ARTIFACT_LIST_VIEW_URI,
+  ARTIFACT_VIEW_URI,
+  buildMcpServer,
+  McpServerDeps,
+} from './mcp-server';
 
 const ID = '3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10';
 const VIEW = '<!doctype html><title>view</title>';
@@ -28,17 +33,22 @@ const optIn = (settings: object = {}) => ({
   [EXTENSIONS]: { extensions: { 'org.a2ui/ui': settings } },
 });
 
+const listing = {
+  items: [{ id: ID, title: 'Q3 <b>note</b>', kind: 'document', revision: 2, updatedAt: 'x' }],
+};
+
 async function open({
   scopes = ['artifacts:read'] as McpScope[],
   view = VIEW as string | null,
   get = jest.fn().mockResolvedValue(artifact()),
+  list = jest.fn().mockResolvedValue(listing),
 } = {}) {
   const deps = {
     auth: { revalidate: jest.fn() },
     read: {},
     reports: {},
     dashboards: {},
-    artifacts: { get, list: jest.fn() },
+    artifacts: { get, list },
     webBase: 'http://web.test',
     artifactView: view,
   } as unknown as McpServerDeps;
@@ -63,6 +73,12 @@ async function open({
       client.callTool({
         name: 'vm_get_artifact',
         arguments: { id: ID },
+        ...(_meta ? { _meta } : {}),
+      }) as Promise<any>,
+    list: (_meta?: Record<string, unknown>) =>
+      client.callTool({
+        name: 'vm_list_artifacts',
+        arguments: {},
         ...(_meta ? { _meta } : {}),
       }) as Promise<any>,
     async close() {
@@ -142,25 +158,85 @@ describe('vm_get_artifact for a client that draws A2UI', () => {
   });
 });
 
+describe('vm_list_artifacts for a client that draws A2UI', () => {
+  let session: Awaited<ReturnType<typeof open>>;
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await session.close();
+  });
+  const plainList = { content: [{ type: 'text', text: JSON.stringify(listing) }] };
+
+  it('gives a client that declares nothing the same result as before', async () => {
+    session = await open();
+
+    expect(await session.list()).toEqual(plainList);
+  });
+
+  it('adds a defused list screen beside the unchanged text', async () => {
+    session = await open();
+
+    const result = await session.list(optIn());
+
+    expect(result.content).toEqual(plainList.content);
+    expect(result._meta['org.a2ui/ui']).toEqual({
+      mimeType: 'application/a2ui+json',
+      messages: screen.artifactListScreen(plainList, { neutralize: true }),
+    });
+    expect(JSON.stringify(result._meta)).toContain('Q3 <\u200bb>');
+  });
+
+  it('adds no screen for a client that lists only other catalogs', async () => {
+    session = await open();
+
+    expect(await session.list({ a2ui: catalogs('https://x.test/catalog.json') })).toEqual(
+      plainList,
+    );
+  });
+
+  it('still answers when the screen cannot be built', async () => {
+    session = await open();
+    jest.spyOn(screen, 'artifactListScreen').mockImplementation(() => {
+      throw new Error('boom');
+    });
+
+    expect(await session.list(optIn())).toEqual(plainList);
+  });
+
+  it('adds no screen to a failed list', async () => {
+    session = await open({ list: jest.fn().mockRejectedValue(new Error('db down')) });
+
+    const result = await session.list(optIn());
+
+    expect(result.isError).toBe(true);
+    expect(result._meta).toBeUndefined();
+  });
+});
+
 describe('the MCP Apps view of vm_get_artifact', () => {
   let session: Awaited<ReturnType<typeof open>>;
   afterEach(() => session.close());
 
   const tools = async () => (await session.client.listTools()).tools;
 
-  it('points the tool at one ui resource that serves the built page', async () => {
+  it.each([
+    ['vm_get_artifact', ARTIFACT_VIEW_URI],
+    ['vm_list_artifacts', ARTIFACT_LIST_VIEW_URI],
+  ])('points %s at its own ui resource that serves the built page', async (name, uri) => {
     session = await open();
 
-    const tool = (await tools()).find(item => item.name === 'vm_get_artifact');
-    expect(tool._meta).toEqual({
-      ui: { resourceUri: ARTIFACT_VIEW_URI },
-      'ui/resourceUri': ARTIFACT_VIEW_URI,
-    });
-    expect((await session.client.listResources()).resources).toEqual([
-      expect.objectContaining({ uri: ARTIFACT_VIEW_URI, mimeType: 'text/html;profile=mcp-app' }),
+    const tool = (await tools()).find(item => item.name === name);
+    expect(tool._meta).toEqual({ ui: { resourceUri: uri }, 'ui/resourceUri': uri });
+    expect((await session.client.readResource({ uri })).contents).toEqual([
+      { uri, mimeType: 'text/html;profile=mcp-app', text: VIEW },
     ]);
-    expect((await session.client.readResource({ uri: ARTIFACT_VIEW_URI })).contents).toEqual([
-      { uri: ARTIFACT_VIEW_URI, mimeType: 'text/html;profile=mcp-app', text: VIEW },
+  });
+
+  it('lists exactly the two artifact pages', async () => {
+    session = await open();
+
+    expect((await session.client.listResources()).resources.map(item => item.uri)).toEqual([
+      ARTIFACT_VIEW_URI,
+      ARTIFACT_LIST_VIEW_URI,
     ]);
   });
 

@@ -1,13 +1,13 @@
-// MCP Apps view for vm_get_artifact. Takes the tool result unchanged and draws it with the A2UI v1.0
+// MCP Apps view for vm_get_artifact and vm_list_artifacts. Takes the tool result unchanged and draws it with the A2UI v1.0
 // basic catalog. The status text in index.html is shown until the first result arrives.
 import { App } from "@modelcontextprotocol/ext-apps";
 import { MessageProcessor, basicCatalog, setMarkdownRenderer } from "@a2ui/web_core/v1_0";
 import { html, render } from "lit";
 import "@a2ui/lit";
-import { artifactScreen } from "../../src/mcp-oauth/a2ui/screen";
+import { screenOf } from "../../src/mcp-oauth/a2ui/screen";
 import { renderArtifactMarkdown } from "./markdown";
 
-const WAITING_TEXT = "아티팩트를 불러오는 중입니다.";
+const WAITING_TEXT = "불러오는 중입니다.";
 const FAILED_TEXT = "결과를 표시할 수 없습니다.";
 
 const root = document.getElementById("surface-root");
@@ -37,7 +37,7 @@ processor.onSurfaceCreated((surface) => {
 function show(result: unknown): void {
   let messages;
   try {
-    messages = artifactScreen(result);
+    messages = screenOf(result);
   } catch {
     showStatus(FAILED_TEXT);
     return;

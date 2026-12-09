@@ -57,7 +57,7 @@ html,body{margin:0;background:#fff;color:#111;font-family:system-ui,-apple-syste
 </style>
 </head>
 <body>
-<main id="surface-root"><p class="status">아티팩트를 불러오는 중입니다.</p></main>
+<main id="surface-root"><p class="status">불러오는 중입니다.</p></main>
 <script type="module">${script}</script>
 </body>
 </html>

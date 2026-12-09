@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks over real HTTP what vm_get_artifact gives each kind of MCP client on a kept stack.
+"""Checks over real HTTP what vm_get_artifact and vm_list_artifacts give each kind of MCP client on a kept stack.
 
 Usage, from the repository root:
   vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
@@ -22,6 +22,8 @@ API, TOKEN, WRITE_ONLY = os.environ["VM_API_URL"], os.environ["TOKEN"], os.envir
 EVIDENCE = os.path.join(os.environ["VM_EVIDENCE_DIR"], "a2ui")
 BASIC = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
 URI = "ui://vanillameta/screen/vm_get_artifact"
+LIST_URI = "ui://vanillameta/screen/vm_list_artifacts"
+DECLARED = {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}}
 results = []
 
 
@@ -93,9 +95,10 @@ capabilities = rpc("initialize", INIT)["result"]["capabilities"]
 check("initialize offers resources to artifacts:read", "resources" in capabilities, json.dumps(capabilities))
 tools = {tool["name"]: tool for tool in rpc("tools/list")["result"]["tools"]}
 check("vm_get_artifact points at the page", tools["vm_get_artifact"].get("_meta", {}).get("ui", {}).get("resourceUri") == URI)
-check("no other tool carries _meta", [n for n, t in tools.items() if "_meta" in t] == ["vm_get_artifact"])
+check("vm_list_artifacts points at its page", tools["vm_list_artifacts"].get("_meta", {}).get("ui", {}).get("resourceUri") == LIST_URI)
+check("no other tool carries _meta", sorted(n for n, t in tools.items() if "_meta" in t) == ["vm_get_artifact", "vm_list_artifacts"])
 listed = rpc("resources/list")["result"]["resources"]
-check("resources/list has the one page", [r["uri"] for r in listed] == [URI])
+check("resources/list has the two pages", [r["uri"] for r in listed] == [URI, LIST_URI])
 page = rpc("resources/read", {"uri": URI})["result"]["contents"][0]
 check(
     "resources/read serves the built page from the image",
@@ -103,9 +106,26 @@ check(
     f"bytes={len(page['text'].encode())} sha256={hashlib.sha256(page['text'].encode()).hexdigest()[:16]}",
 )
 
+list_page = rpc("resources/read", {"uri": LIST_URI})["result"]["contents"][0]
+check("both addresses serve the same page", list_page["text"] == page["text"])
+
+plain_list = call("vm_list_artifacts", {})
+check("undeclared client gets the list as text only", sorted(plain_list) == ["content"], ",".join(plain_list))
+declared_list = call("vm_list_artifacts", {}, DECLARED)
+check("declared client gets the same list text", declared_list["content"] == plain_list["content"])
+list_messages = declared_list.get("_meta", {}).get("org.a2ui/ui", {}).get("messages")
+list_messages = list_messages if isinstance(list_messages, list) else []
+list_data = next((m["createSurface"].get("dataModel") or {} for m in list_messages if isinstance(m, dict) and "createSurface" in m), {})
+# The title has nothing to defuse; a title with "<" or "![" would need the zero-width spaces removed first.
+check(
+    "list screen names this run's document",
+    list_data.get("title", "").startswith("최근 아티팩트 ") and document["title"] in list_data.values(),
+    json.dumps(list_data, ensure_ascii=False)[:160],
+)
+
 plain = call("vm_get_artifact", {"id": document["id"]})
 check("undeclared client gets text only", sorted(plain) == ["content"], ",".join(plain))
-declared = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+declared = call("vm_get_artifact", {"id": document["id"]}, DECLARED)
 check("declared client gets the same text", declared["content"] == plain["content"])
 screen = declared.get("_meta", {}).get("org.a2ui/ui", {})
 messages = screen.get("messages") if isinstance(screen.get("messages"), list) else []
