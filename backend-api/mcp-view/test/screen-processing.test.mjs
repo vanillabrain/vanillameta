@@ -36,6 +36,30 @@ const sheetResult = {
     },
   ],
 };
+const htmlResult = {
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({ id: ID, title: "Page", kind: "html", revision: 1, updatedAt: "x", content: { html: "<p>x</p>" } }),
+    },
+  ],
+};
+const columns = Array.from({ length: 40 }, (_, c) => `열 ${c} #`);
+const bigSheetResult = {
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({
+        id: ID,
+        title: "Big",
+        kind: "sheet",
+        revision: 2,
+        updatedAt: "x",
+        content: { columns, rows: Array.from({ length: 60 }, (_, r) => columns.map((_, c) => (c % 3 ? `- ${r}` : c % 2 ? null : r))) },
+      }),
+    },
+  ],
+};
 const surfaceId = `vm-artifact-${ID}`;
 
 function newProcessor() {
@@ -67,11 +91,11 @@ test("a second revision of the same artifact replaces the first without error", 
 
 test("the fixed error screen and the open-in-product screen process cleanly, twice", () => {
   const processor = newProcessor();
-  for (const result of [sheetResult, { isError: true, content: [{ type: "text", text: "nope" }] }]) {
+  for (const result of [htmlResult, { isError: true, content: [{ type: "text", text: "nope" }] }]) {
     processor.processMessages(artifactScreen(result));
     processor.processMessages(artifactScreen(result));
   }
-  // One surface per artifact id: the sheet result and the unreadable result use different surface ids.
+  // One surface per artifact id: the html result and the unreadable result use different surface ids.
   assert.equal(processor.getSurfaces().size, 2);
 });
 
@@ -80,6 +104,8 @@ test("every message passes validatePayload for the basic catalog", () => {
     documentResult(1, "# Hello\n\n- item"),
     documentResult(2, "![a](https://x.test/a.png)", "t"),
     sheetResult,
+    bigSheetResult,
+    htmlResult,
     { isError: true, content: [{ type: "text", text: "nope" }] },
     { content: [] },
   ];
@@ -162,4 +188,12 @@ test("pressing «열기» and «목록으로» reaches the page's action handler
       [BACK_TO_LIST_EVENT, "back", {}],
     ],
   );
+});
+
+test("a sheet's table processes twice, then as a smaller sheet, on one surface", () => {
+  const processor = newProcessor();
+  processor.processMessages(artifactScreen(bigSheetResult));
+  processor.processMessages(artifactScreen(bigSheetResult));
+  processor.processMessages(artifactScreen(sheetResult));
+  assert.equal(processor.getSurfaces().size, 1);
 });

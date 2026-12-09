@@ -20,7 +20,7 @@ TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify
   python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
 ```
 
-It creates a document whose markdown holds an image link and an `<img>` tag, and an `html` artifact with a marker, runs the checks above, deletes both, and counts that deletion as a check. A run stopped by an exception still deletes them on exit. The proof is `RESULT: PASS=21 FAIL=0` and exit code 0. `$VM_EVIDENCE_DIR/a2ui/a2ui-live.json` keeps the declared-client result and the served page.
+It creates a document whose markdown holds an image link and an `<img>` tag, an `html` artifact with a marker, and a sheet whose one cell is an image link, which a declared client must get as a table with the cell backslash-escaped, and a 40-column sheet of 60 rows, which must still get a table cut to 10 rows. It runs the checks above, deletes all four, and counts that deletion as a check. A run stopped by an exception still deletes them on exit. The proof is `RESULT: PASS=23 FAIL=0` and exit code 0. `$VM_EVIDENCE_DIR/a2ui/a2ui-live.json` keeps the declared-client result and the served page.
 
 To press the buttons, draw the served page in Chromium inside the verification host `open-host/`. It has no CSP of its own and forwards the page's `tools/call` to the stack with the token:
 
@@ -30,7 +30,7 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) node skills/verify-vanillameta-mcp/open-check.mjs
 ```
 
-It creates one document, then: the list shows one «열기» per item; «열기» draws the document after exactly one `vm_get_artifact` call for its id; «목록으로» redraws the list with no call; two presses in one task send one call; an id the caller does not own is refused by the server and shows «결과를 표시할 수 없습니다.» with «목록으로»; an artifact opened directly has no «목록으로»; a host without `serverTools` gets no «열기»; nothing is requested outside the host. The proof is `RESULT: PASS=12 FAIL=0`. Screenshots and the forwarded calls are in `$VM_EVIDENCE_DIR/open/`. It deletes its document before exiting.
+It creates one document and one sheet, then: the list shows one «열기» per item; «열기» draws the document after exactly one `vm_get_artifact` call for its id; «목록으로» redraws the list with no call; two presses in one task send one call; an id the caller does not own is refused by the server and shows «결과를 표시할 수 없습니다.» with «목록으로»; an artifact opened directly has no «목록으로»; a sheet of 55 rows shows its header and cells as written (markdown, links and tags in cells stay text), only the first 50 rows, and «전체 55행 중 처음 50행입니다.»; a host without `serverTools` gets no «열기»; nothing is requested outside the host. The proof is `RESULT: PASS=15 FAIL=0`. Screenshots and the forwarded calls are in `$VM_EVIDENCE_DIR/open/`. It deletes what it made before exiting.
 
 ## Gotchas
 - `a2ui-check.py` proves what the server sends. `open-check.mjs` draws the page, but in our own host, not in a third-party MCP Apps host such as Claude Desktop, and nothing here draws the A2UI branch in a third-party renderer.

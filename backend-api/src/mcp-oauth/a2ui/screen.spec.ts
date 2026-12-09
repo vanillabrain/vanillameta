@@ -62,7 +62,6 @@ describe('artifact screen', () => {
 
   it.each([
     ['html', { html: '<h1>SECRET-MARKUP</h1>' }],
-    ['sheet', { columns: ['SECRET-MARKUP'], rows: [] }],
     ['chart', { chartType: 'bar', labels: ['SECRET-MARKUP'], series: [] }],
   ])('sends none of the content of a %s artifact, only where to open it', (kind, content) => {
     const messages = artifactScreen(result({ kind, content }));
@@ -253,5 +252,174 @@ describe('the page without host tool calls', () => {
 
     expect(json).not.toContain('Button');
     expect(json).toContain('Q3 note');
+  });
+});
+
+describe('sheet as a table', () => {
+  const sheet = (columns: unknown, rows: unknown) =>
+    result({ kind: 'sheet', content: { columns, rows } });
+  const cellsOf = (surface: any) =>
+    surface.components
+      .filter((c: any) => c.component === 'Row')
+      .map((row: any) => row.children.map((id: string) => surface.dataModel[id]));
+
+  it('draws the header and each row in order, under the title and revision', () => {
+    const surface = surfaceOf(
+      artifactScreen(
+        sheet(
+          ['이름', '값'],
+          [
+            ['a', 1],
+            ['b', 2],
+          ],
+        ),
+      ),
+    );
+
+    expect(surface.components[0]).toEqual({
+      id: 'root',
+      component: 'Column',
+      children: ['title', 'meta', 'table'],
+    });
+    expect(surface.components).toContainEqual({
+      id: 'table',
+      component: 'Column',
+      children: ['thead', 'tr0', 'tr1'],
+    });
+    expect(cellsOf(surface)).toEqual([
+      ['**이름**', '**값**'],
+      ['a', '1'],
+      ['b', '2'],
+    ]);
+  });
+
+  it('gives every cell the same width so columns line up', () => {
+    const surface = surfaceOf(artifactScreen(sheet(['x', 'y'], [['1', '2']])));
+    const cells = surface.components.filter(
+      (c: any) => /^t[hd]/.test(c.id) && c.component === 'Text',
+    );
+
+    expect(cells).toHaveLength(4);
+    cells.forEach((cell: any) => expect(cell.weight).toBe(1));
+  });
+
+  it('writes cells the way VanillaMeta shows them: null empty, others as text', () => {
+    const surface = surfaceOf(
+      artifactScreen(sheet(['a', 'b', 'c', 'd'], [[null, true, false, 1.5]])),
+    );
+
+    expect(cellsOf(surface)[1]).toEqual(['', 'true', 'false', '1.5']);
+  });
+
+  it.each([
+    ['#1'],
+    ['- 3'],
+    ['1. a'],
+    ['*'],
+    ['a|b'],
+    ['![x](https://e.example/p.png)'],
+    ['<b>x</b>'],
+    ['`code`'],
+    ['    indented'],
+    ['a_b_c'],
+  ])('escapes %j so a markdown renderer shows it as written', value => {
+    const cell = cellsOf(surfaceOf(artifactScreen(sheet(['c'], [[value]]))))[1][0];
+
+    expect(cell.replace(/\\[!-/:-@[-`{-~]/g, '')).not.toMatch(/[!-/:-@[-`{-~]/);
+    expect(cell.replace(/\\(.)/g, '$1').replace(/\u00a0/g, ' ')).toBe(value);
+  });
+
+  it('shows the first 50 rows and says how many there are', () => {
+    const rows = Array.from({ length: 51 }, (_, index) => [String(index)]);
+    const surface = surfaceOf(artifactScreen(sheet(['n'], rows)));
+
+    expect(cellsOf(surface)).toHaveLength(51);
+    expect(cellsOf(surface)[50]).toEqual(['49']);
+    expect(surface.dataModel.note).toBe(
+      '전체 51행 중 처음 50행입니다. 나머지는 VanillaMeta에서 열어 보세요.',
+    );
+    expect(surface.components[0].children).toEqual(['title', 'meta', 'table', 'note']);
+  });
+
+  it('draws fewer rows for a wide sheet, so the screen stays small', () => {
+    const columns = Array.from({ length: 40 }, (_, index) => `c${index}`);
+    const rows = Array.from({ length: 60 }, () => columns.map(() => 'x'));
+    const surface = surfaceOf(artifactScreen(sheet(columns, rows)));
+
+    expect(cellsOf(surface)).toHaveLength(11);
+    expect(surface.dataModel.note).toBe(
+      '전체 60행 중 처음 10행입니다. 나머지는 VanillaMeta에서 열어 보세요.',
+    );
+  });
+
+  it('bolds a header only when emphasis can close, so no asterisks show', () => {
+    const surface = surfaceOf(
+      artifactScreen(sheet(['Name ', ' 값', '이름', ''], [['a', 'b', 'c', 'd']])),
+    );
+
+    expect(cellsOf(surface)[0]).toEqual(['Name ', '\u00a0값', '**이름**', '']);
+  });
+
+  it('replaces control characters, which JSON writes as six bytes each', () => {
+    const surface = surfaceOf(artifactScreen(sheet(['a\u0001b'], [['x\u0000y\tz\nw\u001f']])));
+
+    expect(cellsOf(surface)).toEqual([['**a\ufffdb**'], ['x\ufffdy\tz\nw\ufffd']]);
+  });
+
+  it('replaces lone surrogates, including one left by the cut, and keeps whole pairs', () => {
+    const cells = cellsOf(
+      surfaceOf(artifactScreen(sheet(['a', 'b'], [['x\ud800y\udc00😀', `${'가'.repeat(99)}😀`]]))),
+    )[1];
+
+    expect(cells).toEqual(['x\ufffdy\ufffd😀', `${'가'.repeat(99)}\ufffd…`]);
+  });
+
+  it('shortens a long cell to 100 characters', () => {
+    const cell = cellsOf(surfaceOf(artifactScreen(sheet(['c'], [['가'.repeat(150)]]))))[1][0];
+
+    expect(cell).toBe(`${'가'.repeat(100)}…`);
+  });
+
+  it.each([
+    ['backslashes', '\\'],
+    ['lone surrogates', '\ud800'],
+    ['control characters', '\u0001'],
+  ])(
+    'keeps the largest sheet the service accepts of %s under the 256 KB result limit',
+    (_name, mark) => {
+      const long = mark.repeat(200);
+      const columns = Array.from({ length: 40 }, (_, index) => `${index}${long}`.slice(0, 200));
+      const rows = Array.from({ length: 1000 }, () => columns.map(() => long));
+      const messages = artifactScreen(sheet(columns, rows), { neutralize: true });
+
+      expect(
+        Buffer.byteLength(JSON.stringify({ mimeType: 'application/a2ui+json', messages })),
+      ).toBeLessThan(256 * 1024);
+    },
+  );
+
+  it('says so when the sheet has no rows', () => {
+    const surface = surfaceOf(artifactScreen(sheet(['n'], [])));
+
+    expect(cellsOf(surface)).toEqual([['**n**']]);
+    expect(surface.dataModel.note).toBe('행이 없습니다.');
+  });
+
+  it.each([
+    ['no columns', [], []],
+    ['a column that is not text', [1], []],
+    ['a row of the wrong length', ['a', 'b'], [['1']]],
+    ['a cell that is an object', ['a'], [[{}]]],
+    ['rows that are not a list', ['a'], 'x'],
+  ])('shows the fixed message for a sheet with %s', (_name, columns, rows) => {
+    expect(surfaceOf(artifactScreen(sheet(columns, rows))).dataModel).toEqual({
+      body: '결과를 표시할 수 없습니다.',
+    });
+  });
+
+  it('keeps «목록으로» last', () => {
+    const surface = surfaceOf(artifactScreen(sheet(['a'], [['1']]), { back: true }));
+
+    expect(surface.components[0].children).toEqual(['title', 'meta', 'table', 'back']);
   });
 });
