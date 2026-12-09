@@ -94,6 +94,10 @@ sheet = json.loads(
     call("vm_create_artifact", {"kind": "sheet", "title": "시트", "content": {"columns": ["이름"], "rows": [["![x](https://e.example/p.png)"]]}})["content"][0]["text"]
 )
 made.append(sheet)
+chart = json.loads(
+    call("vm_create_artifact", {"kind": "chart", "title": "차트", "content": {"chartType": "bar", "labels": ["<b>1월</b>", "2월"], "series": [{"name": "매출", "data": [3, -5.5]}]}})["content"][0]["text"]
+)
+made.append(chart)
 wide_columns = [f"열{n}" for n in range(40)]
 wide = json.loads(
     call("vm_create_artifact", {"kind": "sheet", "title": "넓은 시트", "content": {"columns": wide_columns, "rows": [["x.y-z!" * 5 for _ in wide_columns] for _ in range(60)]}})["content"][0]["text"]
@@ -161,6 +165,14 @@ check(
     "declared client gets a sheet as a table with escaped cells",
     cells.get("th0") == "**이름**" and cells.get("td0_0") == "\\!\\[x\\]\\(https\\:\\/\\/e\\.example\\/p\\.png\\)",
     json.dumps(cells, ensure_ascii=False)[:160],
+)
+drawn = call("vm_get_artifact", {"id": chart["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
+chart_screen = drawn.get("_meta", {}).get("org.a2ui/ui", {})
+chart_model = chart_screen.get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})
+check(
+    "declared client gets a chart as its type and a values table, with no image",
+    chart_model.get("kind") == "막대 차트" and chart_model.get("th0") == "**구분**" and chart_model.get("td0_0") == "\\<b\\>1월\\<\\/b\\>" and chart_model.get("td1_1") == "-5.5" and "Image" not in json.dumps(chart_screen),
+    json.dumps(chart_model, ensure_ascii=False)[:200],
 )
 wide_screen = call("vm_get_artifact", {"id": wide["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
 wide_model = wide_screen.get("_meta", {}).get("org.a2ui/ui", {}).get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})

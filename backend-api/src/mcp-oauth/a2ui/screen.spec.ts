@@ -60,15 +60,15 @@ describe('artifact screen', () => {
     ]);
   });
 
-  it.each([
-    ['html', { html: '<h1>SECRET-MARKUP</h1>' }],
-    ['chart', { chartType: 'bar', labels: ['SECRET-MARKUP'], series: [] }],
-  ])('sends none of the content of a %s artifact, only where to open it', (kind, content) => {
-    const messages = artifactScreen(result({ kind, content }));
+  it.each([['html', { html: '<h1>SECRET-MARKUP</h1>' }]])(
+    'sends none of the content of a %s artifact, only where to open it',
+    (kind, content) => {
+      const messages = artifactScreen(result({ kind, content }));
 
-    expect(JSON.stringify(messages)).not.toContain('SECRET-MARKUP');
-    expect(surfaceOf(messages).dataModel.body).toBe('VanillaMeta에서 열어 보세요.');
-  });
+      expect(JSON.stringify(messages)).not.toContain('SECRET-MARKUP');
+      expect(surfaceOf(messages).dataModel.body).toBe('VanillaMeta에서 열어 보세요.');
+    },
+  );
 
   it.each([
     ['a failed call', { isError: true, content: [{ type: 'text', text: 'nope' }] }],
@@ -421,5 +421,200 @@ describe('sheet as a table', () => {
     const surface = surfaceOf(artifactScreen(sheet(['a'], [['1']]), { back: true }));
 
     expect(surface.components[0].children).toEqual(['title', 'meta', 'table', 'back']);
+  });
+});
+
+describe('chart', () => {
+  const chart = (content: Record<string, unknown>) => result({ kind: 'chart', content });
+  const sales = {
+    chartType: 'bar',
+    labels: ['1월', '2월'],
+    series: [{ name: '매출', data: [3, -5.5] }],
+  };
+  const rowsOf = (surface: any) =>
+    surface.components
+      .filter((c: any) => c.component === 'Row')
+      .map((row: any) => row.children.map((id: string) => surface.dataModel[id]));
+  const svgOf = (surface: any) => {
+    return decodeURIComponent(surface.dataModel.chartUrl.slice('data:image/svg+xml,'.length));
+  };
+
+  it('shows the chart type and its values as a table, as VanillaMeta does under the chart', () => {
+    const surface = surfaceOf(artifactScreen(chart(sales)));
+
+    expect(surface.dataModel.kind).toBe('막대 차트');
+    expect(surface.components[0].children).toEqual(['title', 'meta', 'kind', 'table']);
+    expect(rowsOf(surface)).toEqual([
+      ['**구분**', '**매출**'],
+      ['1월', '3'],
+      ['2월', '-5.5'],
+    ]);
+  });
+
+  it('names a line chart', () => {
+    const surface = surfaceOf(artifactScreen(chart({ ...sales, chartType: 'line' })));
+
+    expect(surface.dataModel.kind).toBe('선 차트');
+  });
+
+  it('sends no image unless the page asks for one', () => {
+    expect(JSON.stringify(artifactScreen(chart(sales), { neutralize: true }))).not.toContain(
+      'Image',
+    );
+  });
+
+  it('draws the page an SVG image between the chart type and the table', () => {
+    const surface = surfaceOf(artifactScreen(chart(sales), { chart: true }));
+    const image = surface.components.find((c: any) => c.component === 'Image');
+
+    expect(surface.components[0].children).toEqual(['title', 'meta', 'kind', 'chart', 'table']);
+    expect(image).toMatchObject({ id: 'chart', fit: 'contain' });
+    expect(svgOf(surface)).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg"/);
+  });
+
+  it('draws one bar per value and one line per series', () => {
+    const two = { ...sales, series: [...sales.series, { name: '비용', data: [1, 2] }] };
+
+    expect(
+      svgOf(surfaceOf(artifactScreen(chart(two), { chart: true }))).match(/<rect /g),
+    ).toHaveLength(4 + 2);
+    expect(
+      svgOf(surfaceOf(artifactScreen(chart({ ...two, chartType: 'line' }), { chart: true }))).match(
+        /<polyline /g,
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('writes labels and names into the SVG as text, never markup', () => {
+    const svg = svgOf(
+      surfaceOf(
+        artifactScreen(
+          chart({
+            chartType: 'bar',
+            labels: ['<b>"&\''],
+            series: [{ name: '</svg><a>', data: [1] }],
+          }),
+          { chart: true },
+        ),
+      ),
+    );
+
+    expect(svg).not.toMatch(/<script|<a>|<\/svg><|<image|href|style=|on[a-z]+=/i);
+    expect(svg).toContain('&lt;b&gt;&quot;&amp;&#39;');
+    expect(svg).toContain('&lt;/svg&gt;&lt;a&gt;');
+  });
+
+  it.each([
+    ['an unknown chart type', { ...sales, chartType: 'pie' }],
+    ['no labels', { ...sales, labels: [] }],
+    ['a label that is not text', { ...sales, labels: [1, 2] }],
+    ['no series', { ...sales, series: [] }],
+    ['a series of the wrong length', { ...sales, series: [{ name: 'a', data: [1] }] }],
+    ['a value that is not a finite number', { ...sales, series: [{ name: 'a', data: [1, null] }] }],
+    ['a series without a name', { ...sales, series: [{ data: [1, 2] }] }],
+  ])('shows the fixed message for a chart with %s', (_name, content) => {
+    expect(surfaceOf(artifactScreen(chart(content), { chart: true })).dataModel).toEqual({
+      body: '결과를 표시할 수 없습니다.',
+    });
+  });
+
+  it('keeps the largest chart the service accepts under the 256 KB result limit', () => {
+    const labels = Array.from({ length: 1000 }, () => '\\'.repeat(200));
+    const series = Array.from({ length: 8 }, () => ({
+      name: '\\'.repeat(100),
+      data: labels.map(() => -1.2345678901234e-300),
+    }));
+    const messages = artifactScreen(chart({ chartType: 'bar', labels, series }), {
+      neutralize: true,
+    });
+    const surface = surfaceOf(messages);
+
+    expect(rowsOf(surface)).toHaveLength(1 + 44);
+    expect(surface.dataModel.note).toBe(
+      '전체 1000행 중 처음 44행입니다. 나머지는 VanillaMeta에서 열어 보세요.',
+    );
+    expect(
+      Buffer.byteLength(JSON.stringify({ mimeType: 'application/a2ui+json', messages })),
+    ).toBeLessThan(256 * 1024);
+  });
+
+  it('cleans labels and names cut at a pair or holding control characters, so the image still draws', () => {
+    const content = {
+      chartType: 'bar',
+      labels: ['1234567😀', 'a\u0001b', '\ud800'],
+      series: [{ name: `${'n'.repeat(15)}😀`, data: [1, 2, 3] }],
+    };
+    const svg = svgOf(surfaceOf(artifactScreen(chart(content), { chart: true })));
+
+    expect(svg).toContain('>1234567\ufffd…<');
+    expect(svg).toContain('>a\ufffdb<');
+    expect(svg).not.toMatch(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/);
+  });
+
+  it('carries the image address and its description in the data model', () => {
+    const surface = surfaceOf(artifactScreen(chart(sales), { chart: true }));
+    const image = surface.components.find((c: any) => c.component === 'Image');
+
+    expect(image.url).toEqual({ '@path': '/chartUrl' });
+    expect(image.description).toEqual({ '@path': '/chartAlt' });
+    expect(surface.dataModel.chartAlt).toBe('Q3 note 막대 차트');
+    expect(surface.dataModel.chartUrl.startsWith('data:image/svg+xml,')).toBe(true);
+  });
+
+  it('leaves the image out of a chart with more than 400 values and says so', () => {
+    const labels = Array.from({ length: 101 }, (_, n) => String(n));
+    const series = Array.from({ length: 4 }, (_, n) => ({
+      name: `s${n}`,
+      data: labels.map(() => 1),
+    }));
+    const surface = surfaceOf(
+      artifactScreen(chart({ chartType: 'bar', labels, series }), { chart: true }),
+    );
+
+    expect(JSON.stringify(surface)).not.toContain('Image');
+    expect(surface.components[0].children).toEqual([
+      'title',
+      'meta',
+      'metaChart',
+      'kind',
+      'table',
+      'note',
+    ]);
+    expect(surface.dataModel.metaChart).toBe(
+      '값이 많아 차트 그림은 생략했습니다. VanillaMeta에서 열어 보세요.',
+    );
+  });
+
+  it('draws a point for each value of a line, so one label still shows', () => {
+    const svg = svgOf(
+      surfaceOf(
+        artifactScreen(
+          chart({ chartType: 'line', labels: ['a'], series: [{ name: 's', data: [2] }] }),
+          { chart: true },
+        ),
+      ),
+    );
+
+    expect(svg.match(/<circle /g)).toHaveLength(1);
+  });
+
+  it.each([
+    ['all zero', [0, 0]],
+    ['near the largest numbers', [1.7e308, -1.7e308]],
+  ])('keeps every coordinate a number for values %s', (_name, data) => {
+    const svg = svgOf(
+      surfaceOf(
+        artifactScreen(
+          chart({ chartType: 'bar', labels: ['a', 'b'], series: [{ name: 's', data }] }),
+          { chart: true },
+        ),
+      ),
+    );
+
+    expect(svg).not.toMatch(/NaN|Infinity/);
+  });
+
+  it('is drawn with an image on the page', () => {
+    expect(JSON.stringify(screenOf(chart(sales)))).toContain('"component":"Image"');
   });
 });

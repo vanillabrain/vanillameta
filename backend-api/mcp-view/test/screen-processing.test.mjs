@@ -60,6 +60,25 @@ const bigSheetResult = {
     },
   ],
 };
+const chartResult = (chartType, labels = 1000) => ({
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({
+        id: ID,
+        title: "Chart <b>",
+        kind: "chart",
+        revision: 1,
+        updatedAt: "x",
+        content: {
+          chartType,
+          labels: Array.from({ length: labels }, (_, n) => `L${n} <i>`),
+          series: Array.from({ length: 8 }, (_, s) => ({ name: `S${s} & "q"`, data: Array.from({ length: labels }, (_, n) => (n - 500) * (s + 1)) })),
+        },
+      }),
+    },
+  ],
+});
 const surfaceId = `vm-artifact-${ID}`;
 
 function newProcessor() {
@@ -195,5 +214,16 @@ test("a sheet's table processes twice, then as a smaller sheet, on one surface",
   processor.processMessages(artifactScreen(bigSheetResult));
   processor.processMessages(artifactScreen(bigSheetResult));
   processor.processMessages(artifactScreen(sheetResult));
+  assert.equal(processor.getSurfaces().size, 1);
+});
+
+test("a chart screen, with and without the page's image, passes validatePayload and processes twice", () => {
+  const processor = newProcessor();
+  for (const result of [chartResult("bar"), chartResult("line"), chartResult("bar", 3)]) {
+    for (const messages of [artifactScreen(result), artifactScreen(result, { neutralize: true }), screenOf(result)]) {
+      assert.doesNotThrow(() => validatePayload([basicCatalog], messages));
+      processor.processMessages(messages);
+    }
+  }
   assert.equal(processor.getSurfaces().size, 1);
 });

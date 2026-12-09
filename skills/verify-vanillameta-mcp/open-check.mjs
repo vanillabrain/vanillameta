@@ -165,6 +165,24 @@ try {
   check("…with no markup made from cell text", markup.length === 0, JSON.stringify(markup));
   await tab.screenshot({ path: `${OUT}/4-sheet.png`, fullPage: true });
 
+  // A chart: an SVG image drawn by the page, its type, and the values table.
+  const chart = JSON.parse((await call("vm_create_artifact", { kind: "chart", title: `${MARK} 차트`, content: { chartType: "bar", labels: ["<b>1월</b>", "2월", "3월"], series: [{ name: "매출 & 비용", data: [3, -5.5, 8] }, { name: "목표", data: [4, 4, 4] }] } })).content[0].text);
+  made.push(chart);
+  await tab.evaluate((r) => window.vmHost.send(r), await call("vm_get_artifact", { id: chart.id }));
+  await waitFor("막대 차트");
+  const drawnImage = frame().locator("img");
+  const loaded = await drawnImage.evaluateAll((nodes) => nodes.map((node) => ({ src: node.src.slice(0, 25), width: node.naturalWidth, complete: node.complete, alt: node.alt })));
+  check("a chart is drawn as one loaded SVG image", loaded.length === 1 && loaded[0].src === "data:image/svg+xml,%3Csvg" && loaded[0].complete && loaded[0].width === 640, JSON.stringify(loaded));
+  const chartText = await text();
+  check("…with its type and values table under it", ["막대 차트", "구분", "매출 & 비용", "목표", "<b>1월</b>", "-5.5"].every((value) => chartText.includes(value)), chartText.slice(0, 160));
+  // The verification host's frame is a fixed 480 px; real hosts follow the page's size reports.
+  const tall = await frame().locator("body").evaluate((body) => body.scrollHeight);
+  await tab.evaluate((h) => { document.getElementById("view").style.height = `${h + 20}px`; }, tall);
+  const rowsShown = await frame().getByText(/^(<b>1월<\/b>|2월|3월)$/).evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height > 0).length);
+  check("…and every row of the values table is laid out", rowsShown === 3, String(rowsShown));
+  await frame().locator("img").screenshot({ path: `${OUT}/5-chart.png` });
+  await tab.screenshot({ path: `${OUT}/5-chart-page.png`, fullPage: true });
+
   // A host that does not forward the page's tool calls: the list has no «열기».
   await tab.goto(`${ORIGIN}/host.html?notools`);
   await tab.waitForFunction(() => window.vmHost && window.vmHost.ready(), null, { timeout: 15000 });
