@@ -4,7 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MessageProcessor, basicCatalog } from "@a2ui/web_core/v1_0";
 import { validatePayload } from "@a2ui/agent";
-import { artifactListScreen, artifactScreen, screenOf } from "../../src/mcp-oauth/a2ui/screen.ts";
+import {
+  BACK_TO_LIST_EVENT,
+  OPEN_ARTIFACT_EVENT,
+  artifactListScreen,
+  artifactScreen,
+  screenOf,
+} from "../../src/mcp-oauth/a2ui/screen.ts";
 
 const ID = "3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10";
 const documentResult = (revision, markdown, title = "Q3 note") => ({
@@ -120,4 +126,40 @@ test("every list message passes validatePayload for the basic catalog", () => {
     assert.doesNotThrow(() => validatePayload([basicCatalog], artifactListScreen(result, { neutralize: true })));
     assert.doesNotThrow(() => validatePayload([basicCatalog], screenOf(result)));
   }
+});
+
+test("the page's screens with buttons pass validatePayload", () => {
+  for (const messages of [
+    screenOf(listResult(["A", "B"])),
+    screenOf(listResult([])),
+    screenOf(documentResult(1, "# Hi"), { back: true }),
+    screenOf(sheetResult, { back: true }),
+    screenOf({ isError: true, content: [] }, { back: true }),
+  ]) {
+    assert.doesNotThrow(() => validatePayload([basicCatalog], messages));
+  }
+});
+
+test("pressing «열기» and «목록으로» reaches the page's action handler with the artifact id", async () => {
+  const actions = [];
+  const processor = new MessageProcessor([basicCatalog], (action) => actions.push(action));
+  const list = listResult(["A", "B"]);
+  processor.processMessages(screenOf(list));
+  const listSurface = processor.getSurface("vm-artifacts");
+  const open1 = JSON.parse(list.content[0].text).items[1];
+
+  await listSurface.dispatchAction(
+    { event: { name: OPEN_ARTIFACT_EVENT, context: { id: open1.id } } },
+    "open1",
+  );
+  processor.processMessages(screenOf(documentResult(1, "# Hi"), { back: true }));
+  await processor.getSurface(`vm-artifact-${ID}`).dispatchAction({ event: { name: BACK_TO_LIST_EVENT, context: {} } }, "back");
+
+  assert.deepEqual(
+    actions.map((action) => [action.name, action.sourceComponentId, action.context]),
+    [
+      [OPEN_ARTIFACT_EVENT, "open1", { id: open1.id }],
+      [BACK_TO_LIST_EVENT, "back", {}],
+    ],
+  );
 });

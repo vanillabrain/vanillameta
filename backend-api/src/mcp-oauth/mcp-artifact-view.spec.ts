@@ -117,6 +117,7 @@ describe('vm_get_artifact for a client that draws A2UI', () => {
       mimeType: 'application/a2ui+json',
       messages: screen.artifactScreen(plain, { neutralize: true }),
     });
+    expect(JSON.stringify(result._meta)).not.toContain('Button');
   });
 
   it.each([
@@ -183,6 +184,8 @@ describe('vm_list_artifacts for a client that draws A2UI', () => {
       messages: screen.artifactListScreen(plainList, { neutralize: true }),
     });
     expect(JSON.stringify(result._meta)).toContain('Q3 <\u200bb>');
+    // The open buttons are only for the MCP Apps page: this server has no tool for their events.
+    expect(JSON.stringify(result._meta)).not.toContain('Button');
   });
 
   it('adds no screen for a client that lists only other catalogs', async () => {

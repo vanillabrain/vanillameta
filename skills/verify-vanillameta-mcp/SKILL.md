@@ -104,11 +104,13 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
 ```
 
-- `a2ui-check.py` checks what `vm_get_artifact` sends to MCP Apps hosts, A2UI renderers and plain clients. See `features/mcp-screens.md`.
+- `a2ui-check.py` checks what `vm_get_artifact` and `vm_list_artifacts` send to MCP Apps hosts, A2UI renderers and plain clients. `open-check.mjs` draws the served MCP Apps page in Chromium inside a small host (`open-host/`) and presses «열기» and «목록으로». See `features/mcp-screens.md`.
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) WRITE_ONLY=$(skills/verify-vanillameta-mcp/grant-token.sh artifacts:write) python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
+(cd backend-api/mcp-view && npm ci)   # once, for the host bundle
+TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) node skills/verify-vanillameta-mcp/open-check.mjs
 ```
 
 - `scripts/verify/artifact-render-check.mjs` judges one or more artifact pages in a browser. Its input is the `ITEMS` JSON used in the feature recipes.

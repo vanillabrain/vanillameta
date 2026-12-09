@@ -76,14 +76,49 @@ function defused(value: string) {
   return value.replace(/!(?=\[)|\](?=[([:])|</g, mark => `${mark}​`);
 }
 
+/** The events a screen's buttons send. Only the MCP Apps page handles them; see view.ts. */
+export const OPEN_ARTIFACT_EVENT = 'vm_open_artifact';
+export const BACK_TO_LIST_EVENT = 'vm_back_to_list';
+
+/** A button placed right after the data field `after`, or at the end when there is none. */
+type Button = {
+  id: string;
+  label: string;
+  event: string;
+  context?: Record<string, string>;
+  after?: string;
+};
+
 /** `createSurface` alone fails on a surface that already exists, so the old one is deleted first. */
-function surface(surfaceId: string, data: Record<string, string>): A2uiMessage[] {
-  const components = Object.keys(data).map(name => ({
+function surface(
+  surfaceId: string,
+  data: Record<string, string>,
+  buttons: Button[] = [],
+): A2uiMessage[] {
+  const texts = Object.keys(data).map(name => ({
     id: name,
     component: 'Text',
     text: { '@path': `/${name}` },
     ...(name.startsWith('meta') ? { variant: 'caption' } : {}),
   }));
+  const children = Object.keys(data).flatMap(name => [
+    name,
+    ...buttons.filter(button => button.after === name).map(button => button.id),
+  ]);
+  children.push(...buttons.filter(button => !button.after).map(button => button.id));
+  const stray = buttons.find(button => button.after && !(button.after in data));
+  if (stray) throw new Error(`button ${stray.id} follows missing field ${stray.after}`);
+  const controls = buttons.flatMap(button => [
+    {
+      id: button.id,
+      component: 'Button',
+      child: `${button.id}Label`,
+      variant: 'borderless',
+      action: { event: { name: button.event, context: button.context ?? {} } },
+    },
+    { id: `${button.id}Label`, component: 'Text', text: button.label },
+  ]);
+  const components = [...texts, ...controls];
   return [
     { version: '1.0', deleteSurface: { surfaceId } },
     {
@@ -92,10 +127,7 @@ function surface(surfaceId: string, data: Record<string, string>): A2uiMessage[]
         surfaceId,
         catalogId: BASIC_CATALOG_ID,
         dataModel: data,
-        components: [
-          { id: 'root', component: 'Column', children: Object.keys(data) },
-          ...components,
-        ],
+        components: [{ id: 'root', component: 'Column', children }, ...components],
       },
     },
   ];
@@ -104,22 +136,29 @@ function surface(surfaceId: string, data: Record<string, string>): A2uiMessage[]
 /** The screen for one `vm_get_artifact` result. Its text only ever travels in the data model. */
 export function artifactScreen(
   result: unknown,
-  { neutralize = false }: { neutralize?: boolean } = {},
+  { neutralize = false, back = false }: { neutralize?: boolean; back?: boolean } = {},
 ): A2uiMessage[] {
+  const buttons: Button[] = back
+    ? [{ id: 'back', label: '목록으로', event: BACK_TO_LIST_EVENT }]
+    : [];
   const artifact = artifactOf(valueOf(result));
-  if (!artifact) return surface('vm-artifact', { body: UNREADABLE });
+  if (!artifact) return surface('vm-artifact', { body: UNREADABLE }, buttons);
   const text = neutralize ? defused : (value: string) => value;
-  return surface(`vm-artifact-${artifact.id}`, {
-    title: text(artifact.title),
-    meta: text(`리비전 ${artifact.revision} · 갱신 ${artifact.updatedAt}`),
-    body: artifact.markdown === null ? OPEN_IN_PRODUCT : text(artifact.markdown),
-  });
+  return surface(
+    `vm-artifact-${artifact.id}`,
+    {
+      title: text(artifact.title),
+      meta: text(`리비전 ${artifact.revision} · 갱신 ${artifact.updatedAt}`),
+      body: artifact.markdown === null ? OPEN_IN_PRODUCT : text(artifact.markdown),
+    },
+    buttons,
+  );
 }
 
 /** The screen for one `vm_list_artifacts` result: each artifact's title over its kind and revision. */
 export function artifactListScreen(
   result: unknown,
-  { neutralize = false }: { neutralize?: boolean } = {},
+  { neutralize = false, open = false }: { neutralize?: boolean; open?: boolean } = {},
 ): A2uiMessage[] {
   const items = summariesOf(valueOf(result));
   if (!items) return surface('vm-artifacts', { body: UNREADABLE });
@@ -127,16 +166,39 @@ export function artifactListScreen(
   // The service returns at most the 50 most recently updated, so the count is not a total.
   const data: Record<string, string> = { title: `최근 아티팩트 ${items.length}개` };
   if (items.length === 0) data.body = NO_ARTIFACTS;
+  const buttons: Button[] = [];
   items.forEach((item, index) => {
+    if (open)
+      buttons.push({
+        id: `open${index}`,
+        label: '열기',
+        event: OPEN_ARTIFACT_EVENT,
+        context: { id: item.id },
+        after: `meta${index}`,
+      });
     data[`item${index}`] = text(item.title);
     data[`meta${index}`] = `${KIND_LABEL[item.kind]} · 리비전 ${item.revision} · 갱신 ${
       item.updatedAt
     }`;
   });
-  return surface('vm-artifacts', data);
+  return surface('vm-artifacts', data, buttons);
 }
 
-/** Picks the screen by the result's shape, for the one MCP Apps page both tools share. */
-export function screenOf(result: unknown): A2uiMessage[] {
-  return summariesOf(valueOf(result)) ? artifactListScreen(result) : artifactScreen(result);
+/**
+ * The MCP Apps page's screen, picked by the result's shape. A list gets an «열기» button per item; an
+ * artifact opened from that list gets «목록으로». The server's A2UI branch uses neither: a renderer
+ * we do not control would send these events to a tool this server does not have.
+ */
+export function screenOf(
+  result: unknown,
+  { back = false, open = true }: { back?: boolean; open?: boolean } = {},
+): A2uiMessage[] {
+  return isArtifactList(result)
+    ? artifactListScreen(result, { open })
+    : artifactScreen(result, { back });
+}
+
+/** Whether a tool result is a well-formed `vm_list_artifacts` result. */
+export function isArtifactList(result: unknown): boolean {
+  return summariesOf(valueOf(result)) !== null;
 }
