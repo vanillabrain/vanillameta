@@ -18,16 +18,24 @@ out=$VM_EVIDENCE_DIR/revoke-race; mkdir -p "$out"
 API=$VM_API_URL
 TITLE="Race Disconnect $(date +%s)"
 
+JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin" \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
+[ -n "$JWT" ] || abort "guest login"
 before=$(sql "SELECT id FROM mcp_oauth_grant WHERE revoked = false ORDER BY id")
 TOKEN=$("$here/grant-token.sh") || abort "grant-token.sh failed"
 grant=$(comm -13 <(printf '%s\n' "$before") <(sql "SELECT id FROM mcp_oauth_grant WHERE revoked = false ORDER BY id"))
 [ "$(printf '%s\n' "$grant" | grep -c .)" = 1 ] || abort "could not tell which grant grant-token.sh created: '$grant'"
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
-[ -n "$JWT" ] || abort "guest login"
-# If the run stops before the disconnect, disconnect the grant it created so no active grant is left behind.
-finish() { [ "$(sql "SELECT revoked FROM mcp_oauth_grant WHERE id = '$grant'")" = f ] && curl -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" \
-  -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"; }
+# On every exit: delete any artifact this run left (the control, or a raced write that wrongly committed), then
+# disconnect the grant if the run stopped before its own disconnect. Evidence and row checks happen before this.
+finish() {
+  local id revision
+  while IFS='|' read -r id revision; do
+    [ -n "$id" ] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id?revision=$revision"
+  done < <(sql "SELECT id, revision FROM ai_artifact WHERE title LIKE '$TITLE%' AND \"deletedAt\" IS NULL")
+  if [ "$(sql "SELECT revoked FROM mcp_oauth_grant WHERE id = '$grant'")" = f ]; then
+    curl -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"
+  fi
+}
 trap finish EXIT
 mcp() { curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -d "$1" "$API/mcp"; }

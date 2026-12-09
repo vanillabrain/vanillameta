@@ -7,7 +7,7 @@ Usage, from the repository root:
     python3 -I skills/verify-vanillameta-mcp/a2ui-check.py
 Prints one PASS or FAIL line per check, then RESULT: PASS=<n> FAIL=<n>, and exits 1 on any failure.
 Writes the declared-client result and the served page to $VM_EVIDENCE_DIR/a2ui/a2ui-live.json.
-It creates two artifacts and deletes them again when it exits, also after a failure.
+It creates two artifacts and deletes them before the summary, which counts the deletion as a check. A run stopped by an exception still deletes them on exit.
 """
 
 import atexit
@@ -60,15 +60,24 @@ MARKDOWN = "# 분기 요약\n\n- 매출 **12%** 증가\n\n![x](https://attacker.
 made = []
 
 
-@atexit.register
 def delete_made():
-    # Runs on every exit, so a failed check or an exception leaves no artifact on the kept stack.
-    for item in made:
+    """Deletes what this run created and reports whether every deletion succeeded."""
+    clean = True
+    while made:
+        item = made.pop()
         try:
             gone = call("vm_delete_artifact", {"id": item["id"], "expectedRevision": item["revision"]})
-            print(f"INFO: deleted {item['id']}: {gone['content'][0]['text'][:60]}")
+            ok = not gone.get("isError") and json.loads(gone["content"][0]["text"]).get("deleted") is True
         except Exception as error:
-            print(f"WARN: could not delete {item['id']}: {error}")
+            gone, ok = {"error": str(error)}, False
+        if not ok:
+            clean = False
+            print(f"FAIL: could not delete {item['id']}: {json.dumps(gone, ensure_ascii=False)[:200]}")
+    return clean
+
+
+# The normal path deletes before the summary. This catches a run that stops on an exception.
+atexit.register(delete_made)
 
 
 document = json.loads(
@@ -99,9 +108,18 @@ check("undeclared client gets text only", sorted(plain) == ["content"], ",".join
 declared = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": [BASIC]}}}})
 check("declared client gets the same text", declared["content"] == plain["content"])
 screen = declared.get("_meta", {}).get("org.a2ui/ui", {})
-check("declared client gets a v1.0 screen", [sorted(k for k in m if k != "version")[0] for m in screen.get("messages", [])] == ["deleteSurface", "createSurface"])
-data = screen.get("messages", [{}, {}])[1].get("createSurface", {}).get("dataModel", {})
-check("screen text is defused", "![" not in data.get("body", "![") and "<img" not in data.get("body", "<img"), repr(data.get("body", ""))[-90:])
+messages = screen.get("messages") if isinstance(screen.get("messages"), list) else []
+kinds = [next((k for k in m if k != "version"), None) if isinstance(m, dict) else None for m in messages]
+check("declared client gets a v1.0 screen", kinds == ["deleteSurface", "createSurface"], json.dumps(kinds))
+created = messages[1].get("createSurface", {}) if kinds == ["deleteSurface", "createSurface"] else {}
+body = (created.get("dataModel") or {}).get("body")
+body = body if isinstance(body, str) else ""
+# Defusing only inserts zero-width spaces: without them the screen text is the stored markdown, so missing text fails too.
+check(
+    "screen text is the document, defused",
+    "![" not in body and "<img" not in body and body.replace("\u200b", "") == MARKDOWN,
+    repr(body)[-90:],
+)
 extension = call("vm_get_artifact", {"id": document["id"]}, {"io.modelcontextprotocol/clientCapabilities": {"extensions": {"org.a2ui/ui": {}}}})
 check("extension opt-in gets a screen", "org.a2ui/ui" in extension.get("_meta", {}))
 other = call("vm_get_artifact", {"id": document["id"]}, {"a2ui": {"rendererCapabilities": {"1.0": {"supportedCatalogIds": ["https://example.invalid/c.json"]}}}})
@@ -118,6 +136,8 @@ try:
     check("write-only connection cannot read the page", answer.get("error", {}).get("message") == "Method not found", json.dumps(answer)[:120])
 except urllib.error.HTTPError as error:
     check("write-only connection cannot read the page", False, f"HTTP {error.code}, expected a JSON-RPC Method not found")
+
+check("test artifacts deleted", delete_made())
 
 os.makedirs(EVIDENCE, exist_ok=True)
 with open(os.path.join(EVIDENCE, "a2ui-live.json"), "w", encoding="utf-8") as out:
