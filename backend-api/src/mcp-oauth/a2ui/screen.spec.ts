@@ -352,6 +352,12 @@ describe('sheet as a table', () => {
     );
   });
 
+  it('bolds a header only when emphasis can close, so no asterisks show', () => {
+    const surface = surfaceOf(artifactScreen(sheet(['Name ', ' 값', '이름'], [['a', 'b', 'c']])));
+
+    expect(cellsOf(surface)[0]).toEqual(['Name ', '\u00a0값', '**이름**']);
+  });
+
   it('replaces control characters, which JSON writes as six bytes each', () => {
     const surface = surfaceOf(artifactScreen(sheet(['a\u0001b'], [['x\u0000y\tz\nw\u001f']])));
 
