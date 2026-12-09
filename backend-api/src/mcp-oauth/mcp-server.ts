@@ -4,7 +4,7 @@ import type { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'mcp-zod';
 import { drawsA2ui } from './a2ui/capability';
-import { artifactScreen } from './a2ui/screen';
+import { artifactListScreen, artifactScreen, type A2uiMessage } from './a2ui/screen';
 import { CommentLimitException, RequestReusedException } from '../reports/report-comment.service';
 import type { McpScope } from './config';
 import { DashboardToolException } from './mcp-dashboard.errors';
@@ -34,6 +34,7 @@ export type McpServerDeps = {
 
 export const MCP_RESULT_LIMIT = 256 * 1024;
 export const ARTIFACT_VIEW_URI = 'ui://vanillameta/screen/vm_get_artifact';
+export const ARTIFACT_LIST_VIEW_URI = 'ui://vanillameta/screen/vm_list_artifacts';
 const VIEW_MIME_TYPE = 'text/html;profile=mcp-app';
 const logger = new Logger('McpServer');
 export const MCP_INSTRUCTIONS =
@@ -149,11 +150,14 @@ function text(value: unknown) {
  * Adds the A2UI screen beside a successful result. The text stays as it is, and a screen that cannot be
  * built or is over the result limit is left out rather than turning the read into a failure.
  */
-function withScreen(result: ReturnType<typeof text>) {
+function withScreen(
+  result: ReturnType<typeof text>,
+  build: (result: unknown, options: { neutralize: boolean }) => A2uiMessage[],
+) {
   try {
     const screen = {
       mimeType: 'application/a2ui+json',
-      messages: artifactScreen(result, { neutralize: true }),
+      messages: build(result, { neutralize: true }),
     };
     if (Buffer.byteLength(JSON.stringify(screen)) > MCP_RESULT_LIMIT) return result;
     return { ...result, _meta: { 'org.a2ui/ui': screen } };
@@ -219,6 +223,9 @@ const UNTRUSTED =
 
 export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps): McpServer {
   const { auth, read, reports, dashboards, artifacts, webBase, artifactView } = deps;
+  // The flat key is the older spelling some MCP Apps hosts still read.
+  const viewMeta = (uri: string) =>
+    artifactView ? { _meta: { ui: { resourceUri: uri }, 'ui/resourceUri': uri } } : {};
   const server = new McpServer(
     { name: 'vanillameta-remote', version: '0.2.0' },
     { instructions: MCP_INSTRUCTIONS },
@@ -655,38 +662,38 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         description: 'List your own artifacts with their ids, kinds and revisions.',
         inputSchema: z.object({}).strict(),
         annotations: readAnnotations,
+        ...viewMeta(ARTIFACT_LIST_VIEW_URI),
       },
-      async () => safe(() => artifacts.list({ actorId: principal.actorId })),
+      async (_input, ctx) => {
+        const result = await safe(() => artifacts.list({ actorId: principal.actorId }));
+        if ('isError' in result || !drawsA2ui(ctx.mcpReq._meta, ctx.mcpReq.envelope)) return result;
+        return withScreen(result, artifactListScreen);
+      },
     );
+    // Both tools point at the same page, which picks the screen by the result's shape.
     if (artifactView)
-      server.registerResource(
-        'vm-artifact-view',
-        ARTIFACT_VIEW_URI,
-        { description: 'Shows the result of vm_get_artifact.', mimeType: VIEW_MIME_TYPE },
-        async () => ({
-          contents: [{ uri: ARTIFACT_VIEW_URI, mimeType: VIEW_MIME_TYPE, text: artifactView }],
-        }),
-      );
+      for (const [name, uri, tool] of [
+        ['vm-artifact-view', ARTIFACT_VIEW_URI, 'vm_get_artifact'],
+        ['vm-artifact-list-view', ARTIFACT_LIST_VIEW_URI, 'vm_list_artifacts'],
+      ])
+        server.registerResource(
+          name,
+          uri,
+          { description: `Shows the result of ${tool}.`, mimeType: VIEW_MIME_TYPE },
+          async () => ({ contents: [{ uri, mimeType: VIEW_MIME_TYPE, text: artifactView }] }),
+        );
     server.registerTool(
       'vm_get_artifact',
       {
         description: 'Read one of your own artifacts including its full content.',
         inputSchema: z.object({ id: uuid() }).strict(),
         annotations: readAnnotations,
-        // The flat key is the older spelling some MCP Apps hosts still read.
-        ...(artifactView
-          ? {
-              _meta: {
-                ui: { resourceUri: ARTIFACT_VIEW_URI },
-                'ui/resourceUri': ARTIFACT_VIEW_URI,
-              },
-            }
-          : {}),
+        ...viewMeta(ARTIFACT_VIEW_URI),
       },
       async ({ id }, ctx) => {
         const result = await safe(() => artifacts.get({ actorId: principal.actorId }, id));
         if ('isError' in result || !drawsA2ui(ctx.mcpReq._meta, ctx.mcpReq.envelope)) return result;
-        return withScreen(result);
+        return withScreen(result, artifactScreen);
       },
     );
   }

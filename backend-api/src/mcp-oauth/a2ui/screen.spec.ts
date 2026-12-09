@@ -1,4 +1,4 @@
-import { artifactScreen, BASIC_CATALOG_ID } from './screen';
+import { artifactListScreen, artifactScreen, BASIC_CATALOG_ID, screenOf } from './screen';
 
 const ID = '3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10';
 const result = (artifact: Record<string, unknown>) => ({
@@ -97,5 +97,83 @@ describe('artifact screen', () => {
       expect(value).not.toMatch(/!\[|\][([:]|<(?!​)/);
       expect(value.replace(/​/g, '')).toBe(attack);
     }
+  });
+});
+
+const listing = (items: unknown[]) => ({
+  content: [{ type: 'text', text: JSON.stringify({ items }) }],
+});
+const item = (extra: Record<string, unknown> = {}) => ({
+  id: ID,
+  title: 'Q3 note',
+  kind: 'sheet',
+  revision: 3,
+  updatedAt: '2026-12-08T10:00:00.000Z',
+  ...extra,
+});
+
+describe('artifact list screen', () => {
+  it('shows each artifact title over its kind, revision and update time', () => {
+    const surface = surfaceOf(
+      artifactListScreen(listing([item(), item({ title: 'B', kind: 'document' })])),
+    );
+
+    expect(surface.surfaceId).toBe('vm-artifacts');
+    expect(surface.dataModel).toEqual({
+      title: '최근 아티팩트 2개',
+      item0: 'Q3 note',
+      meta0: '시트 · 리비전 3 · 갱신 2026-12-08T10:00:00.000Z',
+      item1: 'B',
+      meta1: '문서 · 리비전 3 · 갱신 2026-12-08T10:00:00.000Z',
+    });
+    expect(surface.components[0].children).toEqual(['title', 'item0', 'meta0', 'item1', 'meta1']);
+    expect(surface.components.find((c: any) => c.id === 'meta1').variant).toBe('caption');
+    expect(surface.components.find((c: any) => c.id === 'item1').variant).toBeUndefined();
+  });
+
+  it('says so when there are no artifacts', () => {
+    expect(surfaceOf(artifactListScreen(listing([]))).dataModel).toEqual({
+      title: '최근 아티팩트 0개',
+      body: '아직 아티팩트가 없습니다.',
+    });
+  });
+
+  it('defuses titles only when asked', () => {
+    const result = listing([item({ title: '![x](https://x.test/a.png)<b>' })]);
+
+    expect(surfaceOf(artifactListScreen(result)).dataModel.item0).toBe(
+      '![x](https://x.test/a.png)<b>',
+    );
+    expect(surfaceOf(artifactListScreen(result, { neutralize: true })).dataModel.item0).toBe(
+      '!\u200b[x]\u200b(https://x.test/a.png)<\u200bb>',
+    );
+  });
+
+  it.each([
+    ['a failed call', { isError: true, content: [{ type: 'text', text: 'nope' }] }],
+    ['an item of unknown kind', listing([item({ kind: 'video' })])],
+    ['an item whose kind is an Object.prototype key', listing([item({ kind: 'toString' })])],
+    ['an item without a revision', listing([item({ revision: undefined })])],
+    ['no items array', { content: [{ type: 'text', text: '{}' }] }],
+  ])('shows the fixed unreadable text for %s', (_name, result) => {
+    expect(surfaceOf(artifactListScreen(result)).dataModel).toEqual({
+      body: '결과를 표시할 수 없습니다.',
+    });
+  });
+});
+
+describe('screen chosen by result shape', () => {
+  it('draws a list result as the list and anything else as one artifact', () => {
+    expect(surfaceOf(screenOf(listing([item()]))).surfaceId).toBe('vm-artifacts');
+    expect(surfaceOf(screenOf(document('# Hi'))).surfaceId).toBe(`vm-artifact-${ID}`);
+    expect(surfaceOf(screenOf({ isError: true, content: [] })).surfaceId).toBe('vm-artifact');
+  });
+});
+
+describe('artifact screen kind check', () => {
+  it('treats an Object.prototype key as an unknown kind', () => {
+    expect(surfaceOf(artifactScreen(result({ kind: 'constructor' }))).dataModel).toEqual({
+      body: '결과를 표시할 수 없습니다.',
+    });
   });
 });

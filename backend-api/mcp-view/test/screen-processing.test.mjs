@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MessageProcessor, basicCatalog } from "@a2ui/web_core/v1_0";
 import { validatePayload } from "@a2ui/agent";
-import { artifactScreen } from "../../src/mcp-oauth/a2ui/screen.ts";
+import { artifactListScreen, artifactScreen, screenOf } from "../../src/mcp-oauth/a2ui/screen.ts";
 
 const ID = "3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10";
 const documentResult = (revision, markdown, title = "Q3 note") => ({
@@ -80,5 +80,44 @@ test("every message passes validatePayload for the basic catalog", () => {
   for (const result of samples) {
     assert.doesNotThrow(() => validatePayload([basicCatalog], artifactScreen(result)));
     assert.doesNotThrow(() => validatePayload([basicCatalog], artifactScreen(result, { neutralize: true })));
+  }
+});
+
+const listResult = (titles) => ({
+  content: [
+    {
+      type: "text",
+      text: JSON.stringify({
+        items: titles.map((title, index) => ({
+          id: `${ID.slice(0, -1)}${index}`,
+          title,
+          kind: index % 2 ? "chart" : "document",
+          revision: index + 1,
+          updatedAt: "2026-12-08T10:00:00.000Z",
+        })),
+      }),
+    },
+  ],
+});
+
+test("a list processed twice, then shorter, keeps one list surface with the new items", () => {
+  const processor = newProcessor();
+  processor.processMessages(screenOf(listResult(["A", "B", "C"])));
+  processor.processMessages(screenOf(listResult(["A", "B", "C"])));
+  processor.processMessages(screenOf(listResult(["Only"])));
+
+  const surface = processor.getSurface("vm-artifacts");
+  assert.equal(processor.getSurfaces().size, 1);
+  assert.equal(surface.dataModel.get("/title"), "최근 아티팩트 1개");
+  assert.equal(surface.dataModel.get("/item0"), "Only");
+  assert.equal(surface.dataModel.get("/item1"), undefined);
+});
+
+test("every list message passes validatePayload for the basic catalog", () => {
+  const samples = [listResult([]), listResult(["A", "![x](https://x.test/a.png)"]), listResult(Array(50).fill("t"))];
+  for (const result of samples) {
+    assert.doesNotThrow(() => validatePayload([basicCatalog], artifactListScreen(result)));
+    assert.doesNotThrow(() => validatePayload([basicCatalog], artifactListScreen(result, { neutralize: true })));
+    assert.doesNotThrow(() => validatePayload([basicCatalog], screenOf(result)));
   }
 });

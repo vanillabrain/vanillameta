@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Static MCP Apps view page for vm_get_artifact. Built into dist/mcp-view/artifact.html.",
+  "description": "Static MCP Apps view page for vm_get_artifact and vm_list_artifacts. Built into dist/mcp-view/artifact.html.",
   "scripts": {
     "build": "node build.mjs",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/*.test.mjs"
