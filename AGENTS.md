@@ -2,6 +2,8 @@
 
 ## 세션 시작 핵심 지침
 
+- **저장소 범위:** 이 저장소에서는 VanillaMeta의 웹·API·데이터 처리와 관련 검증·문서만 작업한다. 셀리왕 및 Electron 데스크톱 작업은 해당 프로젝트 저장소의 별도 작업으로 다룬다.
+
 - **PostgreSQL 17 메타데이터(2026-10-31, 최우선):** `NODE_ENV=local`의 SQLite 단위 테스트를 제외하면 메타데이터 DB는 PostgreSQL 17이다. [전환 계획](docs/plans/postgres-metadata-cutover.md)에 따라 PostgreSQL 전용 migration은 `backend-api/src/migrations/postgres/`만 사용하고 `PostgresBaseline1793500000000`을 기록한다. [실제 런타임 검증](docs/testing/postgres-metadata.md)은 PG 17.11 bootstrap·재실행 멱등성·Nest/Artifact 여정·`pg_dump` 복원·MySQL 이관을 확인했다. production bootstrap은 `data-source.ts`의 entity 목록에서 스키마를 동기화하므로 `mcp-oauth.entities.ts`처럼 `*.entity` glob에 걸리지 않는 entity 파일을 새로 만들면 이 목록에 명시해야 한다. 원시 SQL의 camelCase 식별자는 PostgreSQL에서 소문자로 folding되므로 반드시 인용한다. 기존 `*mysql*.spec.ts`와 `docs/testing/*mysql*`의 MySQL 결과는 역사 증빙이며 PostgreSQL 수용 증거가 아니다. 메타데이터 잠금·오류·모니터링을 수정할 때 SQLite 분기만 보고 끝내지 말고 PostgreSQL `FOR UPDATE`, SQLSTATE, `timezone`/timestamp, `bigint` hydration을 함께 검증한다. 고객 데이터 소스의 MySQL 지원은 별개다.
 
 - **조직 관리 모드와 4등급(2026-11-05, `feat/org-roles-1a`):** [계획](docs/plans/ai-native-artifacts-1a.md)·[검증](docs/testing/docker-quickstart.md). `BOOTSTRAP_ADMIN_USER_ID`(Docker 기본 `guest`)가 있으면 그 계정만 조직을 한 번 만들고, 조직 밖 계정은 본인 정보·연결 코드·거버넌스·공개 게시물·운영자 라우트를 뺀 요청이 `403 ORGANIZATION_REQUIRED`이며 화면은 `/organization`으로 보낸다(거버넌스 `/organizations` 등은 제외). 등급(admin, editor, contributor, viewer)은 `JwtAuthGuard.canActivate`가 요청마다 `auth/route-capabilities.ts`의 분류 표로 판정하며(쓰기 라우트를 추가하면 표에 넣어야 `route-capabilities.spec.ts`가 통과한다), 기존 `member`는 `editor`로 읽는다. 원격 MCP 쓰기에도 같은 등급이 적용된다. 실제 스택 smoke 12개와 브라우저 두 화면을 확인했다. 권한 부여 admin 전용(6단계)은 SQLite 단위 테스트와 실제 PostgreSQL 스택 API 13개로 확인했고 동시 요청 경쟁은 시험하지 않았다. 프런트 전체 스위트·Playwright·MySQL 변형·실제 MCP 호스트의 등급 시험은 NOT_RUN이다.
@@ -179,6 +181,8 @@
 - Rill 공식 데모 데이터를 기준으로 기능과 UI를 항상 비교한다. 유사한 탐색 UI를 구현하고, 같은 조건의 수치·API/XHR·실제 화면으로 검증하며 미확인은 명시한다.
 - 분석 UI는 [UI Kit](docs/design/analysis-ui-kit.md)의 토큰·국소 테마·공통 선택 버튼을 먼저 재사용한다. 부모 화면에서 버튼 최소 높이를 강제하거나 화면별 크기 예외를 중첩하지 않고 실제 크기·밀도·상태를 확인한다.
 - UI 요소 추가·수정 전 [검증 스킬의 디자인·레이아웃 회귀 기준](skills/vanillameta-verify/SKILL.md#ui-컴포넌트-디자인레이아웃-회귀)을 적용한다. 작업 중과 완료 시 크기·높이·정렬·간격·레이아웃·폰트 및 주변 요소의 틀어짐을 실제 화면으로 확인하고 기능/디자인 결과를 분리한다.
+- 초기 로딩·화면 전환·입력·스트리밍·대량 렌더링 경로를 바꿀 때 [UI 응답성 회귀 방지](skills/vanillameta-verify/SKILL.md#ui-응답성-회귀-방지)를 적용한다. 렌더러 경계와 실행 순서를 구현·리뷰에서 확인하고, 속도를 개선했다고 보고할 때는 같은 조건의 전후 측정을 남긴다.
+- 화면·컴포넌트·기능 전용 훅에 새 `useEffect` 직접 호출을 금지한다. 외부 시스템 동기화에 필요한 공용 훅·어댑터 예외와 기존 코드의 전환 기준은 [제품 코드의 Effect 방침](skills/vanillameta-verify/SKILL.md#제품-코드에서-useeffect-직접-사용-금지)을 따른다.
 - 지표·분석 요청의 의미와 UI/저장 상태를 특정 엔진의 SQL·드라이버 실행과 구분한다. 이 경계는 현재 변경 범위에서 유지한다.
 - BigQuery·AWS Athena 연결은 고객 수요가 확인된 향후 단계로 미룬다. 미래 확장만을 위한 범용 엔진 프레임워크나 전면 리팩터링을 현재 완료 조건에 추가하지 않는다.
 - 외부 엔진을 실제로 설계·구현할 때만 [외부 분석 엔진 도입 지침](docs/strategy/2026-10-14-rill-feature-integration.md#외부-분석-엔진-도입-지침--사용자-합의-2026-10-14)의 상세 기준을 확인한다.
@@ -205,6 +209,8 @@
 - **Frontend 타입/린트**: `npx tsc --noEmit`, `npx eslint src e2e`
 
 ## 변경 범위에 따른 검증
+
+- 프런트엔드 제품 코드를 변경했으면 결과를 보고하기 전에 저장소 루트에서 `npm --prefix frontend-web run check:effects`를 실행한다. `frontend-web`의 `npm run lint`에도 이 검사가 포함된다. 실패한 신규 호출은 대체 경로로 옮긴 뒤 재검사한다. 검사기를 수정했으면 `node --test frontend-web/scripts/check-use-effect.test.mjs`도 실행한다.
 
 - 파일 저장/일반 수정마다 전체 테스트·빌드·E2E를 실행하지 않는다.
 - 관련 단위/API → 기능 완료 시 변경 화면(현재 사용자 지정 Ego) → 통합 시 핵심 E2E → 출시 시 범위 확대 순으로 선택한다.
