@@ -19,7 +19,6 @@
     "test:watch": "jest --config package.json --watch",
     "test:cov": "jest --config package.json --coverage",
     "test:debug": "node --inspect-brk --require ./scripts/typescript-api-compat.cjs -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --config package.json --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
     "test:fast": "jest --config jest.config.fast.js",
     "test:unit": "jest --config package.json --testPathPattern='controller\\.spec\\.ts$|service\\.spec\\.ts$' --testTimeout=30000",
     "test:integration": "jest --config package.json --testPathPattern='integration\\.spec\\.ts$'",

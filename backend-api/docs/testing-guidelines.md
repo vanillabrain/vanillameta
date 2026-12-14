@@ -13,12 +13,7 @@
    - 모킹을 통한 의존성 분리
    - 비즈니스 로직 검증
 
-2. **E2E 테스트 (End-to-End Tests)**: `test/*.e2e-spec.ts`
-   - 전체 애플리케이션 플로우 테스트
-   - 실제 HTTP 요청/응답 검증
-   - 사용자 시나리오 기반 테스트
-
-3. **통합 테스트 (Integration Tests)**: `*.integration.spec.ts`
+2. **통합 테스트 (Integration Tests)**: `*.integration.spec.ts`
    - 여러 컴포넌트 간의 상호작용 테스트
    - 데이터베이스 연동 테스트
    - 외부 서비스 연동 테스트
@@ -34,9 +29,6 @@ yarn test:watch
 
 # 커버리지 포함 테스트 실행
 yarn test:cov
-
-# E2E 테스트 실행
-yarn test:e2e
 
 # 특정 모듈 테스트 실행
 yarn test --testPathPattern="auth"
@@ -136,65 +128,6 @@ const mockExternalService = createMockService(['method1', 'method2']);
 beforeEach(() => {
   process.env.ACCESS_SECRET = 'test-secret';
   process.env.NODE_ENV = 'test';
-});
-```
-
-### 2. E2E 테스트 패턴
-
-#### 기본 구조
-```typescript
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
-import { AppModule } from '../src/app.module';
-
-describe('Feature Flow (e2e)', () => {
-  let app: INestApplication;
-
-  beforeAll(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
-  });
-
-  afterAll(async () => {
-    await app.close();
-  });
-
-  it('/api/endpoint (POST)', () => {
-    return request(app.getHttpServer())
-      .post('/api/endpoint')
-      .send(testData)
-      .expect(201)
-      .expect((res) => {
-        expect(res.body).toHaveProperty('expectedProperty');
-      });
-  });
-});
-```
-
-#### 인증이 필요한 엔드포인트 테스트
-```typescript
-let authToken: string;
-
-beforeAll(async () => {
-  // 로그인하여 토큰 획득
-  const loginResponse = await request(app.getHttpServer())
-    .post('/api/auth/login')
-    .send({ userId: 'testuser', password: 'testpass' })
-    .expect(201);
-
-  authToken = loginResponse.body.accessToken;
-});
-
-it('should access protected endpoint', () => {
-  return request(app.getHttpServer())
-    .get('/api/protected')
-    .set('Authorization', `Bearer ${authToken}`)
-    .expect(200);
 });
 ```
 
@@ -367,23 +300,6 @@ it('should handle callback', (done) => {
 - 50+ 차트 타입 지원 로직
 - 테이블/데이터셋 위젯 처리
 
-### 3. 포괄적인 E2E 테스트
-
-#### 인증 플로우 (`auth-flow.e2e-spec.ts`)
-- 로그인/로그아웃/토큰 갱신
-- 보호된 라우트 접근 제어
-- 보안 테스트 (SQL Injection, Rate Limiting)
-
-#### 대시보드 관리 (`dashboard-flow.e2e-spec.ts`)
-- 대시보드 CRUD 작업
-- 공유 기능 테스트
-- 권한 기반 접근 제어
-
-#### 위젯 생성 (`widget-flow.e2e-spec.ts`)
-- 차트/테이블 위젯 생성
-- 복잡한 옵션 설정 처리
-- 데이터 시각화 플로우
-
 ## CI/CD 통합
 
 ### Jest 설정
@@ -407,15 +323,6 @@ module.exports = {
 };
 ```
 
-#### `test/jest-e2e.json` (E2E 테스트)
-```json
-{
-  "displayName": "E2E Tests",
-  "testMatch": ["**/*.e2e-spec.ts"],
-  "timeout": 30000
-}
-```
-
 ### 테스트 실행 스크립트
 
 ```json
@@ -424,9 +331,7 @@ module.exports = {
     "test": "jest",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
-    "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
-    "test:all": "yarn test && yarn test:e2e"
+    "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand"
   }
 }
 ```
@@ -446,11 +351,6 @@ module.exports = {
 3. **모킹 문제**
    - 올바른 모킹 헬퍼 사용
    - 의존성 주입 토큰 확인
-
-4. **E2E 테스트 실패**
-   - 애플리케이션 초기화 확인
-   - 테스트 데이터베이스 상태 확인
-   - 포트 충돌 문제 해결
 
 ### 성능 최적화
 
