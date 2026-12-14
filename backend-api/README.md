@@ -174,9 +174,6 @@ npm run start:debug
 # 단위 테스트
 npm run test
 
-# E2E 테스트
-npm run test:e2e
-
 # 테스트 커버리지
 npm run test:cov
 
