@@ -137,12 +137,10 @@ npm test                   # Run all tests once
 npm run test:watch        # Watch mode
 npm run test:cov          # Coverage report
 npm run test:debug        # Debug mode
-npm run test:e2e          # E2E tests (uses jest-e2e.json config)
 ```
 
 **Test Configuration**:
 - Jest for unit and integration tests
-- E2E tests configured in `test/jest-e2e.json`
 - Test files: `**/*.spec.ts` files co-located with source
 
 ### Frontend Tests
