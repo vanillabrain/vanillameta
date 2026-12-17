@@ -15,7 +15,8 @@ vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post }));
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const item = (n: number, overrides: Record<string, unknown> = {}) => ({
   id: uuid(n),
-  reportId: uuid(100),
+  artifactKind: 'report',
+  artifactId: uuid(100),
   threadId: uuid(200 + n),
   event: 'comment.replied',
   role: 'recipient',
@@ -73,6 +74,18 @@ it('shows the unread count, opens the list and goes to the thread in the reader'
   expect(screen.getByTestId('where').textContent).toBe(`/reports/${uuid(100)}/read?thread=${uuid(201)}`);
   expect(api.post).toHaveBeenCalledWith('/comment-notifications/read', { ids: [uuid(1)] }, expect.anything());
   expect(screen.getAllByRole('button', { name: '댓글 알림, 읽지 않은 알림 1개' })).toHaveLength(2);
+});
+
+it('opens the AI artifact a notification is about', async () => {
+  api.get.mockImplementation(async (url: string) =>
+    url.endsWith('/unread-count')
+      ? { data: { count: 1 } }
+      : { data: { items: [item(1, { artifactKind: 'ai_artifact', title: '소개 페이지' })], nextCursor: null } },
+  );
+  show();
+  fireEvent.click((await screen.findAllByRole('button', { name: '댓글 알림, 읽지 않은 알림 1개' }))[0]);
+  fireEvent.click((await screen.findByText('소개 페이지', { exact: false })).closest('button')!);
+  expect(screen.getByTestId('where').textContent).toBe(`/ai-artifacts/${uuid(100)}?thread=${uuid(201)}`);
 });
 
 it('marks everything read and caps the badge at 99+', async () => {

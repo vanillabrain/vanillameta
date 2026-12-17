@@ -8,6 +8,7 @@ import { aiArtifactService, AiArtifactDetail } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { Button } from '@/components/ui/button';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
+import ArtifactComments from './ArtifactComments';
 import DeleteArtifact from './DeleteArtifact';
 import SharePanel from './SharePanel';
 import VersionHistory from './VersionHistory';
@@ -231,13 +232,13 @@ export default function AiArtifactView() {
       <Button asChild variant="ghost" className="h-10 self-start">
         <Link to={listHref}>{t('aiArtifact.back')}</Link>
       </Button>
-      {query.isFetching && <p role="status">{t('aiArtifact.loading')}</p>}
+      {query.isLoading && <p role="status">{t('aiArtifact.loading')}</p>}
       {query.isError && (
         <p role="alert" className="text-destructive">
           {t('aiArtifact.error')}
         </p>
       )}
-      {!query.isFetching && !query.isError && query.data && (
+      {!query.isError && query.data && (
         <>
           <h1 className="break-words text-2xl font-semibold">{query.data.title}</h1>
           <p className="text-sm text-muted-foreground">
@@ -261,6 +262,13 @@ export default function AiArtifactView() {
           ) : (
             <Body artifact={query.data} />
           )}
+          <ArtifactComments
+            key={`comments:${scope}:${query.data.id}`}
+            id={query.data.id}
+            revision={query.data.revision}
+            scope={scope}
+            onStale={() => query.refetch()}
+          />
           {query.data.ownership === 'owned' && (
             <>
               <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />

@@ -22,6 +22,22 @@ export default {
       failed: 'That did not work. Try again.',
       loadFailed: 'The sharing state could not be read.',
     },
+    comments: {
+      title: 'Comments',
+      audience:
+        'The owner and everyone this is shared with see every comment and who wrote it. People it is shared with later see earlier comments too.',
+      none: 'No comments yet.',
+      new: 'New comment (version {{revision}})',
+      send: 'Add comment',
+      on: 'Version {{revision}}',
+      older: 'Written on an earlier version',
+      resolved: 'Resolved',
+      refresh: 'Refresh',
+      loading: 'Loading comments…',
+      loadFailed: 'Comments could not be loaded. Choose Refresh to try again.',
+      unavailable: 'Comments are not available on this artifact.',
+      stale: 'The artifact changed, so the latest version was loaded. Your text is still here. Check it and send again.',
+    },
     versions: {
       title: 'Version history',
       none: 'No earlier versions yet. Each update keeps what it replaced here.',
@@ -60,8 +76,8 @@ export default {
     sourcesRead: 'Read source schemas and descriptions',
     documentsRead: 'Read saved document content',
     reportsRead: 'Read reports you own or that were shared with you',
-    commentsRead: 'Read report and dashboard comments and edit proposals you can see',
-    commentsWrite: 'Add report and dashboard comments and replies as the AI',
+    commentsRead: 'Read report, dashboard and artifact comments and edit proposals you can see',
+    commentsWrite: 'Add report, dashboard and artifact comments and replies as the AI',
     suggestionsWrite: 'Propose report text edits',
     sharesWrite: 'Share my reports with members of my organization',
     sharesWriteWarning:
@@ -76,9 +92,14 @@ export default {
       'The AI can delete dashboards I created. A dashboard that is still shared, granted or published is not deleted, but a deleted dashboard cannot be brought back. Confirm each delete request in the connected AI.',
     writeScopes: 'Allow write access',
     writeWarning:
-      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete). On AI artifacts it can create, update and delete only your own.',
+      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete). On AI artifacts it can create, update and delete only your own, and can only comment on ones shared with you.',
     artifactsRead: 'Read my artifacts',
     artifactsWrite: 'Create, update and delete my artifacts',
+    artifactsReadShared:
+      'Read artifacts shared with me. Also needed for comments on my artifacts and on ones shared with me',
+    artifactsShare: 'Share my artifacts with members of my organization',
+    artifactsShareWarning:
+      'The AI can share my artifacts with members of my organization. Only you can revoke, on screen. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',
     approve: 'Approve connection',
     cancel: 'Cancel request',
     loading: 'Loading connections…',

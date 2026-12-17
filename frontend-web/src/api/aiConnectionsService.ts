@@ -14,6 +14,8 @@ const scopeSchema = z.enum([
   'dashboards:delete',
   'artifacts:read',
   'artifacts:write',
+  'artifacts:read-shared',
+  'artifacts:share',
 ]);
 export const AI_SCOPES = scopeSchema.options;
 const scopesSchema = z

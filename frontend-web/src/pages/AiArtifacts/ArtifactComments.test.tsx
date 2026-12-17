@@ -1,0 +1,177 @@
+import React from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import ArtifactComments from './ArtifactComments';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post }));
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'session-a' }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key),
+  }),
+}));
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const id = uuid(1);
+const author = { kind: 'user', userId: 'mate', clientName: null };
+const thread = (n: number, overrides: Record<string, unknown> = {}) => ({
+  id: uuid(100 + n),
+  artifactRevision: 3,
+  status: 'open',
+  statusVersion: 0,
+  createdAt: '2026-12-17T00:00:00Z',
+  author,
+  mine: false,
+  canManage: false,
+  resolvedAt: null,
+  resolvedBy: null,
+  comments: [{ id: uuid(200 + n), body: `본문 ${n}`, createdAt: '2026-12-17T00:00:00Z', author, mine: false }],
+  ...overrides,
+});
+const failure = (status: number, data: unknown = {}) =>
+  Object.assign(new Error('failed'), { response: { status, data: { success: false, code: status, data } } });
+const changed = vi.fn();
+const show = (path = '/ai-artifacts/' + id) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <ArtifactComments id={id} revision={3} scope="session-a" onStale={changed} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+const write = (text: string) => {
+  const box = screen.getByLabelText(/aiArtifact\.comments\.new/) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  return box;
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.get.mockResolvedValue({ data: { revision: 3, threads: [thread(1)] } });
+  changed.mockResolvedValue(undefined);
+});
+afterEach(cleanup);
+
+it('says who sees the comments and shows every thread with its author', async () => {
+  api.get.mockResolvedValue({
+    data: {
+      revision: 3,
+      threads: [
+        thread(1, { artifactRevision: 2 }),
+        thread(2, {
+          comments: [
+            {
+              id: uuid(300),
+              body: 'AI가 쓴 글',
+              createdAt: '2026-12-17T00:00:00Z',
+              author: { kind: 'ai', userId: 'owner', clientName: 'Claude Code' },
+              mine: false,
+            },
+          ],
+        }),
+      ],
+    },
+  });
+  show();
+  expect(await screen.findByText('본문 1')).toBeTruthy();
+  expect(screen.getByText('aiArtifact.comments.audience')).toBeTruthy();
+  expect(screen.getByText('mate')).toBeTruthy();
+  expect(screen.getByText('Claude · Claude Code (owner)')).toBeTruthy();
+  expect(screen.getAllByText('aiArtifact.comments.older')).toHaveLength(1);
+});
+
+it('sends a comment on the revision on screen and adds it to the list', async () => {
+  api.post.mockResolvedValue({
+    data: { replayed: false, operation: 'artifact.thread.create', resultId: uuid(102), thread: thread(2) },
+  });
+  show();
+  await screen.findByText('본문 1');
+  const box = write('첫 줄이 깁니다');
+  expect(await screen.findByText('본문 2')).toBeTruthy();
+  expect(api.post).toHaveBeenCalledWith(
+    `/ai-artifacts/${id}/comments`,
+    { requestId: expect.any(String), revision: 3, body: '첫 줄이 깁니다' },
+    expect.anything(),
+  );
+  await waitFor(() => expect(box.value).toBe(''));
+});
+
+it('keeps the text and asks for the latest artifact when it changed meanwhile', async () => {
+  api.post.mockRejectedValue(failure(409, { message: '변경', code: 'REVISION_CONFLICT' }));
+  show();
+  await screen.findByText('본문 1');
+  const box = write('남겨 둘 글');
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.comments.stale');
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(box.value).toBe('남겨 둘 글');
+});
+
+it('keeps the request id when the same text is sent again after no answer', async () => {
+  api.post.mockRejectedValue(new Error('network'));
+  show();
+  await screen.findByText('본문 1');
+  write('한 번만 저장');
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.calls[1][1].requestId).toBe(api.post.mock.calls[0][1].requestId);
+});
+
+it('replies, and offers resolve only where the server allows it', async () => {
+  api.get.mockResolvedValue({
+    data: { revision: 3, threads: [thread(1), thread(2, { canManage: true, statusVersion: 4 })] },
+  });
+  api.post.mockResolvedValue({
+    data: {
+      replayed: false,
+      operation: 'artifact.thread.status',
+      resultId: uuid(102),
+      thread: thread(2, { canManage: true, status: 'resolved', statusVersion: 5 }),
+    },
+  });
+  show();
+  await screen.findByText('본문 2');
+  expect(screen.getAllByRole('button', { name: '해결' })).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: '해결' }));
+  expect(await screen.findByRole('button', { name: '다시 열기' })).toBeTruthy();
+  expect(api.post.mock.calls[0].slice(0, 2)).toEqual([
+    `/ai-artifacts/${id}/comments/${uuid(102)}/status`,
+    { requestId: expect.any(String), status: 'resolved', expectedStatusVersion: 4 },
+  ]);
+
+  const first = document.getElementById(`comment-thread-${uuid(101)}`) as HTMLElement;
+  fireEvent.change(within(first).getByLabelText('답글'), { target: { value: '네' } });
+  fireEvent.click(within(first).getByRole('button', { name: '답글 남기기' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.calls[1][0]).toBe(`/ai-artifacts/${id}/comments/${uuid(101)}/replies`);
+});
+
+it('marks and scrolls to the thread a notification names', async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  show(`/ai-artifacts/${id}?thread=${uuid(101)}`);
+  await screen.findByText('본문 1');
+  expect(document.getElementById(`comment-thread-${uuid(101)}`)?.dataset.active).toBe('true');
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
+
+it('says comments are not available instead of failing when the server has none for this artifact', async () => {
+  api.get.mockRejectedValue(failure(404));
+  show();
+  expect(await screen.findByText('aiArtifact.comments.unavailable')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('offers a retry when the comments could not be read', async () => {
+  api.get.mockRejectedValueOnce(failure(500));
+  show();
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.comments.loadFailed');
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.refresh' }));
+  expect(await screen.findByText('본문 1')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

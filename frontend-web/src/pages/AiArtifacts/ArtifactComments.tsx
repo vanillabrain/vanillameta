@@ -1,0 +1,179 @@
+import React, { useCallback, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router-dom';
+import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/comments/CommentThread';
+import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
+import { Button } from '@/components/ui/button';
+import { ArtifactCommentList, ArtifactCommentWrite, artifactCommentApi } from './artifactCommentApi';
+
+/** Several people's AIs can write here, so an AI comment also names the account behind it. */
+const withAccount = (comment: CommentEntry): CommentEntry =>
+  comment.author.kind === 'ai' && comment.author.userId
+    ? {
+        ...comment,
+        author: { ...comment.author, clientName: `${comment.author.clientName ?? 'AI'} (${comment.author.userId})` },
+      }
+    : comment;
+
+/** One conversation for the owner and everyone the artifact is shared with. */
+export default function ArtifactComments({
+  id,
+  revision,
+  scope,
+  onStale,
+}: {
+  id: string;
+  /** The revision on screen: a new comment is about this one. */
+  revision: number;
+  scope: string | null;
+  /** The artifact changed since it was read; resolves once the screen has read it again. */
+  onStale: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const linked = useSearchParams()[0].get('thread');
+  const [picked, setPicked] = useState<{ linked: string | null; id: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const queryKey = ['ai-artifact', scope, id, 'comments'];
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal }) => {
+      const list = await artifactCommentApi.list(id, signal);
+      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
+      return list;
+    },
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const threads = query.data?.threads;
+  const active = picked && picked.linked === linked ? picked.id : linked;
+  // A notification link opens the screen with ?thread=; the ref runs once the list is drawn.
+  const showLinked = useCallback(
+    (list: HTMLOListElement | null) => {
+      if (list && linked)
+        Array.from(list.children)
+          .find(item => item.id === `comment-thread-${linked}`)
+          ?.scrollIntoView({ block: 'center' });
+    },
+    [linked],
+  );
+
+  const run = async (action: () => Promise<ArtifactCommentWrite>) => {
+    if (busy) return false;
+    setBusy(true);
+    setError('');
+    try {
+      const { thread } = await action();
+      // A list read that started before this write must not replace its result.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData<ArtifactCommentList>(
+        queryKey,
+        list =>
+          list && {
+            ...list,
+            threads: list.threads.some(item => item.id === thread.id)
+              ? list.threads.map(item => (item.id === thread.id ? thread : item))
+              : [...list.threads, thread],
+          },
+      );
+      setPicked({ linked, id: thread.id });
+      return true;
+    } catch (cause) {
+      const { status, code } = commentFailure(cause);
+      if (code === 'REVISION_CONFLICT') await onStale();
+      setError(code === 'REVISION_CONFLICT' ? t('aiArtifact.comments.stale') : commentError(cause, '아티팩트'));
+      if (status === 403 || status === 404 || status === 409) void query.refetch();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const failedStatus = query.isError ? commentFailure(query.error).status : null;
+  const unavailable = failedStatus === 403 || failedStatus === 404;
+  return (
+    <section
+      aria-label={t('aiArtifact.comments.title')}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-5"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">{t('aiArtifact.comments.title')}</h2>
+        {!unavailable && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={busy || query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {t('aiArtifact.comments.refresh')}
+          </Button>
+        )}
+      </div>
+      {unavailable ? (
+        <p className="text-sm text-muted-foreground">{t('aiArtifact.comments.unavailable')}</p>
+      ) : (
+        <>
+          <p className="break-keep text-sm text-muted-foreground">{t('aiArtifact.comments.audience')}</p>
+          {query.isLoading && <p role="status">{t('aiArtifact.comments.loading')}</p>}
+          {(error || query.isError) && (
+            <p role="alert" className="text-sm text-destructive">
+              {error || t('aiArtifact.comments.loadFailed')}
+            </p>
+          )}
+          {threads?.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.comments.none')}</p>}
+          {!!threads?.length && (
+            <ol ref={showLinked} className="report-comment-threads text-sm">
+              {threads.map(thread => {
+                const resolved = thread.status === 'resolved';
+                return (
+                  <CommentThreadItem
+                    key={thread.id}
+                    threadId={thread.id}
+                    label={t('aiArtifact.comments.on', { revision: thread.artifactRevision })}
+                    meta={resolved ? t('aiArtifact.comments.resolved') : ''}
+                    notes={
+                      thread.artifactRevision < revision && (
+                        <CommentFlag tone="info">{t('aiArtifact.comments.older')}</CommentFlag>
+                      )
+                    }
+                    comments={thread.comments.map(withAccount)}
+                    resolved={resolved}
+                    active={active === thread.id}
+                    busy={busy}
+                    onSelect={() => setPicked({ linked, id: thread.id })}
+                    onToggleStatus={
+                      thread.canManage
+                        ? () =>
+                            void run(() =>
+                              artifactCommentApi.setStatus(id, thread.id, {
+                                requestId: crypto.randomUUID(),
+                                status: resolved ? 'open' : 'resolved',
+                                expectedStatusVersion: thread.statusVersion,
+                              }),
+                            )
+                        : undefined
+                    }
+                    onReply={(body, requestId) => run(() => artifactCommentApi.reply(id, thread.id, { requestId, body }))}
+                  />
+                );
+              })}
+            </ol>
+          )}
+          {query.data && (
+            <CommentComposer
+              label={t('aiArtifact.comments.new', { revision })}
+              submit={t('aiArtifact.comments.send')}
+              disabled={busy}
+              scope={String(revision)}
+              send={(body, requestId) => run(() => artifactCommentApi.createThread(id, { requestId, revision, body }))}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}

@@ -124,7 +124,9 @@ export default function CommentNotificationBell({ className }: { className?: str
       setCount(value => Math.max(0, value - 1));
       void commentNotificationApi.markRead({ ids: [item.id] }).catch(() => undefined);
     }
-    navigate(`/reports/${item.reportId}/read?thread=${item.threadId}`);
+    const screen =
+      item.artifactKind === 'ai_artifact' ? `/ai-artifacts/${item.artifactId}` : `/reports/${item.artifactId}/read`;
+    navigate(`${screen}?thread=${item.threadId}`);
   };
 
   const readAll = async () => {

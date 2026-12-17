@@ -5,6 +5,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import { aiArtifactService } from '@/api/aiArtifactService';
+import { artifactCommentApi } from './artifactCommentApi';
 
 vi.mock('@/api/aiArtifactService', () => ({
   aiArtifactService: {
@@ -18,6 +19,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     version: vi.fn(),
   },
 }));
+vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
 const session = vi.hoisted(() => ({ scope: 'session-a' }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -49,6 +51,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   session.scope = 'session-a';
   vi.mocked(aiArtifactService.shares).mockResolvedValue([]);
+  vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 1, threads: [] });
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
 afterEach(cleanup);
@@ -376,4 +379,33 @@ it('does not show earlier titles that arrive after the session changed', async (
 
   expect(await screen.findByText('aiArtifact.versions.loadFailed')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /First draft/ })).toBeNull();
+});
+
+it('keeps a typed comment while the artifact is read again after it changed', async () => {
+  const received = (revision: number, markdown: string) => ({
+    id,
+    kind: 'document' as const,
+    title: 'Alpha briefing',
+    revision,
+    updatedAt: '2026-11-22T00:00:00.000Z',
+    content: { markdown },
+    ownership: 'received' as const,
+    ownerName: 'owner',
+    canShare: false,
+    canDelete: false,
+  });
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce(received(1, 'first text'))
+    .mockResolvedValueOnce(received(2, 'second text'));
+  vi.mocked(artifactCommentApi.createThread).mockRejectedValue({
+    response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
+  });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  expect(await screen.findByText('second text')).toBeTruthy();
+  expect(await screen.findByText('aiArtifact.comments.stale')).toBeTruthy();
+  expect(box.isConnected).toBe(true);
+  expect(box.value).toBe('typed');
 });
