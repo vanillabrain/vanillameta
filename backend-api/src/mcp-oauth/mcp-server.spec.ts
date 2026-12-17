@@ -7,6 +7,7 @@ import {
   ForbiddenException,
   INestApplication,
   InternalServerErrorException,
+  Logger,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -522,10 +523,41 @@ describe('remote MCP artifact writes and the account grade', () => {
 });
 
 describe('mcpError', () => {
+  it('logs a stored report that fails its integrity check', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const list = jest.fn().mockRejectedValue(new InternalServerErrorException('broken'));
+    const session = await connect(
+      {
+        grantId: 'grant',
+        actorId: 7,
+        authVersion: 0,
+        organizationId: 3,
+        clientName: 'Test client',
+        scopes: ['reports:read'],
+      },
+      {
+        auth: { revalidate: jest.fn() },
+        read: {},
+        reports: { list },
+        dashboards: {},
+        artifacts: {},
+      } as any,
+    );
+    try {
+      await session.client.callTool({ name: 'vm_list_reports', arguments: {} });
+      expect(list).toHaveBeenCalled();
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      await session.close();
+    }
+  });
+
   it('does not offer a retry for a stored report that fails its integrity check', () => {
     expect(mcpError(new InternalServerErrorException('broken'))).toMatchObject({
       code: 'FORBIDDEN',
       retryable: false,
+      message: expect.stringContaining('damaged'),
     });
     expect(mcpError(new ServiceUnavailableException())).toMatchObject({
       code: 'UNAVAILABLE',

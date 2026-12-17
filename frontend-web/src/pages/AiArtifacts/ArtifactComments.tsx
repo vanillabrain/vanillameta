@@ -29,7 +29,8 @@ export default function ArtifactComments({
   revision: number;
   scope: string | null;
   /** The artifact changed since it was read; resolves once the screen has read it again. */
-  onStale: () => Promise<unknown>;
+  /** Reads the artifact again and says whether that worked. */
+  onStale: () => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -93,8 +94,9 @@ export default function ArtifactComments({
       return true;
     } catch (cause) {
       const { status, code } = commentFailure(cause);
-      if (code === 'REVISION_CONFLICT') await onStale();
-      setError(code === 'REVISION_CONFLICT' ? t('aiArtifact.comments.stale') : commentError(cause, '아티팩트'));
+      if (code === 'REVISION_CONFLICT')
+        setError(t((await onStale()) ? 'aiArtifact.comments.stale' : 'aiArtifact.comments.staleNotLoaded'));
+      else setError(commentError(cause, '아티팩트'));
       if (status === 403 || status === 404 || status === 409) void query.refetch();
       return false;
     } finally {

@@ -3,7 +3,7 @@ jest.mock('@ai-sdk/provider', () => ({}));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import * as screen from './a2ui/screen';
@@ -148,6 +148,31 @@ describe('vm_get_artifact for a client that draws A2UI', () => {
     });
 
     expect(await session.read(optIn())).toEqual(plain);
+  });
+
+  it('sends the owner of an artifact over the result limit to the browser, not to permissions', async () => {
+    session = await open({ get: jest.fn().mockResolvedValue(artifact('가'.repeat(100_000))) });
+
+    const result = await session.read();
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain(`http://web.test/ai-artifacts/${ID}`);
+    expect(result.content[0].text).not.toMatch(/authorize/);
+  });
+
+  it.each([
+    ['a check that could not run', new ServiceUnavailableException()],
+    ['an unexpected failure', new Error('SELECT secret')],
+  ])('asks for a retry and logs %s', async (_name, failure) => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    session = await open({ get: jest.fn().mockRejectedValue(failure) });
+
+    const result = await session.read();
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/Try again shortly/);
+    expect(result.content[0].text).not.toContain('secret');
+    expect(log).toHaveBeenCalled();
   });
 
   it('drops a screen over the result limit and keeps the text', async () => {

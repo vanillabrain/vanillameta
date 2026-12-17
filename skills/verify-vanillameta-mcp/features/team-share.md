@@ -20,7 +20,7 @@ NARROW=$(skills/verify-vanillameta-mcp/grant-token.sh) \
   env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/team-share node skills/verify-vanillameta-mcp/team-share-check.mjs
 ```
 
-The proof is `RESULT: PASS=36 FAIL=0` and the screenshots `owner.png` and `recipient-1440.png`, `recipient-768.png`, `recipient-390.png`. The run deletes its artifacts.
+The proof is `RESULT: PASS=37 FAIL=0` and the screenshots `owner.png` and `recipient-1440.png`, `recipient-768.png`, `recipient-390.png`. The run deletes its artifacts.
 
 To see it in a real AI host, put each token in its own MCP config file as an `Authorization` header and run `claude -p "<request>" --mcp-config <file> --strict-mcp-config --allowedTools mcp__vanillameta` once per account. Delete the files afterwards.
 

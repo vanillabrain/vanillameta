@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   session.scope = 'session-a';
   api.get.mockResolvedValue({ data: { revision: 3, threads: [thread(1)] } });
-  changed.mockResolvedValue(undefined);
+  changed.mockResolvedValue(true);
 });
 afterEach(cleanup);
 

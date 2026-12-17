@@ -67,7 +67,7 @@ async function bootstrap() {
   // Private reports can contain encoded image blocks larger than Express's 100 KiB
   // default. Parse this API family first; the following global parser skips the body.
   expressApp.use('/v1/reports', express.json({ limit: '3mb' }));
-  // An AI artifact holds up to 200,000 characters, about 600 KB of Korean text.
+  // An HTML or document artifact holds up to 200,000 characters, about 600 KB of Korean text.
   expressApp.use('/v1/mcp', express.json({ limit: '1mb' }));
   expressApp.use(express.json({ limit: '100kb' }));
   expressApp.use(express.urlencoded({ limit: '100kb', extended: true }));

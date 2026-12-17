@@ -129,6 +129,8 @@ try {
   report(!!large.id, `the largest HTML (200,000 characters, ${kb} KB) uploads`);
   await owner.call('vm_share_artifact', { ...share, id: large.id });
   report((await mate.call('vm_get_shared_artifact', { id: large.id })).error?.code === 'LIMIT', 'and is too large for the other AI to read');
+  const own = await owner.call('vm_get_artifact', { id: large.id });
+  report(JSON.stringify(own).includes(`/ai-artifacts/${large.id}`) && !JSON.stringify(own).includes('authorize'), 'its owner is sent to the browser, not to permissions');
   const middle = { html: big.html.slice(0, 80_000) };
   await owner.call('vm_update_artifact', { id: large.id, expectedRevision: 1, content: middle });
   const readable = await mate.call('vm_get_shared_artifact', { id: large.id });

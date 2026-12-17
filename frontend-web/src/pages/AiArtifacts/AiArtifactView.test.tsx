@@ -463,3 +463,23 @@ it.each([
   expect(box.isConnected).toBe(false);
   expect(artifactCommentApi.createThread).not.toHaveBeenCalled();
 });
+
+it.each(['focus', 'storage'])('clears the previous screen on a %s event after another sign-in', async event => {
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce(receivedDoc)
+    .mockRejectedValue({ response: { status: 404, data: {} } });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  session.scope = 'session-b';
+  fireEvent(window, new Event(event));
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+  expect(box.isConnected).toBe(false);
+});
+
+it('does not say the latest version was loaded when that read failed', async () => {
+  await typeThenReadAgain(new Error('network'));
+  expect(await screen.findByText('aiArtifact.comments.staleNotLoaded')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.comments.stale')).toBeNull();
+});

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -210,13 +210,23 @@ function Body({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content
   return <ChartBody content={artifact.content} />;
 }
 
+/** Someone else may have signed in from another tab. */
+const onOtherSignIn = (notify: () => void) => {
+  window.addEventListener('storage', notify);
+  window.addEventListener('focus', notify);
+  return () => {
+    window.removeEventListener('storage', notify);
+    window.removeEventListener('focus', notify);
+  };
+};
+
 export default function AiArtifactView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { listHref } = artifactListNavigation(useLocation());
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const scope = personalLibrarySessionScope();
+  const scope = useSyncExternalStore(onOtherSignIn, personalLibrarySessionScope);
   const query = useQuery({
     queryKey: ['ai-artifact', scope, id],
     queryFn: async ({ signal }) => {
@@ -271,7 +281,7 @@ export default function AiArtifactView() {
             id={artifact.id}
             revision={artifact.revision}
             scope={scope}
-            onStale={() => query.refetch()}
+            onStale={async () => !(await query.refetch()).isError}
           />
           {artifact.ownership === 'owned' && (
             <>
