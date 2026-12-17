@@ -42,7 +42,7 @@ WEB_PORT=${WEB##*:}
 API_HOST=${API#*://}; API_HOST=${API_HOST%%/*}
 export VM_WEB_PORT=$WEB_PORT CORS_ORIGIN=$WEB
 export MCP_PUBLIC_API_URL=$API MCP_PUBLIC_WEB_URL="$WEB/"
-export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write"]}]'
+export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write","artifacts:read-shared","artifacts:share","comments:read","comments:write"]}]'
 
 mkdir -p "$EVIDENCE"
 JAR=$(mktemp)

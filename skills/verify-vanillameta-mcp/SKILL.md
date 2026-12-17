@@ -77,7 +77,7 @@ env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/conse
 
 Against the demo overlay (`compose.demo.yml`, web 3000 and API 4000), pass `WEB=http://localhost:3000 API=http://localhost:4000/v1`. With the default `API` (`$WEB/v1`) the helper reaches `/mcp-oauth/authorize` through port 3000, and the public guard's Host check answers 403 because `MCP_PUBLIC_API_URL` names port 4000. Separately, the consent step checks that the request Origin is the configured web address, so open the web at `localhost`, not `127.0.0.1`.
 
-- `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none. Every call adds an active grant.
+- `grant-token.sh` approves a new MCP connection as `guest` over REST on a kept stack and prints the access token, which lives 10 minutes. The optional argument is the space-separated scope list, default `artifacts:read artifacts:write`. It creates the `Verification` organization when `guest` has none. Every call adds an active grant. `VM_USER` and `VM_PASSWORD` approve for another account instead.
 
 ```sh
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)                    # read and write
@@ -103,6 +103,8 @@ skills/verify-vanillameta-mcp/add-member.sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
 ```
+
+- `team-share-check.mjs` connects two accounts with the official MCP client, shares an HTML artifact, comments from both sides, then opens the same conversation in a browser and revokes. See `features/team-share.md`.
 
 - `a2ui-check.py` checks what `vm_get_artifact` and `vm_list_artifacts` send to MCP Apps hosts, A2UI renderers and plain clients. `open-check.mjs` draws the served MCP Apps page in Chromium inside a small host (`open-host/`) and presses «열기» and «목록으로». See `features/mcp-screens.md`.
 

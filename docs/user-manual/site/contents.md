@@ -42,7 +42,7 @@
 - [관리자용 AI 실행 환경](./agent-connection.md)
 - [Codex로 첫 차트 만들기](./codex-first-chart.md)
 - [외부 에이전트의 MCP 연결](./mcp.md)
-- [원격 MCP 연결](./remote-mcp.md) (개인 AI 아티팩트 읽기·쓰기)
+- [원격 MCP 연결](./remote-mcp.md) (AI 아티팩트 읽기·쓰기, 팀원과 공유와 댓글)
 
 ## 상세 참고
 
