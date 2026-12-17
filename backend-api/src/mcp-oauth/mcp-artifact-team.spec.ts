@@ -1,0 +1,326 @@
+jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
+jest.mock('@ai-sdk/provider', () => ({}));
+jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
+jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
+jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { DataSource, EntityManager } from 'typeorm';
+import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
+import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
+import { metadataTransaction } from '../common/metadata-work';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { User } from '../user/entities/user.entity';
+import { MCP_SCOPES, McpScope } from './config';
+import { McpArtifactService } from './mcp-artifact.service';
+import { buildMcpServer, McpServerDeps } from './mcp-server';
+
+const ORG = 7;
+const OTHER_ORG = 8;
+const WEB = 'http://web.test';
+/** The scopes that existed before sharing through MCP: a grant approved then may hold any of them. */
+const EARLIER_SCOPES: McpScope[] = [
+  'sources:read',
+  'documents:read',
+  'reports:read',
+  'comments:read',
+  'comments:write',
+  'suggestions:write',
+  'shares:write',
+  'dashboards:read',
+  'dashboards:write',
+  'dashboards:delete',
+  'artifacts:read',
+  'artifacts:write',
+];
+/** Every tool those scopes gave at that time. A later tool must ask for a scope added since. */
+const EARLIER_TOOLS = [
+  'vm_add_comment',
+  'vm_add_dashboard_comment',
+  'vm_create_artifact',
+  'vm_create_dashboard',
+  'vm_delete_artifact',
+  'vm_describe_source',
+  'vm_get_artifact',
+  'vm_get_dashboard_removal',
+  'vm_list_artifacts',
+  'vm_list_commentable_dashboards',
+  'vm_list_comments',
+  'vm_list_dashboard_comments',
+  'vm_list_dashboards',
+  'vm_list_documents',
+  'vm_list_metrics',
+  'vm_list_report_shares',
+  'vm_list_reports',
+  'vm_list_sources',
+  'vm_preview_dashboard',
+  'vm_propose_report_edit',
+  'vm_read_dashboard',
+  'vm_read_dashboard_outline',
+  'vm_read_document',
+  'vm_read_report',
+  'vm_remove_dashboard',
+  'vm_reply_comment',
+  'vm_reply_dashboard_comment',
+  'vm_restore_dashboard',
+  'vm_share_report',
+  'vm_update_artifact',
+  'vm_update_dashboard',
+];
+
+describe('AI artifacts shared through MCP', () => {
+  let db: DataSource, artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
+  let owner: number, mate: number, peer: number;
+  let artifactId: string;
+  const sessions: Array<() => Promise<void>> = [];
+
+  const person = async (name: string, role: string, organizationId = ORG) => {
+    const user = await db
+      .getRepository(User)
+      .save({ userId: name, email: `${name}@example.com`, password: 'x' });
+    await db
+      .getRepository(EnterpriseMembership)
+      .insert({ userId: user.id, organizationId, role: role as any, team: `${name}-team` });
+    return user.id;
+  };
+
+  const connect = async (actorId: number, scopes: McpScope[], organizationId = ORG) => {
+    const auth = {
+      revalidate: jest.fn(),
+      runAuthorized: (_: unknown, run: (manager: EntityManager) => Promise<unknown>) =>
+        metadataTransaction(db, run),
+    };
+    const server = buildMcpServer(
+      { grantId: 'grant', actorId, authVersion: 0, organizationId, clientName: 'Spec', scopes },
+      {
+        auth,
+        artifacts,
+        teamArtifacts: new McpArtifactService(sharing, auth as any),
+        read: {},
+        reports: {},
+        dashboards: {},
+        webBase: WEB,
+      } as unknown as McpServerDeps,
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: 'spec', version: '1.0.0' });
+    await server.connect(serverSide);
+    await client.connect(clientSide);
+    sessions.push(async () => {
+      await client.close();
+      await server.close();
+    });
+    return {
+      tools: async () => (await client.listTools()).tools,
+      call: async (name: string, args: Record<string, unknown> = {}) => {
+        const result = (await client.callTool({ name, arguments: args })) as any;
+        const text = result.content[0].text as string;
+        let json: any;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          json = undefined;
+        }
+        return { isError: !!result.isError, text, json };
+      },
+    };
+  };
+  const sharer = () => connect(owner, ['artifacts:share']);
+  const reader = (actorId = mate, organizationId = ORG) =>
+    connect(actorId, ['artifacts:read-shared'], organizationId);
+  const shareArgs = (patch: Record<string, unknown> = {}) => ({
+    id: artifactId,
+    recipientUserIds: ['mate'],
+    expectedRevision: 1,
+    confirmShare: true,
+    ...patch,
+  });
+  const shareRows = () => db.getRepository(AiArtifactShare).count();
+
+  beforeEach(async () => {
+    db = await new DataSource({
+      type: 'sqlite',
+      database: ':memory:',
+      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare, AiArtifactVersion],
+      synchronize: true,
+    }).initialize();
+    artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    owner = await person('owner', 'editor');
+    mate = await person('mate', 'viewer');
+    peer = await person('peer', 'editor');
+    await person('outsider', 'editor', OTHER_ORG);
+    artifactId = (
+      await artifacts.create({ actorId: owner }, ORG, {
+        kind: 'html',
+        title: 'Launch page',
+        content: { html: '<h1>Launch</h1>' },
+      })
+    ).id;
+  });
+  afterEach(async () => {
+    for (const close of sessions.splice(0)) await close();
+    await db.destroy();
+  });
+
+  it('gives a connection approved before these scopes no new tool', async () => {
+    expect(EARLIER_SCOPES.every(scope => MCP_SCOPES.includes(scope))).toBe(true);
+    const names = (await (await connect(owner, EARLIER_SCOPES)).tools()).map(tool => tool.name);
+
+    expect(names.sort()).toEqual(EARLIER_TOOLS);
+  });
+
+  it('gives each new scope only its own tools', async () => {
+    const names = async (scopes: McpScope[]) =>
+      (await (await connect(owner, scopes)).tools()).map(tool => tool.name).sort();
+
+    expect(await names(['artifacts:read-shared'])).toEqual([
+      'vm_get_shared_artifact',
+      'vm_list_shared_artifacts',
+    ]);
+    expect(await names(['artifacts:share'])).toEqual([
+      'vm_list_artifact_shares',
+      'vm_share_artifact',
+    ]);
+  });
+
+  it('shares with a teammate, whose own connection then finds and reads it', async () => {
+    const shared = await (await sharer()).call('vm_share_artifact', shareArgs());
+    expect(shared.isError).toBe(false);
+    expect(shared.json).toMatchObject({
+      id: artifactId,
+      revision: 1,
+      recipients: ['mate'],
+      url: `${WEB}/ai-artifacts/${artifactId}`,
+    });
+
+    const mine = await reader();
+    expect((await mine.call('vm_list_shared_artifacts')).json.items).toEqual([
+      expect.objectContaining({ id: artifactId, title: 'Launch page', ownerName: 'owner' }),
+    ]);
+    expect((await mine.call('vm_get_shared_artifact', { id: artifactId })).json).toMatchObject({
+      id: artifactId,
+      kind: 'html',
+      ownerName: 'owner',
+      content: { html: '<h1>Launch</h1>' },
+      url: `${WEB}/ai-artifacts/${artifactId}`,
+    });
+  });
+
+  it('answers the same for an artifact that is not shared and one that does not exist', async () => {
+    const mine = await reader();
+    const unshared = await mine.call('vm_get_shared_artifact', { id: artifactId });
+    const missing = await mine.call('vm_get_shared_artifact', {
+      id: '3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10',
+    });
+
+    expect(unshared.json.error.code).toBe('NOT_FOUND');
+    expect(unshared.text).toBe(missing.text);
+    expect((await mine.call('vm_list_shared_artifacts')).json.items).toEqual([]);
+  });
+
+  it('refuses the read after the owner revokes, or either account changes', async () => {
+    const mine = await reader();
+    const read = async () =>
+      (await mine.call('vm_get_shared_artifact', { id: artifactId })).json.error?.code;
+    const share = () => sharing.share(owner, artifactId, { recipientId: mate });
+
+    await share();
+    expect(await read()).toBeUndefined();
+    await sharing.revoke(owner, artifactId, String(mate));
+    expect(await read()).toBe('NOT_FOUND');
+
+    await share();
+    await db.getRepository(User).update(owner, { active: false });
+    expect(await read()).toBe('NOT_FOUND');
+    await db.getRepository(User).update(owner, { active: true });
+    expect(await read()).toBeUndefined();
+    await db
+      .getRepository(EnterpriseMembership)
+      .update({ userId: owner }, { organizationId: OTHER_ORG });
+    expect(await read()).toBe('NOT_FOUND');
+  });
+
+  it('keeps a connection inside the organization it was approved for', async () => {
+    await sharing.share(owner, artifactId, { recipientId: mate });
+    const elsewhere = await reader(mate, OTHER_ORG);
+
+    expect((await elsewhere.call('vm_list_shared_artifacts')).json.items).toEqual([]);
+    expect(
+      (await elsewhere.call('vm_get_shared_artifact', { id: artifactId })).json.error.code,
+    ).toBe('NOT_FOUND');
+  });
+
+  it('shares with every named teammate or with nobody', async () => {
+    const mine = await sharer();
+    for (const bad of ['outsider', 'nobody', 'owner']) {
+      const result = await mine.call(
+        'vm_share_artifact',
+        shareArgs({ recipientUserIds: ['mate', bad] }),
+      );
+      expect(result.json.error.code).toBe('INVALID');
+      expect(result.json.error.detail).toContain(bad);
+    }
+    expect(await shareRows()).toBe(0);
+
+    const both = shareArgs({ recipientUserIds: ['mate', 'peer'] });
+    expect((await mine.call('vm_share_artifact', both)).isError).toBe(false);
+    expect((await mine.call('vm_share_artifact', both)).isError).toBe(false);
+    expect(await shareRows()).toBe(2);
+  });
+
+  it('shares only the revision the user reviewed', async () => {
+    await artifacts.update(
+      { actorId: owner },
+      { id: artifactId, expectedRevision: 1, content: { html: '<h1>Changed</h1>' } },
+    );
+
+    const stale = await (await sharer()).call('vm_share_artifact', shareArgs());
+
+    expect(stale.json.error.code).toBe('CONFLICT');
+    expect(await shareRows()).toBe(0);
+  });
+
+  it('refuses to share for a grade that may not, for someone else, or without confirmation', async () => {
+    for (const role of ['viewer', 'contributor']) {
+      await db.getRepository(EnterpriseMembership).update({ userId: owner }, { role: role as any });
+      expect((await (await sharer()).call('vm_share_artifact', shareArgs())).json.error.code).toBe(
+        'FORBIDDEN',
+      );
+    }
+    const other = await connect(peer, ['artifacts:share']);
+    expect((await other.call('vm_share_artifact', shareArgs())).json.error.code).toBe('NOT_FOUND');
+    expect((await other.call('vm_list_artifact_shares', { id: artifactId })).json.error.code).toBe(
+      'NOT_FOUND',
+    );
+    await db.getRepository(EnterpriseMembership).update({ userId: owner }, { role: 'editor' });
+    expect(
+      (await (await sharer()).call('vm_share_artifact', shareArgs({ confirmShare: false })))
+        .isError,
+    ).toBe(true);
+    expect(await shareRows()).toBe(0);
+  });
+
+  it('shows the owner who has it and whom they may add, by login ID', async () => {
+    await sharing.share(owner, artifactId, { recipientId: mate });
+
+    const listed = await (
+      await sharer()
+    ).call('vm_list_artifact_shares', { id: artifactId, query: '' });
+
+    expect(listed.json).toMatchObject({
+      id: artifactId,
+      revision: 1,
+      recipients: [{ userId: 'mate', team: 'mate-team', status: 'active' }],
+      moreCandidates: false,
+    });
+    expect(listed.json.candidates).toEqual([
+      { userId: 'mate', team: 'mate-team' },
+      { userId: 'peer', team: 'peer-team' },
+    ]);
+    expect(listed.text).not.toMatch(/recipientId|@example/);
+  });
+});

@@ -37,6 +37,10 @@ export const MCP_SCOPE_POLICY: Readonly<
   'artifacts:read': { kind: 'read', capability: 'read' },
   // Creating, updating and deleting one's own AI artifacts, enforced in mcp-server's artifact writes.
   'artifacts:write': { kind: 'write', capability: 'write' },
+  // What teammates shared, and the comments on any artifact one can open. Not part of artifacts:read,
+  // so a connection approved for the user's own artifacts does not start reading other people's.
+  'artifacts:read-shared': { kind: 'read', capability: 'read' },
+  'artifacts:share': { kind: 'write', capability: 'share' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */

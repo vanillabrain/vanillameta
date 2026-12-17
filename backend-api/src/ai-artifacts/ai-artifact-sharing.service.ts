@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -154,9 +155,12 @@ export class AiArtifactSharingService {
       throw new ForbiddenException('이 산출물을 공유할 수 있는 조직 등급이 아닙니다.');
   }
 
-  async shared(actorId: number) {
-    const items = await this.openShares(this.manager)
-      .andWhere('s.recipientId = :actorId', { actorId })
+  /** `organizationId` narrows the list to the organization an MCP connection was approved for. */
+  async shared(actorId: number, organizationId?: number) {
+    const open = this.openShares(this.manager).andWhere('s.recipientId = :actorId', { actorId });
+    if (organizationId !== undefined)
+      open.andWhere('a.organizationId = :organizationId', { organizationId });
+    const items = await open
       .select('a.id', 'id')
       .addSelect('a.kind', 'kind')
       .addSelect('a.title', 'title')
@@ -167,6 +171,23 @@ export class AiArtifactSharingService {
       .limit(SHARED_LIMIT)
       .getRawMany();
     return { items };
+  }
+
+  /** One artifact shared with the actor, for an MCP connection; their own is not "shared". */
+  async sharedOne(actorId: number, organizationId: number, rawId: string) {
+    const manager = this.manager;
+    const row = await this.received(manager, actorId, parse(idSchema, rawId));
+    if (row.organizationId !== organizationId) throw new NotFoundException();
+    const owner = await manager.findOneBy(User, { id: row.ownerId });
+    return {
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      revision: row.revision,
+      updatedAt: row.updatedAt,
+      ownerName: owner?.userId ?? '',
+      content: row.content,
+    };
   }
 
   async view(actorId: number, rawId: string) {
@@ -228,6 +249,13 @@ export class AiArtifactSharingService {
       method: 'DELETE',
       membership: member ? { role: member.role } : undefined,
     });
+  }
+
+  /** The owner's artifact without its content, inside the organization of an MCP connection. */
+  async ownedHead(actorId: number, organizationId: number, rawId: string) {
+    const row = await this.owned(this.manager, actorId, rawId);
+    if (row.organizationId !== organizationId) throw new NotFoundException();
+    return { id: row.id, title: row.title, revision: row.revision };
   }
 
   async shares(actorId: number, rawId: string) {
@@ -297,37 +325,72 @@ export class AiArtifactSharingService {
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
-      const owner = await manager.findOneBy(User, { id: actorId, active: true });
-      const recipient = await manager.findOneBy(User, { id: recipientId, active: true });
-      const member = await manager.findOneBy(EnterpriseMembership, { userId: recipientId });
-      if (
-        !owner ||
-        !recipient ||
-        recipientId === actorId ||
-        member?.organizationId !== artifact.organizationId ||
-        !isMemberRole(member.role)
-      )
+      const shared = await this.addRecipient(manager, artifact, recipientId);
+      if (!shared)
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
-      const key = { artifactId: artifact.id, recipientId };
-      const existing = await manager.findOneBy(AiArtifactShare, key);
-      if (
-        !existing &&
-        (await manager.countBy(AiArtifactShare, { artifactId: artifact.id })) >= MAX_RECIPIENTS
-      )
-        throw new BadRequestException(`한 산출물은 ${MAX_RECIPIENTS}명까지 공유할 수 있습니다.`);
-      await manager.save(AiArtifactShare, {
-        ...key,
-        ownerAuthVersion: owner.authVersion,
-        recipientAuthVersion: recipient.authVersion,
-        createdAt: existing?.createdAt ?? new Date().toISOString(),
-      });
-      return {
-        recipientId,
-        userId: recipient.userId,
-        team: member.team,
-        status: 'active' as ShareStatus,
-      };
+      return { ...shared, status: 'active' as ShareStatus };
     });
+  }
+
+  /**
+   * Shares with every named login ID or with none, inside the caller's transaction (an MCP write).
+   * Sharing again with the same person changes nothing, so a retry needs no request ID.
+   */
+  async shareByLogin(
+    manager: EntityManager,
+    actorId: number,
+    organizationId: number,
+    input: { id: string; recipientUserIds: string[]; expectedRevision: number },
+  ) {
+    const artifact = await this.owned(manager, actorId, input.id, true);
+    if (artifact.organizationId !== organizationId) throw new NotFoundException();
+    await this.assertMayShare(manager, artifact);
+    if (artifact.revision !== input.expectedRevision)
+      throw new ConflictException(
+        `The artifact is now at revision ${artifact.revision}. Show the user the current content before sharing it.`,
+      );
+    const recipients: string[] = [];
+    for (const loginId of input.recipientUserIds) {
+      const user = await manager.findOneBy(User, { userId: loginId });
+      if (!user || !(await this.addRecipient(manager, artifact, user.id)))
+        throw new BadRequestException(
+          `"${loginId.slice(
+            0,
+            64,
+          )}" is not another active member of this organization. Nobody was shared. Use a login ID from vm_list_artifact_shares candidates.`,
+        );
+      recipients.push(user.userId);
+    }
+    return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
+  }
+
+  /** Adds or renews one share on the locked artifact row; null when that person cannot receive it. */
+  private async addRecipient(manager: EntityManager, artifact: AiArtifact, recipientId: number) {
+    const owner = await manager.findOneBy(User, { id: artifact.ownerId, active: true });
+    const recipient = await manager.findOneBy(User, { id: recipientId, active: true });
+    const member = await manager.findOneBy(EnterpriseMembership, { userId: recipientId });
+    if (
+      !owner ||
+      !recipient ||
+      recipientId === artifact.ownerId ||
+      member?.organizationId !== artifact.organizationId ||
+      !isMemberRole(member.role)
+    )
+      return null;
+    const key = { artifactId: artifact.id, recipientId };
+    const existing = await manager.findOneBy(AiArtifactShare, key);
+    if (
+      !existing &&
+      (await manager.countBy(AiArtifactShare, { artifactId: artifact.id })) >= MAX_RECIPIENTS
+    )
+      throw new BadRequestException(`한 산출물은 ${MAX_RECIPIENTS}명까지 공유할 수 있습니다.`);
+    await manager.save(AiArtifactShare, {
+      ...key,
+      ownerAuthVersion: owner.authVersion,
+      recipientAuthVersion: recipient.authVersion,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    });
+    return { recipientId, userId: recipient.userId, team: member.team };
   }
 
   /** The owner, or an administrator of the artifact's organization. Revoking twice is not an error. */

@@ -12,6 +12,6 @@ import { AiArtifactsService } from './ai-artifacts.service';
   imports: [TypeOrmModule.forFeature([AiArtifact, AiArtifactShare, AiArtifactVersion])],
   controllers: [AiArtifactsController],
   providers: [AiArtifactsService, AiArtifactSharingService, JwtService],
-  exports: [AiArtifactsService],
+  exports: [AiArtifactsService, AiArtifactSharingService],
 })
 export class AiArtifactsModule {}

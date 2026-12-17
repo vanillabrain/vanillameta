@@ -14,6 +14,8 @@ export const mcpScopeSchema = z.enum([
   'dashboards:delete',
   'artifacts:read',
   'artifacts:write',
+  'artifacts:read-shared',
+  'artifacts:share',
 ]);
 export type McpScope = z.infer<typeof mcpScopeSchema>;
 export const MCP_SCOPES: readonly McpScope[] = mcpScopeSchema.options;
