@@ -5,7 +5,7 @@ jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
@@ -193,7 +193,7 @@ describe('AI artifacts shared through MCP', () => {
     expect(shared.json).toMatchObject({
       id: artifactId,
       revision: 1,
-      recipients: ['mate'],
+      recipients: [{ userId: 'mate', outcome: 'shared' }],
       url: `${WEB}/ai-artifacts/${artifactId}`,
     });
 
@@ -270,6 +270,45 @@ describe('AI artifacts shared through MCP', () => {
     expect((await mine.call('vm_share_artifact', both)).isError).toBe(false);
     expect((await mine.call('vm_share_artifact', both)).isError).toBe(false);
     expect(await shareRows()).toBe(2);
+  });
+
+  it('says what happened to each person: new, already there, or renewed after a suspension', async () => {
+    const mine = await sharer();
+    await mine.call('vm_share_artifact', shareArgs());
+    const first = await db.getRepository(AiArtifactShare).findOneByOrFail({ recipientId: mate });
+
+    const again = await mine.call(
+      'vm_share_artifact',
+      shareArgs({ recipientUserIds: ['mate', 'peer'] }),
+    );
+    expect(again.json.recipients).toEqual([
+      { userId: 'mate', outcome: 'already' },
+      { userId: 'peer', outcome: 'shared' },
+    ]);
+    expect(await db.getRepository(AiArtifactShare).findOneBy({ recipientId: mate })).toEqual(first);
+
+    await db.getRepository(User).update(mate, { authVersion: 1 });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const renewed = await mine.call('vm_share_artifact', shareArgs());
+    expect(renewed.json.recipients).toEqual([{ userId: 'mate', outcome: 'renewed' }]);
+    const row = await db.getRepository(AiArtifactShare).findOneByOrFail({ recipientId: mate });
+    expect(row.createdAt > first.createdAt).toBe(true);
+  });
+
+  it('reports contention and an unavailable check as retryable, not as a refusal', async () => {
+    const mine = await sharer();
+    const fail = (error: unknown) =>
+      jest.spyOn(sharing, 'shareByLogin').mockRejectedValueOnce(error as Error);
+
+    fail(new QueryFailedError('q', [], Object.assign(new Error('x'), { code: '40P01' })));
+    expect((await mine.call('vm_share_artifact', shareArgs())).json.error).toMatchObject({
+      code: 'CONFLICT',
+      retryable: true,
+    });
+    fail(new Error('connection PRIVATE_HOST lost'));
+    const broken = await mine.call('vm_share_artifact', shareArgs());
+    expect(broken.json.error).toMatchObject({ code: 'UNAVAILABLE', retryable: true });
+    expect(broken.text).not.toContain('PRIVATE_HOST');
   });
 
   it('shares only the revision the user reviewed', async () => {

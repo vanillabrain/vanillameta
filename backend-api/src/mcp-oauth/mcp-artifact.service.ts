@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
+import { isCommentConflict } from '../reports/report-comment-contract';
 import { McpScope } from './config';
 import { assertGradeAllows } from './grade';
 import { McpOAuthPrincipal, McpOAuthService } from './mcp-oauth.service';
@@ -17,16 +18,25 @@ export class McpArtifactService {
     private readonly auth: McpOAuthService,
   ) {}
 
-  /** The grant and its actor stay locked for the whole write; the grade is read under that lock. */
-  private write<T>(
+  /**
+   * The grant and its actor stay locked for the whole write; the grade is read under that lock.
+   * A lost race with another write is reported as one, not as a refusal.
+   */
+  private async write<T>(
     principal: McpOAuthPrincipal,
     scope: McpScope,
     run: (manager: EntityManager) => Promise<T>,
   ): Promise<T> {
-    return this.auth.runAuthorized(principal, async manager => {
-      await assertGradeAllows(manager, principal, MCP_SCOPE_POLICY[scope].capability);
-      return run(manager);
-    });
+    try {
+      return await this.auth.runAuthorized(principal, async manager => {
+        await assertGradeAllows(manager, principal, MCP_SCOPE_POLICY[scope].capability);
+        return run(manager);
+      });
+    } catch (error) {
+      if (isCommentConflict(error))
+        throw new ConflictException('Another change happened at the same moment.');
+      throw error;
+    }
   }
 
   listShared(principal: McpOAuthPrincipal) {

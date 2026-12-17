@@ -59,7 +59,8 @@ export type McpErrorCode =
   | 'CONFLICT'
   | 'REQUEST_REUSED'
   | 'INVALID'
-  | 'LIMIT';
+  | 'LIMIT'
+  | 'UNAVAILABLE';
 const ERRORS: Record<McpErrorCode, { retryable: boolean; message: string }> = {
   UNAUTHORIZED: {
     retryable: false,
@@ -78,7 +79,7 @@ const ERRORS: Record<McpErrorCode, { retryable: boolean; message: string }> = {
   CONFLICT: {
     retryable: true,
     message:
-      'The report version, thread or dashboard changed, or another write conflicted. Re-read it (vm_read_report or vm_list_comments for reports; vm_read_dashboard for a dashboard and follow detail.reason; vm_read_dashboard_outline or vm_list_dashboard_comments before a dashboard comment), then retry with the same requestId, even if you adjust version, offsets or expected revisions: a write that requestId already recorded is returned (or reported as REQUEST_REUSED), never repeated. Exception: for vm_share_report after the head moved, follow the detail and use a new requestId for recipients not yet shared.',
+      'The report version, thread or dashboard changed, or another write conflicted. Re-read it (vm_read_report or vm_list_comments for reports; vm_read_dashboard for a dashboard and follow detail.reason; vm_read_dashboard_outline or vm_list_dashboard_comments before a dashboard comment), then retry with the same requestId, even if you adjust version, offsets or expected revisions: a write that requestId already recorded is returned (or reported as REQUEST_REUSED), never repeated. Exception: for vm_share_report after the head moved, follow the detail and use a new requestId for recipients not yet shared. vm_share_artifact takes no requestId: check vm_list_artifact_shares first, and share again only with people the user still wants to add.',
   },
   REQUEST_REUSED: {
     retryable: false,
@@ -95,6 +96,11 @@ const ERRORS: Record<McpErrorCode, { retryable: boolean; message: string }> = {
     message:
       'A limit was reached (threads, comments, open suggestions, total comment text, document length or result size). For dashboards detail.reason RATE_LIMITED means too many calls in a short time: wait, then retry with the same requestId (retryable is true only for that reason).',
   },
+  UNAVAILABLE: {
+    retryable: true,
+    message:
+      'The server could not complete this call right now. It is not a permission problem. For a write, re-read first to see whether it was saved, then retry shortly (with the same requestId if the tool takes one).',
+  },
 };
 
 class ResultTooLarge extends Error {}
@@ -103,7 +109,8 @@ function classify(error: unknown): McpErrorCode {
   if (error instanceof DashboardToolException) return error.code;
   if (error instanceof CommentLimitException || error instanceof ResultTooLarge) return 'LIMIT';
   if (error instanceof RequestReusedException) return 'REQUEST_REUSED';
-  const status = error instanceof HttpException ? error.getStatus() : 0;
+  const status = error instanceof HttpException ? error.getStatus() : 500;
+  if (status >= 500) return 'UNAVAILABLE';
   if (status === 401) return 'UNAUTHORIZED';
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'CONFLICT';
@@ -283,7 +290,13 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       }
     } catch (error) {
       const failure = mcpError(error);
-      if (write) failure.message += ' This call made no change.';
+      // The client gets no cause, so the server log is the only place it can be found.
+      if (failure.code === 'UNAVAILABLE')
+        logger.error(
+          'MCP call failed unexpectedly',
+          error instanceof Error ? error.stack : String(error),
+        );
+      else if (write) failure.message += ' This call made no change.';
       return {
         isError: true,
         content: [{ type: 'text' as const, text: JSON.stringify({ error: failure }) }],
@@ -828,7 +841,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         description:
           'Owner only: share an AI artifact you own, read-only, with 1-5 active members of the same organization by login ID (from vm_list_artifact_shares). ' +
           'Recipients always see the current content, including later updates. expectedRevision must equal the current revision the user reviewed; otherwise the call fails with CONFLICT. ' +
-          'Everyone named is shared or nobody is; naming someone who already has it changes nothing, so retrying is safe. Revoking is done in VanillaMeta. ' +
+          'Everyone named is shared or nobody is. outcome says what happened to each person: shared, already (no change) or renewed (their earlier share had stopped working). Revoking is done in VanillaMeta. ' +
           ARTIFACT_SHARE_UNTRUSTED,
         inputSchema: z
           .object({

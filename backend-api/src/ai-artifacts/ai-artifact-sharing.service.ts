@@ -50,6 +50,7 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 }
 
 export type ShareStatus = 'active' | 'suspended';
+type ShareOutcome = 'shared' | 'already' | 'renewed';
 
 /**
  * Who besides the owner may open an AI artifact. `AiArtifactsService` stays owner-only (MCP uses
@@ -328,13 +329,14 @@ export class AiArtifactSharingService {
       const shared = await this.addRecipient(manager, artifact, recipientId);
       if (!shared)
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
-      return { ...shared, status: 'active' as ShareStatus };
+      const { userId, team } = shared;
+      return { recipientId, userId, team, status: 'active' as ShareStatus };
     });
   }
 
   /**
    * Shares with every named login ID or with none, inside the caller's transaction (an MCP write).
-   * Sharing again with the same person changes nothing, so a retry needs no request ID.
+   * Sharing again with someone who has it changes nothing, so a retry needs no request ID.
    */
   async shareByLogin(
     manager: EntityManager,
@@ -349,17 +351,18 @@ export class AiArtifactSharingService {
       throw new ConflictException(
         `The artifact is now at revision ${artifact.revision}. Show the user the current content before sharing it.`,
       );
-    const recipients: string[] = [];
+    const recipients: Array<{ userId: string; outcome: ShareOutcome }> = [];
     for (const loginId of input.recipientUserIds) {
       const user = await manager.findOneBy(User, { userId: loginId });
-      if (!user || !(await this.addRecipient(manager, artifact, user.id)))
+      const shared = user && (await this.addRecipient(manager, artifact, user.id));
+      if (!shared)
         throw new BadRequestException(
           `"${loginId.slice(
             0,
             64,
           )}" is not another active member of this organization. Nobody was shared. Use a login ID from vm_list_artifact_shares candidates.`,
         );
-      recipients.push(user.userId);
+      recipients.push({ userId: shared.userId, outcome: shared.outcome });
     }
     return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
   }
@@ -384,13 +387,23 @@ export class AiArtifactSharingService {
       (await manager.countBy(AiArtifactShare, { artifactId: artifact.id })) >= MAX_RECIPIENTS
     )
       throw new BadRequestException(`한 산출물은 ${MAX_RECIPIENTS}명까지 공유할 수 있습니다.`);
-    await manager.save(AiArtifactShare, {
-      ...key,
-      ownerAuthVersion: owner.authVersion,
-      recipientAuthVersion: recipient.authVersion,
-      createdAt: existing?.createdAt ?? new Date().toISOString(),
-    });
-    return { recipientId, userId: recipient.userId, team: member.team };
+    const { authVersion: ownerAuthVersion } = owner;
+    const { authVersion: recipientAuthVersion } = recipient;
+    const outcome: ShareOutcome = !existing
+      ? 'shared'
+      : existing.ownerAuthVersion === ownerAuthVersion &&
+        existing.recipientAuthVersion === recipientAuthVersion
+      ? 'already'
+      : 'renewed';
+    // A renewed share starts now: what happened while it did not work stays before its date.
+    if (outcome !== 'already')
+      await manager.save(AiArtifactShare, {
+        ...key,
+        ownerAuthVersion,
+        recipientAuthVersion,
+        createdAt: new Date().toISOString(),
+      });
+    return { userId: recipient.userId, team: member.team, outcome };
   }
 
   /** The owner, or an administrator of the artifact's organization. Revoking twice is not an error. */

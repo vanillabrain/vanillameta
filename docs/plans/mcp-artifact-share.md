@@ -53,15 +53,18 @@
 | `artifactId` | 아티팩트 UUID |
 | `version` | 댓글을 남긴 때의 revision |
 | `anchorKind` | `whole`만. 예전 버전은 소유자만 볼 수 있어, 인용을 저장하면 지운 내용이 샌다 |
-| `visibility` | `private` |
+| `visibility` | 아래 «어느 스레드가 보이나» |
 | 영수증 `organizationKey` | 아티팩트의 `organizationId` |
 | 영수증 `operation` | `artifact.thread.create`, `artifact.comment.reply`, `artifact.thread.status` |
 
-**누가 보나(한 곳에만 둔다):** 지금 열 수 있는 사람(소유자, 또는 열린 공유를 가진 사람) 가운데 소유자는 모든 스레드를, 받은 사람은 자기가 시작한 스레드를 본다. 대시보드 댓글과 같다. 좁게 시작하면 나중에 넓힐 수 있지만, 반대는 이미 쓴 글을 드러낸다. 화면에 누가 보는지 적는다.
+**댓글을 열 수 있는 사람(한 곳에만 둔다):** 지우지 않은 아티팩트이고, 그 아티팩트 조직의 활성 구성원인 소유자이거나 지금 열린 공유를 가진 사람. HTTP, MCP, 알림 목록, 알림 개수가 모두 이 판정을 쓴다. 다른 조직으로 옮긴 소유자는 자기 본문은 계속 열지만 옛 동료의 댓글은 못 본다(보고서와 같다).
+
+**그 가운데 어느 스레드가 보이나:** 소유자에게 물었다(2026-12-17, 답 대기). «모두 함께 보기»면 `visibility = participants`, «소유자와 쓴 사람만»이면 `private`이고 소유자는 답글만 단다. 판정은 `canSeeThread`를 다시 쓰므로 저장 값 하나로 갈린다. 화면과 도구 설명에 누가 보는지 적는다.
 
 - 해결·다시 열기: 소유자와 스레드를 시작한 사람. 화면에서만 한다.
 - 새 스레드는 본 revision을 보낸다. 그 사이 수정됐으면 `REVISION_CONFLICT`.
 - 한도는 보고서·대시보드와 같은 `COMMENT_LIMITS`.
+- 같은 시각 쓰기 충돌(`isCommentConflict`)은 `runAuthorized` 바깥에서 재시도할 수 있는 `CONFLICT`로 바꾼다.
 - 잠금 순서: (MCP) grant·계정 → 아티팩트 행 `FOR UPDATE`(삭제되지 않은 것) → 공유 확인 → 영수증 → 쓰기. 공유·회수·삭제도 같은 행을 잡으므로 차례대로 된다.
 
 HTTP: `GET/POST /v1/ai-artifacts/:id/comments`, `POST .../:threadId/replies`, `POST .../:threadId/status`. 쓰기는 `ROUTE_CAPABILITIES`의 `comment`.
@@ -70,14 +73,17 @@ HTTP: `GET/POST /v1/ai-artifacts/:id/comments`, `POST .../:threadId/replies`, `P
 
 대시보드에는 알림이 없어서 본보기는 보고서뿐이고, 그 코드는 보고서 공유 테이블에 묶여 있다.
 
-- 쓰기: 새 스레드 → 소유자. 답글·해결·다시 열기 → 소유자와 스레드를 시작한 사람. 본인 행동은 빼되 본인의 AI가 한 일은 알린다(보고서와 같다).
-- 읽기: 알림마다 지금 열 수 있는지와 스레드가 보이는지 다시 확인한다. 못 열면 목록과 개수에서 뺀다.
-- 회수: 그 사람의 그 아티팩트 알림을 같은 트랜잭션에서 지운다. 다시 공유해도 옛 알림이 돌아오지 않는다. 그래서 `relationVersion`은 비운다.
+- 쓰기: 그 순간 열린 공유를 가진 사람과 소유자에게만 쓴다. 본인 행동은 빼되 본인의 AI가 한 일은 알린다(보고서와 같다).
+- 읽기: 열 수 있는지와 스레드가 보이는지 다시 확인하고, 받은 사람의 알림은 `notification.createdAt >= share.createdAt`일 때만 보인다. 회수하거나 중지됐다가 다시 공유돼도 옛 알림이 돌아오지 않는다. 그래서 회수 때 알림을 지울 필요가 없고 `relationVersion`은 비운다.
+- 이를 위해 중지된 공유를 다시 공유하면 `share.createdAt`을 새로 쓴다.
+- 다시 공유받은 사람에게는 자기 옛 스레드와 그동안 달린 답글이 다시 보인다.
+- 종은 1분마다 개수를 묻는다. 아티팩트는 한 질의로 본문 없이 읽고 스레드도 한 번에 읽는다.
 - 응답: `reportId`를 `artifactKind`(`report` | `ai_artifact`)와 `artifactId`로 바꾸고 화면 schema와 이동 주소를 함께 바꾼다. 웹과 API는 같이 배포된다. 배포 전에 열어 둔 탭은 새로고침 전까지 알림 목록을 못 읽는다.
 
 ## 정리
 
 - 아티팩트 삭제와 계정 삭제는 그 아티팩트의 스레드·댓글·영수증·알림을 같은 트랜잭션에서 지운다. `deleteDashboardComments`의 SQL을 종류를 받는 함수로 일반화해 같이 쓴다.
+- 댓글은 아티팩트 행을 지우거나 고친 **뒤에** 지운다. 먼저 행을 잡은 댓글 쓰기가 끝난 다음 함께 정리된다. 계정 삭제는 id 묶음(500개씩)으로 지운다.
 - 계정 삭제는 그 사람이 받은 `ai_artifact` 알림도 지운다. 남의 아티팩트에 남긴 댓글은 보고서처럼 남고 작성자는 «알 수 없는 사용자»가 된다.
 - 회수된 사람의 스레드는 소유자에게 계속 보인다.
 
@@ -86,7 +92,8 @@ HTTP: `GET/POST /v1/ai-artifacts/:id/comments`, `POST .../:threadId/replies`, `P
 - 상세(`/ai-artifacts/:id`) 본문 아래 «댓글» 영역. 소유자와 받은 사람이 같은 영역을 쓴다. `CommentThreadItem`, `CommentComposer`를 다시 쓰고 조회는 react-query로 한다(새 `useEffect` 없음).
 - 예전 버전에 남긴 댓글에는 «버전 N에 남긴 댓글»을 붙인다.
 - 알림을 누르면 `?thread=`로 그 스레드를 표시한다.
-- 연결 승인 화면에 새 scope 2개의 이름과 공유 경고(ko/en).
+- 새로 고치는 동안 본문과 입력 중인 댓글을 지우지 않는다. 처음 읽을 때만 로딩을 보인다.
+- 연결 승인 화면에 새 scope 2개의 이름과 공유 경고(ko/en). `comments:read`·`comments:write`의 이름에도 아티팩트를 넣고, `artifacts:read-shared`는 내 아티팩트의 댓글도 포함한다고 적는다.
 
 ## 크기
 
