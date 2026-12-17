@@ -1,0 +1,69 @@
+import { randomUUID } from 'crypto';
+import { EntityManager } from 'typeorm';
+import { AI_ARTIFACT_COMMENT_KIND } from '../reports/artifact-comment-cleanup';
+import {
+  canSeeThread,
+  NotificationActor,
+  NotificationEvent,
+} from '../reports/comment-notification';
+import {
+  ArtifactComment,
+  ArtifactCommentNotification,
+  ArtifactCommentThread,
+} from '../reports/report-comment.entity';
+import { openShares } from './ai-artifact-access';
+
+/**
+ * Writes one notification per person who can open the thread now: for a new thread everyone who sees
+ * it, otherwise the owner, its author and earlier commenters. Someone without an open share gets no
+ * row, so nothing waits for them. A person acting themselves is skipped, but not what their AI did.
+ * Runs inside the write that caused it, never on a replay.
+ */
+export async function notifyArtifactThread(
+  manager: EntityManager,
+  input: {
+    artifact: { id: string; ownerId: number; organizationId: number; revision: number };
+    threadId: string;
+    event: NotificationEvent;
+    actor: NotificationActor;
+    now: string;
+  },
+): Promise<void> {
+  const { artifact, threadId, event, actor, now } = input;
+  const thread = await manager.findOneByOrFail(ArtifactCommentThread, { id: threadId });
+  const open = (
+    await openShares(manager)
+      .andWhere('s.artifactId = :artifactId', { artifactId: artifact.id })
+      .select('s.recipientId', 'recipientId')
+      .getRawMany<{ recipientId: number }>()
+  ).map(row => row.recipientId);
+  const involved = new Set([artifact.ownerId, thread.createdBy]);
+  if (event === 'thread.created') for (const id of open) involved.add(id);
+  else
+    for (const row of await manager.find(ArtifactComment, {
+      select: { authorId: true },
+      where: { threadId },
+    }))
+      involved.add(row.authorId);
+  if (actor.kind === 'user') involved.delete(actor.id);
+  const viewer = { ownerId: artifact.ownerId, pinnedVersion: artifact.revision };
+  const rows = [artifact.ownerId, ...open]
+    .filter(userId => involved.has(userId) && canSeeThread(thread, { ...viewer, userId }))
+    .sort((a, b) => a - b)
+    .map(recipientId => ({
+      id: randomUUID(),
+      recipientId,
+      organizationKey: artifact.organizationId,
+      artifactKind: AI_ARTIFACT_COMMENT_KIND,
+      artifactId: artifact.id,
+      threadId,
+      event,
+      actorKind: actor.kind,
+      actorId: actor.id,
+      aiClientName: actor.kind === 'ai' ? actor.clientName : null,
+      relationVersion: null,
+      createdAt: now,
+      readAt: null,
+    }));
+  if (rows.length) await manager.insert(ArtifactCommentNotification, rows);
+}

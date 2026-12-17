@@ -572,7 +572,7 @@ export class ReportCommentService {
       ? (await manager.findOneBy(ArtifactComment, { id: resultId }))?.threadId
       : operation.startsWith('suggestion.')
       ? (await manager.findOneBy(ArtifactSuggestion, { id: resultId }))?.threadId
-      : operation.startsWith('dashboard.')
+      : /^(dashboard|artifact)\./.test(operation)
       ? undefined
       : resultId;
   }

@@ -9,6 +9,10 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { z } from 'zod';
 import { metadataTransaction } from '../common/metadata-work';
+import {
+  AI_ARTIFACT_COMMENT_KIND,
+  deleteArtifactComments,
+} from '../reports/artifact-comment-cleanup';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
@@ -204,7 +208,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row, its shares and its earlier revisions go together, from MCP or from the screen.
+    // The row, its shares, earlier revisions and comments go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -229,6 +233,7 @@ export class AiArtifactsService {
     }
     await manager.delete(AiArtifactShare, { artifactId: id });
     await manager.delete(AiArtifactVersion, { artifactId: id });
+    await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
   }
 }

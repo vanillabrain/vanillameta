@@ -6,6 +6,7 @@ jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn(
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
@@ -144,7 +145,14 @@ describe('AI artifacts shared through MCP', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare, AiArtifactVersion],
+      entities: [
+        User,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
+        AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));

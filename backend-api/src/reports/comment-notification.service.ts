@@ -8,7 +8,9 @@ import {
 import { DataSource, EntityManager, In, IsNull, LessThan } from 'typeorm';
 import { z } from 'zod';
 import { sourceWriteTransaction } from '../database/source-write-lock';
+import { artifactParticipations } from '../ai-artifacts/ai-artifact-access';
 import { User } from '../user/entities/user.entity';
+import { AI_ARTIFACT_COMMENT_KIND } from './artifact-comment-cleanup';
 import { canSeeThread, NotificationEvent } from './comment-notification';
 import { ArtifactCommentNotification, ArtifactCommentThread } from './report-comment.entity';
 import { ReportActor } from './report-contract';
@@ -19,11 +21,12 @@ export const NOTIFICATION_RETENTION = { days: 90, rows: 500 };
 
 export type NotificationView = {
   id: string;
-  reportId: string;
+  artifactKind: 'report' | typeof AI_ARTIFACT_COMMENT_KIND;
+  artifactId: string;
   threadId: string;
   event: NotificationEvent;
   role: 'owner' | 'recipient';
-  /** The report title in the version this user reads (recipients: their pinned version). */
+  /** The title in the version this user reads (report recipients: their pinned version). */
   title: string;
   actor: { kind: 'user' | 'ai'; userId: string | null; clientName: string | null };
   createdAt: string;
@@ -35,13 +38,14 @@ const markReadRequest = z.union([
   z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(),
 ]);
 const denied = () => new ForbiddenException('현재 알림을 확인할 수 없습니다.');
-type Access = Awaited<ReturnType<ReportSharingService['access']>>;
+/** What a visible row may show about its report or AI artifact. */
+type Seen = { role: 'owner' | 'recipient'; title: string };
 type Readable = Awaited<ReturnType<ReportSharingService['readableHead']>>;
 
 /**
  * Reads a user's comment notifications. A row only says something happened; every read re-runs
- * report access() and hides rows the user can no longer see: lost access, a newer share relation
- * than the one the row was written under, or a thread that is no longer visible to them.
+ * the access check and hides rows the user can no longer see: lost access, a newer share than the one
+ * the row was written under, or a thread that is no longer visible to them.
  */
 @Injectable()
 export class CommentNotificationService {
@@ -76,21 +80,22 @@ export class CommentNotificationService {
           row.createdAt < older.createdAt ||
           (row.createdAt === older.createdAt && row.id < older.id),
       );
-      const visible = this.visibility(manager, actor, id =>
-        this.sharing.access(manager, id, actor),
-      );
-      const items: Array<{ row: ArtifactCommentNotification; access: Access }> = [];
+      const report = this.visibility(manager, actor, id => this.sharing.access(manager, id, actor));
+      const artifact = await this.artifactVisibility(manager, actor, rows);
+      const items: Array<{ row: ArtifactCommentNotification; seen: Seen }> = [];
       let index = 0;
       for (; index < rows.length && items.length < NOTIFICATION_PAGE; index++) {
-        const access = await visible(rows[index]);
-        if (access) items.push({ row: rows[index], access });
+        const row = rows[index];
+        const access = await report(row);
+        const seen = access ? { role: access.role, title: access.report.title } : artifact(row);
+        if (seen) items.push({ row, seen });
       }
       const users = await this.userIds(
         manager,
         items.filter(item => item.row.actorKind === 'user').map(item => item.row.actorId),
       );
       return {
-        items: items.map(({ row, access }) => this.view(row, access, users)),
+        items: items.map(({ row, seen }) => this.view(row, seen, users)),
         nextCursor: index < rows.length && items.length ? items[items.length - 1].row.id : null,
       };
     });
@@ -106,11 +111,12 @@ export class CommentNotificationService {
       });
       // Permission only: the count never needs the stored report, so it skips loading it. It also
       // skips the revision check, so a report failing integrity can stay counted while list() hides it.
-      const visible = this.visibility(manager, actor, id =>
+      const report = this.visibility(manager, actor, id =>
         this.sharing.readableHead(manager, id, actor),
       );
+      const artifact = await this.artifactVisibility(manager, actor, rows);
       let count = 0;
-      for (const row of rows) if (await visible(row)) count++;
+      for (const row of rows) if ((await report(row)) || artifact(row)) count++;
       return { count };
     });
   }
@@ -192,6 +198,50 @@ export class CommentNotificationService {
   }
 
   /**
+   * The same for AI artifacts, in two queries whatever the number of rows: this is polled every
+   * minute. A row written before the recipient's current share started stays hidden.
+   */
+  private async artifactVisibility(
+    manager: EntityManager,
+    actor: ReportActor,
+    all: ArtifactCommentNotification[],
+  ): Promise<(row: ArtifactCommentNotification) => Seen | null> {
+    const rows = all.filter(row => row.artifactKind === AI_ARTIFACT_COMMENT_KIND);
+    if (!rows.length) return () => null;
+    const artifacts = await artifactParticipations(manager, actor, [
+      ...new Set(rows.map(row => row.artifactId)),
+    ]);
+    const threads = new Map(
+      (
+        await manager.find(ArtifactCommentThread, {
+          where: {
+            id: In([...new Set(rows.map(row => row.threadId))]),
+            artifactKind: AI_ARTIFACT_COMMENT_KIND,
+          },
+        })
+      ).map(thread => [thread.id, thread] as const),
+    );
+    return row => {
+      if (row.artifactKind !== AI_ARTIFACT_COMMENT_KIND) return null;
+      const artifact = artifacts.get(row.artifactId);
+      const thread = threads.get(row.threadId);
+      if (
+        !artifact ||
+        artifact.organizationId !== row.organizationKey ||
+        (artifact.since !== null && row.createdAt < artifact.since) ||
+        thread?.artifactId !== row.artifactId ||
+        !canSeeThread(thread, {
+          userId: actor.id,
+          ownerId: artifact.ownerId,
+          pinnedVersion: artifact.revision,
+        })
+      )
+        return null;
+      return { role: artifact.role, title: artifact.title };
+    };
+  }
+
+  /**
    * Owner rows carry no relation. A recipient row stays visible across re-shares of new versions
    * while the relation stays readable, and hides once it was revoked or auth-reset and reopened.
    */
@@ -230,17 +280,18 @@ export class CommentNotificationService {
 
   private view(
     row: ArtifactCommentNotification,
-    access: Access,
+    seen: Seen,
     users: Map<number, string>,
   ): NotificationView {
     const ai = row.actorKind === 'ai';
     return {
       id: row.id,
-      reportId: row.artifactId,
+      artifactKind: row.artifactKind as NotificationView['artifactKind'],
+      artifactId: row.artifactId,
       threadId: row.threadId,
       event: row.event as NotificationEvent,
-      role: access.role,
-      title: access.report.title,
+      role: seen.role,
+      title: seen.title,
       actor: {
         kind: ai ? 'ai' : 'user',
         userId: users.get(row.actorId) ?? null,

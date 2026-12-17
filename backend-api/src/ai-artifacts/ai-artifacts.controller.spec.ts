@@ -2,6 +2,8 @@ import { ExecutionContext, INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AiArtifactCommentService } from './ai-artifact-comment.service';
+import { AiArtifactCommentsController } from './ai-artifact-comments.controller';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactsController } from './ai-artifacts.controller';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -21,18 +23,26 @@ describe('AI artifact routes', () => {
     version: jest.fn(),
   };
 
+  const comments = {
+    list: jest.fn(),
+    createThread: jest.fn(),
+    reply: jest.fn(),
+    setThreadStatus: jest.fn(),
+  };
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [AiArtifactsController],
+      controllers: [AiArtifactsController, AiArtifactCommentsController],
       providers: [
         { provide: AiArtifactsService, useValue: artifacts },
         { provide: AiArtifactSharingService, useValue: sharing },
+        { provide: AiArtifactCommentService, useValue: comments },
       ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate: (context: ExecutionContext) => {
-          context.switchToHttp().getRequest().user = { accessKeyData: { id: 4 } };
+          context.switchToHttp().getRequest().user = { accessKeyData: { id: 4, authVersion: 2 } };
           return true;
         },
       })
@@ -76,6 +86,20 @@ describe('AI artifact routes', () => {
     expect(sharing.versions).toHaveBeenCalledWith(4, 'a1');
     expect(sharing.version).toHaveBeenCalledWith(4, 'a1', '2');
     expect(sharing.view).not.toHaveBeenCalled();
+  });
+
+  it('passes the comment routes through with the session the account signed in with', async () => {
+    const actor = { id: 4, authVersion: 2 };
+    const listed = await http().get('/ai-artifacts/a1/comments').expect(200);
+    await http().post('/ai-artifacts/a1/comments').send({ body: 'x' }).expect(201);
+    await http().post('/ai-artifacts/a1/comments/t1/replies').send({ body: 'y' }).expect(201);
+    await http().post('/ai-artifacts/a1/comments/t1/status').send({ status: 'open' }).expect(201);
+
+    expect(listed.headers['cache-control']).toBe('no-store');
+    expect(comments.list).toHaveBeenCalledWith('a1', actor);
+    expect(comments.createThread).toHaveBeenCalledWith('a1', { body: 'x' }, actor);
+    expect(comments.reply).toHaveBeenCalledWith('a1', 't1', { body: 'y' }, actor);
+    expect(comments.setThreadStatus).toHaveBeenCalledWith('a1', 't1', { status: 'open' }, actor);
   });
 
   it('deletes with the revision the screen showed', async () => {

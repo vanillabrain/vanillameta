@@ -11,15 +11,10 @@ import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
-import {
-  ENTERPRISE_ROLES,
-  isMemberRole,
-  LEGACY_MEMBER_ROLE,
-  normalizeRole,
-  roleAllows,
-} from '../enterprise/role-capabilities';
+import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
+import { MEMBER_ROLES, openShares } from './ai-artifact-access';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
@@ -29,7 +24,6 @@ const MAX_RECIPIENTS = 50;
 const SHARED_LIMIT = 50;
 const PEER_PAGE = 20;
 const ADMIN_PAGE = 100;
-const MEMBER_ROLES = [...ENTERPRISE_ROLES, LEGACY_MEMBER_ROLE];
 
 const idSchema = z.string().uuid();
 const accountId = z.number().int().positive().max(2_147_483_647);
@@ -66,34 +60,9 @@ export class AiArtifactSharingService {
     return this.repository.manager;
   }
 
-  /**
-   * The read rule, in one place: the shares that open right now. Both accounts must still be active
-   * members of the artifact's organization with the session epoch they had when it was shared.
-   */
-  private openShares(manager: EntityManager) {
-    const member = (alias: string, user: string) =>
-      `${alias}.userId = ${user}.id AND ${alias}.organizationId = a.organizationId AND ${alias}.role IN (:...roles)`;
-    return manager
-      .createQueryBuilder(AiArtifactShare, 's')
-      .innerJoin(AiArtifact, 'a', 'a.id = s.artifactId AND a.deletedAt IS NULL')
-      .innerJoin(
-        User,
-        'o',
-        'o.id = a.ownerId AND o.active = :active AND o.authVersion = s.ownerAuthVersion',
-      )
-      .innerJoin(EnterpriseMembership, 'om', member('om', 'o'))
-      .innerJoin(
-        User,
-        'r',
-        'r.id = s.recipientId AND r.active = :active AND r.authVersion = s.recipientAuthVersion',
-      )
-      .innerJoin(EnterpriseMembership, 'rm', member('rm', 'r'))
-      .setParameters({ active: true, roles: MEMBER_ROLES });
-  }
-
   private async openKeys(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
     if (!artifactIds.length) return new Set();
-    const rows = await this.openShares(manager)
+    const rows = await openShares(manager)
       .andWhere('s.artifactId IN (:...artifactIds)', { artifactIds })
       .select('s.artifactId', 'artifactId')
       .addSelect('s.recipientId', 'recipientId')
@@ -129,7 +98,7 @@ export class AiArtifactSharingService {
    * so the content cannot be older than the share that opens it.
    */
   private async received(manager: EntityManager, actorId: number, artifactId: string) {
-    const open = this.openShares(manager)
+    const open = openShares(manager)
       .andWhere('s.artifactId = x.id AND s.recipientId = :actorId', { actorId })
       .select('s.recipientId');
     const row = await manager
@@ -158,7 +127,7 @@ export class AiArtifactSharingService {
 
   /** `organizationId` narrows the list to the organization an MCP connection was approved for. */
   async shared(actorId: number, organizationId?: number) {
-    const open = this.openShares(this.manager).andWhere('s.recipientId = :actorId', { actorId });
+    const open = openShares(this.manager).andWhere('s.recipientId = :actorId', { actorId });
     if (organizationId !== undefined)
       open.andWhere('a.organizationId = :organizationId', { organizationId });
     const items = await open

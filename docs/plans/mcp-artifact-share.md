@@ -53,13 +53,13 @@
 | `artifactId` | 아티팩트 UUID |
 | `version` | 댓글을 남긴 때의 revision |
 | `anchorKind` | `whole`만. 예전 버전은 소유자만 볼 수 있어, 인용을 저장하면 지운 내용이 샌다 |
-| `visibility` | 아래 «어느 스레드가 보이나» |
+| `visibility` | `participants` |
 | 영수증 `organizationKey` | 아티팩트의 `organizationId` |
 | 영수증 `operation` | `artifact.thread.create`, `artifact.comment.reply`, `artifact.thread.status` |
 
 **댓글을 열 수 있는 사람(한 곳에만 둔다):** 지우지 않은 아티팩트이고, 그 아티팩트 조직의 활성 구성원인 소유자이거나 지금 열린 공유를 가진 사람. HTTP, MCP, 알림 목록, 알림 개수가 모두 이 판정을 쓴다. 다른 조직으로 옮긴 소유자는 자기 본문은 계속 열지만 옛 동료의 댓글은 못 본다(보고서와 같다).
 
-**그 가운데 어느 스레드가 보이나:** 소유자에게 물었다(2026-12-17, 답 대기). «모두 함께 보기»면 `visibility = participants`, «소유자와 쓴 사람만»이면 `private`이고 소유자는 답글만 단다. 판정은 `canSeeThread`를 다시 쓰므로 저장 값 하나로 갈린다. 화면과 도구 설명에 누가 보는지 적는다.
+**그 가운데 어느 스레드가 보이나:** 소유자가 «공유받은 모두가 함께 보기»를 골랐다(2026-12-17). 모든 스레드는 `visibility = participants`이고, 댓글을 열 수 있는 사람은 모든 스레드를 본다. 소유자도 스레드를 시작할 수 있고, 공유받은 사람끼리 이름이 보인다. 화면과 도구 설명에 이것을 적는다.
 
 - 해결·다시 열기: 소유자와 스레드를 시작한 사람. 화면에서만 한다.
 - 새 스레드는 본 revision을 보낸다. 그 사이 수정됐으면 `REVISION_CONFLICT`.
