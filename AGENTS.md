@@ -194,8 +194,8 @@
 - **Frontend**: `cd frontend-web && npm start` → http://localhost:3000
 - **DB 시드**: `cd backend-api && npm run seed` — 멱등(`orIgnore`), component/databaseType/template/user 초기 데이터 삽입
 - **시드 기본 로그인**: `guest` / `Admin!@12` (최초 로그인 후 프로필에서 변경)
-- **백엔드 배포**: `cd backend-api && npm run deploy:dev|deploy:prod` (Serverless Framework → AWS Lambda, 설정은 `backend-api/serverless.yml`)
-- **모노레포**: `backend-api/`, `frontend-web/`, `backend-api-libs-lambda-layer/`, `landing-page/`가 각각 독립 `package.json`/`package-lock.json`을 가진다. 의존성은 모듈별로 설치하고, 루트 `package.json`은 통합 `build`/`test` 스크립트만 둔다.
+- **백엔드 배포(레거시)**: `cd backend-api && npm run deploy:dev|deploy:prod` (Serverless Framework → AWS Lambda, 설정은 `backend-api/serverless.yml`). 위 외부 초대 베타 기준으로 폐기 대상이며, 현재 배포는 단일 VM + Docker Compose다.
+- **모노레포**: `backend-api/`, `frontend-web/`, `landing-page/`가 각각 독립 `package.json`/`package-lock.json`을 가진다. `backend-api-libs-lambda-layer/`는 레거시 Lambda 배포에서만 쓰는 의존성 레이어로, 같은 폐기 대상이다. 의존성은 모듈별로 설치하고, 루트 `package.json`은 통합 `build`/`test` 스크립트만 둔다.
 
 ## 테스트
 
