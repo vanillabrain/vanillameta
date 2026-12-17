@@ -31,10 +31,7 @@ function fitted(thread: Thread): Thread & { omittedComments?: number } {
   return { ...thread, comments: [first, ...replies.slice(omittedComments)], omittedComments };
 }
 
-/**
- * What a comment write answers. The conversation itself needs comments:read, and returning a long
- * one could fail the result after the write was saved.
- */
+/** Ids only: returning a long conversation could fail the result after the write was saved. */
 const written = ({ replayed, operation, resultId, thread }: ArtifactCommentWrite) => ({
   replayed,
   operation,

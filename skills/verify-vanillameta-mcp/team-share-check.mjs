@@ -70,6 +70,7 @@ const write = () => ({ requestId: randomUUID(), confirmWrite: true });
 const title = `Team Share ${Date.now()}`;
 const html = `<!doctype html><html lang="ko"><body style="font-family:sans-serif"><h1>신제품 소개</h1><p>첫 문단입니다. 조금 깁니다.</p></body></html>`;
 let made = null;
+let large = null;
 let browser = null;
 const page = async (userId, password, viewport = { width: 1440, height: 1000 }) => {
   const tab = await (await browser.newContext({ locale: 'ko-KR', viewport })).newPage();
@@ -121,6 +122,19 @@ try {
   await owner.call('vm_update_artifact', { id: made.id, expectedRevision: 1, content: { html: html.replace(' 조금 깁니다.', '') } });
   report((await mate.call('vm_add_artifact_comment', { id: made.id, revision: 1, body: '늦은 글', ...write() })).error?.code === 'CONFLICT', 'a comment on the old revision is refused');
 
+  const unit = '<p class="a">제품 소개 문단입니다. 가격은 12,000원입니다.</p>';
+  const big = { html: `<!doctype html><body>${unit.repeat(5_000)}`.slice(0, 200_000) };
+  const kb = Math.round(Buffer.byteLength(big.html) / 1024);
+  large = await owner.call('vm_create_artifact', { kind: 'html', title: `${title} large`, content: big });
+  report(!!large.id, `the largest HTML (200,000 characters, ${kb} KB) uploads`);
+  await owner.call('vm_share_artifact', { ...share, id: large.id });
+  report((await mate.call('vm_get_shared_artifact', { id: large.id })).error?.code === 'LIMIT', 'and is too large for the other AI to read');
+  const middle = { html: big.html.slice(0, 80_000) };
+  await owner.call('vm_update_artifact', { id: large.id, expectedRevision: 1, content: middle });
+  const readable = await mate.call('vm_get_shared_artifact', { id: large.id });
+  report(readable.content?.html === middle.html, `an HTML of 80,000 characters (${Math.round(Buffer.byteLength(middle.html) / 1024)} KB) is read whole`);
+  report(!!(await owner.call('vm_create_artifact', { kind: 'html', title: 'too long', content: { html: `${big.html}x` } })).error, 'one character more is refused');
+
   browser = await chromium.launch();
   const mine = await page('guest', 'Admin!@12');
   await mine.getByRole('button', { name: /댓글 알림, 읽지 않은/ }).first().click();
@@ -165,6 +179,10 @@ try {
   report(false, `stopped: ${error.message}`);
 } finally {
   await browser?.close();
+  if (large?.id) {
+    const { revision } = (await owner.call('vm_list_artifacts')).items?.find(item => item.id === large.id) ?? {};
+    report(!(await owner.call('vm_delete_artifact', { id: large.id, expectedRevision: revision })).error, 'the large artifact is deleted');
+  }
   if (made?.id) {
     const current = await owner.call('vm_get_artifact', { id: made.id });
     const gone = await owner.call('vm_delete_artifact', { id: made.id, expectedRevision: current.revision });

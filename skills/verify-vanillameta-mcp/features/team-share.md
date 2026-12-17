@@ -20,7 +20,7 @@ NARROW=$(skills/verify-vanillameta-mcp/grant-token.sh) \
   env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/team-share node skills/verify-vanillameta-mcp/team-share-check.mjs
 ```
 
-The proof is `RESULT: PASS=31 FAIL=0` and the screenshots `owner.png` and `recipient-1440.png`, `recipient-768.png`, `recipient-390.png`. The run deletes its artifact.
+The proof is `RESULT: PASS=36 FAIL=0` and the screenshots `owner.png` and `recipient-1440.png`, `recipient-768.png`, `recipient-390.png`. The run deletes its artifacts.
 
 To see it in a real AI host, put each token in its own MCP config file as an `Authorization` header and run `claude -p "<request>" --mcp-config <file> --strict-mcp-config --allowedTools mcp__vanillameta` once per account. Delete the files afterwards.
 
@@ -29,4 +29,5 @@ To see it in a real AI host, put each token in its own MCP config file as an `Au
 - An artifact that is not shared, was revoked or was deleted answers `NOT_FOUND` in every case.
 - A comment names the revision its author read. If the artifact changed since, the answer is `CONFLICT`.
 - React copies a textarea's value into its text, so a check for a new comment must look at `.report-comment-body`, not at the whole section.
-- Sign-in allows 20 requests a minute, and one run signs in six times.
+- Sign-in allows 20 requests a minute, and one run signs in six times. An account holds at most 20 active connections; disconnect old ones in `AI connections` when `grant-token.sh` answers `invalid_request`.
+- One MCP request may be 1 MB, but one answer at most 256 KiB, so the largest artifacts can be uploaded and opened on screen but not read by an AI.

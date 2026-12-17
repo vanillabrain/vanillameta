@@ -447,3 +447,19 @@ it('hides the artifact when reading it again says it is no longer available', as
   expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
   expect(screen.queryByText('first text')).toBeNull();
 });
+
+it.each([
+  ['the next read fails', () => Promise.reject(new Error('network'))],
+  ['the new account may not open it', () => Promise.reject({ response: { status: 404, data: {} } })],
+])('drops the body and the typed comment after another sign-in when %s', async (_, next) => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockImplementation(next);
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  session.scope = 'session-b';
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+  expect(box.isConnected).toBe(false);
+  expect(artifactCommentApi.createThread).not.toHaveBeenCalled();
+});

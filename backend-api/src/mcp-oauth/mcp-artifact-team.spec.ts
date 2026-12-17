@@ -469,7 +469,7 @@ describe('AI artifacts shared through MCP', () => {
       expect(await threadRows()).toBe(1);
     });
 
-    it('answers a write with its ids, not with what others wrote', async () => {
+    it('answers a write with its ids', async () => {
       await sharing.share(owner, artifactId, { recipientId: mate });
       const mine = await commenter(owner);
       const { threadId } = (await mine.call('vm_add_artifact_comment', add({ body: 'PRIVATE' })))
