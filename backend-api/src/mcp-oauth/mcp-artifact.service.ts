@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
+import { ArtifactCommentWrite } from '../ai-artifacts/ai-artifact-comment-contract';
 import {
   AiArtifactCommentService,
   ArtifactCommentOptions,
@@ -13,6 +14,33 @@ import { MCP_SCOPE_POLICY } from './scope-policy';
 
 /** A page of threads, so a result with its wrapper stays under the MCP result limit. */
 const COMMENT_PAGE_BYTES = 192 * 1024;
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+type Thread = Awaited<ReturnType<AiArtifactCommentService['list']>>['threads'][number];
+
+/** A thread longer than a page keeps the comment that started it and the latest ones that fit. */
+function fitted(thread: Thread): Thread & { omittedComments?: number } {
+  let left = COMMENT_PAGE_BYTES - jsonBytes(thread);
+  if (left >= 0) return thread;
+  const [first, ...replies] = thread.comments;
+  let omittedComments = 0;
+  while (left < 0 && omittedComments < replies.length) {
+    left += jsonBytes(replies[omittedComments]) + 1;
+    omittedComments++;
+  }
+  return { ...thread, comments: [first, ...replies.slice(omittedComments)], omittedComments };
+}
+
+/**
+ * What a comment write answers. The conversation itself needs comments:read, and returning a long
+ * one could fail the result after the write was saved.
+ */
+const written = ({ replayed, operation, resultId, thread }: ArtifactCommentWrite) => ({
+  replayed,
+  operation,
+  resultId,
+  threadId: thread.id,
+});
 
 /**
  * AI artifacts between teammates, for an MCP connection. The caller's own artifacts stay with
@@ -102,10 +130,10 @@ export class McpArtifactService {
     const { revision, threads } = await this.comments.list(id, this.actor(principal), {
       expectedOrganizationId: principal.organizationId,
     });
-    const page: typeof threads = [];
+    const page: ReturnType<typeof fitted>[] = [];
     let bytes = 0;
-    for (const thread of threads.slice(threadOffset)) {
-      bytes += Buffer.byteLength(JSON.stringify(thread));
+    for (const thread of threads.slice(threadOffset).map(fitted)) {
+      bytes += jsonBytes(thread);
       if (page.length && bytes > COMMENT_PAGE_BYTES) break;
       page.push(thread);
     }
@@ -120,28 +148,32 @@ export class McpArtifactService {
     };
   }
 
-  addComment(
+  async addComment(
     principal: McpOAuthPrincipal,
     { id, ...input }: { id: string; revision: number; body: string; requestId: string },
   ) {
-    return this.comments.createThread(
-      id,
-      input,
-      this.actor(principal),
-      this.commentWrite(principal),
+    return written(
+      await this.comments.createThread(
+        id,
+        input,
+        this.actor(principal),
+        this.commentWrite(principal),
+      ),
     );
   }
 
-  reply(
+  async reply(
     principal: McpOAuthPrincipal,
     { id, threadId, ...input }: { id: string; threadId: string; body: string; requestId: string },
   ) {
-    return this.comments.reply(
-      id,
-      threadId,
-      input,
-      this.actor(principal),
-      this.commentWrite(principal),
+    return written(
+      await this.comments.reply(
+        id,
+        threadId,
+        input,
+        this.actor(principal),
+        this.commentWrite(principal),
+      ),
     );
   }
 }

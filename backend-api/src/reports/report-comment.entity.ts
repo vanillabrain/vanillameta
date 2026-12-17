@@ -1,9 +1,9 @@
 import { Check, Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } from 'typeorm';
 
 /**
- * Comments, replies and suggested edits on artifacts (artifactKind 'report' or 'dashboard').
- * No FK to private_report* or dashboard: dashboard deletion and handover remove their rows
- * (deleteDashboardComments); reports have no delete path yet, adding one must handle these rows.
+ * Comments, replies and suggested edits on artifacts (artifactKind 'report', 'dashboard' or 'ai_artifact').
+ * No FK to the artifact tables: dashboard deletion and handover, and AI artifact and account deletion,
+ * remove their rows themselves; reports have no delete path yet, adding one must handle these rows.
  * Must stay identical to migrations/postgres/1793560000000-add-artifact-comments.ts plus
  * 1793580000000-add-dashboard-comment-anchor.ts, 1793590000000-add-artifact-comment-notification.ts and
  * 1793600000000-add-comment-thread-visibility.ts.

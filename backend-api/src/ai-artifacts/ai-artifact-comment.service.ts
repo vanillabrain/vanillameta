@@ -245,7 +245,7 @@ export class AiArtifactCommentService {
   }
 
   /**
-   * Lock order: options.beforeAccess (MCP grant and its actor) → artifact row FOR UPDATE (not SQLite;
+   * Lock order: options.beforeAccess (the MCP grant) → artifact row FOR UPDATE (not SQLite;
    * sharing, revoking and deleting take it too) → access on the locked row → receipt → write.
    */
   private async write(

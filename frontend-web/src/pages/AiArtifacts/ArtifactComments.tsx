@@ -50,23 +50,33 @@ export default function ArtifactComments({
   });
   const threads = query.data?.threads;
   const active = picked && picked.linked === linked ? picked.id : linked;
-  // A notification link opens the screen with ?thread=; the ref runs once the list is drawn.
+  const hasLinked = !!threads?.some(thread => thread.id === linked);
+  // A notification link opens the screen with ?thread=; the ref runs once the list has that thread.
   const showLinked = useCallback(
     (list: HTMLOListElement | null) => {
-      if (list && linked)
+      if (list && hasLinked)
         Array.from(list.children)
           .find(item => item.id === `comment-thread-${linked}`)
           ?.scrollIntoView({ block: 'center' });
     },
-    [linked],
+    [linked, hasLinked],
   );
 
   const run = async (action: () => Promise<ArtifactCommentWrite>) => {
     if (busy) return false;
+    // Someone else signed in from another tab: this text is not theirs to send. Reading again resets the screen.
+    if (scope !== personalLibrarySessionScope()) {
+      void onStale();
+      return false;
+    }
     setBusy(true);
     setError('');
     try {
       const { thread } = await action();
+      if (scope !== personalLibrarySessionScope()) {
+        void onStale();
+        return false;
+      }
       // A list read that started before this write must not replace its result.
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData<ArtifactCommentList>(

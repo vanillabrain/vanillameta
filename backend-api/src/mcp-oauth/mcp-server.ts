@@ -113,6 +113,8 @@ function classify(error: unknown): McpErrorCode {
   if (error instanceof CommentLimitException || error instanceof ResultTooLarge) return 'LIMIT';
   if (error instanceof RequestReusedException) return 'REQUEST_REUSED';
   const status = error instanceof HttpException ? error.getStatus() : 500;
+  // A thrown 500 is a stored record that fails its integrity check: trying again cannot help.
+  if (status === 500 && error instanceof HttpException) return 'FORBIDDEN';
   if (status >= 500) return 'UNAVAILABLE';
   if (status === 401) return 'UNAUTHORIZED';
   if (status === 404) return 'NOT_FOUND';
@@ -831,6 +833,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
           'List the comment threads, with replies, on an AI artifact you own or one shared with you. ' +
           'artifactRevision is the revision a thread was started on; revision is the current one. ' +
           'Large lists are paged: pass nextThreadOffset as threadOffset. ' +
+          'A thread too long for one result keeps its first comment and its latest ones; omittedComments says how many are left out. ' +
           ARTIFACT_UNTRUSTED,
         inputSchema: z
           .object({ id: uuid(), threadOffset: z.number().int().min(0).max(1000).default(0) })

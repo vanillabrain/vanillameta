@@ -65,7 +65,7 @@
 - 새 스레드는 본 revision을 보낸다. 그 사이 수정됐으면 `REVISION_CONFLICT`.
 - 한도는 보고서·대시보드와 같은 `COMMENT_LIMITS`.
 - 같은 시각 쓰기 충돌(`isCommentConflict`)은 `runAuthorized` 바깥에서 재시도할 수 있는 `CONFLICT`로 바꾼다.
-- 잠금 순서: (MCP) grant·계정 → 아티팩트 행 `FOR UPDATE`(삭제되지 않은 것) → 공유 확인 → 영수증 → 쓰기. 공유·회수·삭제도 같은 행을 잡으므로 차례대로 된다.
+- 잠금 순서: (MCP 공유) grant·계정, (MCP 댓글) grant → 아티팩트 행 `FOR UPDATE`(삭제되지 않은 것) → 공유 확인 → 영수증 → 쓰기. 공유·회수·삭제도 같은 행을 잡으므로 차례대로 된다.
 
 HTTP: `GET/POST /v1/ai-artifacts/:id/comments`, `POST .../:threadId/replies`, `POST .../:threadId/status`. 쓰기는 `ROUTE_CAPABILITIES`의 `comment`.
 

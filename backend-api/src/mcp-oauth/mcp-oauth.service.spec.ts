@@ -23,6 +23,7 @@ import {
   EntitySubscriberInterface,
   LessThan,
   UpdateEvent,
+  QueryFailedError,
 } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
@@ -505,6 +506,31 @@ describe('MCP OAuth real SQLite and Nest protocol', () => {
     },
   );
 
+  it('does not call a connection refused when the check itself could not run', async () => {
+    const start = await approved();
+    const token = await service.token(exchange(start.code));
+    const principal = await service.authenticateBearer(`Bearer ${token.access_token}`);
+    const failing = (error: Error) =>
+      jest.spyOn(db.manager, 'findOneBy').mockRejectedValueOnce(error);
+
+    failing(new Error('connection lost'));
+    await expect(service.revalidate(principal)).rejects.toMatchObject({ status: 503 });
+    failing(new Error('connection lost'));
+    await expect(
+      service.assertGrant(db.manager, principal, 'documents:read'),
+    ).rejects.toMatchObject({ status: 503 });
+    const deadlock = new QueryFailedError(
+      'q',
+      [],
+      Object.assign(new Error('x'), { code: '40P01' }),
+    );
+    failing(deadlock);
+    await expect(service.assertGrant(db.manager, principal, 'documents:read')).rejects.toBe(
+      deadlock,
+    );
+    await expect(service.revalidate(principal)).resolves.toBeUndefined();
+  });
+
   it('isolates connection ownership and disconnects idempotently without changing product rows', async () => {
     const start = await approved();
     const token = await service.token(exchange(start.code));
@@ -617,7 +643,7 @@ describe('MCP OAuth real SQLite and Nest protocol', () => {
       await expect(service.runAuthorized(principal, work)).rejects.toMatchObject({ status: 503 });
       expect(work).not.toHaveBeenCalled();
       expect(logged).toHaveBeenCalledWith(
-        'MCP write authorization could not be checked',
+        'MCP authorization could not be checked',
         expect.stringContaining('connection terminated unexpectedly'),
       );
     } finally {

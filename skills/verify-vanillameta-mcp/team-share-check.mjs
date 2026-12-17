@@ -114,10 +114,10 @@ try {
   report(!!(await mate.call('vm_delete_artifact', { id: made.id, expectedRevision: 1 })).error, 'the other AI cannot delete it');
   report(!!(await mate.call('vm_share_artifact', share)).error, 'the other AI cannot share it on');
 
-  const thread = (await mate.call('vm_add_artifact_comment', { id: made.id, revision: 1, body: '첫 문단을 줄이면 좋겠습니다', ...write() })).thread;
+  const { threadId } = await mate.call('vm_add_artifact_comment', { id: made.id, revision: 1, body: '첫 문단을 줄이면 좋겠습니다', ...write() });
   const seen = await owner.call('vm_list_artifact_comments', { id: made.id });
   report(seen.threads?.[0]?.comments[0].body === '첫 문단을 줄이면 좋겠습니다' && seen.threads[0].author.userId === 'retshare', 'the owner AI reads the comment and who wrote it');
-  await owner.call('vm_reply_artifact_comment', { id: made.id, threadId: thread.id, body: '줄였습니다', ...write() });
+  await owner.call('vm_reply_artifact_comment', { id: made.id, threadId, body: '줄였습니다', ...write() });
   await owner.call('vm_update_artifact', { id: made.id, expectedRevision: 1, content: { html: html.replace(' 조금 깁니다.', '') } });
   report((await mate.call('vm_add_artifact_comment', { id: made.id, revision: 1, body: '늦은 글', ...write() })).error?.code === 'CONFLICT', 'a comment on the old revision is refused');
 
@@ -127,7 +127,7 @@ try {
   const note = mine.getByRole('button').filter({ hasText: title }).first();
   report(await shown(note), 'the owner sees a notification for the comment');
   await note.click();
-  await mine.waitForURL(url => url.pathname === `/ai-artifacts/${made.id}` && url.searchParams.get('thread') === thread.id);
+  await mine.waitForURL(url => url.pathname === `/ai-artifacts/${made.id}` && url.searchParams.get('thread') === threadId);
   const comments = mine.getByRole('region', { name: '댓글', exact: true });
   report(await shown(comments.getByText('첫 문단을 줄이면 좋겠습니다')), 'it opens the artifact at that comment');
   report(await shown(comments.getByText('이전 버전에 남긴 댓글')), 'the comment is marked as written on an earlier version');

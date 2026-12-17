@@ -400,7 +400,7 @@ describe('AI artifacts shared through MCP', () => {
       const theirs = await commenter();
       const started = await theirs.call('vm_add_artifact_comment', add());
       expect(started.isError).toBe(false);
-      const threadId = started.json.thread.id;
+      const threadId = started.json.threadId;
 
       const mine = await commenter(owner);
       const replied = await mine.call('vm_reply_artifact_comment', {
@@ -467,6 +467,56 @@ describe('AI artifacts shared through MCP', () => {
       const refused = await theirs.call('vm_add_artifact_comment', add());
       expect(refused.json.error.code).toBe('UNAUTHORIZED');
       expect(await threadRows()).toBe(1);
+    });
+
+    it('answers a write with its ids, not with what others wrote', async () => {
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      const mine = await commenter(owner);
+      const { threadId } = (await mine.call('vm_add_artifact_comment', add({ body: 'PRIVATE' })))
+        .json;
+      const writer = await connect(mate, ['artifacts:read-shared', 'comments:write']);
+      const input = {
+        id: artifactId,
+        threadId,
+        body: 'Mine',
+        requestId: randomUUID(),
+        confirmWrite: true,
+      };
+      const first = await writer.call('vm_reply_artifact_comment', input);
+      expect(first.json).toEqual({
+        replayed: false,
+        operation: 'artifact.comment.reply',
+        resultId: expect.any(String),
+        threadId,
+      });
+      const again = await writer.call('vm_reply_artifact_comment', input);
+      expect(again.json).toEqual({ ...first.json, replayed: true });
+    });
+
+    it('shortens a thread that is too long for one result and says how much is missing', async () => {
+      const mine = await commenter(owner);
+      const long = '가'.repeat(4000);
+      const { threadId } = (await mine.call('vm_add_artifact_comment', add({ body: 'First' })))
+        .json;
+      for (let index = 0; index < 25; index++)
+        await mine.call('vm_reply_artifact_comment', {
+          id: artifactId,
+          threadId,
+          body: `${index}:${long.slice(10)}`,
+          requestId: randomUUID(),
+          confirmWrite: true,
+        });
+      await mine.call('vm_add_artifact_comment', add({ body: 'Next thread' }));
+
+      const page = (await mine.call('vm_list_artifact_comments', { id: artifactId })).json;
+      const [thread] = page.threads;
+      expect(thread.comments[0].body).toBe('First');
+      expect(thread.comments[thread.comments.length - 1].body).toMatch(/^24:/);
+      expect(thread.omittedComments).toBe(26 - thread.comments.length);
+      expect(thread.omittedComments).toBeGreaterThan(0);
+      expect(page.nextThreadOffset).toBeNull();
+      expect(page.threads[1].comments[0].body).toBe('Next thread');
+      expect(page.threads[1].omittedComments).toBeUndefined();
     });
 
     it('pages a long list and returns every thread once', async () => {

@@ -3,6 +3,7 @@ export default {
     back: '아티팩트 목록',
     loading: '아티팩트를 불러오는 중…',
     error: '아티팩트를 열 수 없습니다. 삭제되었거나 접근 권한이 없습니다.',
+    refreshFailed: '최신 내용을 불러오지 못했습니다. 앞서 불러온 내용을 보여 드립니다.',
     revision: '리비전',
     chartValues: '차트 값',
     category: '구분',

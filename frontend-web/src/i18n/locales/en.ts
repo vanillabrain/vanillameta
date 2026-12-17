@@ -3,6 +3,7 @@ export default {
     back: 'Artifacts',
     loading: 'Loading artifact…',
     error: 'This artifact cannot be opened. It was deleted or you do not have access.',
+    refreshFailed: 'The latest version could not be loaded. You are seeing the one loaded before.',
     revision: 'Revision',
     chartValues: 'Chart values',
     category: 'Category',
@@ -99,7 +100,7 @@ export default {
       'Read artifacts shared with me. Also needed for comments on my artifacts and on ones shared with me',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
-      'The AI can share my artifacts with members of my organization. Only you can revoke, on screen. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',
+      'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',
     approve: 'Approve connection',
     cancel: 'Cancel request',
     loading: 'Loading connections…',

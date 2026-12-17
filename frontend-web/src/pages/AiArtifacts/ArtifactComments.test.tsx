@@ -6,8 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ArtifactComments from './ArtifactComments';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const session = vi.hoisted(() => ({ scope: 'session-a' }));
 vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post }));
-vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'session-a' }));
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key),
@@ -51,6 +52,7 @@ const write = (text: string) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  session.scope = 'session-a';
   api.get.mockResolvedValue({ data: { revision: 3, threads: [thread(1)] } });
   changed.mockResolvedValue(undefined);
 });
@@ -174,4 +176,25 @@ it('offers a retry when the comments could not be read', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.refresh' }));
   expect(await screen.findByText('본문 1')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('scrolls to the thread a notification names once a later read brings it', async () => {
+  const scroll = vi.fn();
+  Element.prototype.scrollIntoView = scroll;
+  show(`/ai-artifacts/${id}?thread=${uuid(102)}`);
+  await screen.findByText('본문 1');
+  expect(scroll).not.toHaveBeenCalled();
+  api.get.mockResolvedValue({ data: { revision: 3, threads: [thread(1), thread(2)] } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.refresh' }));
+  await screen.findByText('본문 2');
+  expect(scroll).toHaveBeenCalledTimes(1);
+});
+
+it('sends nothing after someone else signed in from another tab', async () => {
+  show();
+  await screen.findByText('본문 1');
+  session.scope = 'session-b';
+  write('앞 사람이 쓴 글');
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  expect(api.post).not.toHaveBeenCalled();
 });

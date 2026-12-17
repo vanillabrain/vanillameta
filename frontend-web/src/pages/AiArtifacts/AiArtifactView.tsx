@@ -6,6 +6,7 @@ import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
 import { aiArtifactService, AiArtifactDetail } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import ArtifactComments from './ArtifactComments';
@@ -227,6 +228,9 @@ export default function AiArtifactView() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  // A read that failed for a moment keeps the artifact, and a comment being typed, on screen.
+  const refused = [401, 403, 404].includes(commentFailure(query.error).status ?? 0);
+  const artifact = refused ? undefined : query.data;
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-12">
       <Button asChild variant="ghost" className="h-10 self-start">
@@ -235,48 +239,48 @@ export default function AiArtifactView() {
       {query.isLoading && <p role="status">{t('aiArtifact.loading')}</p>}
       {query.isError && (
         <p role="alert" className="text-destructive">
-          {t('aiArtifact.error')}
+          {t(artifact ? 'aiArtifact.refreshFailed' : 'aiArtifact.error')}
         </p>
       )}
-      {!query.isError && query.data && (
+      {artifact && (
         <>
-          <h1 className="break-words text-2xl font-semibold">{query.data.title}</h1>
+          <h1 className="break-words text-2xl font-semibold">{artifact.title}</h1>
           <p className="text-sm text-muted-foreground">
-            {t('aiArtifact.revision')} {query.data.revision}
-            {query.data.ownership === 'received' && (
+            {t('aiArtifact.revision')} {artifact.revision}
+            {artifact.ownership === 'received' && (
               <>
                 {' · '}
-                <span>{t('aiArtifact.sharedBy', { name: query.data.ownerName })}</span>
+                <span>{t('aiArtifact.sharedBy', { name: artifact.ownerName })}</span>
               </>
             )}
           </p>
-          {query.data.ownership === 'owned' ? (
+          {artifact.ownership === 'owned' ? (
             <VersionHistory
-              key={`${scope}:${query.data.id}`}
-              id={query.data.id}
-              revision={query.data.revision}
+              key={`${scope}:${artifact.id}`}
+              id={artifact.id}
+              revision={artifact.revision}
               scope={scope}
-              current={<Body artifact={query.data} />}
+              current={<Body artifact={artifact} />}
               renderVersion={version => <Body key={version.revision} artifact={version} />}
             />
           ) : (
-            <Body artifact={query.data} />
+            <Body artifact={artifact} />
           )}
           <ArtifactComments
-            key={`comments:${scope}:${query.data.id}`}
-            id={query.data.id}
-            revision={query.data.revision}
+            key={`comments:${scope}:${artifact.id}`}
+            id={artifact.id}
+            revision={artifact.revision}
             scope={scope}
             onStale={() => query.refetch()}
           />
-          {query.data.ownership === 'owned' && (
+          {artifact.ownership === 'owned' && (
             <>
-              <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />
-              {query.data.canDelete && (
+              <SharePanel key={artifact.id} id={artifact.id} canShare={artifact.canShare} scope={scope} />
+              {artifact.canDelete && (
                 <DeleteArtifact
-                  key={query.data.id}
-                  id={query.data.id}
-                  revision={query.data.revision}
+                  key={artifact.id}
+                  id={artifact.id}
+                  revision={artifact.revision}
                   onDeleted={stillHere => {
                     queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
                     if (stillHere) navigate(listHref);

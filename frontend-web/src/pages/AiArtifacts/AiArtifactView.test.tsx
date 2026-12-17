@@ -409,3 +409,41 @@ it('keeps a typed comment while the artifact is read again after it changed', as
   expect(box.isConnected).toBe(true);
   expect(box.value).toBe('typed');
 });
+
+const receivedDoc = {
+  id,
+  kind: 'document' as const,
+  title: 'Alpha briefing',
+  revision: 1,
+  updatedAt: '2026-11-22T00:00:00.000Z',
+  content: { markdown: 'first text' },
+  ownership: 'received' as const,
+  ownerName: 'owner',
+  canShare: false,
+  canDelete: false,
+};
+const typeThenReadAgain = async (failure: unknown) => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockRejectedValueOnce(failure);
+  vi.mocked(artifactCommentApi.createThread).mockRejectedValue({
+    response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
+  });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  return box;
+};
+
+it('keeps the artifact and a typed comment when reading it again fails for a moment', async () => {
+  const box = await typeThenReadAgain(new Error('network'));
+  expect(await screen.findByText('aiArtifact.refreshFailed')).toBeTruthy();
+  expect(screen.getByText('first text')).toBeTruthy();
+  expect(box.isConnected).toBe(true);
+  expect(box.value).toBe('typed');
+});
+
+it('hides the artifact when reading it again says it is no longer available', async () => {
+  await typeThenReadAgain({ response: { status: 404, data: {} } });
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+});

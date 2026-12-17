@@ -3,7 +3,13 @@ jest.mock('@ai-sdk/provider', () => ({}));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
-import { ForbiddenException, INestApplication, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  INestApplication,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -516,6 +522,17 @@ describe('remote MCP artifact writes and the account grade', () => {
 });
 
 describe('mcpError', () => {
+  it('does not offer a retry for a stored report that fails its integrity check', () => {
+    expect(mcpError(new InternalServerErrorException('broken'))).toMatchObject({
+      code: 'FORBIDDEN',
+      retryable: false,
+    });
+    expect(mcpError(new ServiceUnavailableException())).toMatchObject({
+      code: 'UNAVAILABLE',
+      retryable: true,
+    });
+  });
+
   it('omits detail for REQUEST_REUSED without a recorded result', () => {
     expect(mcpError(new RequestReusedException('x'))).not.toHaveProperty('detail');
     expect(mcpError(new RequestReusedException('x', 'r1')).detail).toEqual({ resultId: 'r1' });
