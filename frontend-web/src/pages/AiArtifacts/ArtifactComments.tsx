@@ -28,7 +28,6 @@ export default function ArtifactComments({
   /** The revision on screen: a new comment is about this one. */
   revision: number;
   scope: string | null;
-  /** The artifact changed since it was read; resolves once the screen has read it again. */
   /** Reads the artifact again and says whether that worked. */
   onStale: () => Promise<boolean>;
 }) {
