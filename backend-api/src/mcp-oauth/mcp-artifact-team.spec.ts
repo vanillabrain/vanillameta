@@ -5,8 +5,11 @@ jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { UnauthorizedException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
-import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { AiArtifactCommentService } from '../ai-artifacts/ai-artifact-comment.service';
+import { ArtifactCommentThread, REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
@@ -77,6 +80,7 @@ describe('AI artifacts shared through MCP', () => {
   let owner: number, mate: number, peer: number;
   let artifactId: string;
   const sessions: Array<() => Promise<void>> = [];
+  const assertGrant = jest.fn();
 
   const person = async (name: string, role: string, organizationId = ORG) => {
     const user = await db
@@ -91,6 +95,7 @@ describe('AI artifacts shared through MCP', () => {
   const connect = async (actorId: number, scopes: McpScope[], organizationId = ORG) => {
     const auth = {
       revalidate: jest.fn(),
+      assertGrant,
       runAuthorized: (_: unknown, run: (manager: EntityManager) => Promise<unknown>) =>
         metadataTransaction(db, run),
     };
@@ -99,7 +104,11 @@ describe('AI artifacts shared through MCP', () => {
       {
         auth,
         artifacts,
-        teamArtifacts: new McpArtifactService(sharing, auth as any),
+        teamArtifacts: new McpArtifactService(
+          sharing,
+          new AiArtifactCommentService(db),
+          auth as any,
+        ),
         read: {},
         reports: {},
         dashboards: {},
@@ -142,6 +151,7 @@ describe('AI artifacts shared through MCP', () => {
   const shareRows = () => db.getRepository(AiArtifactShare).count();
 
   beforeEach(async () => {
+    assertGrant.mockReset();
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
@@ -349,6 +359,137 @@ describe('AI artifacts shared through MCP', () => {
         .isError,
     ).toBe(true);
     expect(await shareRows()).toBe(0);
+  });
+
+  describe('comments', () => {
+    const commenter = (actorId = mate, organizationId = ORG) =>
+      connect(
+        actorId,
+        ['artifacts:read-shared', 'comments:read', 'comments:write'],
+        organizationId,
+      );
+    const add = (patch: Record<string, unknown> = {}) => ({
+      id: artifactId,
+      revision: 1,
+      body: 'Please shorten the intro',
+      requestId: randomUUID(),
+      confirmWrite: true,
+      ...patch,
+    });
+    const threadRows = () => db.getRepository(ArtifactCommentThread).count();
+
+    it('needs the shared-read scope beside a comment scope', async () => {
+      const names = async (scopes: McpScope[]) =>
+        (await (await connect(owner, scopes)).tools())
+          .map(tool => tool.name)
+          .filter(name => name.includes('artifact_comment'))
+          .sort();
+
+      expect(await names(['artifacts:read', 'comments:read', 'comments:write'])).toEqual([]);
+      expect(await names(['artifacts:read-shared', 'comments:read'])).toEqual([
+        'vm_list_artifact_comments',
+      ]);
+      expect(await names(['artifacts:read-shared', 'comments:write'])).toEqual([
+        'vm_add_artifact_comment',
+        'vm_reply_artifact_comment',
+      ]);
+    });
+
+    it('carries a conversation between the two connections', async () => {
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      const theirs = await commenter();
+      const started = await theirs.call('vm_add_artifact_comment', add());
+      expect(started.isError).toBe(false);
+      const threadId = started.json.thread.id;
+
+      const mine = await commenter(owner);
+      const replied = await mine.call('vm_reply_artifact_comment', {
+        id: artifactId,
+        threadId,
+        body: 'Shortened',
+        requestId: randomUUID(),
+        confirmWrite: true,
+      });
+      expect(replied.isError).toBe(false);
+
+      const listed = (await theirs.call('vm_list_artifact_comments', { id: artifactId })).json;
+      expect(listed).toMatchObject({
+        id: artifactId,
+        revision: 1,
+        totalThreads: 1,
+        nextThreadOffset: null,
+        url: `${WEB}/ai-artifacts/${artifactId}`,
+      });
+      expect(
+        listed.threads[0].comments.map((item: any) => [
+          item.author.userId,
+          item.author.kind,
+          item.author.clientName,
+          item.body,
+        ]),
+      ).toEqual([
+        ['mate', 'ai', 'Spec', 'Please shorten the intro'],
+        ['owner', 'ai', 'Spec', 'Shortened'],
+      ]);
+    });
+
+    it('refuses an artifact that is not shared, another organization and a stale revision', async () => {
+      const theirs = await commenter();
+      const code = async (call: Promise<any>) => (await call).json.error.code;
+      expect(await code(theirs.call('vm_list_artifact_comments', { id: artifactId }))).toBe(
+        'NOT_FOUND',
+      );
+      expect(await code(theirs.call('vm_add_artifact_comment', add()))).toBe('NOT_FOUND');
+
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      const elsewhere = await commenter(mate, OTHER_ORG);
+      expect(await code(elsewhere.call('vm_list_artifact_comments', { id: artifactId }))).toBe(
+        'NOT_FOUND',
+      );
+      expect(await code(elsewhere.call('vm_add_artifact_comment', add()))).toBe('FORBIDDEN');
+      expect(await code(theirs.call('vm_add_artifact_comment', add({ revision: 2 })))).toBe(
+        'CONFLICT',
+      );
+      expect(await threadRows()).toBe(0);
+    });
+
+    it('checks the connection and both scopes inside the write', async () => {
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      const theirs = await commenter();
+      await theirs.call('vm_add_artifact_comment', add());
+      expect(assertGrant).toHaveBeenCalledWith(
+        expect.any(EntityManager),
+        expect.objectContaining({ actorId: mate }),
+        ['artifacts:read-shared', 'comments:write'],
+      );
+
+      assertGrant.mockRejectedValueOnce(new UnauthorizedException());
+      const refused = await theirs.call('vm_add_artifact_comment', add());
+      expect(refused.json.error.code).toBe('UNAUTHORIZED');
+      expect(await threadRows()).toBe(1);
+    });
+
+    it('pages a long list and returns every thread once', async () => {
+      const mine = await commenter(owner);
+      const body = '가'.repeat(4000);
+      for (let index = 0; index < 20; index++)
+        await mine.call('vm_add_artifact_comment', add({ body }));
+
+      const seen: string[] = [];
+      let threadOffset: number | null = 0;
+      let pages = 0;
+      while (threadOffset !== null) {
+        const page: any = (
+          await mine.call('vm_list_artifact_comments', { id: artifactId, threadOffset })
+        ).json;
+        seen.push(...page.threads.map((thread: any) => thread.id));
+        threadOffset = page.nextThreadOffset;
+        pages++;
+      }
+      expect(pages).toBeGreaterThan(1);
+      expect(new Set(seen).size).toBe(20);
+      expect(seen).toHaveLength(20);
+    });
   });
 
   it('shows the owner who has it and whom they may add, by login ID', async () => {

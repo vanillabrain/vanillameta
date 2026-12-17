@@ -42,6 +42,9 @@ export const TOOL_SCREENS: Record<string, ToolScreen> = {
   vm_get_shared_artifact: TEAM_ARTIFACT,
   vm_list_artifact_shares: TEAM_ARTIFACT,
   vm_share_artifact: WRITE,
+  vm_list_artifact_comments: TEAM_ARTIFACT,
+  vm_add_artifact_comment: WRITE,
+  vm_reply_artifact_comment: WRITE,
 
   vm_list_sources: SOURCE,
   vm_describe_source: SOURCE,

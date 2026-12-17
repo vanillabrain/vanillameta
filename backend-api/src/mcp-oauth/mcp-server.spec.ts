@@ -91,6 +91,12 @@ const SECRETS = [
   'pinnedHash',
 ];
 const WRITE_TOOLS = ['vm_add_comment', 'vm_reply_comment', 'vm_propose_report_edit'];
+/** Registered only with artifacts:read-shared beside a comment scope (mcp-artifact-team.spec.ts). */
+const ARTIFACT_COMMENT_TOOLS = [
+  'vm_add_artifact_comment',
+  'vm_list_artifact_comments',
+  'vm_reply_artifact_comment',
+];
 /** Dashboard comment tools need dashboards:read together with comments:read or comments:write. */
 const DASHBOARD_COMMENT_TOOLS = {
   'comments:read': ['vm_list_dashboard_comments'],
@@ -361,6 +367,7 @@ describe('remote MCP tools/list per scope', () => {
       [
         ...Object.values(TOOLS_BY_SCOPE).flat(),
         ...Object.values(DASHBOARD_COMMENT_TOOLS).flat(),
+        ...ARTIFACT_COMMENT_TOOLS,
       ].sort(),
     );
     // The report and document tools never save, apply, publish or revoke; the dashboard tools are the
