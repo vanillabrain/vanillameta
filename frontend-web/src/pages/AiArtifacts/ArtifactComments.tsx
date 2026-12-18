@@ -22,12 +22,15 @@ export default function ArtifactComments({
   id,
   revision,
   scope,
+  pausedOnEarlier = false,
   onStale,
 }: {
   id: string;
   /** The revision on screen: a new comment is about this one. */
   revision: number;
   scope: string | null;
+  /** An earlier revision is on screen, so a new comment would be filed against content it is not about. */
+  pausedOnEarlier?: boolean;
   /** Reads the artifact again and says whether that worked. */
   onStale: () => Promise<boolean>;
 }) {
@@ -175,13 +178,18 @@ export default function ArtifactComments({
             </ol>
           )}
           {query.data && (
-            <CommentComposer
-              label={t('aiArtifact.comments.new', { revision })}
-              submit={t('aiArtifact.comments.send')}
-              disabled={busy}
-              scope={String(revision)}
-              send={(body, requestId) => run(() => artifactCommentApi.createThread(id, { requestId, revision, body }))}
-            />
+            <div hidden={pausedOnEarlier}>
+              <CommentComposer
+                label={t('aiArtifact.comments.new', { revision })}
+                submit={t('aiArtifact.comments.send')}
+                disabled={busy || pausedOnEarlier}
+                scope={String(revision)}
+                send={(body, requestId) => run(() => artifactCommentApi.createThread(id, { requestId, revision, body }))}
+              />
+            </div>
+          )}
+          {query.data && pausedOnEarlier && (
+            <p className="text-sm text-muted-foreground">{t('aiArtifact.comments.pausedOnEarlier')}</p>
           )}
         </>
       )}

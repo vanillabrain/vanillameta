@@ -24,7 +24,8 @@ v=d.get(sys.argv[1],"") if isinstance(d,dict) else ""
 print(v if isinstance(v,str) else json.dumps(v))' "$1"; }
 urlq() { python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
 
-body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d "{\"userId\":\"$VM_USER\",\"password\":\"$VM_PASSWORD\"}" "$API/login/signin")
+creds=$(python3 -c 'import json,sys;print(json.dumps({"userId":sys.argv[1],"password":sys.argv[2]}))' "$VM_USER" "$VM_PASSWORD")
+body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d "$creds" "$API/login/signin")
 JWT=$(printf '%s' "$body" | field accessToken)
 [ -n "$JWT" ] || fail "$VM_USER login: ${body:0:200}"
 

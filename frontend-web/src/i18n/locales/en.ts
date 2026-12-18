@@ -37,6 +37,8 @@ export default {
       loading: 'Loading comments…',
       loadFailed: 'Comments could not be loaded. Choose Refresh to try again.',
       unavailable: 'Comments are not available on this artifact.',
+      pausedOnEarlier:
+        'New comments are paused while an earlier version is shown. What you typed is kept; return to the latest version to send it.',
       staleNotLoaded:
         'The artifact changed, so this was not sent, and the latest version could not be loaded. Your text is still here. Copy it and reload shortly.',
       stale: 'The artifact changed, so the latest version was loaded. Your text is still here. Check it and send again.',

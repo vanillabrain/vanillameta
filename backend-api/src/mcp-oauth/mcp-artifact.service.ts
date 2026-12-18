@@ -129,7 +129,8 @@ export class McpArtifactService {
     });
     const page: ReturnType<typeof fitted>[] = [];
     let bytes = 0;
-    for (const thread of threads.slice(threadOffset).map(fitted)) {
+    for (const raw of threads.slice(threadOffset)) {
+      const thread = fitted(raw);
       bytes += jsonBytes(thread);
       if (page.length && bytes > COMMENT_PAGE_BYTES) break;
       page.push(thread);

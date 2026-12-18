@@ -1,4 +1,4 @@
-import React, { useSyncExternalStore } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -238,6 +238,7 @@ export default function AiArtifactView() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const [earlier, setEarlier] = useState<{ id: string | undefined; revision: number } | null>(null);
   // A read that failed for a moment keeps the artifact, and a comment being typed, on screen.
   const refused = [401, 403, 404].includes(commentFailure(query.error).status ?? 0);
   const artifact = refused ? undefined : query.data;
@@ -272,6 +273,7 @@ export default function AiArtifactView() {
               scope={scope}
               current={<Body artifact={artifact} />}
               renderVersion={version => <Body key={version.revision} artifact={version} />}
+              onViewingChange={revision => setEarlier(revision === null ? null : { id: artifact.id, revision })}
             />
           ) : (
             <Body artifact={artifact} />
@@ -281,6 +283,7 @@ export default function AiArtifactView() {
             id={artifact.id}
             revision={artifact.revision}
             scope={scope}
+            pausedOnEarlier={earlier?.id === artifact.id && earlier.revision !== artifact.revision}
             onStale={async () => !(await query.refetch()).isError}
           />
           {artifact.ownership === 'owned' && (

@@ -300,6 +300,25 @@ it('lets the owner open an earlier revision and come back to the latest', async 
   expect(screen.queryByText('Old body')).toBeNull();
 });
 
+it('does not take a new comment about the latest revision while an earlier one is on screen', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByLabelText('aiArtifact.comments.new')).toBeTruthy();
+
+  await openFirstDraft();
+  expect(await screen.findByText('Old body')).toBeTruthy();
+
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('aiArtifact.comments.pausedOnEarlier')).toBeTruthy();
+
+  click('aiArtifact.versions.latest');
+
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
+  expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
+});
+
 it('says there are no earlier revisions yet', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   show('/ai-artifacts/' + id);

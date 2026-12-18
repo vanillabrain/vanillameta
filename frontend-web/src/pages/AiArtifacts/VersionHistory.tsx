@@ -12,12 +12,18 @@ type Props = {
   scope: string | null;
   current: React.ReactNode;
   renderVersion: (version: AiArtifactVersion) => React.ReactNode;
+  /** Tells the page when an earlier revision is on screen (a revision number) or the latest is (null). */
+  onViewingChange?: (revision: number | null) => void;
 };
 
 /** The owner's body area: the latest content, or an earlier revision picked from the list below it. */
-export default function VersionHistory({ id, revision, scope, current, renderVersion }: Props) {
+export default function VersionHistory({ id, revision, scope, current, renderVersion, onViewingChange }: Props) {
   const { t, i18n } = useTranslation();
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [viewing, setViewingState] = useState<number | null>(null);
+  const setViewing = (next: number | null) => {
+    setViewingState(next);
+    onViewingChange?.(next);
+  };
   const options = { retry: false, refetchOnWindowFocus: false } as const;
   const versions = useQuery({
     queryKey: ['ai-artifact', scope, id, 'versions', revision],
