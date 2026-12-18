@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { z } from 'zod';
 import { legacyBlockIds } from '../ai/dashboard-blocks';
 import { validateDraft } from '../ai/dashboard-draft';
@@ -14,12 +14,17 @@ import { catalogActorContext } from '../bi/source-classifications';
 import { sourceWriteTransaction } from '../database/source-write-lock';
 import { SourceAccessService } from '../ownership/source-access.service';
 import {
+  assertReplyCapacity,
+  assertTextCapacity,
+  assertThreadCapacity,
+  CommentAuthor,
+  commentAuthor,
+  insertComment,
+  threadDetails,
+} from '../reports/artifact-comment-store';
+import {
   AiProvenance,
   aiProvenance,
-  AuthorKind,
-  AuthorView,
-  COMMENT_LIMITS,
-  CommentLimitException,
   commentReplyRequest,
   isCommentConflict,
   RequestReusedException,
@@ -34,7 +39,6 @@ import {
 import { canonicalReport, reportHash, reportId, ReportActor } from '../reports/report-contract';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
-import { User } from '../user/entities/user.entity';
 import {
   DASHBOARD_OPERATIONS,
   DashboardAnchor,
@@ -55,7 +59,7 @@ const missingThread = () => new NotFoundException('댓글 스레드를 찾을 �
 const staleStatus = () =>
   new ConflictException('댓글 상태가 변경됐습니다. 현재 상태를 다시 확인해 주세요.');
 const validEpoch = (value: number) => Number.isSafeInteger(value) && value >= 0;
-const utf8 = (value: string) => Buffer.byteLength(value, 'utf8');
+const target = (artifactId: string) => ({ kind: KIND, artifactId, noun: '대시보드' });
 const isDashboardOperation = (value: string): value is DashboardOperation =>
   (DASHBOARD_OPERATIONS as readonly string[]).includes(value);
 
@@ -96,8 +100,7 @@ type Access = {
   revision: string;
   blocks: DashboardBlock[] | null;
 };
-type Author = { authorKind: AuthorKind; aiGrantId: string | null; aiClientName: string | null };
-type WriteContext = { manager: EntityManager; access: Access; author: Author; now: string };
+type WriteContext = { manager: EntityManager; access: Access; author: CommentAuthor; now: string };
 
 /** Lets the MCP layer re-check its grant, fence the organization and record AI provenance. */
 export type DashboardCommentOptions = {
@@ -279,8 +282,8 @@ export class DashboardCommentService {
             code: 'REVISION_CONFLICT',
           });
         const block = body.anchor.kind === 'block' ? this.block(access, body.anchor.blockId) : null;
-        await this.limitThreads(manager, access.artifactId, author);
-        await this.limitText(manager, access.artifactId, utf8(body.body));
+        await assertThreadCapacity(manager, target(access.artifactId), author);
+        await assertTextCapacity(manager, target(access.artifactId), body.body);
         const threadId = randomUUID();
         await manager.insert(ArtifactCommentThread, {
           id: threadId,
@@ -300,7 +303,7 @@ export class DashboardCommentService {
           resolvedBy: null,
           resolvedAt: null,
         });
-        await this.insertComment(manager, threadId, actor, author, body.body, now);
+        await insertComment(manager, threadId, actor.id, author, body.body, now);
         return threadId;
       },
     );
@@ -325,12 +328,9 @@ export class DashboardCommentService {
       options,
       async ({ manager, access, author, now }) => {
         await this.visibleThread(manager, access, actor, threadId);
-        if (
-          (await manager.countBy(ArtifactComment, { threadId })) >= COMMENT_LIMITS.commentsPerThread
-        )
-          throw new CommentLimitException('댓글은 스레드당 200개까지입니다.');
-        await this.limitText(manager, access.artifactId, utf8(body.body));
-        return this.insertComment(manager, threadId, actor, author, body.body, now);
+        await assertReplyCapacity(manager, threadId);
+        await assertTextCapacity(manager, target(access.artifactId), body.body);
+        return insertComment(manager, threadId, actor.id, author, body.body, now);
       },
     );
   }
@@ -392,9 +392,7 @@ export class DashboardCommentService {
     perform: (context: WriteContext) => Promise<string>,
   ): Promise<DashboardCommentWrite> {
     const ai = options.ai === undefined ? null : parse(aiProvenance, options.ai);
-    const author: Author = ai
-      ? { authorKind: 'ai', aiGrantId: ai.grantId, aiClientName: ai.clientName }
-      : { authorKind: 'user', aiGrantId: null, aiClientName: null };
+    const author = commentAuthor(ai ?? undefined);
     // Web requests keep their earlier hash: ai is part of it only when present.
     const digest = reportHash(
       canonicalReport({ operation, dashboardId: id, ...payload, ...(ai ? { ai } : {}) }),
@@ -464,60 +462,6 @@ export class DashboardCommentService {
     if (!thread || (!access.canManage && thread.createdBy !== actor.id)) throw missingThread();
     return thread;
   }
-  private async limitThreads(manager: EntityManager, artifactId: string, author: Author) {
-    if (
-      (await manager.countBy(ArtifactCommentThread, { artifactKind: KIND, artifactId })) >=
-      COMMENT_LIMITS.threadsPerReport
-    )
-      throw new CommentLimitException('댓글 스레드는 대시보드당 500개까지입니다.');
-    if (
-      author.authorKind === 'ai' &&
-      (await manager.countBy(ArtifactCommentThread, {
-        artifactKind: KIND,
-        artifactId,
-        authorKind: 'ai',
-        status: 'open',
-      })) >= COMMENT_LIMITS.openAiThreadsPerReport
-    )
-      throw new CommentLimitException('AI가 연 열린 스레드는 대시보드당 100개까지입니다.');
-  }
-  /** UTF-8 bytes of comment bodies already stored for the dashboard. */
-  private async limitText(manager: EntityManager, artifactId: string, adding: number) {
-    const bytes =
-      manager.connection.options.type === 'postgres'
-        ? 'octet_length("c"."body")'
-        : 'length(CAST("c"."body" AS BLOB))';
-    const stored = await manager
-      .createQueryBuilder(ArtifactComment, 'c')
-      .innerJoin(ArtifactCommentThread, 't', '"t"."id" = "c"."threadId"')
-      .select(`COALESCE(SUM(${bytes}), 0)`, 'total')
-      .where('"t"."artifactKind" = :kind AND "t"."artifactId" = :artifactId', {
-        kind: KIND,
-        artifactId,
-      })
-      .getRawOne<{ total: string | number }>();
-    if (Number(stored?.total ?? 0) + adding > COMMENT_LIMITS.textBytesPerReport)
-      throw new CommentLimitException('대시보드의 댓글은 합계 2MiB까지 저장할 수 있습니다.');
-  }
-  private async insertComment(
-    manager: EntityManager,
-    threadId: string,
-    actor: ReportActor,
-    author: Author,
-    body: string,
-    now: string,
-  ) {
-    const commentId = randomUUID();
-    await manager.insert(ArtifactComment, {
-      id: commentId,
-      threadId,
-      authorId: actor.id,
-      ...author,
-      body,
-      createdAt: now,
-    });
-    return commentId;
-  }
 
   /** Edit access: every thread. Read access: threads the actor started. */
   private async views(
@@ -536,28 +480,7 @@ export class DashboardCommentService {
       order: { createdAt: 'ASC', id: 'ASC' },
     });
     if (!threads.length) return [];
-    const comments = await manager.find(ArtifactComment, {
-      where: { threadId: In(threads.map(thread => thread.id)) },
-      order: { createdAt: 'ASC', id: 'ASC' },
-    });
-    const userIds = new Set<number>(comments.map(comment => comment.authorId));
-    for (const thread of threads) {
-      userIds.add(thread.createdBy);
-      if (thread.resolvedBy !== null) userIds.add(thread.resolvedBy);
-    }
-    const users = new Map(
-      (
-        await manager.find(User, {
-          select: { id: true, userId: true },
-          where: { id: In([...userIds]) },
-        })
-      ).map(user => [user.id, user.userId] as const),
-    );
-    const author = (id: number, kind: string, clientName: string | null): AuthorView => ({
-      kind: kind === 'ai' ? 'ai' : 'user',
-      userId: users.get(id) ?? null,
-      clientName: kind === 'ai' ? clientName : null,
-    });
+    const details = await threadDetails(manager, threads, actor.id);
     return threads.map(thread => {
       const anchor: DashboardAnchor =
         thread.anchorKind === 'block'
@@ -575,19 +498,7 @@ export class DashboardCommentService {
         status: thread.status as ThreadStatus,
         statusVersion: thread.statusVersion,
         createdAt: thread.createdAt,
-        author: author(thread.createdBy, thread.authorKind, thread.aiClientName),
-        mine: thread.createdBy === actor.id,
-        resolvedAt: thread.resolvedAt,
-        resolvedBy: thread.resolvedBy === null ? null : users.get(thread.resolvedBy) ?? null,
-        comments: comments
-          .filter(comment => comment.threadId === thread.id)
-          .map(comment => ({
-            id: comment.id,
-            body: comment.body,
-            createdAt: comment.createdAt,
-            author: author(comment.authorId, comment.authorKind, comment.aiClientName),
-            mine: comment.authorId === actor.id,
-          })),
+        ...details(thread),
       };
     });
   }

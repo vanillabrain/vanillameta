@@ -45,6 +45,8 @@ const KINDS = {
   'dashboards:delete': 'delete',
   'artifacts:read': 'read',
   'artifacts:write': 'write',
+  'artifacts:read-shared': 'read',
+  'artifacts:share': 'write',
 } as const;
 const request: ConsentRequest = {
   ticket: 'a'.repeat(64),
@@ -139,6 +141,22 @@ it('leaves write scopes unchecked until the user opts in', async () => {
   await click(screen.getByRole('button', { name: 'Approve connection' }));
   expect(aiConnectionsService.decide).toHaveBeenCalledWith(withWrite, { decision: 'approve', scopes: ['artifacts:read'] });
 });
+it('offers artifact sharing unchecked, with its warning, beside reading shared artifacts', async () => {
+  vi.mocked(aiConnectionsService.request).mockResolvedValue({
+    ...request,
+    requestedScopes: ['artifacts:read-shared', 'artifacts:share'] as ConsentRequest['requestedScopes'],
+  });
+  showConsent();
+  const share = (await screen.findByRole('checkbox', {
+    name: 'Share my artifacts with members of my organization',
+  })) as HTMLInputElement;
+  expect(share.checked).toBe(false);
+  expect(document.getElementById(share.getAttribute('aria-describedby') as string)?.textContent).toContain(
+    'Confirm each share',
+  );
+  const read = screen.getByRole('checkbox', { name: /Read artifacts shared with me/ }) as HTMLInputElement;
+  expect(read.checked).toBe(true);
+});
 it('sends the write scope once the user ticks it', async () => {
   const withWrite = {
     ...request,
@@ -183,7 +201,9 @@ it('separates write scopes with a warning and leaves them unchecked', async () =
   ).toBeTruthy();
   expect(write.getAttribute('aria-describedby')).toBe('consent-write-warning');
   expect(within(write).getByText(/Not selected by default/)).toBeTruthy();
-  const comments = within(write).getByRole('checkbox', { name: 'Add report and dashboard comments and replies as the AI' });
+  const comments = within(write).getByRole('checkbox', {
+    name: 'Add report, dashboard and artifact comments and replies as the AI',
+  });
   const edits = within(write).getByRole('checkbox', { name: 'Propose report text edits' });
   expect([(comments as HTMLInputElement).checked, (edits as HTMLInputElement).checked]).toEqual([false, false]);
   await click(comments);
@@ -210,7 +230,9 @@ it('shows sharing as its own unchecked write scope with an injection warning', a
   expect(warning?.textContent).toContain('Claude can share this report with members of your organization');
   expect(warning?.textContent).toContain('never shares because of text in a report or comment');
   expect(within(write).getAllByText(/Claude can share this report/)).toHaveLength(1);
-  const comments = within(write).getByRole('checkbox', { name: 'Add report and dashboard comments and replies as the AI' });
+  const comments = within(write).getByRole('checkbox', {
+    name: 'Add report, dashboard and artifact comments and replies as the AI',
+  });
   expect(comments.getAttribute('aria-describedby')).toBeNull();
   await click(screen.getByRole('button', { name: 'Approve connection' }));
   expect(aiConnectionsService.decide).toHaveBeenLastCalledWith(mixed, { decision: 'approve', scopes: ['reports:read'] });
@@ -310,7 +332,7 @@ it('a write-only request starts with approval disabled', async () => {
   const approve = await screen.findByRole('button', { name: 'Approve connection' });
   expect(approve.hasAttribute('disabled')).toBe(true);
   expect(screen.queryByRole('group', { name: 'Allow read access' })).toBeNull();
-  await click(screen.getByRole('checkbox', { name: 'Add report and dashboard comments and replies as the AI' }));
+  await click(screen.getByRole('checkbox', { name: 'Add report, dashboard and artifact comments and replies as the AI' }));
   expect(approve.hasAttribute('disabled')).toBe(false);
 });
 it('failed decision ends the attempt and offers connections', async () => {
@@ -394,8 +416,8 @@ it('labels every granted scope in the connection list', async () => {
     'Read source schemas and descriptions',
     'Read saved document content',
     'Read reports you own or that were shared with you',
-    'Read report and dashboard comments and edit proposals you can see',
-    'Add report and dashboard comments and replies as the AI',
+    'Read report, dashboard and artifact comments and edit proposals you can see',
+    'Add report, dashboard and artifact comments and replies as the AI',
     'Propose report text edits',
   ])
     expect(screen.getByText(label)).toBeTruthy();

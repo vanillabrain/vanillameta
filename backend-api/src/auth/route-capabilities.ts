@@ -26,6 +26,9 @@ export type RouteCapability = (typeof ROUTE_CAPABILITY_VALUES)[number];
 
 export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'AccessController.joinWaitlist': 'public',
+  'AiArtifactCommentsController.createThread': 'comment',
+  'AiArtifactCommentsController.reply': 'comment',
+  'AiArtifactCommentsController.setStatus': 'comment',
   'AiArtifactsController.remove': 'write',
   'AiArtifactsController.revokeShare': 'service',
   'AiArtifactsController.share': 'share',

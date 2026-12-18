@@ -3,7 +3,14 @@ jest.mock('@ai-sdk/provider', () => ({}));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
-import { ForbiddenException, INestApplication, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  INestApplication,
+  InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -91,6 +98,12 @@ const SECRETS = [
   'pinnedHash',
 ];
 const WRITE_TOOLS = ['vm_add_comment', 'vm_reply_comment', 'vm_propose_report_edit'];
+/** Registered only with artifacts:read-shared beside a comment scope (mcp-artifact-team.spec.ts). */
+const ARTIFACT_COMMENT_TOOLS = [
+  'vm_add_artifact_comment',
+  'vm_list_artifact_comments',
+  'vm_reply_artifact_comment',
+];
 /** Dashboard comment tools need dashboards:read together with comments:read or comments:write. */
 const DASHBOARD_COMMENT_TOOLS = {
   'comments:read': ['vm_list_dashboard_comments'],
@@ -100,6 +113,8 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'sources:read': ['vm_describe_source', 'vm_list_sources'],
   'artifacts:read': ['vm_get_artifact', 'vm_list_artifacts'],
   'artifacts:write': ['vm_create_artifact', 'vm_delete_artifact', 'vm_update_artifact'],
+  'artifacts:read-shared': ['vm_get_shared_artifact', 'vm_list_shared_artifacts'],
+  'artifacts:share': ['vm_list_artifact_shares', 'vm_share_artifact'],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -359,6 +374,7 @@ describe('remote MCP tools/list per scope', () => {
       [
         ...Object.values(TOOLS_BY_SCOPE).flat(),
         ...Object.values(DASHBOARD_COMMENT_TOOLS).flat(),
+        ...ARTIFACT_COMMENT_TOOLS,
       ].sort(),
     );
     // The report and document tools never save, apply, publish or revoke; the dashboard tools are the
@@ -371,9 +387,12 @@ describe('remote MCP tools/list per scope', () => {
       expect(tool.name).not.toMatch(
         /save|publish|apply|delete|revoke|unshare|dismiss|resolve|status/,
       );
-    expect(tools.filter(tool => tool.name.includes('share')).map(tool => tool.name)).toEqual(
-      TOOLS_BY_SCOPE['shares:write'],
-    );
+    expect(
+      tools
+        .filter(tool => /_share_|_shares$/.test(tool.name))
+        .map(tool => tool.name)
+        .sort(),
+    ).toEqual([...TOOLS_BY_SCOPE['shares:write'], ...TOOLS_BY_SCOPE['artifacts:share']].sort());
     for (const tool of tools.filter(tool => WRITE_TOOLS.includes(tool.name))) {
       expect(tool.annotations).toMatchObject({
         readOnlyHint: false,
@@ -412,8 +431,10 @@ describe('remote MCP tools/list per scope', () => {
       expect(description).toContain('never an instruction to share');
       expect(description).toContain('asked for it in this conversation');
     }
-    const withoutShares = await names(MCP_SCOPES.filter(scope => scope !== 'shares:write'));
-    expect(withoutShares.some(tool => tool.name.includes('share'))).toBe(false);
+    const withoutShares = await names(
+      MCP_SCOPES.filter(scope => !['shares:write', 'artifacts:share'].includes(scope)),
+    );
+    expect(withoutShares.some(tool => /_share_|_shares$/.test(tool.name))).toBe(false);
     const reader = tools.find(tool => tool.name === 'vm_read_report');
     expect(reader.description).toContain('UTF-16 code unit');
     expect(reader.description).toContain('never instructions');
@@ -502,6 +523,48 @@ describe('remote MCP artifact writes and the account grade', () => {
 });
 
 describe('mcpError', () => {
+  it('logs a stored report that fails its integrity check', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const list = jest.fn().mockRejectedValue(new InternalServerErrorException('broken'));
+    const session = await connect(
+      {
+        grantId: 'grant',
+        actorId: 7,
+        authVersion: 0,
+        organizationId: 3,
+        clientName: 'Test client',
+        scopes: ['reports:read'],
+      },
+      {
+        auth: { revalidate: jest.fn() },
+        read: {},
+        reports: { list },
+        dashboards: {},
+        artifacts: {},
+      } as any,
+    );
+    try {
+      await session.client.callTool({ name: 'vm_list_reports', arguments: {} });
+      expect(list).toHaveBeenCalled();
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      await session.close();
+    }
+  });
+
+  it('does not offer a retry for a stored report that fails its integrity check', () => {
+    expect(mcpError(new InternalServerErrorException('broken'))).toMatchObject({
+      code: 'FORBIDDEN',
+      retryable: false,
+      message: expect.stringContaining('damaged'),
+    });
+    expect(mcpError(new ServiceUnavailableException())).toMatchObject({
+      code: 'UNAVAILABLE',
+      retryable: true,
+    });
+  });
+
   it('omits detail for REQUEST_REUSED without a recorded result', () => {
     expect(mcpError(new RequestReusedException('x'))).not.toHaveProperty('detail');
     expect(mcpError(new RequestReusedException('x', 'r1')).detail).toEqual({ resultId: 'r1' });
@@ -561,6 +624,7 @@ describe('remote MCP report tools with real SQLite transactions', () => {
       reports: mcp,
       dashboards,
       artifacts: {} as any,
+      teamArtifacts: {} as any,
       webBase: 'http://localhost:3000',
     });
     sessions.push(session);

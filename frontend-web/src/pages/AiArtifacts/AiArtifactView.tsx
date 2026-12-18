@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,8 +6,10 @@ import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
 import { aiArtifactService, AiArtifactDetail } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
+import ArtifactComments from './ArtifactComments';
 import DeleteArtifact from './DeleteArtifact';
 import SharePanel from './SharePanel';
 import VersionHistory from './VersionHistory';
@@ -208,13 +210,23 @@ function Body({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content
   return <ChartBody content={artifact.content} />;
 }
 
+/** Someone else may have signed in from another tab. */
+const onOtherSignIn = (notify: () => void) => {
+  window.addEventListener('storage', notify);
+  window.addEventListener('focus', notify);
+  return () => {
+    window.removeEventListener('storage', notify);
+    window.removeEventListener('focus', notify);
+  };
+};
+
 export default function AiArtifactView() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { listHref } = artifactListNavigation(useLocation());
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const scope = personalLibrarySessionScope();
+  const scope = useSyncExternalStore(onOtherSignIn, personalLibrarySessionScope);
   const query = useQuery({
     queryKey: ['ai-artifact', scope, id],
     queryFn: async ({ signal }) => {
@@ -226,49 +238,67 @@ export default function AiArtifactView() {
     retry: false,
     refetchOnWindowFocus: false,
   });
+  const [earlier, setEarlier] = useState<{ key: string; revision: number } | null>(null);
+  // A read that failed for a moment keeps the artifact, and a comment being typed, on screen.
+  const refused = [401, 403, 404].includes(commentFailure(query.error).status ?? 0);
+  const artifact = refused ? undefined : query.data;
+  const key = `${scope}:${artifact?.id}`;
+  // Leaving this artifact (or the session) forgets the earlier revision, so coming back shows the latest.
+  if (earlier && earlier.key !== key) setEarlier(null);
+  const viewing = earlier?.key === key ? earlier.revision : null;
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-12">
       <Button asChild variant="ghost" className="h-10 self-start">
         <Link to={listHref}>{t('aiArtifact.back')}</Link>
       </Button>
-      {query.isFetching && <p role="status">{t('aiArtifact.loading')}</p>}
+      {query.isLoading && <p role="status">{t('aiArtifact.loading')}</p>}
       {query.isError && (
         <p role="alert" className="text-destructive">
-          {t('aiArtifact.error')}
+          {t(artifact ? 'aiArtifact.refreshFailed' : 'aiArtifact.error')}
         </p>
       )}
-      {!query.isFetching && !query.isError && query.data && (
+      {artifact && (
         <>
-          <h1 className="break-words text-2xl font-semibold">{query.data.title}</h1>
+          <h1 className="break-words text-2xl font-semibold">{artifact.title}</h1>
           <p className="text-sm text-muted-foreground">
-            {t('aiArtifact.revision')} {query.data.revision}
-            {query.data.ownership === 'received' && (
+            {t('aiArtifact.revision')} {artifact.revision}
+            {artifact.ownership === 'received' && (
               <>
                 {' · '}
-                <span>{t('aiArtifact.sharedBy', { name: query.data.ownerName })}</span>
+                <span>{t('aiArtifact.sharedBy', { name: artifact.ownerName })}</span>
               </>
             )}
           </p>
-          {query.data.ownership === 'owned' ? (
+          {artifact.ownership === 'owned' ? (
             <VersionHistory
-              key={`${scope}:${query.data.id}`}
-              id={query.data.id}
-              revision={query.data.revision}
+              key={`${scope}:${artifact.id}`}
+              id={artifact.id}
+              revision={artifact.revision}
               scope={scope}
-              current={<Body artifact={query.data} />}
+              current={<Body artifact={artifact} />}
               renderVersion={version => <Body key={version.revision} artifact={version} />}
+              viewing={viewing}
+              onViewingChange={revision => setEarlier(revision === null ? null : { key, revision })}
             />
           ) : (
-            <Body artifact={query.data} />
+            <Body artifact={artifact} />
           )}
-          {query.data.ownership === 'owned' && (
+          <ArtifactComments
+            key={`comments:${scope}:${artifact.id}`}
+            id={artifact.id}
+            revision={artifact.revision}
+            scope={scope}
+            pausedOnEarlier={viewing !== null && viewing !== artifact.revision}
+            onStale={async () => !(await query.refetch()).isError}
+          />
+          {artifact.ownership === 'owned' && (
             <>
-              <SharePanel key={query.data.id} id={query.data.id} canShare={query.data.canShare} scope={scope} />
-              {query.data.canDelete && (
+              <SharePanel key={artifact.id} id={artifact.id} canShare={artifact.canShare} scope={scope} />
+              {artifact.canDelete && (
                 <DeleteArtifact
-                  key={query.data.id}
-                  id={query.data.id}
-                  revision={query.data.revision}
+                  key={artifact.id}
+                  id={artifact.id}
+                  revision={artifact.revision}
                   onDeleted={stillHere => {
                     queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
                     if (stillHere) navigate(listHref);

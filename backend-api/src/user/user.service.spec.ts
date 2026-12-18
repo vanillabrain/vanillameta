@@ -10,6 +10,12 @@ import { AuthService } from '../auth/auth.service';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import {
+  ArtifactComment,
+  ArtifactCommentNotification,
+  ArtifactCommentThread,
+  REPORT_COMMENT_ENTITIES,
+} from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -86,6 +92,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifact,
         AiArtifactShare,
         AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,
@@ -193,6 +200,62 @@ describe('UserService.deleteUser and AI artifacts', () => {
     ]);
   });
 
+  it('removes the comments on the deleted account artifacts and the notifications it received', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    for (const [artifactKind, artifactId] of [
+      ['ai_artifact', 'own-live'],
+      ['ai_artifact', 'other-live'],
+      ['report', 'own-live'],
+    ]) {
+      const id = `${artifactKind}:${artifactId}`;
+      const author = { authorKind: 'user', aiGrantId: null, aiClientName: null, createdAt: now };
+      await db.getRepository(ArtifactCommentThread).insert({
+        id,
+        artifactKind,
+        artifactId,
+        version: 1,
+        anchorKind: 'whole',
+        status: 'open',
+        statusVersion: 0,
+        createdBy: staying,
+        ...author,
+      });
+      await db
+        .getRepository(ArtifactComment)
+        .insert({ id, threadId: id, authorId: staying, body: 'x', ...author });
+      for (const recipientId of [leaving, staying])
+        await db.getRepository(ArtifactCommentNotification).insert({
+          id: `${id}:${recipientId}`,
+          recipientId,
+          organizationKey: 7,
+          artifactKind,
+          artifactId,
+          threadId: id,
+          event: 'thread.created',
+          actorKind: 'user',
+          actorId: staying,
+          createdAt: now,
+        });
+    }
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    const ids = async (entity: any) =>
+      (await db.getRepository(entity).find({ order: { id: 'ASC' } })).map((row: any) => row.id);
+    const kept = ['ai_artifact:other-live', 'report:own-live'];
+    expect(await ids(ArtifactCommentThread)).toEqual(kept);
+    expect(await ids(ArtifactComment)).toEqual(kept);
+    expect(await ids(ArtifactCommentNotification)).toEqual([
+      `ai_artifact:other-live:${staying}`,
+      `report:own-live:${leaving}`,
+      `report:own-live:${staying}`,
+    ]);
+  });
+
   it('keeps the rows when the password is wrong', async () => {
     const owner = await addUser('owner');
     await db.getRepository(AiArtifact).save(artifact('kept', owner));
@@ -278,6 +341,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         AiArtifact,
         AiArtifactShare,
         AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,

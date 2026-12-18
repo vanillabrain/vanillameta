@@ -7,6 +7,7 @@ import { McpOAuthService } from './mcp-oauth.service';
 import { advertisedScopes, mcpAuthorizationMetadata, readMcpConfig } from './config';
 import { McpReadService } from './mcp-read.service';
 import { McpReportService } from './mcp-report.service';
+import { McpArtifactService } from './mcp-artifact.service';
 import { McpDashboardService } from './mcp-dashboard.service';
 import { buildMcpServer } from './mcp-server';
 import { McpOAuthModule } from './mcp-oauth.module';
@@ -66,6 +67,7 @@ export class McpController {
     private readonly reports: McpReportService,
     private readonly dashboards: McpDashboardService,
     private readonly artifacts: AiArtifactsService,
+    private readonly teamArtifacts: McpArtifactService,
   ) {}
   @All() async handle(@Req() req: Request, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
@@ -94,6 +96,7 @@ export class McpController {
       reports: this.reports,
       dashboards: this.dashboards,
       artifacts: this.artifacts,
+      teamArtifacts: this.teamArtifacts,
       webBase: c.webBase,
       artifactView: this.artifactView,
     });
@@ -117,7 +120,7 @@ export class McpController {
  * dashboard tools use StudioService, StudioCreationService (only its spec-based methods, never the
  * model-based ones) and DashboardDeletionService; the dashboard comment tools use DashboardCommentService and read stored
  * structure without running widget SQL. The artifact tools use AiArtifactsService, which writes only the
- * caller's own AI artifacts. These are the instances people's saves use, so a
+ * caller's own AI artifacts, and McpArtifactService for what teammates share. These are the instances people's saves use, so a
  * connection and a person queue behind the same write queue; do not provide them again here.
  */
 @Module({
@@ -131,6 +134,6 @@ export class McpController {
     AiArtifactsModule,
   ],
   controllers: [McpController, McpMetadataController],
-  providers: [McpReadService, McpReportService, McpDashboardService],
+  providers: [McpReadService, McpReportService, McpDashboardService, McpArtifactService],
 })
 export class McpRemoteModule {}

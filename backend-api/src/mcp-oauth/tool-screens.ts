@@ -19,6 +19,10 @@ const REPORT = {
   none: 'later',
   why: 'Report reads are text for now; a report screen is a later slice.',
 } as const;
+const TEAM_ARTIFACT = {
+  none: 'later',
+  why: "A teammate's content is returned as text with its browser link; drawing it in the host is a later slice.",
+} as const;
 const SOURCE = {
   none: 'text',
   why: 'Source metadata is for the AI to choose a query; a person gains nothing from a screen.',
@@ -34,6 +38,13 @@ export const TOOL_SCREENS: Record<string, ToolScreen> = {
   vm_create_artifact: WRITE,
   vm_update_artifact: WRITE,
   vm_delete_artifact: WRITE,
+  vm_list_shared_artifacts: TEAM_ARTIFACT,
+  vm_get_shared_artifact: TEAM_ARTIFACT,
+  vm_list_artifact_shares: TEAM_ARTIFACT,
+  vm_share_artifact: WRITE,
+  vm_list_artifact_comments: TEAM_ARTIFACT,
+  vm_add_artifact_comment: WRITE,
+  vm_reply_artifact_comment: WRITE,
 
   vm_list_sources: SOURCE,
   vm_describe_source: SOURCE,

@@ -1,5 +1,10 @@
+jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
+jest.mock('@ai-sdk/provider', () => ({}));
+jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
+jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
+jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import type { AuthService } from '../auth/auth.service';
 import { hashPassword } from '../utils/password.util';
@@ -8,6 +13,13 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { UserService } from '../user/user.service';
 import { User } from '../user/entities/user.entity';
+import { CommentNotificationService } from '../reports/comment-notification.service';
+import {
+  ArtifactCommentNotification,
+  ArtifactCommentThread,
+  REPORT_COMMENT_ENTITIES,
+} from '../reports/report-comment.entity';
+import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -24,6 +36,7 @@ const pause = () => new Promise(resolve => setTimeout(resolve, 500));
 suite('AI artifact sharing on PostgreSQL', () => {
   jest.setTimeout(180000);
   const schema = 'vm_ai_share_' + randomBytes(8).toString('hex');
+  let comments: AiArtifactCommentService, bell: CommentNotificationService;
   const connection = {
     type: 'postgres' as const,
     host: process.env.VM_MIGRATE_PROD_POSTGRES_HOST || '127.0.0.1',
@@ -85,12 +98,15 @@ suite('AI artifact sharing on PostgreSQL', () => {
         AiArtifact,
         AiArtifactShare,
         AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    comments = new AiArtifactCommentService(db);
+    bell = new CommentNotificationService(db, {} as any);
     owner = await person('owner', 'editor');
     boss = await person('boss', 'admin');
     mates = [];
@@ -239,5 +255,105 @@ suite('AI artifact sharing on PostgreSQL', () => {
     expect(await deletion).toBe('success');
     expect(await db.getRepository(AiArtifact).countBy({ id })).toBe(0);
     expect(await versions(id)).toBe(0);
+  });
+
+  const as = (id: number) => ({ id, authVersion: 0 });
+  const comment = (actor: number, id: string) =>
+    comments.createThread(id, { requestId: randomUUID(), revision: 1, body: '확인' }, as(actor));
+  const commentRows = (artifactId: string) =>
+    Promise.all(
+      [ArtifactCommentThread, ArtifactCommentNotification].map(entity =>
+        db.getRepository<any>(entity).countBy({ artifactId }),
+      ),
+    );
+
+  it('answers every comment and notification query', async () => {
+    const id = await artifact();
+    await sharing.share(owner, id, { recipientId: mates[0] });
+    const { thread } = await comment(mates[0], id);
+    await comments.reply(id, thread.id, { requestId: randomUUID(), body: '답' }, as(owner));
+    await comments.setThreadStatus(
+      id,
+      thread.id,
+      { requestId: randomUUID(), status: 'resolved', expectedStatusVersion: 0 },
+      as(owner),
+    );
+
+    const listed = await comments.list(id, as(mates[0]));
+    expect(listed.threads[0]).toMatchObject({ status: 'resolved', artifactRevision: 1 });
+    expect(listed.threads[0].comments).toHaveLength(2);
+    expect((await bell.list(as(mates[0]))).items.map(item => item.event).sort()).toEqual([
+      'comment.replied',
+      'thread.resolved',
+    ]);
+    expect(await bell.unreadCount(as(mates[0]))).toEqual({ count: 2 });
+
+    await artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 });
+    expect(await commentRows(id)).toEqual([0, 0]);
+  });
+
+  it('does not comment on an artifact that is being deleted', async () => {
+    const id = await artifact();
+    const commit = await holding(runner =>
+      artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 }, runner.manager),
+    );
+
+    const attempt = comment(owner, id).then(
+      () => 'written',
+      error => error,
+    );
+    await blocked();
+    await commit();
+
+    expect(await attempt).toBeInstanceOf(NotFoundException);
+    expect(await commentRows(id)).toEqual([0, 0]);
+  });
+
+  it('removes a comment that was being written when the artifact was deleted', async () => {
+    const id = await artifact();
+    await sharing.share(owner, id, { recipientId: mates[0] });
+    // The comment gets as far as its receipt, holding the artifact row, and waits there.
+    const commit = await holding(runner =>
+      runner.query('LOCK TABLE artifact_comment_receipt IN SHARE MODE'),
+    );
+
+    const written = comment(mates[0], id);
+    await blocked();
+    const deletion = artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 });
+    await pause();
+    await commit();
+
+    await expect(written).resolves.toMatchObject({ replayed: false });
+    await expect(deletion).resolves.toMatchObject({ deleted: true });
+    expect(await commentRows(id)).toEqual([0, 0]);
+  });
+
+  it('refuses a comment that waits for a revoke, and revokes after a share that came first', async () => {
+    const id = await artifact();
+    let commit = await holding(runner =>
+      sharing.shareByLogin(runner.manager, owner, ORG, {
+        id,
+        recipientUserIds: ['mate0', 'mate1'],
+        expectedRevision: 1,
+      }),
+    );
+    const revoked = sharing.revoke(owner, id, String(mates[0]));
+    await blocked();
+    await commit();
+    await revoked;
+    expect(await rows(id)).toBe(1);
+
+    commit = await holding(async runner => {
+      await runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+      await runner.manager.delete(AiArtifactShare, { artifactId: id, recipientId: mates[1] });
+    });
+    const attempt = comment(mates[1], id).then(
+      () => 'written',
+      error => error,
+    );
+    await blocked();
+    await commit();
+    expect(await attempt).toBeInstanceOf(NotFoundException);
+    expect(await commentRows(id)).toEqual([0, 0]);
   });
 });
