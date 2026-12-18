@@ -238,10 +238,14 @@ export default function AiArtifactView() {
     retry: false,
     refetchOnWindowFocus: false,
   });
-  const [earlier, setEarlier] = useState<{ id: string | undefined; revision: number } | null>(null);
+  const [earlier, setEarlier] = useState<{ key: string; revision: number } | null>(null);
   // A read that failed for a moment keeps the artifact, and a comment being typed, on screen.
   const refused = [401, 403, 404].includes(commentFailure(query.error).status ?? 0);
   const artifact = refused ? undefined : query.data;
+  const key = `${scope}:${artifact?.id}`;
+  // Leaving this artifact (or the session) forgets the earlier revision, so coming back shows the latest.
+  if (earlier && earlier.key !== key) setEarlier(null);
+  const viewing = earlier?.key === key ? earlier.revision : null;
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-12">
       <Button asChild variant="ghost" className="h-10 self-start">
@@ -273,7 +277,8 @@ export default function AiArtifactView() {
               scope={scope}
               current={<Body artifact={artifact} />}
               renderVersion={version => <Body key={version.revision} artifact={version} />}
-              onViewingChange={revision => setEarlier(revision === null ? null : { id: artifact.id, revision })}
+              viewing={viewing}
+              onViewingChange={revision => setEarlier(revision === null ? null : { key, revision })}
             />
           ) : (
             <Body artifact={artifact} />
@@ -283,7 +288,7 @@ export default function AiArtifactView() {
             id={artifact.id}
             revision={artifact.revision}
             scope={scope}
-            pausedOnEarlier={earlier?.id === artifact.id && earlier.revision !== artifact.revision}
+            pausedOnEarlier={viewing !== null && viewing !== artifact.revision}
             onStale={async () => !(await query.refetch()).isError}
           />
           {artifact.ownership === 'owned' && (

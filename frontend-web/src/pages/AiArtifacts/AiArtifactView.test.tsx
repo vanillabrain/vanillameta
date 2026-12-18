@@ -38,6 +38,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
       <MemoryRouter initialEntries={[path]}>
         <Link to="/elsewhere">go elsewhere</Link>
         <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
+        <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
         <Routes>
           <Route path="/elsewhere" element={<p>another screen</p>} />
           <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
@@ -384,6 +385,25 @@ it('shows the latest again after moving to another artifact', async () => {
 
   expect(await screen.findByText('Other body')).toBeTruthy();
   expect(screen.queryByText('Old body')).toBeNull();
+});
+
+it('takes comments again after leaving an artifact on an earlier revision and coming back', async () => {
+  vi.mocked(aiArtifactService.detail).mockImplementation(async wanted =>
+    wanted === id ? briefing : { ...briefing, id: otherId, content: { markdown: 'Other body' } },
+  );
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  await screen.findByText('Old body');
+
+  fireEvent.click(screen.getByText('go to the other one'));
+  await screen.findByText('Other body');
+  fireEvent.click(screen.getByText('go back to the first one'));
+
+  expect(await screen.findByText('Readable body')).toBeTruthy();
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
+  expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
 });
 
 it('does not show earlier titles that arrive after the session changed', async () => {
