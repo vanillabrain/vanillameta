@@ -27,7 +27,7 @@ docker compose up --build
 
 ## MCP와 AI 키
 
-서버 AI는 선택입니다. 설정하지 않아도 앱과 MCP는 동작하며, 설정 화면은 없고 환경변수(`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`)로만 합니다. 쓸 모델은 `AI_MODEL`로 명시하며 다른 모델로 자동 대체하지 않습니다.
+서버 AI는 선택입니다. 설정하지 않아도 앱과 MCP는 동작합니다. 환경변수(`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`)로 설정하거나, 조직 관리자가 조직 페이지의 AI 설정 화면에서 Claude·GPT·OpenAI 호환 API를 고를 수 있습니다. 환경변수가 있으면 환경변수가 우선하고 화면은 읽기 전용입니다. 화면에서 저장한 키는 `CONFIG_SECRET_KEY`(없으면 `ACCESS_SECRET`)로 암호화하며, 비밀값이 없으면 저장을 거절합니다. 쓸 모델은 명시하며 다른 모델로 자동 대체하지 않습니다.
 
 팀원은 자기 AI(Claude Code 등)를 **원격 MCP**(`/v1/mcp`, OAuth + PKCE)에 연결합니다. 서버 AI 없이 소스·보고서·내 대시보드를 읽고, 승인한 범위에서만 댓글·수정 제안·공유, 그리고 `dashboards:write`·`dashboards:delete`로 **본인이 만든 대시보드**의 생성·수정·복원·삭제를 합니다. 연결한 AI는 내 계정의 등급을 넘지 못하고, 생성·수정·복원은 대시보드 변경 이력에 AI 연결 이름과 함께 남습니다(삭제하면 이력도 함께 지워지고 조직 감사에는 삭제 사실만 남습니다). 소스를 찾는 `vm_list_sources`는 `sources:read`이므로 대시보드를 만들려면 `sources:read`도 함께 승인합니다. 로컬 stdio MCP 서버는 2026-11-06에 제거했습니다.
 
