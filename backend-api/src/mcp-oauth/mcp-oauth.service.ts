@@ -16,6 +16,7 @@ import { serializeMetadataWork } from '../common/metadata-work';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
+import { isCommentConflict } from '../reports/report-comment-contract';
 import { User } from '../user/entities/user.entity';
 import {
   MCP_SCOPES,
@@ -1095,9 +1096,24 @@ export class McpOAuthService {
         throw new UnauthorizedException();
       this.config(config.fingerprint);
       return grant;
-    } catch {
-      throw new UnauthorizedException('Authorization unavailable.');
+    } catch (error) {
+      // A lost race is the caller's to report as a conflict, not as a refusal.
+      if (isCommentConflict(error)) throw error;
+      throw this.refusal(error);
     }
+  }
+
+  /** 401 only for a definite answer: a check that could not run must not ask the user to reconnect. */
+  private refusal(error: unknown): HttpException {
+    if (error instanceof HttpException && error.getStatus() < 500)
+      return new UnauthorizedException('Authorization unavailable.');
+    this.logger.error(
+      'MCP authorization could not be checked',
+      error instanceof Error ? error.stack : String(error),
+    );
+    return new ServiceUnavailableException('Authorization could not be checked.', {
+      cause: error,
+    });
   }
 
   /**
@@ -1131,15 +1147,7 @@ export class McpOAuthService {
         if (JSON.stringify(current) !== JSON.stringify(principal))
           throw new UnauthorizedException();
       } catch (error) {
-        if (error instanceof HttpException && error.getStatus() < 500)
-          throw new UnauthorizedException('Authorization unavailable.');
-        this.logger.error(
-          'MCP write authorization could not be checked',
-          error instanceof Error ? error.stack : String(error),
-        );
-        throw new ServiceUnavailableException('Authorization could not be checked.', {
-          cause: error,
-        });
+        throw this.refusal(error);
       }
       return work(manager);
     });
@@ -1151,8 +1159,8 @@ export class McpOAuthService {
       if (!tokenHash) throw new UnauthorizedException();
       const current = await this.principalForHash(tokenHash);
       if (JSON.stringify(current) !== JSON.stringify(principal)) throw new UnauthorizedException();
-    } catch {
-      throw new UnauthorizedException('Authorization unavailable.');
+    } catch (error) {
+      throw this.refusal(error);
     }
   }
 }

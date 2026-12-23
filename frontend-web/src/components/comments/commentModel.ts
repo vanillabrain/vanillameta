@@ -38,7 +38,7 @@ export function commentFailure(error: unknown): CommentFailure {
 }
 
 /** Korean copy for comment calls; conflicts and limits never reuse the access-basis message. */
-export function commentError(error: unknown, artifact: '보고서' | '대시보드'): string {
+export function commentError(error: unknown, artifact: '보고서' | '대시보드' | '아티팩트'): string {
   const { status, code, detail } = commentFailure(error);
   if (status === null)
     return '댓글 요청을 완료하지 못했습니다. 입력은 그대로 두었습니다. 연결을 확인한 뒤 다시 시도해 주세요.';

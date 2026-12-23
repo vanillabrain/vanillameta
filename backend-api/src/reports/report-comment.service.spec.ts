@@ -1029,7 +1029,8 @@ describe(`report comments and suggestions with real ${
         item => item.event === 'comment.replied',
       );
       expect(latest).toMatchObject({
-        reportId: id,
+        artifactKind: 'report',
+        artifactId: id,
         threadId: tid,
         role: 'recipient',
         title: 'Report 1',

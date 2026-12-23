@@ -1,4 +1,5 @@
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
@@ -64,6 +65,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         AiArtifact,
         AiArtifactShare,
         AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
       ],
       extra: { connectionLimit: 8 },

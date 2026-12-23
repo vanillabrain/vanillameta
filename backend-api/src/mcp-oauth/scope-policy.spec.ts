@@ -21,6 +21,8 @@ const EXPECTED = {
   'artifacts:read': { kind: 'read', capability: 'read' },
   // One scope creates, updates and deletes the caller's own AI artifacts, as the HTTP routes do.
   'artifacts:write': { kind: 'write', capability: 'write' },
+  'artifacts:read-shared': { kind: 'read', capability: 'read' },
+  'artifacts:share': { kind: 'write', capability: 'share' },
 } as const;
 
 describe('MCP scope policy', () => {

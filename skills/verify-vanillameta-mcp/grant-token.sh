@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Approves a new MCP connection for the seeded guest user over REST and prints the access token on stdout.
+# Approves a new MCP connection for the seeded guest user (or VM_USER / VM_PASSWORD) over REST and prints the access token on stdout.
 # Usage: TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh [scopes])    default scopes: "artifacts:read artifacts:write"
 # Needs a kept stack from launch.sh. guest already belongs to the organization the default install creates; it creates "Verification" only when guest has none.
 # The token lives 10 minutes. The approval goes through the REST endpoints, not the consent screen.
@@ -8,6 +8,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$here/env.sh"
 
+VM_USER=${VM_USER:-guest}; VM_PASSWORD=${VM_PASSWORD:-'Admin!@12'}
 scopes=${1:-"artifacts:read artifacts:write"}
 API=$VM_API_URL
 WEB=$VM_WEB_URL
@@ -23,9 +24,10 @@ v=d.get(sys.argv[1],"") if isinstance(d,dict) else ""
 print(v if isinstance(v,str) else json.dumps(v))' "$1"; }
 urlq() { python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
 
-body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin")
+creds=$(python3 -c 'import json,sys;print(json.dumps({"userId":sys.argv[1],"password":sys.argv[2]}))' "$VM_USER" "$VM_PASSWORD")
+body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d "$creds" "$API/login/signin")
 JWT=$(printf '%s' "$body" | field accessToken)
-[ -n "$JWT" ] || fail "guest login: ${body:0:200}"
+[ -n "$JWT" ] || fail "$VM_USER login: ${body:0:200}"
 
 # The default (managed) install creates guest's organization at startup; create one only when guest has none.
 member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)

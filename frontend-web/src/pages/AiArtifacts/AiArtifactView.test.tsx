@@ -5,6 +5,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import { aiArtifactService } from '@/api/aiArtifactService';
+import { artifactCommentApi } from './artifactCommentApi';
 
 vi.mock('@/api/aiArtifactService', () => ({
   aiArtifactService: {
@@ -18,6 +19,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     version: vi.fn(),
   },
 }));
+vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
 const session = vi.hoisted(() => ({ scope: 'session-a' }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -36,6 +38,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
       <MemoryRouter initialEntries={[path]}>
         <Link to="/elsewhere">go elsewhere</Link>
         <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
+        <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
         <Routes>
           <Route path="/elsewhere" element={<p>another screen</p>} />
           <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
@@ -49,6 +52,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   session.scope = 'session-a';
   vi.mocked(aiArtifactService.shares).mockResolvedValue([]);
+  vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 1, threads: [] });
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
 afterEach(cleanup);
@@ -297,6 +301,25 @@ it('lets the owner open an earlier revision and come back to the latest', async 
   expect(screen.queryByText('Old body')).toBeNull();
 });
 
+it('does not take a new comment about the latest revision while an earlier one is on screen', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByLabelText('aiArtifact.comments.new')).toBeTruthy();
+
+  await openFirstDraft();
+  expect(await screen.findByText('Old body')).toBeTruthy();
+
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).not.toBeNull();
+  expect(screen.getByText('aiArtifact.comments.pausedOnEarlier')).toBeTruthy();
+
+  click('aiArtifact.versions.latest');
+
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
+  expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
+});
+
 it('says there are no earlier revisions yet', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   show('/ai-artifacts/' + id);
@@ -364,6 +387,25 @@ it('shows the latest again after moving to another artifact', async () => {
   expect(screen.queryByText('Old body')).toBeNull();
 });
 
+it('takes comments again after leaving an artifact on an earlier revision and coming back', async () => {
+  vi.mocked(aiArtifactService.detail).mockImplementation(async wanted =>
+    wanted === id ? briefing : { ...briefing, id: otherId, content: { markdown: 'Other body' } },
+  );
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  await screen.findByText('Old body');
+
+  fireEvent.click(screen.getByText('go to the other one'));
+  await screen.findByText('Other body');
+  fireEvent.click(screen.getByText('go back to the first one'));
+
+  expect(await screen.findByText('Readable body')).toBeTruthy();
+  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
+  expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
+});
+
 it('does not show earlier titles that arrive after the session changed', async () => {
   let arrive: (value: typeof history) => void = () => undefined;
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
@@ -376,4 +418,107 @@ it('does not show earlier titles that arrive after the session changed', async (
 
   expect(await screen.findByText('aiArtifact.versions.loadFailed')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /First draft/ })).toBeNull();
+});
+
+it('keeps a typed comment while the artifact is read again after it changed', async () => {
+  const received = (revision: number, markdown: string) => ({
+    id,
+    kind: 'document' as const,
+    title: 'Alpha briefing',
+    revision,
+    updatedAt: '2026-11-22T00:00:00.000Z',
+    content: { markdown },
+    ownership: 'received' as const,
+    ownerName: 'owner',
+    canShare: false,
+    canDelete: false,
+  });
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce(received(1, 'first text'))
+    .mockResolvedValueOnce(received(2, 'second text'));
+  vi.mocked(artifactCommentApi.createThread).mockRejectedValue({
+    response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
+  });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  expect(await screen.findByText('second text')).toBeTruthy();
+  expect(await screen.findByText('aiArtifact.comments.stale')).toBeTruthy();
+  expect(box.isConnected).toBe(true);
+  expect(box.value).toBe('typed');
+});
+
+const receivedDoc = {
+  id,
+  kind: 'document' as const,
+  title: 'Alpha briefing',
+  revision: 1,
+  updatedAt: '2026-11-22T00:00:00.000Z',
+  content: { markdown: 'first text' },
+  ownership: 'received' as const,
+  ownerName: 'owner',
+  canShare: false,
+  canDelete: false,
+};
+const typeThenReadAgain = async (failure: unknown) => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockRejectedValueOnce(failure);
+  vi.mocked(artifactCommentApi.createThread).mockRejectedValue({
+    response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
+  });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  return box;
+};
+
+it('keeps the artifact and a typed comment when reading it again fails for a moment', async () => {
+  const box = await typeThenReadAgain(new Error('network'));
+  expect(await screen.findByText('aiArtifact.refreshFailed')).toBeTruthy();
+  expect(screen.getByText('first text')).toBeTruthy();
+  expect(box.isConnected).toBe(true);
+  expect(box.value).toBe('typed');
+});
+
+it('hides the artifact when reading it again says it is no longer available', async () => {
+  await typeThenReadAgain({ response: { status: 404, data: {} } });
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+});
+
+it.each([
+  ['the next read fails', () => Promise.reject(new Error('network'))],
+  ['the new account may not open it', () => Promise.reject({ response: { status: 404, data: {} } })],
+])('drops the body and the typed comment after another sign-in when %s', async (_, next) => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockImplementation(next);
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  session.scope = 'session-b';
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+  expect(box.isConnected).toBe(false);
+  expect(artifactCommentApi.createThread).not.toHaveBeenCalled();
+});
+
+it.each(['focus', 'storage'])('clears the previous screen on a %s event after another sign-in', async event => {
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce(receivedDoc)
+    .mockRejectedValue({ response: { status: 404, data: {} } });
+  show('/ai-artifacts/' + id);
+  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: 'typed' } });
+  session.scope = 'session-b';
+  fireEvent(window, new Event(event));
+  expect(await screen.findByText('aiArtifact.error')).toBeTruthy();
+  expect(screen.queryByText('first text')).toBeNull();
+  expect(box.isConnected).toBe(false);
+});
+
+it('does not say the latest version was loaded when that read failed', async () => {
+  await typeThenReadAgain(new Error('network'));
+  expect(await screen.findByText('aiArtifact.comments.staleNotLoaded')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.comments.stale')).toBeNull();
 });

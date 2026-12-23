@@ -15,7 +15,8 @@ export const NOTIFICATION_EVENTS = [
 const notificationSchema = z
   .object({
     id: z.string().uuid(),
-    reportId: z.string().uuid(),
+    artifactKind: z.enum(['report', 'ai_artifact']),
+    artifactId: z.string().uuid(),
     threadId: z.string().uuid(),
     event: z.enum(NOTIFICATION_EVENTS),
     role: z.enum(['owner', 'recipient']),

@@ -35,5 +35,6 @@ This directory is the maintained source for verifying how an AI host creates art
 | Refuse a write while the connection is being revoked | [revoke-while-writing.md](revoke-while-writing.md) | an approved grant |
 | Delete an account together with its AI artifacts | [delete-account.md](delete-account.md) | a kept stack with the seeded `guest` user |
 | Share an AI artifact with teammates | [sharing.md](sharing.md) | a second organization member (`add-member.sh`) |
+| Share over MCP and talk in comments | [team-share.md](team-share.md) | a second organization member (`add-member.sh`) and grants for both accounts |
 | Look at earlier versions of an AI artifact | [version-history.md](version-history.md) | an artifact updated at least once |
 | Show an artifact as a screen inside the AI host | [mcp-screens.md](mcp-screens.md) | grants with `artifacts:read` and with only `artifacts:write` |

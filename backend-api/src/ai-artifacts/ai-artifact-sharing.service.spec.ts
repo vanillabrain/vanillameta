@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { DataSource } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { User } from '../user/entities/user.entity';
+import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -36,7 +37,14 @@ describe('AI artifact sharing', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [User, EnterpriseMembership, AiArtifact, AiArtifactShare, AiArtifactVersion],
+      entities: [
+        User,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
+        AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));

@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { Bell } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -83,6 +84,7 @@ export function CommentNotificationProvider({ children }: { children: ReactNode 
 /** Header bell: shows the shared unread count and loads the list only when opened. */
 export default function CommentNotificationBell({ className }: { className?: string }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const unread = useContext(UnreadContext);
   if (!unread) throw new Error('CommentNotificationBell needs a CommentNotificationProvider.');
   const { count, setCount, refresh } = unread;
@@ -124,7 +126,13 @@ export default function CommentNotificationBell({ className }: { className?: str
       setCount(value => Math.max(0, value - 1));
       void commentNotificationApi.markRead({ ids: [item.id] }).catch(() => undefined);
     }
-    navigate(`/reports/${item.reportId}/read?thread=${item.threadId}`);
+    const screen =
+      item.artifactKind === 'ai_artifact' ? `/ai-artifacts/${item.artifactId}` : `/reports/${item.artifactId}/read`;
+    navigate(`${screen}?thread=${item.threadId}`);
+    // The artifact may already be on screen, read before this comment was written.
+    void queryClient.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'ai-artifact' && queryKey[2] === item.artifactId,
+    });
   };
 
   const readAll = async () => {

@@ -1,6 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import {
+  AI_ARTIFACT_COMMENT_KIND,
+  deleteArtifactComments,
+} from '../reports/artifact-comment-cleanup';
+import { ArtifactCommentNotification } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
@@ -89,8 +94,12 @@ export class UserService {
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
-        // ai_artifact, its shares and earlier revisions, and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        // ai_artifact, its shares, earlier revisions and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
+        await manager.delete(ArtifactCommentNotification, {
+          recipientId: current.id,
+          artifactKind: AI_ARTIFACT_COMMENT_KIND,
+        });
         const owned = await manager.find(AiArtifact, {
           where: { ownerId: current.id },
           select: { id: true },
@@ -102,6 +111,7 @@ export class UserService {
           const ids = owned.slice(start, start + 500).map(row => row.id);
           await manager.delete(AiArtifactShare, { artifactId: In(ids) });
           await manager.delete(AiArtifactVersion, { artifactId: In(ids) });
+          await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await manager.delete(User, current.id);
