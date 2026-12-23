@@ -42,6 +42,7 @@ const DataSet = React.lazy(() => import('@/pages/Data/DataSet'));
 const FileAnalysis = React.lazy(() => import('@/pages/Data/FileAnalysis'));
 const Metric = React.lazy(() => import('@/pages/Data/Metric'));
 const Enterprise = React.lazy(() => import('@/pages/Enterprise'));
+const AdminAiSettings = React.lazy(() => import('@/pages/AdminAiSettings/AdminAiSettings'));
 const Login = React.lazy(() => import('@/pages/Login'));
 const SignUp = React.lazy(() => import('@/pages/SignUp'));
 const Share = React.lazy(() => import('@/pages/Share'));
@@ -110,6 +111,7 @@ function Router() {
           <Route path="/data/file" element={<FileAnalysis />} />
           <Route path="/data/metric" element={<Metric />} />
           <Route path="/organization" element={<Enterprise />} />
+          <Route path="/ai-settings" element={<AdminAiSettings />} />
           <Route path="/data/source/create" element={<DataSource />} />
           <Route path="/data/source/modify" element={<DataSource />}>
             <Route path=":sourceId" element={<DataSource />} />

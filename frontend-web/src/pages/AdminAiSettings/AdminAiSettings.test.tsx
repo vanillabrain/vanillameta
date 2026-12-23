@@ -1,0 +1,128 @@
+import React from 'react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import AdminAiSettings from './AdminAiSettings';
+import * as service from '@/api/aiSettingsService';
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('@/api/aiSettingsService', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/api/aiSettingsService')>()),
+  fetchAiSettings: vi.fn(),
+  saveAiSettings: vi.fn(),
+  clearAiSettings: vi.fn(),
+  testAiSettings: vi.fn(),
+}));
+
+const empty: service.AiSettingsView = {
+  source: 'none',
+  readOnly: false,
+  configured: false,
+  effective: { provider: null, model: null, baseUrl: null, monthlyTokenLimit: null },
+  saved: null,
+};
+const savedClaude: service.AiSettingsView = {
+  source: 'settings',
+  readOnly: false,
+  configured: true,
+  effective: { provider: 'anthropic', model: 'claude-test', baseUrl: null, monthlyTokenLimit: 1000 },
+  saved: {
+    provider: 'anthropic',
+    model: 'claude-test',
+    baseUrl: null,
+    monthlyTokenLimit: 1000,
+    apiKeySaved: true,
+    usable: true,
+    updatedAt: '2026-12-24T00:00:00.000Z',
+    updatedBy: 'guest',
+  },
+};
+
+const refusal = (status: number, body: Record<string, unknown>) =>
+  Object.assign(new Error('refused'), { response: { status, data: body } });
+
+const modelInput = () => screen.getByLabelText('adminAi.modelLabel') as HTMLInputElement;
+const keyInput = () => screen.getByLabelText('adminAi.keyLabel') as HTMLInputElement;
+const limitInput = () => screen.getByLabelText('adminAi.limitLabel') as HTMLInputElement;
+
+describe('AdminAiSettings', () => {
+  beforeEach(() => {
+    vi.mocked(service.fetchAiSettings).mockReset();
+    vi.mocked(service.saveAiSettings).mockReset();
+    vi.mocked(service.testAiSettings).mockReset();
+  });
+
+  it('shows a non-administrator only the refusal, with no form', async () => {
+    vi.mocked(service.fetchAiSettings).mockRejectedValue(refusal(403, { code: 'ROLE_FORBIDDEN' }));
+    render(<AdminAiSettings />);
+    expect(await screen.findByText('adminAi.forbidden')).toBeTruthy();
+    expect(screen.queryByLabelText('adminAi.keyLabel')).toBeNull();
+  });
+
+  it('is read-only when the environment configures AI', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue({
+      ...empty,
+      source: 'env',
+      readOnly: true,
+      configured: true,
+      effective: { provider: 'openai', model: 'gpt-env', baseUrl: null, monthlyTokenLimit: 900 },
+    });
+    render(<AdminAiSettings />);
+    expect(await screen.findByText('adminAi.envReadOnly')).toBeTruthy();
+    expect(modelInput().disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('never shows a saved key, and leaves it kept when the key box is empty', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(savedClaude);
+    vi.mocked(service.saveAiSettings).mockResolvedValue(savedClaude);
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.keyKeepHelper');
+    expect(keyInput().value).toBe('');
+    fireEvent.change(modelInput(), { target: { value: 'claude-next' } });
+    fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
+    await waitFor(() => expect(service.saveAiSettings).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(service.saveAiSettings).mock.calls[0][0];
+    expect(sent).toEqual({
+      provider: 'anthropic',
+      model: 'claude-next',
+      baseUrl: null,
+      monthlyTokenLimit: 1000,
+    });
+    expect(sent).not.toHaveProperty('apiKey');
+  });
+
+  it('asks for the key again when the provider changes', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(savedClaude);
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.keyKeepHelper');
+    fireEvent.change(screen.getByLabelText('adminAi.providerLabel'), { target: { value: 'openai' } });
+    expect(screen.getByText('adminAi.keyNeededHelper')).toBeTruthy();
+  });
+
+  it('shows the server reason for a refused save, not the typed value', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(empty);
+    vi.mocked(service.saveAiSettings).mockRejectedValue(
+      refusal(400, { error: 'AI_SETTINGS_INVALID', reason: 'monthly_limit' }),
+    );
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.notConfigured');
+    fireEvent.change(modelInput(), { target: { value: 'claude-test' } });
+    fireEvent.change(keyInput(), { target: { value: 'sk-typed-secret' } });
+    fireEvent.change(limitInput(), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
+    expect(await screen.findByText('adminAi.refusal.monthly_limit')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('sk-typed-secret');
+  });
+
+  it('reports a connection test as a fixed category', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(empty);
+    vi.mocked(service.testAiSettings).mockResolvedValue({ ok: false, category: 'auth' });
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.notConfigured');
+    fireEvent.change(modelInput(), { target: { value: 'claude-test' } });
+    fireEvent.change(keyInput(), { target: { value: 'sk-typed' } });
+    fireEvent.change(limitInput(), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'adminAi.test' }));
+    expect(await screen.findByText('adminAi.testCategory.auth')).toBeTruthy();
+  });
+});

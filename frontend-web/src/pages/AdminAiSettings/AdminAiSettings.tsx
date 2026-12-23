@@ -1,0 +1,251 @@
+import React, { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/ui/notice';
+import { TextField } from '@/components/ui/text-field';
+import {
+  AiSettingsDraft,
+  AiSettingsProvider,
+  AiSettingsView,
+  aiSettingsRefusal,
+  clearAiSettings,
+  fetchAiSettings,
+  saveAiSettings,
+  testAiSettings,
+} from '@/api/aiSettingsService';
+
+const PROVIDERS: AiSettingsProvider[] = ['anthropic', 'openai', 'openai-compatible'];
+
+type Form = { provider: AiSettingsProvider; model: string; baseUrl: string; limit: string; apiKey: string };
+type Banner = { severity: 'success' | 'error'; text: string } | null;
+
+const formFrom = (view: AiSettingsView): Form => ({
+  provider: (PROVIDERS as string[]).includes(view.saved?.provider ?? '')
+    ? (view.saved?.provider as AiSettingsProvider)
+    : 'anthropic',
+  model: view.saved?.model ?? '',
+  baseUrl: view.saved?.baseUrl ?? '',
+  limit: view.saved ? String(view.saved.monthlyTokenLimit) : '',
+  apiKey: '',
+});
+
+/**
+ * The administrator's AI settings. Saving writes the one configuration the server uses, and the
+ * environment, when it sets AI, always wins: the screen is then read-only. The key is typed here and
+ * never shown again; the answer only says whether one is saved.
+ */
+export default function AdminAiSettings() {
+  const { t } = useTranslation();
+  const [view, setView] = useState<AiSettingsView | null>(null);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'forbidden' | 'error'>('loading');
+  const [form, setForm] = useState<Form>({ provider: 'anthropic', model: '', baseUrl: '', limit: '', apiKey: '' });
+  const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
+  const [notice, setNotice] = useState<Banner>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetchAiSettings()
+      .then(next => {
+        if (!alive) return;
+        setView(next);
+        setForm(formFrom(next));
+        setLoadState('ready');
+      })
+      .catch(error => {
+        if (!alive) return;
+        setLoadState(aiSettingsRefusal(error).status === 403 ? 'forbidden' : 'error');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (loadState === 'loading')
+    return (
+      <p role="status" className="p-6 text-sm text-muted-foreground">
+        {t('adminAi.loading')}
+      </p>
+    );
+  if (loadState === 'forbidden')
+    return (
+      <Notice severity="warning" role="status" className="m-6">
+        {t('adminAi.forbidden')}
+      </Notice>
+    );
+  if (loadState === 'error' || !view)
+    return (
+      <Notice severity="error" role="status" className="m-6">
+        {t('adminAi.loadFailed')}
+      </Notice>
+    );
+
+  const readOnly = view.readOnly;
+  const saved = view.saved;
+  const addressNow = form.provider === 'openai-compatible' ? form.baseUrl.trim() : '';
+  const addressSaved = saved?.provider === 'openai-compatible' ? saved.baseUrl ?? '' : '';
+  const keyNeeded = !saved?.apiKeySaved || form.provider !== saved?.provider || addressNow !== addressSaved;
+
+  const draft = (): AiSettingsDraft => ({
+    provider: form.provider,
+    model: form.model.trim(),
+    baseUrl: form.provider === 'openai-compatible' ? form.baseUrl.trim() : null,
+    monthlyTokenLimit: Number(form.limit),
+    ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+  });
+
+  const refusalText = (error: unknown): string => {
+    const refusal = aiSettingsRefusal(error);
+    if (refusal.status === 403) return t('adminAi.forbidden');
+    if (refusal.code === 'AI_SETTINGS_INVALID' && refusal.reason)
+      return t(`adminAi.refusal.${refusal.reason}`, { defaultValue: t('adminAi.refusalCode.AI_SETTINGS_INVALID') });
+    if (refusal.code)
+      return t(`adminAi.refusalCode.${refusal.code}`, { defaultValue: t('adminAi.refusalCode.AI_SETTINGS_INVALID') });
+    return t('adminAi.loadFailed');
+  };
+
+  const run = async (kind: 'save' | 'test' | 'clear') => {
+    setBusy(kind);
+    setNotice(null);
+    try {
+      if (kind === 'save') {
+        const next = await saveAiSettings(draft());
+        setView(next);
+        setForm(formFrom(next));
+        setNotice({ severity: 'success', text: t('adminAi.saved') });
+      } else if (kind === 'clear') {
+        const next = await clearAiSettings();
+        setView(next);
+        setForm(formFrom(next));
+        setNotice({ severity: 'success', text: t('adminAi.cleared') });
+      } else {
+        const result = await testAiSettings(draft());
+        if ('category' in result) setNotice({ severity: 'error', text: t(`adminAi.testCategory.${result.category}`) });
+        else setNotice({ severity: 'success', text: t('adminAi.testOk') });
+      }
+    } catch (error) {
+      setNotice({ severity: 'error', text: refusalText(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const effective = view.effective;
+  return (
+    <main className="mx-auto flex w-full max-w-[720px] flex-col gap-5 p-6">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-xl font-semibold text-foreground">{t('adminAi.title')}</h1>
+        <p className="text-sm text-muted-foreground">{t('adminAi.intro')}</p>
+      </header>
+
+      {readOnly && (
+        <Notice severity="info" role="status">
+          {t('adminAi.envReadOnly')}
+        </Notice>
+      )}
+      {view.configured && effective.provider && (
+        <p role="status" className="text-sm text-foreground">
+          {t('adminAi.current', {
+            provider: t(`adminAi.providers.${effective.provider}`, { defaultValue: effective.provider }),
+            model: effective.model,
+          })}
+        </p>
+      )}
+      {!view.configured && !saved && (
+        <Notice severity="info" role="status">
+          {t('adminAi.notConfigured')}
+        </Notice>
+      )}
+      {!view.configured && saved && (
+        <Notice severity="warning" role="status">
+          {t('adminAi.unusable')}
+        </Notice>
+      )}
+      {saved && (
+        <p className="text-xs text-muted-foreground">
+          {t('adminAi.updatedBy', { by: saved.updatedBy, at: saved.updatedAt })}
+        </p>
+      )}
+
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!readOnly && busy === null) void run('save');
+        }}
+      >
+        <TextField
+          select
+          label={t('adminAi.providerLabel')}
+          value={form.provider}
+          disabled={readOnly || busy !== null}
+          onChange={event => setForm({ ...form, provider: event.target.value as AiSettingsProvider })}
+        >
+          {PROVIDERS.map(provider => (
+            <option key={provider} value={provider}>
+              {t(`adminAi.providers.${provider}`)}
+            </option>
+          ))}
+        </TextField>
+        <TextField
+          label={t('adminAi.modelLabel')}
+          helperText={t('adminAi.modelHelper')}
+          value={form.model}
+          disabled={readOnly || busy !== null}
+          onChange={event => setForm({ ...form, model: event.target.value })}
+        />
+        {form.provider === 'openai-compatible' && (
+          <TextField
+            label={t('adminAi.baseUrlLabel')}
+            helperText={t('adminAi.baseUrlHelper')}
+            value={form.baseUrl}
+            disabled={readOnly || busy !== null}
+            onChange={event => setForm({ ...form, baseUrl: event.target.value })}
+          />
+        )}
+        <TextField
+          type="password"
+          autoComplete="off"
+          label={t('adminAi.keyLabel')}
+          helperText={
+            keyNeeded
+              ? t('adminAi.keyNeededHelper')
+              : saved?.apiKeySaved
+              ? t('adminAi.keyKeepHelper')
+              : t('adminAi.keyNewHelper')
+          }
+          value={form.apiKey}
+          disabled={readOnly || busy !== null}
+          onChange={event => setForm({ ...form, apiKey: event.target.value })}
+        />
+        <TextField
+          inputMode="numeric"
+          label={t('adminAi.limitLabel')}
+          helperText={t('adminAi.limitHelper')}
+          value={form.limit}
+          disabled={readOnly || busy !== null}
+          onChange={event => setForm({ ...form, limit: event.target.value })}
+        />
+
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={readOnly || busy !== null} onClick={() => void run('test')}>
+            {busy === 'test' ? t('adminAi.testing') : t('adminAi.test')}
+          </Button>
+          <Button type="submit" disabled={readOnly || busy !== null}>
+            {busy === 'save' ? t('adminAi.saving') : t('adminAi.save')}
+          </Button>
+          {saved && (
+            <Button type="button" variant="ghost" disabled={readOnly || busy !== null} onClick={() => void run('clear')}>
+              {t('adminAi.clear')}
+            </Button>
+          )}
+        </div>
+      </form>
+
+      {notice && (
+        <Notice severity={notice.severity === 'error' ? 'error' : 'success'} role="status">
+          {notice.text}
+        </Notice>
+      )}
+    </main>
+  );
+}

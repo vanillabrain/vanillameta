@@ -689,6 +689,13 @@ export default function Enterprise() {
               알려 주고, 그 계정이 직접 발급한 연결 코드를 받아야 합니다.
             </p>
           )}
+          {isAdmin && (
+            <div className="mt-3">
+              <Button asChild variant="outline">
+                <a href="/ai-settings">AI 설정</a>
+              </Button>
+            </div>
+          )}
           {!isAdmin && (
             <Notice severity="info" role="status">
               직원 관리에서는 본인 소속만 확인할 수 있습니다. 직원 목록과 팀·역할·활성 변경은 조직 admin만 할 수 있습니다.
