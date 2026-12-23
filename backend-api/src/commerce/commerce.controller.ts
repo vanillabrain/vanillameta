@@ -15,7 +15,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -24,6 +23,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CommerceStudioService } from './commerce-studio.service';
 import { CommerceService } from './commerce.service';
 import { requestEpoch } from '../ai/ai-caller';
+import { Utf8FileFieldsInterceptor } from '../database/multipart-options';
 
 @UseGuards(JwtAuthGuard, UserThrottleGuard)
 @Controller('commerce')
@@ -100,7 +100,7 @@ export class CommerceController {
   @UserThrottle('upload')
   @Post('sources/:id/import')
   @UseInterceptors(
-    FileFieldsInterceptor(
+    Utf8FileFieldsInterceptor(
       [
         { name: 'orders', maxCount: 1 },
         { name: 'payments', maxCount: 1 },
@@ -139,7 +139,7 @@ export class CommerceController {
   @UserThrottle('upload')
   @Post('import')
   @UseInterceptors(
-    FileFieldsInterceptor(
+    Utf8FileFieldsInterceptor(
       [
         { name: 'orders', maxCount: 1 },
         { name: 'payments', maxCount: 1 },

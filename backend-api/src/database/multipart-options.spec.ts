@@ -1,7 +1,10 @@
 import multer from 'multer';
 import { Readable } from 'stream';
 import { UTF8_MULTIPART_OPTIONS } from './multipart-options';
-import { Utf8FileInterceptor as FileInterceptor } from './multipart-options';
+import {
+  Utf8FileFieldsInterceptor,
+  Utf8FileInterceptor as FileInterceptor,
+} from './multipart-options';
 async function parseFilename(header: string) {
   const boundary = 'vm-utf8-filename';
   const body = Buffer.from(
@@ -59,6 +62,31 @@ describe('browser multipart filename decoding', () => {
         },
       }),
     ).rejects.toBe(error);
+  });
+  it.each([
+    ['single file', () => FileInterceptor('file', { limits: { files: 1 } })],
+    ['several files', () => Utf8FileFieldsInterceptor([{ name: 'file', maxCount: 1 }])],
+  ])('accepts flat text field names and rejects bracketed ones: %s', async (_name, create) => {
+    const send = async (field: string) => {
+      const boundary = 'vm-field-names';
+      const body = Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${field}"\r\n\r\nvalue\r\n--${boundary}--\r\n`,
+      );
+      const req: any = Readable.from([body]);
+      req.headers = {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+        'content-length': String(body.length),
+      };
+      const Type = create();
+      await new Type().intercept(
+        { switchToHttp: () => ({ getRequest: () => req, getResponse: () => ({}) }) } as any,
+        { handle: () => undefined },
+      );
+      return req.body;
+    };
+    expect({ ...(await send('title')) }).toEqual({ title: 'value' });
+    await expect(send('title[0]')).rejects.toMatchObject({ status: 400 });
+    await expect(send('title[key]')).rejects.toMatchObject({ status: 400 });
   });
   it('the actual Nest upload interceptor preserves browser UTF-8 filenames', async () => {
     const name = 'SPR 공개 마진 18행.csv',

@@ -9,6 +9,7 @@ import {
   PayloadTooLargeException,
   Type,
 } from '@nestjs/common';
+import type { RequestHandler } from 'express';
 import multer from 'multer';
 
 /** Browser filename headers are UTF-8; explicit filename* charsets remain authoritative. */
@@ -19,15 +20,37 @@ export function Utf8FileInterceptor(
   fieldName: string,
   localOptions: multer.Options = {},
 ): Type<NestInterceptor> {
+  return uploadInterceptor(localOptions, upload => upload.single(fieldName));
+}
+
+export function Utf8FileFieldsInterceptor(
+  fields: readonly multer.Field[],
+  localOptions: multer.Options = {},
+): Type<NestInterceptor> {
+  return uploadInterceptor(localOptions, upload => upload.fields(fields));
+}
+
+function uploadInterceptor(
+  localOptions: multer.Options,
+  accept: (upload: ReturnType<typeof multer>) => RequestHandler,
+): Type<NestInterceptor> {
   class UploadInterceptor implements NestInterceptor {
-    private readonly upload: ReturnType<typeof multer>;
+    private readonly upload: RequestHandler;
     constructor(@Optional() @Inject('MULTER_MODULE_OPTIONS') options: multer.Options = {}) {
-      this.upload = multer({ ...options, ...localOptions, ...UTF8_MULTIPART_OPTIONS });
+      this.upload = accept(
+        multer({
+          ...options,
+          ...localOptions,
+          ...UTF8_MULTIPART_OPTIONS,
+          // Upload forms use flat field names; Multer otherwise expands brackets without a bound.
+          limits: { ...options.limits, ...localOptions.limits, fieldNestingDepth: 0 },
+        }),
+      );
     }
     async intercept(context: ExecutionContext, next: CallHandler) {
       const http = context.switchToHttp();
       await new Promise<void>((resolve, reject) => {
-        this.upload.single(fieldName)(http.getRequest(), http.getResponse(), error => {
+        this.upload(http.getRequest(), http.getResponse(), error => {
           if (!error) return resolve();
           if (error instanceof multer.MulterError) {
             return reject(
