@@ -29,7 +29,7 @@ Read every result with the pstack `/statechart` skill. On a failure it shows the
 
 ## Does my change touch it?
 
-Coverage, last confirmed against the code at commit `4a943885` (sync commit):
+Coverage, last confirmed against the code at commit `3a95b961` (sync commit):
 
 | Model step | Code |
 |---|---|
@@ -44,7 +44,7 @@ Coverage, last confirmed against the code at commit `4a943885` (sync commit):
 
 CI runs the check on every push and pull request that changes one of these files (`.github/workflows/formal-artifact-versions.yml`). When you add a file to this table, add it to that workflow's `paths` too.
 
-Run the check when a diff touches any of those functions, adds a statement that writes `ai_artifact` or `ai_artifact_version`, or adds a new path that writes them (a new controller, job or tool). `git diff 4a943885 -- <files above>` shows what changed since the sync commit.
+Run the check when a diff touches any of those functions, adds a statement that writes `ai_artifact` or `ai_artifact_version`, or adds a new path that writes them (a new controller, job or tool). `git diff 3a95b961 -- <files above>` shows what changed since the sync commit.
 
 ## When the code changes on purpose
 

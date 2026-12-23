@@ -37,7 +37,7 @@ fi
 
 export VM_WEB_PORT MCP_PUBLIC_API_URL=$VM_API_URL MCP_PUBLIC_WEB_URL="$VM_WEB_URL/" CORS_ORIGIN=$VM_WEB_URL
 # The same client scripts/verify/mcp-artifacts-e2e.sh registers; without it a recreate turns MCP off.
-export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write","artifacts:read-shared","artifacts:share","comments:read","comments:write"]}]'
+export MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:53683/callback","http://127.0.0.1:53683/callback"],"scopes":["sources:read","documents:read","artifacts:read","artifacts:write","artifacts:read-shared","artifacts:share","artifacts:restore","comments:read","comments:write"]}]'
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   for name in VM_PROJECT VM_WEB_URL VM_API_URL VM_EVIDENCE_DIR VM_COLIMA_PROFILE VM_REPO_ROOT DOCKER_HOST DOCKER_CONFIG \

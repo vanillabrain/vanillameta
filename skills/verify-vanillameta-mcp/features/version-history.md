@@ -5,6 +5,8 @@ Every update keeps the revision it replaced in `ai_artifact_version`, with its t
 
 REST, with the owner's login token: `GET /ai-artifacts/<id>/versions` answers `{"items":[{"revision","title","savedAt"}],"limit":100}`, newest first, and `GET /ai-artifacts/<id>/versions/<revision>` answers that revision with `kind` and `content` (driven live).
 
+`POST /ai-artifacts/<id>/versions/<revision>/restore` with `{"expectedRevision": <current>}` saves that revision as a new one and answers its summary. A stale `expectedRevision` answers 409, and anyone but the owner gets 404. Over MCP the same is `vm_restore_artifact`, registered only for a grant with `artifacts:restore`. `restore-check.mjs` drives all of it.
+
 ## How to get to it (user POV)
 The owner opens the artifact. Below the body, `Version history` lists `Version <n> · <title> · <saved at>`. A click shows that version in place of the body with the line `Viewing version <n> · <title>` and a `Back to the latest` button. An artifact that was never updated shows `No earlier versions yet. Each update keeps what it replaced here.`
 
