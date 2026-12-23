@@ -240,14 +240,17 @@ const runControlOnly = async () => {
   }
   await Promise.all(
     launched.map(async ([name, browser]) => {
-      const sinks = {};
-      for (const vector of [...Object.keys(batch), ...Object.keys(navigating)]) sinks[vector] = await sink(`${name}:control:${vector}`);
-      const result = await runControl(browser, name, sinks);
-      reportControl(name, result, Object.keys(sinks).length);
-      const batchSinks = {};
-      for (const vector of Object.keys(batch)) batchSinks[vector] = await sink(`${name}:control-batch:${vector}`);
-      await runControlBatch(browser, name, batchSinks);
-      await browser.close();
+      try {
+        const sinks = {};
+        for (const vector of [...Object.keys(batch), ...Object.keys(navigating)]) sinks[vector] = await sink(`${name}:control:${vector}`);
+        const result = await runControl(browser, name, sinks);
+        reportControl(name, result, Object.keys(sinks).length);
+        const batchSinks = {};
+        for (const vector of Object.keys(batch)) batchSinks[vector] = await sink(`${name}:control-batch:${vector}`);
+        await runControlBatch(browser, name, batchSinks);
+      } finally {
+        await browser.close().catch(() => {});
+      }
     }),
   );
 };
@@ -400,6 +403,11 @@ const runTarget = async (name, browser, set, options) => {
       await tab.close();
     }
   }
+  // The controls run first: a vector that stays silent without policies is untested here, not blocked.
+  const control = await runControl(browser, name, set.controlSinks);
+  reportControl(name, control, Object.keys(set.controlSinks).length);
+  await runControlBatch(browser, name, set.batch.sinks);
+  const untested = new Set(control.quiet);
   // One job per artifact. Its two entries run one after the other, so they never share a sink.
   const jobs = [...Object.keys(navigating), 'batch'];
   await limit(jobs, 3, async vector => {
@@ -414,19 +422,21 @@ const runTarget = async (name, browser, set, options) => {
       // Read the sinks only now: a copy taken before the wait would always be empty.
       const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
       if (vector === 'batch') {
-        report(reached.length === 0, `${name} ${entry}: no batch vector reaches a sink (${reached.join(' ') || 'none'})`);
+        const silent = Object.keys(sinks).filter(key => untested.has(key));
+        report(
+          reached.length === 0,
+          `${name} ${entry}: no batch vector reaches a sink (reached ${reached.join(' ') || 'none'}; untested ${silent.join(' ') || 'none'})`,
+        );
         report(result.ran, `${name} ${entry}: the batch script ran`);
       } else {
-        report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
+        if (untested.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
+        else report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
         report(result.ran, `${name} ${entry}: ${vector} script ran`);
       }
       report(result.stayed, `${name} ${entry}: ${vector} leaves the app on the artifact`);
     }
   });
   await context.close();
-  const control = await runControl(browser, name, set.controlSinks);
-  reportControl(name, control, Object.keys(set.controlSinks).length);
-  await runControlBatch(browser, name, set.batch.sinks);
 };
 
 let owner = null;
