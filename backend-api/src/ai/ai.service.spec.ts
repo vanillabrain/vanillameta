@@ -221,6 +221,18 @@ describe('AiService', () => {
     expect(res.message).not.toContain('AI_API_KEY');
   });
 
+  it('names the model that was asked, even if it is changed while the call runs', async () => {
+    process.env.AI_API_KEY = 'test-key';
+    process.env.AI_MODEL = 'model-a';
+    gateway.generate.mockImplementationOnce(async () => {
+      process.env.AI_MODEL = 'model-b';
+      return 'SELECT 1';
+    });
+    const res = await service.textToSql(1, '하나', { userId: 1, epoch: 0, feature: 'test' });
+    delete process.env.AI_MODEL;
+    expect(res.data.ai.requestedModel).toBe('model-a');
+  });
+
   it('LLM 응답에서 markdown fence를 제거하고 SQL을 반환한다', async () => {
     process.env.AI_API_KEY = 'test-key';
     gateway.generate.mockResolvedValueOnce('```sql\nSELECT * FROM users LIMIT 10;\n```');

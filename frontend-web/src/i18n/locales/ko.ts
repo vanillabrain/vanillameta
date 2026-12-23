@@ -691,6 +691,7 @@ export default {
       AI_KEY_STORAGE_UNAVAILABLE:
         '키를 암호화할 비밀값(CONFIG_SECRET_KEY)이 없어 저장할 수 없습니다. 서버 운영자에게 알려 주세요.',
       AI_SETTINGS_INVALID: '입력한 내용을 확인해 주세요.',
+      RATE_LIMITED: '요청이 너무 많습니다. 1분쯤 뒤에 다시 시도해 주세요.',
     },
     testCategory: {
       auth: '인증이 거절되었습니다. API 키를 확인해 주세요.',

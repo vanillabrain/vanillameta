@@ -45,6 +45,7 @@ export class AiService {
     return aiEnabled();
   }
 
+  /** Read it right before the call: an administrator may change the model while the call runs. */
   private providerMetadata() {
     const status = aiStatusNow();
     return {
@@ -157,6 +158,7 @@ export class AiService {
     const userPrompt = `Database schema:\n${schemaText || '(empty)'}\n\nRequest: ${prompt.trim()}`;
 
     try {
+      const ai = this.providerMetadata();
       const raw = await this.callLlm(systemPrompt, userPrompt, false, undefined, caller);
       const sql = raw
         .trim()
@@ -171,7 +173,7 @@ export class AiService {
           message: `생성된 쿼리가 안전하지 않습니다: ${(unsafe as Error).message}`,
         };
       }
-      return { status: ResponseStatus.SUCCESS, data: { sql, ai: this.providerMetadata() } };
+      return { status: ResponseStatus.SUCCESS, data: { sql, ai } };
     } catch (e) {
       if (isAiRefusal(e)) throw e;
       if (e.message === 'AI_NOT_CONFIGURED') {
@@ -238,6 +240,7 @@ export class AiService {
     ].join('\n\n');
 
     try {
+      const ai = this.providerMetadata();
       const raw = await this.callLlm(systemPrompt, userPrompt, false, undefined, caller);
       const parsed = JSON.parse(
         raw
@@ -251,7 +254,7 @@ export class AiService {
       }
       return {
         status: ResponseStatus.SUCCESS,
-        data: { component, reason: parsed.reason || '', ai: this.providerMetadata() },
+        data: { component, reason: parsed.reason || '', ai },
       };
     } catch (e) {
       if (isAiRefusal(e)) throw e;
@@ -333,6 +336,7 @@ export class AiService {
     const userPrompt = `Dashboard: "${dashboard.title}"\n\n${contexts.join('\n\n')}`;
 
     try {
+      const ai = this.providerMetadata();
       const insight = await this.callLlm(systemPrompt, userPrompt, false, undefined, {
         userId: requesterId,
         epoch,
@@ -340,7 +344,7 @@ export class AiService {
       });
       return {
         status: ResponseStatus.SUCCESS,
-        data: { insight: insight.trim(), ai: this.providerMetadata() },
+        data: { insight: insight.trim(), ai },
       };
     } catch (e) {
       if (isAiRefusal(e)) throw e;

@@ -705,6 +705,7 @@ export default {
       AI_KEY_STORAGE_UNAVAILABLE:
         'The cipher secret (CONFIG_SECRET_KEY) is not set, so the key cannot be stored. Tell the server operator.',
       AI_SETTINGS_INVALID: 'Check what you entered.',
+      RATE_LIMITED: 'Too many requests. Try again in about a minute.',
     },
     testCategory: {
       auth: 'The provider rejected the credentials. Check the API key.',

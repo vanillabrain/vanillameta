@@ -16,6 +16,8 @@ import { SavedAiFields } from './ai-settings-config';
 export const AI_SETTINGS_TTL_MS = 5_000;
 /** A reload that has not answered by then is abandoned, so one hung read cannot stop every later reload. */
 export const AI_SETTINGS_RELOAD_TIMEOUT_MS = 10_000;
+/** An abandoned read keeps its database connection until it settles, so only this many may be open. */
+const MAX_OPEN_READS = 2;
 
 /** A saved configuration that passed every check, with its key decrypted. */
 export interface SavedAi {
@@ -37,6 +39,7 @@ type SavedLoader = () => Promise<SavedAi | null>;
 let loader: SavedLoader | undefined;
 let cached: { value: SavedAi | null; at: number } | undefined;
 let reloading: Promise<void> | undefined;
+let openReads = 0;
 /** Bumped by every write from this process, so a reload that began before it cannot overwrite it. */
 let generation = 0;
 
@@ -59,12 +62,17 @@ function boundedLoad(load: SavedLoader, timeoutMs: number): Promise<SavedAi | nu
     timer = setTimeout(() => reject(new Error('saved AI read timed out')), timeoutMs);
     timer.unref?.();
   });
-  return Promise.race([load(), timeout]).finally(() => clearTimeout(timer));
+  openReads += 1;
+  const read = load().finally(() => {
+    openReads -= 1;
+  });
+  return Promise.race([read, timeout]).finally(() => clearTimeout(timer));
 }
 
 /** Reloads the saved row. A failed or slow read keeps the last value and retries after the TTL. */
 export function reloadSavedAi(timeoutMs = AI_SETTINGS_RELOAD_TIMEOUT_MS): Promise<void> {
   if (!loader) return Promise.resolve();
+  if (!reloading && openReads >= MAX_OPEN_READS) return Promise.resolve();
   const started = generation;
   reloading ??= boundedLoad(loader, timeoutMs)
     .then(value => {
@@ -142,5 +150,6 @@ export function resetSavedAiForTests(): void {
   loader = undefined;
   cached = undefined;
   reloading = undefined;
+  openReads = 0;
   generation = 0;
 }

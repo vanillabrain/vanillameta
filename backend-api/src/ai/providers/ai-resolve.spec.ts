@@ -104,6 +104,22 @@ describe('saved row cache', () => {
     expect(resolveAi({})?.config.model).toBe('claude-later');
   });
 
+  it('stops starting reads while two abandoned ones still hold a connection, then resumes', async () => {
+    rememberSavedAi(saved('claude-kept'), 0);
+    const finish: Array<(value: SavedAi) => void> = [];
+    const load = jest.fn(() => new Promise<SavedAi>(resolve => finish.push(resolve)));
+    setSavedAiLoader(load);
+    for (let attempt = 0; attempt < 5; attempt += 1) await reloadSavedAi(5);
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(resolveAi({})?.config.model).toBe('claude-kept');
+
+    finish.forEach(done => done(saved('claude-late')));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    setSavedAiLoader(async () => saved('claude-back'));
+    await reloadSavedAi();
+    expect(resolveAi({})?.config.model).toBe('claude-back');
+  });
+
   it('keeps the last value when a reload fails', async () => {
     rememberSavedAi(saved('claude-kept'));
     setSavedAiLoader(async () => {

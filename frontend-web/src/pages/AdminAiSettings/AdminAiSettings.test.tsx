@@ -1,10 +1,12 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminAiSettings from './AdminAiSettings';
 import * as service from '@/api/aiSettingsService';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+let session = 'guest:1';
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session }));
 vi.mock('@/api/aiSettingsService', async importOriginal => ({
   ...(await importOriginal<typeof import('@/api/aiSettingsService')>()),
   fetchAiSettings: vi.fn(),
@@ -132,6 +134,20 @@ describe('AdminAiSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
     expect(await screen.findByText('adminAi.refusal.monthly_limit')).toBeTruthy();
     expect(document.body.textContent).not.toContain('sk-typed-secret');
+  });
+
+  it('forgets a typed key when another account signs in from another tab', async () => {
+    session = 'guest:1';
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(empty);
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.notConfigured');
+    fireEvent.change(keyInput(), { target: { value: 'sk-typed-secret' } });
+    session = 'other:2';
+    act(() => {
+      window.dispatchEvent(new Event('storage'));
+    });
+    await screen.findByText('adminAi.notConfigured');
+    expect(keyInput().value).toBe('');
   });
 
   it('reports a connection test as a fixed category', async () => {

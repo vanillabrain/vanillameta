@@ -811,6 +811,7 @@ export class CommerceService {
       },
     };
     let raw: string;
+    const requestedModel = aiStatusNow().model ?? '';
     try {
       raw = await this.ai.callLlm(
         system,
@@ -841,7 +842,7 @@ export class CommerceService {
       throw new ServiceUnavailableException('AI returned an invalid draft shape');
     return {
       status: ResponseStatus.SUCCESS,
-      data: { draft, requestedModel: aiStatusNow().model ?? '' },
+      data: { draft, requestedModel },
     };
   }
 

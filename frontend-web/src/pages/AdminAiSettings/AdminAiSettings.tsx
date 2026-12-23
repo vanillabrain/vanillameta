@@ -13,6 +13,7 @@ import {
   saveAiSettings,
   testAiSettings,
 } from '@/api/aiSettingsService';
+import { useConnectionScope } from '@/pages/AiConnections/shared';
 
 const PROVIDERS: AiSettingsProvider[] = ['anthropic', 'openai', 'openai-compatible'];
 
@@ -35,6 +36,12 @@ const formFrom = (view: AiSettingsView): Form => ({
  * never shown again; the answer only says whether one is saved.
  */
 export default function AdminAiSettings() {
+  // A new sign-in in another tab starts over, so a typed key does not stay for the next account.
+  const session = useConnectionScope();
+  return <SettingsForm key={session ?? 'signed-out'} />;
+}
+
+function SettingsForm() {
   const { t } = useTranslation();
   const [view, setView] = useState<AiSettingsView | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'forbidden' | 'unmanaged' | 'error'>('loading');
@@ -97,6 +104,7 @@ export default function AdminAiSettings() {
 
   const refusalText = (error: unknown): string => {
     const refusal = aiSettingsRefusal(error);
+    if (refusal.code === 'AI_SETTINGS_NEED_MANAGED_ORGANIZATION') return t('adminAi.unmanaged');
     if (refusal.status === 403) return t('adminAi.forbidden');
     if (refusal.code === 'AI_SETTINGS_INVALID' && refusal.reason)
       return t(`adminAi.refusal.${refusal.reason}`, { defaultValue: t('adminAi.refusalCode.AI_SETTINGS_INVALID') });

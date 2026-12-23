@@ -112,10 +112,13 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.reloadTimer);
   }
 
-  /** The saved row as a usable configuration, or null. Anything unusable is logged once, by kind only. */
   private async loadSaved(): Promise<SavedAi | null> {
     const row = await this.repo.findOne({ where: { id: SINGLETON_ID } });
-    if (!row) return null;
+    return row ? this.usable(row) : null;
+  }
+
+  /** The saved row as a usable configuration, or null. Anything unusable is logged once, by kind only. */
+  private usable(row: AiSettings): SavedAi | null {
     try {
       const fields: SavedAiFields = {
         provider: row.provider,
@@ -198,19 +201,19 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         throw new AiSettingsError('AI_KEY_STORAGE_UNAVAILABLE');
       }
     }
-    await this.repo.save(
-      this.repo.create({
-        id: SINGLETON_ID,
-        provider: input.provider,
-        model: input.model,
-        baseUrl: input.baseUrl,
-        apiKeyEncrypted,
-        monthlyTokenLimit: input.monthlyTokenLimit,
-        updatedBy: actor,
-        updatedAt: new Date().toISOString(),
-      }),
-    );
-    rememberSavedAi(await this.loadSaved());
+    const row = this.repo.create({
+      id: SINGLETON_ID,
+      provider: input.provider,
+      model: input.model,
+      baseUrl: input.baseUrl,
+      apiKeyEncrypted,
+      monthlyTokenLimit: input.monthlyTokenLimit,
+      updatedBy: actor,
+      updatedAt: new Date().toISOString(),
+    });
+    await this.repo.save(row);
+    // The row just written, not a second read: a clear could finish while that read is pending.
+    rememberSavedAi(this.usable(row));
     return this.view();
   }
 
