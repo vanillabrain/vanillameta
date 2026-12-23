@@ -94,6 +94,16 @@ describe('saved row cache', () => {
     clock.mockRestore();
   });
 
+  it('abandons a read that never answers, so later reloads still run', async () => {
+    rememberSavedAi(saved('claude-kept'), 0);
+    setSavedAiLoader(() => new Promise<SavedAi>(() => undefined));
+    await reloadSavedAi(20);
+    expect(resolveAi({})?.config.model).toBe('claude-kept');
+    setSavedAiLoader(async () => saved('claude-later'));
+    await reloadSavedAi();
+    expect(resolveAi({})?.config.model).toBe('claude-later');
+  });
+
   it('keeps the last value when a reload fails', async () => {
     rememberSavedAi(saved('claude-kept'));
     setSavedAiLoader(async () => {

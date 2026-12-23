@@ -14,6 +14,8 @@ import { SavedAiFields } from './ai-settings-config';
  */
 
 export const AI_SETTINGS_TTL_MS = 5_000;
+/** A reload that has not answered by then is abandoned, so one hung read cannot stop every later reload. */
+export const AI_SETTINGS_RELOAD_TIMEOUT_MS = 10_000;
 
 /** A saved configuration that passed every check, with its key decrypted. */
 export interface SavedAi {
@@ -51,11 +53,20 @@ export function rememberSavedAi(value: SavedAi | null, now = Date.now()): void {
 
 const isStale = (now: number) => !cached || now - cached.at > AI_SETTINGS_TTL_MS;
 
-/** Reloads the saved row. A failed read keeps the last value and retries after the TTL. */
-export function reloadSavedAi(): Promise<void> {
+function boundedLoad(load: SavedLoader, timeoutMs: number): Promise<SavedAi | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('saved AI read timed out')), timeoutMs);
+    timer.unref?.();
+  });
+  return Promise.race([load(), timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Reloads the saved row. A failed or slow read keeps the last value and retries after the TTL. */
+export function reloadSavedAi(timeoutMs = AI_SETTINGS_RELOAD_TIMEOUT_MS): Promise<void> {
   if (!loader) return Promise.resolve();
   const started = generation;
-  reloading ??= loader()
+  reloading ??= boundedLoad(loader, timeoutMs)
     .then(value => {
       if (started === generation) cached = { value, at: Date.now() };
     })
