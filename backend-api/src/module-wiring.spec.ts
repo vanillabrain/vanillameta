@@ -151,7 +151,12 @@ describe('module wiring', () => {
     it('finds the modules that serve guarded controllers, including those behind a subclass of the guard', () => {
       const names = guarded.map(rel);
       expect(names).toEqual(
-        expect.arrayContaining(['usage/usage.module.ts', 'ai/ai.module.ts', 'bi/bi.module.ts']),
+        expect.arrayContaining([
+          'usage/usage.module.ts',
+          'ai/ai.module.ts',
+          'bi/bi.module.ts',
+          'common/optimization/cache.module.ts',
+        ]),
       );
       expect(names.length).toBeGreaterThan(15);
     });
