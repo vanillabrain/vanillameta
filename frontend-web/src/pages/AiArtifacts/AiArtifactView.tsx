@@ -26,7 +26,10 @@ const chartSchema = z.object({
   series: z.array(z.object({ name: z.string(), data: z.array(z.number()) })),
 });
 
-const HTML_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+// Scripts run inline. The frame never gets allow-same-origin, so it cannot read the app or its storage.
+// allow-forms lets a form's submit handler run; form-action 'none' stops the browser from sending the form.
+const HTML_POLICY =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'";
 
 /**
  * The HTML may be a teammate's, so the policy travels inside the document. Only plain HTML whitespace and
@@ -42,7 +45,7 @@ function HtmlBody({ content }: { content: Record<string, unknown> }) {
   return (
     <iframe
       title="artifact"
-      sandbox=""
+      sandbox="allow-scripts allow-forms"
       referrerPolicy="no-referrer"
       {...({
         csp: HTML_POLICY,
