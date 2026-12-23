@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// An HTML AI artifact runs its own scripts, and cannot reach the app or send data out.
+// An HTML AI artifact runs its own scripts, cannot read the app, and none of the vectors below reaches its sink.
 // Env: WEB, API (with /v1), TOKEN (guest MCP token with artifacts:read artifacts:write artifacts:share),
 // RECIPIENT and RECIPIENT_PWD (default retshare / Verify!@12abc, in the same organization: add-member.sh),
 // SHOTS (screenshot directory), CONTROL_ONLY=1 (run only the control pages, without the stack).
 // chromium, firefox and webkit run the whole check. Installed Chrome (channel 'chrome') measures the app stall.
-// A browser that cannot launch prints NOT_RUN. The check deletes every artifact it makes.
+// A missing chromium, firefox or webkit fails the check; without installed Chrome only the stall is NOT_RUN. The check deletes every artifact it makes.
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -175,13 +175,15 @@ const launch = async (name, type, options = {}) => {
   try {
     return await type.launch(options);
   } catch (error) {
-    notRun(`${name} did not launch (${firstLine(error.message)})`);
+    const message = `${name} did not launch (${firstLine(error.message)})`;
+    if (name === 'chrome') notRun(message);
+    else report(false, message);
     return null;
   }
 };
 
 // Control: the same vector pages, served with no policy, in a top-level page. Some vectors may not fire in a
-// browser; they are listed, and only a control that fires nothing at all counts as a failed check.
+// browser; they are listed, and prove nothing there. Every core vector must fire.
 const runControl = async (browser, name, sinks) => {
   const context = await browser.newContext();
   const fired = [];
@@ -219,12 +221,10 @@ const runControlBatch = async (browser, name, sinks) => {
 
 const reportControl = (name, result, total) => {
   report(
-    result.fired.length > 0,
+    CORE_CONTROL.every(vector => result.fired.includes(vector)),
     `${name} control: the same vectors without policies reach their sinks (${result.fired.length} of ${total}, core ${CORE_CONTROL.filter(v => result.fired.includes(v)).length} of ${CORE_CONTROL.length})`,
   );
   if (result.quiet.length) console.log(`NOTE: ${name} control did not fire: ${result.quiet.join(' ')}`);
-  for (const vector of CORE_CONTROL)
-    if (!result.fired.includes(vector)) console.log(`NOTE: ${name} control core vector did not fire: ${vector}`);
 };
 
 const runControlOnly = async () => {
@@ -374,7 +374,8 @@ const runTarget = async (name, browser, set, options) => {
     });
     await tab.waitForFunction(() => window.__end === true, null, { timeout: 15_000 }).catch(() => {});
     await tab.waitForTimeout(200);
-    const stall = Math.round(await tab.evaluate(() => window.__stall));
+    const { stall, finished } = await tab.evaluate(() => ({ stall: Math.round(window.__stall), finished: window.__end }));
+    report(finished, 'installed Chrome: the artifact finished its 2 s busy loop');
     console.log(`INFO: installed Chrome longest app stall during a 2 s artifact busy loop: ${stall} ms`);
     report(stall <= 200, `installed Chrome: the app stalls at most 200 ms while the artifact busy-loops (${stall} ms)`);
     await tab.close();
