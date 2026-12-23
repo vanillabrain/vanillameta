@@ -47,7 +47,7 @@ import { dashboardRevision } from '../dashboard/dashboard-revision';
 import { AiService } from './ai.service';
 import { isAiRefusal } from './ai-caller';
 import type { AiCaller } from './llm-gateway.service';
-import { aiStatus } from './providers/ai-config';
+import { aiStatusNow } from './providers/ai-resolve';
 import { ConnectionService } from '../connection/connection.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { ResourceAction } from '../enterprise/resource-policy.service';
@@ -536,7 +536,7 @@ export class AiDashboardService {
     };
     const context = await this.previewContext(body, current, userId);
     if (abortSignal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
-    const status = aiStatus();
+    const status = aiStatusNow();
     const ai = {
       provider: status.provider === 'codex' ? 'codex' : 'api',
       requestedModel: status.model ?? '',

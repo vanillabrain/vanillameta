@@ -9,7 +9,7 @@ import { studioKeys } from '../dashboard-studio/studio-document';
 import { BiService } from './bi.service';
 import { FileSchemaImpactService } from './file-schema-impact.service';
 import { aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
-import { isAiConfigured } from '../ai/providers/ai-config';
+import { aiEnabled } from '../ai/providers/ai-resolve';
 
 const checkedKeys = (value: unknown, allowed: string[]) => {
   try {
@@ -91,7 +91,7 @@ export class FileSchemaDiagnosisService {
       required.some(name => !original.columns.some(c => c.name === name))
     )
       throw new BadRequestException('진단할 저장 지표의 열을 확인해 주세요.');
-    if (!isAiConfigured()) throw aiNotConfigured();
+    if (!aiEnabled()) throw aiNotConfigured();
     // The gateway times the call out on its own clock; this only carries the caller's abort.
     const abort = new AbortController();
     const cancel = () => abort.abort();

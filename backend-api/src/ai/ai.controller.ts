@@ -8,7 +8,7 @@ import { AiService } from './ai.service';
 import { callerOf, requestEpoch as epoch } from './ai-caller';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { RecommendChartDto } from './dto/recommend-chart.dto';
-import { aiStatus } from './providers/ai-config';
+import { aiStatusNow } from './providers/ai-resolve';
 import { TextToSqlDto } from './dto/text-to-sql.dto';
 
 @UseGuards(JwtAuthGuard, UserThrottleGuard, SourceOwnershipGuard)
@@ -41,7 +41,7 @@ export class AiController {
   /** Whether the AI works and which model it asks, so screens say what is really called. No secrets. */
   @Get('status')
   status() {
-    return { status: ResponseStatus.SUCCESS, data: aiStatus() };
+    return { status: ResponseStatus.SUCCESS, data: aiStatusNow() };
   }
 
   @Get('dashboard-metrics/:id')

@@ -13,7 +13,7 @@ import { RecommendChartDto } from './dto/recommend-chart.dto';
 import { YesNo } from '../common/enum/yn.enum';
 import { AiCaller, LlmGateway } from './llm-gateway.service';
 import { failureCode, isAiRefusal } from './ai-caller';
-import { aiStatus, isAiConfigured } from './providers/ai-config';
+import { aiEnabled, aiStatusNow } from './providers/ai-resolve';
 
 const MAX_SCHEMA_TABLES = 25;
 const MAX_PROMPT_LENGTH = 2000;
@@ -42,11 +42,11 @@ export class AiService {
   ) {}
 
   private isConfigured(): boolean {
-    return isAiConfigured();
+    return aiEnabled();
   }
 
   private providerMetadata() {
-    const status = aiStatus();
+    const status = aiStatusNow();
     return {
       provider: status.provider === 'codex' ? 'codex' : 'api',
       // Requested model only: the provider's answer does not attest to the model actually used.

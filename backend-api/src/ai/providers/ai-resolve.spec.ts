@@ -1,0 +1,105 @@
+import {
+  SavedAi,
+  environmentOwnsAi,
+  ensureSavedAiFresh,
+  rememberSavedAi,
+  reloadSavedAi,
+  resetSavedAiForTests,
+  resolveAi,
+  setSavedAiLoader,
+  AI_SETTINGS_TTL_MS,
+} from './ai-resolve';
+
+const saved = (model = 'claude-saved', limit = 500): SavedAi => ({
+  fields: { provider: 'anthropic', model, baseUrl: null, monthlyTokenLimit: limit },
+  config: { provider: 'anthropic', model, apiKey: 'k-saved', noRedirects: true },
+  updatedAt: '2026-12-24T00:00:00.000Z',
+  updatedBy: 'guest',
+});
+const envAnthropic = {
+  AI_PROVIDER: 'anthropic',
+  AI_API_KEY: 'k-env',
+  AI_MODEL: 'claude-env',
+  AI_GLOBAL_MONTHLY_TOKENS: '900',
+};
+const neverConsulted = () => {
+  throw new Error('the saved row must not be read when the environment configures AI');
+};
+
+describe('resolveAi', () => {
+  beforeEach(() => resetSavedAiForTests());
+
+  it('lets the environment win and never reads the saved row', () => {
+    const resolved = resolveAi(envAnthropic, neverConsulted);
+    expect(resolved).toEqual({
+      source: 'env',
+      config: { provider: 'anthropic', model: 'claude-env', apiKey: 'k-env', baseUrl: undefined },
+      monthlyTokenLimit: 900,
+    });
+  });
+
+  it('treats a malformed environment configuration as not configured, with no fallback', () => {
+    expect(resolveAi({ AI_PROVIDER: 'gemini', AI_API_KEY: 'k' }, neverConsulted)).toBeNull();
+    expect(resolveAi({ AI_PROVIDER: 'anthropic', AI_API_KEY: 'k' }, neverConsulted)).toBeNull();
+    expect(environmentOwnsAi({ AI_PROVIDER: 'gemini', AI_API_KEY: 'k' })).toBe(true);
+  });
+
+  it('uses the saved row when the environment is silent', () => {
+    expect(resolveAi({}, () => saved())).toEqual({
+      source: 'settings',
+      config: {
+        provider: 'anthropic',
+        model: 'claude-saved',
+        apiKey: 'k-saved',
+        noRedirects: true,
+      },
+      monthlyTokenLimit: 500,
+    });
+    expect(environmentOwnsAi({})).toBe(false);
+  });
+
+  it('returns nothing when neither source configures AI', () => {
+    expect(resolveAi({}, () => null)).toBeNull();
+  });
+
+  it('refuses a malformed environment ceiling instead of ignoring it', () => {
+    expect(
+      resolveAi({ ...envAnthropic, AI_GLOBAL_MONTHLY_TOKENS: '12x' }, neverConsulted),
+    ).toBeNull();
+  });
+});
+
+describe('saved row cache', () => {
+  beforeEach(() => resetSavedAiForTests());
+
+  it('reloads once the cache is older than the TTL', async () => {
+    const load = jest.fn(async () => saved('claude-v2'));
+    setSavedAiLoader(load);
+    await reloadSavedAi();
+    expect(load).toHaveBeenCalledTimes(1);
+    await ensureSavedAiFresh(Date.now() + 1000);
+    expect(load).toHaveBeenCalledTimes(1);
+    await ensureSavedAiFresh(Date.now() + AI_SETTINGS_TTL_MS + 1000);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the last value when a reload fails', async () => {
+    rememberSavedAi(saved('claude-kept'));
+    setSavedAiLoader(async () => {
+      throw new Error('connection refused');
+    });
+    await reloadSavedAi();
+    expect(resolveAi({}, () => null)).toBeNull();
+    expect(resolveAi({})?.config.model).toBe('claude-kept');
+  });
+
+  it('does not let a reload that began before a save overwrite the save', async () => {
+    let finish: (value: SavedAi) => void = () => undefined;
+    setSavedAiLoader(() => new Promise<SavedAi>(resolve => (finish = resolve)));
+    const pending = reloadSavedAi();
+    rememberSavedAi(saved('claude-new'));
+    finish(saved('claude-old'));
+    await pending;
+    expect(resolveAi({})?.config.model).toBe('claude-new');
+  });
+});
