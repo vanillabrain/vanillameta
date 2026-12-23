@@ -1,7 +1,7 @@
 # Look at earlier versions of an AI artifact
 
 ## Sub-features
-Every update keeps the revision it replaced in `ai_artifact_version`, with its title, content and the time it was saved. The current revision lives only in `ai_artifact`. The latest 100 earlier versions are kept, and older ones are removed. Only the owner can list or open them. A recipient of a share and anyone else gets 404. Deleting the artifact removes its versions. Opening an earlier version only shows it; there is no restore. Sources: `backend-api/src/ai-artifacts/ai-artifacts.service.ts`, `ai-artifact-sharing.service.ts`, and `frontend-web/src/pages/AiArtifacts/VersionHistory.tsx`.
+Every update keeps the revision it replaced in `ai_artifact_version`, with its title, content and the time it was saved. The current revision lives only in `ai_artifact`. The latest 100 earlier versions are kept, and older ones are removed. Only the owner can list or open them. A recipient of a share and anyone else gets 404. Deleting the artifact removes its versions. Opening an earlier version only shows it; `Restore this version` makes it the newest one. Sources: `backend-api/src/ai-artifacts/ai-artifacts.service.ts`, `ai-artifact-sharing.service.ts`, and `frontend-web/src/pages/AiArtifacts/VersionHistory.tsx`.
 
 REST, with the owner's login token: `GET /ai-artifacts/<id>/versions` answers `{"items":[{"revision","title","savedAt"}],"limit":100}`, newest first, and `GET /ai-artifacts/<id>/versions/<revision>` answers that revision with `kind` and `content` (driven live).
 
