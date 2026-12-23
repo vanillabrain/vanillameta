@@ -18,6 +18,7 @@ import { AiSettings } from './entities/ai-settings.entity';
 import { AiSettingsService, classifyAiFailure } from './ai-settings.service';
 import { AiSettingsError } from './providers/ai-settings-config';
 import { AI_SETTINGS_TTL_MS, resetSavedAiForTests, resolveAi } from './providers/ai-resolve';
+import { resolveLanguageModel } from './providers/provider-registry';
 
 const KEY = 'sk-live-do-not-leak-9f8e7d';
 const ENV_KEYS = [
@@ -194,6 +195,14 @@ describe('AiSettingsService', () => {
     expect(view.configured).toBe(false);
     expect(view.saved).toMatchObject({ apiKeySaved: true, usable: false });
     expect(JSON.stringify(view)).not.toContain(KEY);
+  });
+
+  it('tests a draft without following redirects, like a saved configuration', async () => {
+    const service = new AiSettingsService(fakeRepo() as any);
+    await expect(service.test(claude)).resolves.toEqual({ ok: true });
+    expect(resolveLanguageModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ provider: 'anthropic', apiKey: KEY, noRedirects: true }),
+    );
   });
 
   it('clears the saved row', async () => {
