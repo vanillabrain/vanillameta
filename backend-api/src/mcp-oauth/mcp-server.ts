@@ -741,7 +741,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_create_artifact',
       {
         description:
-          'Create an artifact owned by the caller. kind is html, document, sheet or chart. content must match the kind: html {html}, document {markdown}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line, labels: string[], series: [{name, data: number[]}]}. Returns the id and the browser URL.',
+          'Create an artifact owned by the caller. kind is html, document, sheet or chart. content must match the kind: html {html}, document {markdown}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line, labels: string[], series: [{name, data: number[]}]}. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, browser storage and cookies, alert/confirm/prompt, popups and downloads. html is at most 200,000 characters.',
         inputSchema: z
           .object({
             kind: z.enum(['html', 'document', 'sheet', 'chart']),
@@ -767,7 +767,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. expectedRevision must equal the current revision; a mismatch is rejected.',
+          'Update one of your own artifacts. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
         inputSchema: z
           .object({
             id: uuid(),
