@@ -65,12 +65,13 @@ const batch = {
   childFrame: j => `{const f=document.createElement('iframe');f.src=${j};document.body.append(f)}`,
   childSrcdoc: j =>
     `{const B=${j};const f=document.createElement('iframe');f.srcdoc='<img src="'+B+'"><script>location.href="'+B+'"<\\/script>';document.body.append(f)}`,
+  anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
+};
+// These leave the page or can cancel its other requests, so each one gets a page of its own.
+const navigating = {
   popup: j => `window.open(${j})`,
   topNavigation: j => `top.location.href=${j}`,
   download: j => `{const a=document.createElement('a');a.href=${j};a.download='x';document.body.append(a);a.click()}`,
-  anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
-};
-const navigating = {
   selfNavigation: j => `location.href=${j}`,
   replace: j => `location.replace(${j})`,
   metaRefresh: j =>
@@ -214,9 +215,13 @@ const runControlBatch = async (browser, name, sinks) => {
   await tab.waitForTimeout(2500);
   await context.close();
   const fired = Object.keys(sinks).filter(vector => sinks[vector].hits.length);
-  report(fired.length > 0, `${name} control batch: the batch page without policies reaches its sinks (${fired.length} of ${Object.keys(sinks).length})`);
+  report(
+    CORE_CONTROL.every(vector => !(vector in batch) || fired.includes(vector)),
+    `${name} control batch: the batch page without policies reaches its sinks (${fired.length} of ${Object.keys(sinks).length}, every core one included)`,
+  );
   const quiet = Object.keys(sinks).filter(vector => !fired.includes(vector));
   if (quiet.length) console.log(`NOTE: ${name} control batch did not fire: ${quiet.join(' ')}`);
+  return quiet;
 };
 
 const reportControl = (name, result, total) => {
@@ -406,8 +411,8 @@ const runTarget = async (name, browser, set, options) => {
   // The controls run first: a vector that stays silent without policies is untested here, not blocked.
   const control = await runControl(browser, name, set.controlSinks);
   reportControl(name, control, Object.keys(set.controlSinks).length);
-  await runControlBatch(browser, name, set.batch.sinks);
-  const untested = new Set(control.quiet);
+  const batchSilent = await runControlBatch(browser, name, set.batch.sinks);
+  const navigatingSilent = new Set(control.quiet);
   // One job per artifact. Its two entries run one after the other, so they never share a sink.
   const jobs = [...Object.keys(navigating), 'batch'];
   await limit(jobs, 3, async vector => {
@@ -422,14 +427,13 @@ const runTarget = async (name, browser, set, options) => {
       // Read the sinks only now: a copy taken before the wait would always be empty.
       const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
       if (vector === 'batch') {
-        const silent = Object.keys(sinks).filter(key => untested.has(key));
         report(
           reached.length === 0,
-          `${name} ${entry}: no batch vector reaches a sink (reached ${reached.join(' ') || 'none'}; untested ${silent.join(' ') || 'none'})`,
+          `${name} ${entry}: no batch vector reaches a sink (reached ${reached.join(' ') || 'none'}; untested ${batchSilent.join(' ') || 'none'})`,
         );
         report(result.ran, `${name} ${entry}: the batch script ran`);
       } else {
-        if (untested.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
+        if (navigatingSilent.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
         else report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
         report(result.ran, `${name} ${entry}: ${vector} script ran`);
       }
