@@ -136,7 +136,7 @@ try {
   report(denied.status === 404, `retshare cannot restore over REST (${denied.status})`);
   const [keptAnswer, missingAnswer] = await Promise.all([1, 99].map(revision => rest(mateJwt, `${id}/versions/${revision}/restore`, {})));
   report(
-    keptAnswer.status === missingAnswer.status && keptAnswer.body?.message === missingAnswer.body?.message,
+    keptAnswer.status === missingAnswer.status && keptAnswer.body.data && JSON.stringify(keptAnswer.body.data) === JSON.stringify(missingAnswer.body.data),
     `a refusal does not tell retshare which versions exist (${keptAnswer.status} / ${missingAnswer.status})`,
   );
 
