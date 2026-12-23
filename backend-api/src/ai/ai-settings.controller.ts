@@ -18,7 +18,6 @@ import { AiSettingsAdminGuard } from './ai-settings-admin.guard';
 import { AiSettingsError } from './providers/ai-settings-config';
 import { AiSettingsService } from './ai-settings.service';
 
-/** Maps a settings refusal to its status. The body carries the fixed code and reason only. */
 function refusal(error: unknown): never {
   if (!(error instanceof AiSettingsError)) throw error;
   const status =
@@ -36,7 +35,6 @@ function refusal(error: unknown): never {
 export class AiSettingsController {
   constructor(private readonly settings: AiSettingsService) {}
 
-  /** The saved configuration and what is in effect. The key is never in the answer. */
   @Get()
   async read() {
     return { status: ResponseStatus.SUCCESS, data: await this.settings.view() };
@@ -63,7 +61,6 @@ export class AiSettingsController {
     }
   }
 
-  /** Checks a draft against its provider. Answers success or a fixed category only. */
   @UserThrottle('ai')
   @Post('test')
   async test(@Body() body: unknown) {

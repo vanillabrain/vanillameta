@@ -45,7 +45,6 @@ export class AiService {
     return aiEnabled();
   }
 
-  /** Read it right before the call: an administrator may change the model while the call runs. */
   private providerMetadata() {
     const status = aiStatusNow();
     return {

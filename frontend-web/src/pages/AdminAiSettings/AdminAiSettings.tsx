@@ -30,13 +30,7 @@ const formFrom = (view: AiSettingsView): Form => ({
   apiKey: '',
 });
 
-/**
- * The administrator's AI settings. Saving writes the one configuration the server uses, and the
- * environment, when it sets AI, always wins: the screen is then read-only. The key is typed here and
- * never shown again; the answer only says whether one is saved.
- */
 export default function AdminAiSettings() {
-  // A new sign-in in another tab starts over, so a typed key does not stay for the next account.
   const session = useConnectionScope();
   return <SettingsForm key={session ?? 'signed-out'} />;
 }

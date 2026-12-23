@@ -7,11 +7,9 @@ import { ANTHROPIC_BASE_URL, AiProviderConfig, OPENAI_BASE_URL } from './ai-conf
 
 export * from './ai-config';
 
-/** A redirect answer is returned as it is, not followed: the saved key goes only to the entered address. */
 const noRedirectFetch: typeof fetch = (input, init) =>
   fetch(input, { ...init, redirect: 'manual' });
 
-/** The transport options a configuration asks for; empty for the environment configuration. */
 const transport = (config: AiProviderConfig) =>
   config.noRedirects ? { fetch: noRedirectFetch } : {};
 

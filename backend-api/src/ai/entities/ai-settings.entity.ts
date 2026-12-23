@@ -1,9 +1,5 @@
 import { Column, Entity, PrimaryColumn } from 'typeorm';
 
-/**
- * The one saved AI configuration of this server. `id` is always 1. The key is stored only as
- * `apiKeyEncrypted` (the connection-secret cipher); no column holds it in plain text.
- */
 @Entity('ai_settings')
 export class AiSettings {
   @PrimaryColumn({ type: 'integer' }) id: number;

@@ -41,7 +41,6 @@ const savedClaude: service.AiSettingsView = {
   },
 };
 
-// The envelope the server's exception filter sends.
 const refusal = (status: number, data: Record<string, unknown>) =>
   Object.assign(new Error('refused'), {
     response: { status, data: { success: false, code: status, data, correlationId: 'c' } },

@@ -13,10 +13,6 @@ export interface AiProviderConfig {
   apiKey?: string;
   baseUrl?: string;
   reasoningEffort?: string;
-  /**
-   * Set for a configuration saved from the admin screen: the provider's answer to a redirect is not
-   * followed, so the key is never sent to a host the administrator did not enter.
-   */
   noRedirects?: boolean;
 }
 

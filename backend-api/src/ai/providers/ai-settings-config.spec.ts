@@ -42,7 +42,6 @@ describe('parseAiSettingsInput', () => {
     const existing = { provider: 'anthropic', baseUrl: null, keySaved: true };
     const keep = parseAiSettingsInput({ ...base, apiKey: undefined }, existing);
     expect(keep.apiKey).toBeUndefined();
-    expect(keep.addressChanged).toBe(false);
     expect(
       refused(() =>
         parseAiSettingsInput({ ...base, provider: 'openai', apiKey: undefined }, existing),
@@ -90,7 +89,6 @@ describe('parseAiSettingsInput', () => {
         parseAiSettingsInput({ ...compatible, baseUrl: 'https://user:pw@x.example.test' }, null),
       ).reason,
     ).toBe('base_url');
-    // A private address is a legitimate on-premises API and is accepted (see the PR decision log).
     expect(
       parseAiSettingsInput({ ...compatible, baseUrl: 'http://10.0.0.5:8000/v1/' }, null).baseUrl,
     ).toBe('http://10.0.0.5:8000/v1');

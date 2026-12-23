@@ -1,22 +1,13 @@
 import { AiProviderConfig, AiProviderName, validBaseUrl } from './ai-config';
 
-/**
- * The providers an administrator can choose on the admin screen. `codex` is the local development
- * provider and is environment-only; a saved configuration never selects it.
- */
 export const SAVED_AI_PROVIDERS = ['anthropic', 'openai', 'openai-compatible'] as const;
 export type SavedAiProvider = (typeof SAVED_AI_PROVIDERS)[number];
 
-/** The monthly ceiling must fit a PostgreSQL `integer` column. */
 export const MAX_MONTHLY_TOKEN_LIMIT = 2_000_000_000;
 const MAX_MODEL_LENGTH = 200;
 const MAX_BASE_URL_LENGTH = 500;
 const MAX_API_KEY_LENGTH = 500;
 
-/**
- * Why a saved configuration was refused. Only these fixed reasons leave the server; a value the
- * administrator typed is never echoed back, so a key cannot appear in an error.
- */
 export type AiSettingsReason =
   | 'provider'
   | 'model'
@@ -36,18 +27,14 @@ export class AiSettingsError extends Error {
   }
 }
 
-/** What the screen sends. `apiKey` undefined means "keep the saved key". */
 export interface AiSettingsInput {
   provider: SavedAiProvider;
   model: string;
   baseUrl: string | null;
   monthlyTokenLimit: number;
   apiKey: string | undefined;
-  /** True when the provider or the address differs from the saved one. */
-  addressChanged: boolean;
 }
 
-/** The saved configuration as read from the row, before the key is decrypted. */
 export interface SavedAiFields {
   provider: string;
   model: string;
@@ -58,7 +45,6 @@ export interface SavedAiFields {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The address a saved provider uses; only the OpenAI-compatible provider takes one from the screen. */
 export const normalizeSavedBaseUrl = (provider: SavedAiProvider, raw: unknown): string | null => {
   if (provider !== 'openai-compatible') return null;
   if (typeof raw !== 'string') throw new AiSettingsError('AI_SETTINGS_INVALID', 'base_url');
@@ -72,10 +58,6 @@ export const normalizeSavedBaseUrl = (provider: SavedAiProvider, raw: unknown): 
   }
 };
 
-/**
- * Checks what the administrator submitted. `existing` is the saved configuration, if any: a change of
- * provider or address needs the key again, so the saved key is never sent to a new address.
- */
 export function parseAiSettingsInput(
   body: unknown,
   existing: { provider: string; baseUrl: string | null; keySaved: boolean } | null,
@@ -123,14 +105,9 @@ export function parseAiSettingsInput(
     baseUrl,
     monthlyTokenLimit: limit,
     apiKey,
-    addressChanged,
   };
 }
 
-/**
- * The configuration a saved row means, with its decrypted key. A row that does not pass the same
- * checks as a submission is not used at all: there is never a silent substitute model or provider.
- */
 export function configFromSaved(saved: SavedAiFields, apiKey: string): AiProviderConfig {
   const provider = saved.provider as AiProviderName;
   if (!(SAVED_AI_PROVIDERS as readonly string[]).includes(saved.provider))

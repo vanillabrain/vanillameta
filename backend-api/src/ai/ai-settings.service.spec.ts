@@ -28,7 +28,6 @@ const ENV_KEYS = [
   'AI_API_BASE_URL',
 ];
 
-/** An in-memory stand-in for the one-row repository. */
 function fakeRepo(initial?: AiSettings) {
   let row: AiSettings | undefined = initial ? { ...initial } : undefined;
   return {
@@ -150,7 +149,6 @@ describe('AiSettingsService', () => {
       expect(period).toBe(AI_SETTINGS_TTL_MS);
       (tick as () => void)();
       await new Promise(resolve => setTimeout(resolve, 0));
-      // The first read after the removal: no earlier read triggered the reload.
       expect(resolveAi()).toBeNull();
     } finally {
       service.onModuleDestroy();

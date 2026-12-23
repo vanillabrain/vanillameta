@@ -11,11 +11,6 @@ import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organi
 import { isManagedMode } from '../enterprise/organization-mode';
 import { normalizeRole } from '../enterprise/role-capabilities';
 
-/**
- * The settings belong to the whole server, so only the administrator of its one organization may read
- * or change them. In the open mode anyone may create an organization and administer it, so there the
- * environment is the only way to configure AI. Runs after `JwtAuthGuard` has proven the token.
- */
 @Injectable()
 export class AiSettingsAdminGuard implements CanActivate {
   constructor(private readonly dataSource: DataSource) {}

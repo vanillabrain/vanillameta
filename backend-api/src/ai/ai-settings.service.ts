@@ -22,12 +22,10 @@ import {
 } from './providers/ai-resolve';
 import { resolveLanguageModel } from './providers/provider-registry';
 
-/** The one row this server keeps. */
 const SINGLETON_ID = 1;
 const TEST_TIMEOUT_MS = 10_000;
 const ENCRYPTED_PREFIX = 'enc:v1:';
 
-/** The fixed categories a connection test reports. Never the provider's text. */
 export type AiTestCategory =
   | 'auth'
   | 'not_found'
@@ -39,11 +37,8 @@ export type AiTestCategory =
   | 'network';
 
 export interface AiSettingsView {
-  /** Where the AI in effect comes from. `none` when AI is not configured at all. */
   source: 'env' | 'settings' | 'none';
-  /** True when the environment configures AI: the admin screen then changes nothing. */
   readOnly: boolean;
-  /** True when the environment configures AI wrongly: AI is off until the operator corrects it. */
   environmentInvalid: boolean;
   configured: boolean;
   effective: {
@@ -52,7 +47,6 @@ export interface AiSettingsView {
     baseUrl: string | null;
     monthlyTokenLimit: number | null;
   };
-  /** The row as saved, without the key. `usable` is false when the row cannot be used as it is. */
   saved: {
     provider: string;
     model: string;
@@ -65,7 +59,6 @@ export interface AiSettingsView {
   } | null;
 }
 
-/** Turns a provider failure into a fixed category. The provider's body and message are dropped. */
 export function classifyAiFailure(error: unknown): AiTestCategory {
   if (APICallError.isInstance(error)) {
     // The SDK wraps a refused connection or an unknown host too, with no status.
@@ -101,7 +94,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit(): Promise<void> {
     setSavedAiLoader(() => this.loadSaved());
     await reloadSavedAi();
-    // A server that gets no AI call for a while would otherwise use an old key or limit once more.
     this.reloadTimer = setInterval(() => {
       if (!environmentOwnsAi()) void reloadSavedAi();
     }, AI_SETTINGS_TTL_MS);
@@ -117,7 +109,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     return row ? this.usable(row) : null;
   }
 
-  /** The saved row as a usable configuration, or null. Anything unusable is logged once, by kind only. */
   private usable(row: AiSettings): SavedAi | null {
     try {
       const fields: SavedAiFields = {
@@ -140,7 +131,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** What the admin screen shows. Reloads first so the screen never shows a stale row. */
   async view(): Promise<AiSettingsView> {
     await reloadSavedAi();
     const row = await this.repo.findOne({ where: { id: SINGLETON_ID } });
@@ -175,10 +165,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /**
-   * Saves the one configuration. Refused while the environment configures AI, when no key can be
-   * encrypted, or when the submission is incomplete. The key is written encrypted and never returned.
-   */
   async save(body: unknown, actor: string): Promise<AiSettingsView> {
     if (environmentOwnsAi()) throw new AiSettingsError('AI_ENV_CONFIGURED');
     const existing = await this.repo.findOne({ where: { id: SINGLETON_ID } });
@@ -197,7 +183,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       try {
         apiKeyEncrypted = encryptConnectionConfig(input.apiKey);
       } catch {
-        // No cipher secret is configured. Refusing is the only option: a plain-text key is never stored.
         throw new AiSettingsError('AI_KEY_STORAGE_UNAVAILABLE');
       }
     }
@@ -212,12 +197,10 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       updatedAt: new Date().toISOString(),
     });
     await this.repo.save(row);
-    // The row just written, not a second read: a clear could finish while that read is pending.
     rememberSavedAi(this.usable(row));
     return this.view();
   }
 
-  /** Removes the saved configuration. Refused while the environment configures AI. */
   async clear(): Promise<AiSettingsView> {
     if (environmentOwnsAi()) throw new AiSettingsError('AI_ENV_CONFIGURED');
     await this.repo.delete({ id: SINGLETON_ID });
@@ -225,11 +208,6 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.view();
   }
 
-  /**
-   * One small request to the provider the draft names, with the same transport as a saved
-   * configuration (no redirects followed). Returns success or a fixed category. Not written to the
-   * usage ledger and not counted against any quota: it is an administrator's check.
-   */
   async test(body: unknown): Promise<{ ok: true } | { ok: false; category: AiTestCategory }> {
     const existing = await this.repo.findOne({ where: { id: SINGLETON_ID } });
     const input = parseAiSettingsInput(

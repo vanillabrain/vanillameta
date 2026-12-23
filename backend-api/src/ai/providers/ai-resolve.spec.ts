@@ -84,7 +84,6 @@ describe('saved row cache', () => {
     expect(resolveAi({}, () => saved('claude-v2'))).not.toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
 
-    // Past the TTL: the read answers at once with the value it has and starts one reload.
     clock.mockReturnValue(t0 + AI_SETTINGS_TTL_MS + 1000);
     setSavedAiLoader(async () => saved('claude-v3'));
     expect(resolveAi({})?.config.model).toBe('claude-v2');
