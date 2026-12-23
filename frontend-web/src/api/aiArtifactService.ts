@@ -75,6 +75,11 @@ export const aiArtifactService = {
     if (found.revision !== revision) throw new Error('Version mismatch');
     return found;
   },
+  /** Makes an earlier revision the newest one, unless the artifact moved past `expectedRevision`. */
+  async restore(id: string, revision: number, expectedRevision: number): Promise<void> {
+    const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}/restore`;
+    await post(path, { expectedRevision }, once);
+  },
   async shares(id: string, signal?: AbortSignal): Promise<AiArtifactShare[]> {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z.object({ items: z.array(shareSchema) }).parse(response.data).items;

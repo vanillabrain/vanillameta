@@ -104,6 +104,13 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
 ```
 
+- `restore-check.mjs` restores earlier revisions on screen and over MCP, reads the result as the owner and as `retshare`, and compares the time with an update of the same size. Needs `retshare` and two tokens:
+
+```sh
+K=skills/verify-vanillameta-mcp
+OWNER=$($K/grant-token.sh "artifacts:read artifacts:write artifacts:share artifacts:restore") NARROW=$($K/grant-token.sh) WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/restore node $K/restore-check.mjs
+```
+
 - `html-script-check.mjs` checks what an html artifact's own scripts can do, in chromium, firefox and webkit: the page works, it cannot read the app, and its requests, form posts and navigations reach no local sink. Needs `TOKEN` and `retshare` (see `features/view-artifacts.md`). `CONTROL_ONLY=1` runs without the stack.
 - `team-share-check.mjs` resolves `@modelcontextprotocol/client` from `backend-api/node_modules`, so install the host-side dependencies first (`npm run install:all`; Docker launch does not create them). It connects two accounts with the official MCP client, shares an HTML artifact, comments from both sides, then opens the same conversation in a browser and revokes. See `features/team-share.md`.
 

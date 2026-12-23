@@ -30,6 +30,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'AiArtifactCommentsController.reply': 'comment',
   'AiArtifactCommentsController.setStatus': 'comment',
   'AiArtifactsController.remove': 'write',
+  'AiArtifactsController.restore': 'write',
   'AiArtifactsController.revokeShare': 'service',
   'AiArtifactsController.share': 'share',
   'AiConnectionsController.decision': 'personal',

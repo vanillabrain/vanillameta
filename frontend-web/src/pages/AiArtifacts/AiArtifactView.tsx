@@ -282,6 +282,12 @@ export default function AiArtifactView() {
               renderVersion={version => <Body key={version.revision} artifact={version} />}
               viewing={viewing}
               onViewingChange={revision => setEarlier(revision === null ? null : { key, revision })}
+              // Restoring and deleting need the same grade.
+              canRestore={artifact.canDelete}
+              onChanged={() => {
+                void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+                return query.refetch();
+              }}
             />
           ) : (
             <Body artifact={artifact} />

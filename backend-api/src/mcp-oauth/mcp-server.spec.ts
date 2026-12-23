@@ -115,6 +115,7 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'artifacts:write': ['vm_create_artifact', 'vm_delete_artifact', 'vm_update_artifact'],
   'artifacts:read-shared': ['vm_get_shared_artifact', 'vm_list_shared_artifacts'],
   'artifacts:share': ['vm_list_artifact_shares', 'vm_share_artifact'],
+  'artifacts:restore': ['vm_restore_artifact'],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',

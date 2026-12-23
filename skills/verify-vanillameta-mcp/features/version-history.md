@@ -1,9 +1,11 @@
 # Look at earlier versions of an AI artifact
 
 ## Sub-features
-Every update keeps the revision it replaced in `ai_artifact_version`, with its title, content and the time it was saved. The current revision lives only in `ai_artifact`. The latest 100 earlier versions are kept, and older ones are removed. Only the owner can list or open them. A recipient of a share and anyone else gets 404. Deleting the artifact removes its versions. Opening an earlier version only shows it; there is no restore. Sources: `backend-api/src/ai-artifacts/ai-artifacts.service.ts`, `ai-artifact-sharing.service.ts`, and `frontend-web/src/pages/AiArtifacts/VersionHistory.tsx`.
+Every update keeps the revision it replaced in `ai_artifact_version`, with its title, content and the time it was saved. The current revision lives only in `ai_artifact`. The latest 100 earlier versions are kept, and older ones are removed. Only the owner can list or open them. A recipient of a share and anyone else gets 404. Deleting the artifact removes its versions. Opening an earlier version only shows it; `Restore this version` makes it the newest one. Sources: `backend-api/src/ai-artifacts/ai-artifacts.service.ts`, `ai-artifact-sharing.service.ts`, and `frontend-web/src/pages/AiArtifacts/VersionHistory.tsx`.
 
 REST, with the owner's login token: `GET /ai-artifacts/<id>/versions` answers `{"items":[{"revision","title","savedAt"}],"limit":100}`, newest first, and `GET /ai-artifacts/<id>/versions/<revision>` answers that revision with `kind` and `content` (driven live).
+
+`POST /ai-artifacts/<id>/versions/<revision>/restore` with `{"expectedRevision": <current>}` saves that revision as a new one and answers its summary. A stale `expectedRevision` answers 409, and anyone but the owner gets 404. Over MCP the same is `vm_restore_artifact`, registered only for a grant with `artifacts:restore`. `restore-check.mjs` drives all of it.
 
 ## How to get to it (user POV)
 The owner opens the artifact. Below the body, `Version history` lists `Version <n> · <title> · <saved at>`. A click shows that version in place of the body with the line `Viewing version <n> · <title>` and a `Back to the latest` button. An artifact that was never updated shows `No earlier versions yet. Each update keeps what it replaced here.`

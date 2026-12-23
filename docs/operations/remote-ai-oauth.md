@@ -59,6 +59,7 @@ VM 로그인 JWT를 외부 AI 설정에 붙여넣지 않는다. (로컬 stdio MC
 | `dashboards:delete` | `vm_get_dashboard_removal`(사용처 종류·개수와 삭제 revision), `vm_remove_dashboard`(공유·권한·전달·게시가 없을 때만 삭제, 댓글·이력도 함께 삭제, 되돌릴 수 없음). 사용처가 있으면 `HAS_DEPENDENCIES`(재시도 불가)와 함께 종류·개수 목록을 돌려준다. |
 | `artifacts:read` | `vm_list_artifacts`, `vm_get_artifact`. **내가 소유한** AI 아티팩트(html·document·sheet·chart)의 목록과 본문. 공유받은 것은 나오지 않는다. |
 | `artifacts:write` | `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact`. 내 AI 아티팩트만 만들고 현재 revision으로 고치고 지운다. |
+| `artifacts:restore` | `vm_restore_artifact`. 내 AI 아티팩트의 이전 revision을 새 revision으로 저장하고, 바뀌기 전 내용은 이전 revision으로 남긴다(최근 100개까지). 공유 전에 지운 내용이 공유받은 사람에게 다시 보일 수 있어 `artifacts:write`와 나눴다. 승인 화면에서 기본 해제이고 전용 경고가 붙는다. |
 | `artifacts:read-shared` | `vm_list_shared_artifacts`, `vm_get_shared_artifact`. 같은 조직 구성원이 나에게 공유한 AI 아티팩트의 목록·현재 본문·소유자 로그인 ID. 공유받지 않은 것, 회수된 것, 지워진 것은 모두 `NOT_FOUND`다. `comments:read`와 함께 있으면 `vm_list_artifact_comments`, `comments:write`와 함께 있으면 `vm_add_artifact_comment`·`vm_reply_artifact_comment`가 열린다. 이 세 도구는 내 AI 아티팩트에도 쓴다. 소유자와 공유받은 사람 모두가 모든 댓글과 작성자 로그인 ID를 본다. |
 | `artifacts:share` | `vm_list_artifact_shares`(소유자 전용: 공유 상태와 같은 조직 후보의 로그인 ID·팀), `vm_share_artifact`(소유자 전용: 같은 조직 활성 구성원 1~5명에게 읽기 전용 공유, 전원 성공 아니면 전원 취소). 회수 도구는 없다. 등급이 editor 이상이어야 하며 승인 화면에서 기본 해제이고 전용 경고가 붙는다. `shares:write`와 같은 프롬프트 인젝션 위험이 있다. |
 
@@ -125,7 +126,7 @@ Claude Code(2.1.316 확인)는 보호 리소스 메타데이터의 `scopes_suppo
 
 ## 새 scope 배포 순서
 
-아래는 `dashboards:*`로 적었지만 `artifacts:read-shared`·`artifacts:share`도 같다.
+아래는 `dashboards:*`로 적었지만 `artifacts:read-shared`·`artifacts:share`·`artifacts:restore`도 같다.
 
 백엔드와 프런트를 **함께 배포**한다(compose 기본). 승인 화면은 서버가 준 `scopeKinds`를 필수로 받고, 프런트는 서버가 아는 scope 이름을 알아야 동의 요청을 파싱한다. 프런트만 먼저 배포하면 안전하고(새 scope는 아직 어떤 응답에도 없다), 백엔드만 먼저 배포한 상태에서 운영자가 `dashboards:*`를 클라이언트에 추가하면 이전 프런트가 승인 화면을 열지 못한다. 연결 목록은 프런트가 모르는 scope를 가진 연결도 이름 그대로 보여 주므로 해제할 수 있다. **이 완화가 들어가기 전의 프런트**는 연결 목록도 scope를 엄격히 검사하므로, `dashboards:*` 연결이 하나라도 생기면 연결 목록 전체가 열리지 않는다(백엔드보다 프런트를 먼저 올리는 이유).
 

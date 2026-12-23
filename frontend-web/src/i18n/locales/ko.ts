@@ -50,6 +50,12 @@ export default {
       item: '버전 {{revision}}',
       viewing: '버전 {{revision}} 보는 중 · {{title}}',
       latest: '최신 보기',
+      restore: '이 버전으로 되돌리기',
+      restoring: '되돌리는 중…',
+      restored: '버전 {{revision}} 내용으로 되돌렸습니다. 바뀌기 전 내용은 버전 기록에 남아 있습니다.',
+      restoreConflict: '그 사이 아티팩트가 바뀌어 되돌리지 않았습니다. 최신 내용을 확인한 뒤 다시 시도해 주세요.',
+      restoreFailed: '되돌리지 못했습니다. 화면을 다시 열어 확인해 주세요.',
+      restoreUnconfirmed: '되돌렸는지 확인하지 못했습니다. 화면을 새로고침해 최신 내용을 확인해 주세요.',
       loadFailed: '버전 기록을 불러오지 못했습니다.',
       openFailed: '이 버전을 열 수 없습니다.',
     },
@@ -100,6 +106,9 @@ export default {
     artifactsRead: '내 아티팩트 읽기',
     artifactsWrite: '내 아티팩트 만들기·수정·삭제',
     artifactsReadShared: '공유받은 아티팩트 읽기. 내 아티팩트와 공유받은 아티팩트의 댓글을 쓰려면 이 권한도 필요합니다',
+    artifactsRestore: '내 아티팩트를 이전 버전으로 되돌리기',
+    artifactsRestoreWarning:
+      'AI가 내 아티팩트를 이전 버전으로 되돌릴 수 있습니다. 되돌린 내용은 공유받은 사람 모두에게 보입니다. 공유하기 전에 지운 내용이 다시 보일 수 있으니 연결한 AI에서 매번 확인하세요.',
     artifactsShare: '내 아티팩트를 같은 조직 구성원에게 공유',
     artifactsShareWarning:
       'AI가 내 아티팩트를 같은 조직 구성원에게 공유할 수 있습니다. 회수는 화면에서 직접 합니다. 아티팩트·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',
