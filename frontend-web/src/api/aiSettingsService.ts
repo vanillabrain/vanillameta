@@ -28,6 +28,8 @@ export type AiSettingsSaved = {
 export type AiSettingsView = {
   source: 'env' | 'settings' | 'none';
   readOnly: boolean;
+  /** The environment configures AI wrongly, so AI is off and this screen cannot fix it. */
+  environmentInvalid: boolean;
   configured: boolean;
   effective: {
     provider: string | null;
@@ -54,7 +56,9 @@ export type AiSettingsRefusal = { status: number | null; code: string | null; re
 
 export function aiSettingsRefusal(error: unknown): AiSettingsRefusal {
   const response = (error as { response?: { status?: number; data?: unknown } } | null)?.response;
-  const body = (response?.data ?? {}) as { code?: unknown; error?: unknown; reason?: unknown };
+  // The server wraps a refusal as { success, code: <status>, data: { error | code, reason } }.
+  const envelope = response?.data as { data?: unknown } | null | undefined;
+  const body = (envelope?.data ?? {}) as { code?: unknown; error?: unknown; reason?: unknown };
   const text = (value: unknown) => (typeof value === 'string' && value.length <= 80 ? value : null);
   return {
     status: typeof response?.status === 'number' ? response.status : null,
@@ -74,5 +78,8 @@ export const saveAiSettings = (draft: AiSettingsDraft): Promise<AiSettingsView> 
 export const clearAiSettings = (): Promise<AiSettingsView> =>
   del('/ai/settings').then(response => unwrap<AiSettingsView>(response));
 
+/** Longer than the server's own 10 s limit, so its answer arrives instead of a client timeout. */
+const TEST_TIMEOUT_MS = 20_000;
+
 export const testAiSettings = (draft: AiSettingsDraft): Promise<AiTestResult> =>
-  post('/ai/settings/test', draft).then(response => unwrap<AiTestResult>(response));
+  post('/ai/settings/test', draft, { timeout: TEST_TIMEOUT_MS }).then(response => unwrap<AiTestResult>(response));

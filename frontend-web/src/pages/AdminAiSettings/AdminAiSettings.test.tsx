@@ -16,6 +16,7 @@ vi.mock('@/api/aiSettingsService', async importOriginal => ({
 const empty: service.AiSettingsView = {
   source: 'none',
   readOnly: false,
+  environmentInvalid: false,
   configured: false,
   effective: { provider: null, model: null, baseUrl: null, monthlyTokenLimit: null },
   saved: null,
@@ -23,6 +24,7 @@ const empty: service.AiSettingsView = {
 const savedClaude: service.AiSettingsView = {
   source: 'settings',
   readOnly: false,
+  environmentInvalid: false,
   configured: true,
   effective: { provider: 'anthropic', model: 'claude-test', baseUrl: null, monthlyTokenLimit: 1000 },
   saved: {
@@ -37,8 +39,11 @@ const savedClaude: service.AiSettingsView = {
   },
 };
 
-const refusal = (status: number, body: Record<string, unknown>) =>
-  Object.assign(new Error('refused'), { response: { status, data: body } });
+// The envelope the server's exception filter sends.
+const refusal = (status: number, data: Record<string, unknown>) =>
+  Object.assign(new Error('refused'), {
+    response: { status, data: { success: false, code: status, data, correlationId: 'c' } },
+  });
 
 const modelInput = () => screen.getByLabelText('adminAi.modelLabel') as HTMLInputElement;
 const keyInput = () => screen.getByLabelText('adminAi.keyLabel') as HTMLInputElement;
@@ -70,6 +75,21 @@ describe('AdminAiSettings', () => {
     expect(await screen.findByText('adminAi.envReadOnly')).toBeTruthy();
     expect(modelInput().disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('explains an invalid environment configuration instead of offering to save', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue({ ...empty, readOnly: true, environmentInvalid: true });
+    render(<AdminAiSettings />);
+    expect(await screen.findByText('adminAi.envInvalid')).toBeTruthy();
+    expect(screen.queryByText('adminAi.notConfigured')).toBeNull();
+    expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('tells an administrator of an open server that the screen is not available there', async () => {
+    vi.mocked(service.fetchAiSettings).mockRejectedValue(refusal(403, { code: 'AI_SETTINGS_NEED_MANAGED_ORGANIZATION' }));
+    render(<AdminAiSettings />);
+    expect(await screen.findByText('adminAi.unmanaged')).toBeTruthy();
+    expect(screen.queryByLabelText('adminAi.keyLabel')).toBeNull();
   });
 
   it('never shows a saved key, and leaves it kept when the key box is empty', async () => {

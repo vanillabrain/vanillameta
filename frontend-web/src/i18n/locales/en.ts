@@ -657,6 +657,11 @@ export default {
     forbidden: 'Only administrators can view and change the AI settings.',
     loading: 'Loading…',
     loadFailed: 'The AI settings could not be loaded. Try again shortly.',
+    unmanaged:
+      'The AI settings screen works only on a server that manages one organization. The operator sets AI for this server with environment variables.',
+    requestFailed: 'The request could not be completed. Try again shortly.',
+    envInvalid:
+      'The AI environment variables of this server are not valid, so AI is off. This screen cannot fix them. Tell the server operator.',
     envReadOnly: 'This server sets AI through environment variables. They take precedence, so this screen is read-only.',
     current: 'AI in use: {{provider}} · {{model}}',
     notConfigured: 'AI is not configured. Save below to start using it.',
@@ -693,7 +698,7 @@ export default {
       base_url_not_allowed: 'An API address is entered only for the OpenAI-compatible API.',
       monthly_limit: 'The monthly token limit must be a whole number of at least 1.',
       api_key: 'The API key format is not valid.',
-      api_key_required: 'The provider or address changed, so enter the API key again.',
+      api_key_required: 'Enter the API key. Changing the provider or address needs the key again.',
     },
     refusalCode: {
       AI_ENV_CONFIGURED: 'Environment variables set AI, so this screen cannot change it.',

@@ -643,6 +643,11 @@ export default {
     forbidden: '관리자만 AI 설정을 보고 바꿀 수 있습니다.',
     loading: '불러오는 중…',
     loadFailed: 'AI 설정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    unmanaged:
+      'AI 설정 화면은 조직 하나를 관리하는 서버에서만 쓸 수 있습니다. 이 서버의 AI는 운영자가 환경변수로 설정합니다.',
+    requestFailed: '요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    envInvalid:
+      '이 서버의 AI 환경변수가 잘못되어 AI가 꺼져 있습니다. 이 화면에서는 고칠 수 없으니 서버 운영자에게 알려 주세요.',
     envReadOnly: '이 서버는 환경변수로 AI를 설정했습니다. 환경변수가 우선이므로 이 화면에서는 바꿀 수 없습니다.',
     current: '지금 쓰는 AI: {{provider}} · {{model}}',
     notConfigured: 'AI가 설정되지 않았습니다. 아래에서 저장하면 바로 쓸 수 있습니다.',
@@ -679,7 +684,7 @@ export default {
       base_url_not_allowed: 'API 주소는 OpenAI 호환 API에만 입력합니다.',
       monthly_limit: '월 토큰 상한은 1 이상의 정수로 입력해 주세요.',
       api_key: 'API 키 형식이 올바르지 않습니다.',
-      api_key_required: '제공자나 주소를 바꾸었으므로 API 키를 다시 입력해 주세요.',
+      api_key_required: 'API 키를 입력해 주세요. 제공자나 주소를 바꾸면 키를 다시 입력해야 합니다.',
     },
     refusalCode: {
       AI_ENV_CONFIGURED: '환경변수로 AI가 설정되어 있어 이 화면에서 바꿀 수 없습니다.',

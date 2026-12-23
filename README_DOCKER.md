@@ -27,7 +27,7 @@ docker compose up --build
 
 ## MCP와 AI 키
 
-서버 AI는 선택입니다. 설정하지 않아도 앱과 MCP는 동작합니다. 환경변수(`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`)로 설정하거나, 조직 관리자가 조직 페이지의 AI 설정 화면에서 Claude·GPT·OpenAI 호환 API를 고를 수 있습니다. 환경변수가 있으면 환경변수가 우선하고 화면은 읽기 전용입니다. 화면에서 저장한 키는 `CONFIG_SECRET_KEY`(없으면 `ACCESS_SECRET`)로 암호화하며, 비밀값이 없으면 저장을 거절합니다. 쓸 모델은 명시하며 다른 모델로 자동 대체하지 않습니다.
+서버 AI는 선택입니다. 설정하지 않아도 앱과 MCP는 동작합니다. 환경변수(`AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`)로 설정하거나, 조직 관리 모드(이 스택의 기본값)에서 조직 관리자가 조직 페이지의 AI 설정 화면에서 Claude·GPT·OpenAI 호환 API를 고를 수 있습니다. 환경변수가 있으면 환경변수가 우선하고 화면은 읽기 전용입니다. 화면에서 저장한 키는 `CONFIG_SECRET_KEY`(없으면 `ACCESS_SECRET`)로 암호화하며, 비밀값이 없으면 저장을 거절합니다. 쓸 모델은 명시하며 다른 모델로 자동 대체하지 않습니다.
 
 팀원은 자기 AI(Claude Code 등)를 **원격 MCP**(`/v1/mcp`, OAuth + PKCE)에 연결합니다. 서버 AI 없이 소스·보고서·내 대시보드를 읽고, 승인한 범위에서만 댓글·수정 제안·공유, 그리고 `dashboards:write`·`dashboards:delete`로 **본인이 만든 대시보드**의 생성·수정·복원·삭제를 합니다. 연결한 AI는 내 계정의 등급을 넘지 못하고, 생성·수정·복원은 대시보드 변경 이력에 AI 연결 이름과 함께 남습니다(삭제하면 이력도 함께 지워지고 조직 감사에는 삭제 사실만 남습니다). 소스를 찾는 `vm_list_sources`는 `sources:read`이므로 대시보드를 만들려면 `sources:read`도 함께 승인합니다. 로컬 stdio MCP 서버는 2026-11-06에 제거했습니다.
 
@@ -75,7 +75,7 @@ KEEP=1 scripts/docker-smoke.sh    # 확인 후 스택을 남겨 직접 열어 �
 
 - 웹 포트: `VM_WEB_PORT=8080`과 `CORS_ORIGIN=http://localhost:8080`을 함께 바꾼다.
 - 외부 접속: 기본은 `127.0.0.1`만 연다. 이 스택은 인터넷 공개용이 아니다. dev 모드는 `GET /v1/`이 데모 계정을 알려 주고 회원가입도 열려 있으며 `guest` 비밀번호를 바꾸는 화면도 없다. 신뢰하는 LAN에서만 `VM_BIND=0.0.0.0`을 쓰고, 그때도 `dev-only-*` 비밀값 5개는 처음 띄우기 전에 바꾼다. `CONFIG_SECRET_KEY`는 저장된 연결 정보를 암호화하므로 나중에 바꾸면 기존 데이터를 읽지 못해 `docker compose down -v`가 필요하다. 공개 배포는 [`deploy/`](deploy/README.md)를 쓴다.
-- AI 어시스턴트: `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`(필요하면 `AI_API_BASE_URL`). 비워 두면 AI 기능만 꺼진다.
+- AI 어시스턴트: `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`(필요하면 `AI_API_BASE_URL`). 비워 두면 AI 설정 화면에 저장한 값을 쓰고, 그것도 없으면 AI 기능만 꺼진다.
 - 캐시: `.env`에 `REDIS_URL=redis://redis:6379`와 `COMPOSE_PROFILES=cache`를 함께 넣고 `docker compose up --build`. `REDIS_URL`은 쿼리 결과 캐시와 백그라운드 작업 큐(Bull)를 함께 켠다. `REDIS_URL`만 넣고 프로필을 켜지 않으면 존재하지 않는 `redis` 호스트에 연결하려 해 로그에 오류가 쌓인다.
 
 ## 알아 둘 점

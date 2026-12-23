@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { APICallError, generateText } from 'ai';
 import { Repository } from 'typeorm';
@@ -12,6 +12,7 @@ import {
   parseAiSettingsInput,
 } from './providers/ai-settings-config';
 import {
+  AI_SETTINGS_TTL_MS,
   SavedAi,
   environmentOwnsAi,
   rememberSavedAi,
@@ -42,6 +43,8 @@ export interface AiSettingsView {
   source: 'env' | 'settings' | 'none';
   /** True when the environment configures AI: the admin screen then changes nothing. */
   readOnly: boolean;
+  /** True when the environment configures AI wrongly: AI is off until the operator corrects it. */
+  environmentInvalid: boolean;
   configured: boolean;
   effective: {
     provider: string | null;
@@ -65,7 +68,9 @@ export interface AiSettingsView {
 /** Turns a provider failure into a fixed category. The provider's body and message are dropped. */
 export function classifyAiFailure(error: unknown): AiTestCategory {
   if (APICallError.isInstance(error)) {
-    const status = error.statusCode ?? 0;
+    // The SDK wraps a refused connection or an unknown host too, with no status.
+    if (error.statusCode === undefined) return 'network';
+    const status = error.statusCode;
     if (status === 401 || status === 403) return 'auth';
     if (status === 404) return 'not_found';
     if (status === 429) return 'rate_limited';
@@ -86,17 +91,28 @@ const decryptKey = (stored: string | null): string => {
 };
 
 @Injectable()
-export class AiSettingsService implements OnModuleInit {
+export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiSettingsService.name);
+  private reloadTimer: ReturnType<typeof setInterval> | undefined;
+  private lastUnusable: string | undefined;
 
   constructor(@InjectRepository(AiSettings) private readonly repo: Repository<AiSettings>) {}
 
   async onModuleInit(): Promise<void> {
     setSavedAiLoader(() => this.loadSaved());
     await reloadSavedAi();
+    // A server that gets no AI call for a while would otherwise use an old key or limit once more.
+    this.reloadTimer = setInterval(() => {
+      if (!environmentOwnsAi()) void reloadSavedAi();
+    }, AI_SETTINGS_TTL_MS);
+    this.reloadTimer.unref();
   }
 
-  /** The saved row as a usable configuration, or null. Anything unusable is logged by kind only. */
+  onModuleDestroy(): void {
+    clearInterval(this.reloadTimer);
+  }
+
+  /** The saved row as a usable configuration, or null. Anything unusable is logged once, by kind only. */
   private async loadSaved(): Promise<SavedAi | null> {
     const row = await this.repo.findOne({ where: { id: SINGLETON_ID } });
     if (!row) return null;
@@ -108,12 +124,15 @@ export class AiSettingsService implements OnModuleInit {
         monthlyTokenLimit: row.monthlyTokenLimit,
       };
       const config = configFromSaved(fields, decryptKey(row.apiKeyEncrypted));
+      this.lastUnusable = undefined;
       return { fields, config, updatedAt: row.updatedAt, updatedBy: row.updatedBy };
     } catch (error) {
       const reason = error instanceof AiSettingsError ? error.reason ?? error.code : 'unreadable';
-      this.logger.warn(
-        `saved AI settings are not used (${reason}); save them again on the AI settings screen`,
-      );
+      if (this.lastUnusable !== reason)
+        this.logger.warn(
+          `saved AI settings are not used (${reason}); save them again on the AI settings screen`,
+        );
+      this.lastUnusable = reason;
       return null;
     }
   }
@@ -124,9 +143,11 @@ export class AiSettingsService implements OnModuleInit {
     const row = await this.repo.findOne({ where: { id: SINGLETON_ID } });
     const resolved = resolveAi();
     const source = resolved?.source ?? 'none';
+    const readOnly = environmentOwnsAi();
     return {
       source,
-      readOnly: source === 'env',
+      readOnly,
+      environmentInvalid: readOnly && !resolved,
       configured: resolved !== null,
       effective: resolved
         ? {

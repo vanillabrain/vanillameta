@@ -37,7 +37,7 @@ const formFrom = (view: AiSettingsView): Form => ({
 export default function AdminAiSettings() {
   const { t } = useTranslation();
   const [view, setView] = useState<AiSettingsView | null>(null);
-  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'forbidden' | 'error'>('loading');
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'forbidden' | 'unmanaged' | 'error'>('loading');
   const [form, setForm] = useState<Form>({ provider: 'anthropic', model: '', baseUrl: '', limit: '', apiKey: '' });
   const [busy, setBusy] = useState<'save' | 'test' | 'clear' | null>(null);
   const [notice, setNotice] = useState<Banner>(null);
@@ -53,7 +53,9 @@ export default function AdminAiSettings() {
       })
       .catch(error => {
         if (!alive) return;
-        setLoadState(aiSettingsRefusal(error).status === 403 ? 'forbidden' : 'error');
+        const refusal = aiSettingsRefusal(error);
+        if (refusal.code === 'AI_SETTINGS_NEED_MANAGED_ORGANIZATION') setLoadState('unmanaged');
+        else setLoadState(refusal.status === 403 ? 'forbidden' : 'error');
       });
     return () => {
       alive = false;
@@ -66,10 +68,10 @@ export default function AdminAiSettings() {
         {t('adminAi.loading')}
       </p>
     );
-  if (loadState === 'forbidden')
+  if (loadState === 'forbidden' || loadState === 'unmanaged')
     return (
       <Notice severity="warning" role="status" className="m-6">
-        {t('adminAi.forbidden')}
+        {t(loadState === 'forbidden' ? 'adminAi.forbidden' : 'adminAi.unmanaged')}
       </Notice>
     );
   if (loadState === 'error' || !view)
@@ -83,7 +85,7 @@ export default function AdminAiSettings() {
   const saved = view.saved;
   const addressNow = form.provider === 'openai-compatible' ? form.baseUrl.trim() : '';
   const addressSaved = saved?.provider === 'openai-compatible' ? saved.baseUrl ?? '' : '';
-  const keyNeeded = !saved?.apiKeySaved || form.provider !== saved?.provider || addressNow !== addressSaved;
+  const keyNeeded = form.provider !== saved?.provider || addressNow !== addressSaved;
 
   const draft = (): AiSettingsDraft => ({
     provider: form.provider,
@@ -100,7 +102,7 @@ export default function AdminAiSettings() {
       return t(`adminAi.refusal.${refusal.reason}`, { defaultValue: t('adminAi.refusalCode.AI_SETTINGS_INVALID') });
     if (refusal.code)
       return t(`adminAi.refusalCode.${refusal.code}`, { defaultValue: t('adminAi.refusalCode.AI_SETTINGS_INVALID') });
-    return t('adminAi.loadFailed');
+    return t('adminAi.requestFailed');
   };
 
   const run = async (kind: 'save' | 'test' | 'clear') => {
@@ -138,8 +140,8 @@ export default function AdminAiSettings() {
       </header>
 
       {readOnly && (
-        <Notice severity="info" role="status">
-          {t('adminAi.envReadOnly')}
+        <Notice severity={view.environmentInvalid ? 'warning' : 'info'} role="status">
+          {t(view.environmentInvalid ? 'adminAi.envInvalid' : 'adminAi.envReadOnly')}
         </Notice>
       )}
       {view.configured && effective.provider && (
@@ -150,12 +152,12 @@ export default function AdminAiSettings() {
           })}
         </p>
       )}
-      {!view.configured && !saved && (
+      {!readOnly && !view.configured && !saved && (
         <Notice severity="info" role="status">
           {t('adminAi.notConfigured')}
         </Notice>
       )}
-      {!view.configured && saved && (
+      {!readOnly && !view.configured && saved && (
         <Notice severity="warning" role="status">
           {t('adminAi.unusable')}
         </Notice>
@@ -207,11 +209,11 @@ export default function AdminAiSettings() {
           autoComplete="off"
           label={t('adminAi.keyLabel')}
           helperText={
-            keyNeeded
+            !saved?.apiKeySaved
+              ? t('adminAi.keyNewHelper')
+              : keyNeeded
               ? t('adminAi.keyNeededHelper')
-              : saved?.apiKeySaved
-              ? t('adminAi.keyKeepHelper')
-              : t('adminAi.keyNewHelper')
+              : t('adminAi.keyKeepHelper')
           }
           value={form.apiKey}
           disabled={readOnly || busy !== null}

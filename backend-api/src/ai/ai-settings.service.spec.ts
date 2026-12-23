@@ -17,7 +17,7 @@ import { APICallError } from 'ai';
 import { AiSettings } from './entities/ai-settings.entity';
 import { AiSettingsService, classifyAiFailure } from './ai-settings.service';
 import { AiSettingsError } from './providers/ai-settings-config';
-import { resetSavedAiForTests, resolveAi } from './providers/ai-resolve';
+import { AI_SETTINGS_TTL_MS, resetSavedAiForTests, resolveAi } from './providers/ai-resolve';
 
 const KEY = 'sk-live-do-not-leak-9f8e7d';
 const ENV_KEYS = [
@@ -120,6 +120,44 @@ describe('AiSettingsService', () => {
     expect(repo.save).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['an unknown provider', { AI_PROVIDER: 'gemini', AI_API_KEY: 'k-env' }],
+    ['no model', { AI_PROVIDER: 'anthropic', AI_API_KEY: 'k-env' }],
+    [
+      'a malformed ceiling',
+      { AI_PROVIDER: 'openai', AI_API_KEY: 'k-env', AI_GLOBAL_MONTHLY_TOKENS: '12x' },
+    ],
+  ])('is read-only and says so when the environment has %s', async (_label, env) => {
+    Object.assign(process.env, env);
+    const service = new AiSettingsService(fakeRepo() as never);
+    expect(await service.view()).toMatchObject({
+      readOnly: true,
+      environmentInvalid: true,
+      configured: false,
+    });
+    expect((await service.save(claude, 'guest').catch(e => e)).code).toBe('AI_ENV_CONFIGURED');
+  });
+
+  it('drops a key removed by another process without waiting for an AI call', async () => {
+    const every = jest.spyOn(global, 'setInterval');
+    const repo = fakeRepo();
+    const service = new AiSettingsService(repo as never);
+    try {
+      await service.save(claude, 'guest');
+      await service.onModuleInit();
+      await repo.delete();
+      const [tick, period] = every.mock.calls[0];
+      expect(period).toBe(AI_SETTINGS_TTL_MS);
+      (tick as () => void)();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      // The first read after the removal: no earlier read triggered the reload.
+      expect(resolveAi()).toBeNull();
+    } finally {
+      service.onModuleDestroy();
+      every.mockRestore();
+    }
+  });
+
   it('refuses to store a key when no cipher secret is configured', async () => {
     delete process.env.CONFIG_SECRET_KEY;
     delete process.env.ACCESS_SECRET;
@@ -172,7 +210,7 @@ describe('AiSettingsService', () => {
 });
 
 describe('classifyAiFailure', () => {
-  const failure = (statusCode: number) =>
+  const failure = (statusCode: number | undefined) =>
     new APICallError({
       message: `provider said ${KEY}`,
       url: 'https://provider.example.test/v1/messages',
@@ -200,5 +238,6 @@ describe('classifyAiFailure', () => {
       'timeout',
     );
     expect(classifyAiFailure(new TypeError('fetch failed'))).toBe('network');
+    expect(classifyAiFailure(failure(undefined))).toBe('network');
   });
 });

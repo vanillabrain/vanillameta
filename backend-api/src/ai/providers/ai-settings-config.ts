@@ -28,11 +28,7 @@ export type AiSettingsReason =
 
 export class AiSettingsError extends Error {
   constructor(
-    readonly code:
-      | 'AI_SETTINGS_INVALID'
-      | 'AI_ENV_CONFIGURED'
-      | 'AI_KEY_STORAGE_UNAVAILABLE'
-      | 'AI_SETTINGS_NOT_FOUND',
+    readonly code: 'AI_SETTINGS_INVALID' | 'AI_ENV_CONFIGURED' | 'AI_KEY_STORAGE_UNAVAILABLE',
     readonly reason?: AiSettingsReason,
   ) {
     super(code);

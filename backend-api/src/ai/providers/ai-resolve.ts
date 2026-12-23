@@ -8,9 +8,9 @@ import { SavedAiFields } from './ai-settings-config';
  * it never falls back to the saved row.
  *
  * The saved row reaches the synchronous readers through a process-wide cache. A save in this process
- * updates it at once. Another process picks a save up within `AI_SETTINGS_TTL_MS`: a read that finds the
- * cache older than that starts a background reload and returns the value it already has, so no AI call
- * ever waits for the database.
+ * updates it at once. Every other process reloads the row each `AI_SETTINGS_TTL_MS` in the background, so
+ * no AI call ever waits for the database. A read that finds an older cache starts a reload too, for a
+ * process whose timers were paused. While the database cannot be read, the last value stays in use.
  */
 
 export const AI_SETTINGS_TTL_MS = 5_000;
@@ -136,9 +136,6 @@ export function aiStatusNow(): AiStatus {
     ? { configured: true, provider: resolved.config.provider, model: resolved.config.model }
     : { configured: false, provider: null, model: null };
 }
-
-/** The monthly ceiling in effect now, or null when none applies. */
-export const aiMonthlyLimitNow = (): number | null => resolveAi()?.monthlyTokenLimit ?? null;
 
 /** Test-only: forget the cached saved row and the loader. */
 export function resetSavedAiForTests(): void {
