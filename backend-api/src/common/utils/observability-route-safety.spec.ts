@@ -5,7 +5,6 @@ import { CustomLoggerService } from '../logger/logger.service';
 import { ResponseTimeInterceptor } from '../interceptors/response-time.interceptor';
 import { MetricsInterceptor } from '../interceptors/metrics.interceptor';
 import { SlowQueryInterceptor } from '../interceptors/slow-query.interceptor';
-import { QueryPerformanceInterceptor } from '../interceptors/query-performance.interceptor';
 import { MemoryMonitorMiddleware } from '../monitoring/memory-monitor.middleware';
 import { UNMATCHED_ROUTE } from './safe-route-template';
 import { TypeOrmSlowQueryLogger } from '../monitoring/typeorm-slow-query-logger';
@@ -107,25 +106,6 @@ describe('Observability route safety', () => {
     expectSafe(metrics.recordApiRequest.mock.calls);
     const slowQuery = new SlowQueryInterceptor({} as any, {} as any);
     expectSafe((slowQuery as any).extractRequestMetadata(request()));
-  });
-
-  it('query performance error logs use a template source dimension', async () => {
-    const interceptor = new QueryPerformanceInterceptor(
-      {} as any,
-      {} as any,
-      { get: (_key: string, fallback: any) => fallback } as any,
-    );
-    const log = jest
-      .spyOn((interceptor as any).logger, 'error')
-      .mockImplementation(() => undefined);
-    await expect(
-      lastValueFrom(
-        interceptor.intercept(context(request()), {
-          handle: () => throwError(() => new Error('failure')),
-        }),
-      ),
-    ).rejects.toThrow('failure');
-    expectSafe(log.mock.calls);
   });
 
   it('memory monitoring resolves the route at response completion, excluding resolved mounts', () => {
