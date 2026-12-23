@@ -150,6 +150,7 @@
     "oracledb": "^26.0.0"
   },
   "overrides": {
+    "body-parser": "^1.20.9",
     "buffer-equal-constant-time": "$buffer-equal-constant-time"
   },
   "devDependencies": {
