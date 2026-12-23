@@ -448,6 +448,7 @@ describe('remote MCP tools/list per scope', () => {
     const create = tools.find(tool => tool.name === 'vm_create_artifact').description;
     expect(create).toContain('inline <script>');
     expect(create).toContain('form submit handlers');
+    expect(create).toContain('Outside requests, external libraries, fonts and images do not work');
     expect(create).toContain('200,000 characters');
     expect(tools.find(tool => tool.name === 'vm_update_artifact').description).toContain(
       '200,000 characters',
