@@ -263,7 +263,21 @@ it.each([
   const source = frame.getAttribute('srcdoc') ?? '';
   expect(source.startsWith(`${doctype}<meta http-equiv="Content-Security-Policy" content="default-src 'none';`)).toBe(true);
   expect(source.endsWith(html.slice(doctype.length))).toBe(true);
-  expect(frame.getAttribute('sandbox')).toBe('');
+  const tokens = (frame.getAttribute('sandbox') ?? '').split(' ');
+  expect(tokens).toContain('allow-scripts');
+  for (const forbidden of ['allow-same-origin', 'allow-popups', 'allow-top-navigation', 'allow-modals', 'allow-downloads']) {
+    expect(tokens).not.toContain(forbidden);
+  }
+});
+
+it('puts the script, form and outside-request rules in the policy', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
+  show('/ai-artifacts/' + id);
+
+  const source = (await screen.findByTitle('artifact')).getAttribute('srcdoc') ?? '';
+  expect(source).toContain(
+    `content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'"`,
+  );
 });
 
 const history = {

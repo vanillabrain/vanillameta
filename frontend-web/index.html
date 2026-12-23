@@ -2,6 +2,9 @@
 <html lang="ko">
   <head>
     <meta charset="utf-8" />
+    <!-- Artifact scripts could otherwise point their own frame at an outside address and carry data in the URL.
+         'self' is the organization portal, blob: the uploaded file preview. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self' blob:" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="title" content="VanillaMeta" />
     <meta name="description" content="최신 엔터프라이즈용 비즈니스 인텔리전스 웹 애플리케이션, VanillaMeta" />

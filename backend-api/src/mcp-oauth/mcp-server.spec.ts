@@ -443,6 +443,18 @@ describe('remote MCP tools/list per scope', () => {
     ).toBe(true);
   });
 
+  it('tells the AI that an html artifact runs scripts and what it cannot reach', async () => {
+    const tools = await names(['artifacts:read', 'artifacts:write']);
+    const create = tools.find(tool => tool.name === 'vm_create_artifact').description;
+    expect(create).toContain('inline <script>');
+    expect(create).toContain('form submit handlers');
+    expect(create).toContain('Outside requests, external libraries, fonts and images do not work');
+    expect(create).toContain('200,000 characters');
+    expect(tools.find(tool => tool.name === 'vm_update_artifact').description).toContain(
+      '200,000 characters',
+    );
+  });
+
   it('states the new capabilities and the human-only boundary in server instructions', async () => {
     const session = await connect(principal(['reports:read']), stub);
     try {
