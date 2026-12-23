@@ -1,7 +1,6 @@
 import {
   SavedAi,
   environmentOwnsAi,
-  ensureSavedAiFresh,
   rememberSavedAi,
   reloadSavedAi,
   resetSavedAiForTests,
@@ -72,15 +71,27 @@ describe('resolveAi', () => {
 describe('saved row cache', () => {
   beforeEach(() => resetSavedAiForTests());
 
-  it('reloads once the cache is older than the TTL', async () => {
+  it('reloads in the background once the cache is older than the TTL, and the read does not wait', async () => {
+    const clock = jest.spyOn(Date, 'now');
+    const t0 = 1_800_000_000_000;
+    clock.mockReturnValue(t0);
     const load = jest.fn(async () => saved('claude-v2'));
     setSavedAiLoader(load);
     await reloadSavedAi();
     expect(load).toHaveBeenCalledTimes(1);
-    await ensureSavedAiFresh(Date.now() + 1000);
+
+    clock.mockReturnValue(t0 + 1000);
+    expect(resolveAi({}, () => saved('claude-v2'))).not.toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
-    await ensureSavedAiFresh(Date.now() + AI_SETTINGS_TTL_MS + 1000);
-    expect(load).toHaveBeenCalledTimes(2);
+
+    // Past the TTL: the read answers at once with the value it has and starts one reload.
+    clock.mockReturnValue(t0 + AI_SETTINGS_TTL_MS + 1000);
+    setSavedAiLoader(async () => saved('claude-v3'));
+    expect(resolveAi({})?.config.model).toBe('claude-v2');
+    expect(resolveAi({})?.config.model).toBe('claude-v2');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(resolveAi({})?.config.model).toBe('claude-v3');
+    clock.mockRestore();
   });
 
   it('keeps the last value when a reload fails', async () => {

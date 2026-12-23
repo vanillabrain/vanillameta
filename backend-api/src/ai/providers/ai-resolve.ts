@@ -8,8 +8,9 @@ import { SavedAiFields } from './ai-settings-config';
  * it never falls back to the saved row.
  *
  * The saved row reaches the synchronous readers through a process-wide cache. A save in this process
- * updates it at once. Another process picks a save up when its cache is older than
- * `AI_SETTINGS_TTL_MS`: the first read after that starts a reload, and an AI call awaits one first.
+ * updates it at once. Another process picks a save up within `AI_SETTINGS_TTL_MS`: a read that finds the
+ * cache older than that starts a background reload and returns the value it already has, so no AI call
+ * ever waits for the database.
  */
 
 export const AI_SETTINGS_TTL_MS = 5_000;
@@ -66,11 +67,6 @@ export function reloadSavedAi(): Promise<void> {
       reloading = undefined;
     });
   return reloading;
-}
-
-/** For a caller that is about to spend money on a model call: the saved row must not be stale. */
-export async function ensureSavedAiFresh(now = Date.now()): Promise<void> {
-  if (isStale(now)) await reloadSavedAi();
 }
 
 function currentSaved(now = Date.now()): SavedAi | null {

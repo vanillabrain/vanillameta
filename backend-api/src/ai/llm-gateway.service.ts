@@ -12,7 +12,7 @@ import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../usage/ai-quota.service';
 import { estimateTokens, isJson, normalizeJsonOrRaw } from './llm-json';
 import { AiProviderConfig } from './providers/ai-config';
-import { ensureSavedAiFresh, resolveAi } from './providers/ai-resolve';
+import { resolveAi } from './providers/ai-resolve';
 import { resolveLanguageModel } from './providers/provider-registry';
 
 /** Who a model call is for. `epoch` is the `authVersion` of the verified token, never looked up here. */
@@ -122,8 +122,6 @@ export class LlmGateway implements OnModuleInit {
   }
 
   async generate(request: LlmRequest): Promise<string> {
-    // The saved row must be no older than the cache's TTL before this call uses it.
-    await ensureSavedAiFresh();
     const resolved = resolveAi();
     if (!resolved) throw new Error('AI_NOT_CONFIGURED');
     const config: AiProviderConfig = resolved.config;
