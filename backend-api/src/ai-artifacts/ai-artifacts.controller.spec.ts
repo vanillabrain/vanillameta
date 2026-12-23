@@ -10,7 +10,7 @@ import { AiArtifactsService } from './ai-artifacts.service';
 
 describe('AI artifact routes', () => {
   let app: INestApplication;
-  const artifacts = { list: jest.fn(), delete: jest.fn() };
+  const artifacts = { list: jest.fn(), delete: jest.fn(), restore: jest.fn() };
   const sharing = {
     shared: jest.fn(),
     adminShares: jest.fn(),
@@ -100,6 +100,18 @@ describe('AI artifact routes', () => {
     expect(comments.createThread).toHaveBeenCalledWith('a1', { body: 'x' }, actor);
     expect(comments.reply).toHaveBeenCalledWith('a1', 't1', { body: 'y' }, actor);
     expect(comments.setThreadStatus).toHaveBeenCalledWith('a1', 't1', { status: 'open' }, actor);
+  });
+
+  it('restores the revision in the path over the revision the screen showed', async () => {
+    await http()
+      .post('/ai-artifacts/a1/versions/2/restore')
+      .send({ expectedRevision: 4 })
+      .expect(201);
+
+    expect(artifacts.restore).toHaveBeenCalledWith(
+      { actorId: 4 },
+      { id: 'a1', revision: 2, expectedRevision: 4 },
+    );
   });
 
   it('deletes with the revision the screen showed', async () => {

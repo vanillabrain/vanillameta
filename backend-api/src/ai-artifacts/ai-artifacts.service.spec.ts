@@ -180,6 +180,93 @@ describe('AI artifacts', () => {
     expect([kept[0], kept[99]]).toEqual([2, 101]);
   });
 
+  const edited = async () => {
+    const { id } = await draft();
+    for (let revision = 1; revision <= 3; revision++)
+      await service.update(owner, {
+        id,
+        expectedRevision: revision,
+        title: `Draft ${revision + 1}`,
+        content: { markdown: `# v${revision + 1}` },
+      });
+    return id;
+  };
+
+  it('restores an earlier revision as the newest one and keeps what it replaced', async () => {
+    const id = await edited();
+    const before = await versions(id);
+
+    const restored = await service.restore(owner, { id, revision: 1, expectedRevision: 4 });
+
+    expect(restored).toMatchObject({ id, revision: 5, title: 'Draft' });
+    expect(await service.get(owner, id)).toMatchObject({
+      revision: 5,
+      title: 'Draft',
+      content: { markdown: '# v1' },
+    });
+    const after = await versions(id);
+    expect(after.slice(0, 3)).toEqual(before);
+    expect(after[3]).toMatchObject({
+      revision: 4,
+      title: 'Draft 4',
+      content: { markdown: '# v4' },
+    });
+  });
+
+  it('can restore what a restore replaced', async () => {
+    const id = await edited();
+    await service.restore(owner, { id, revision: 1, expectedRevision: 4 });
+
+    await service.restore(owner, { id, revision: 4, expectedRevision: 5 });
+
+    expect(await service.get(owner, id)).toMatchObject({
+      revision: 6,
+      title: 'Draft 4',
+      content: { markdown: '# v4' },
+    });
+  });
+
+  it('refuses a restore by anyone else, over a stale revision, or of a revision not kept', async () => {
+    const id = await edited();
+    const restore = (actor: typeof owner, revision: unknown, expectedRevision: unknown) =>
+      service.restore(actor, { id, revision, expectedRevision });
+
+    await expect(restore(other, 1, 4)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(restore(owner, 1, 3)).rejects.toBeInstanceOf(ConflictException);
+    await expect(restore(owner, 4, 4)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(restore(owner, 9, 4)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(restore(owner, 'x', 4)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(restore(owner, 1, undefined)).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(await service.get(owner, id)).toMatchObject({ revision: 4, title: 'Draft 4' });
+    expect(await versions(id)).toHaveLength(3);
+  });
+
+  it('answers a stranger the same whether or not the artifact kept that revision', async () => {
+    const id = await edited();
+    const answer = (revision: number, expectedRevision: unknown) =>
+      service
+        .restore(other, { id, revision, expectedRevision })
+        .catch(error => error.getResponse());
+
+    expect(await answer(1, 4)).toEqual(await answer(9, 4));
+    expect(await answer(1, undefined)).toEqual(await answer(9, undefined));
+    expect(await answer(1, 'x')).toEqual(await answer(9, 'x'));
+  });
+
+  it('restores the oldest kept revision although the restore drops it from the history', async () => {
+    const { id } = await draft();
+    for (let revision = 1; revision <= 100; revision++)
+      await service.update(owner, { id, expectedRevision: revision, title: `t${revision}` });
+
+    await service.restore(owner, { id, revision: 1, expectedRevision: 101 });
+
+    expect(await service.get(owner, id)).toMatchObject({ revision: 102, title: 'Draft' });
+    expect((await versions(id)).map(row => row.revision)).toEqual(
+      Array.from({ length: 100 }, (_, index) => index + 2),
+    );
+  });
+
   it('removes the kept revisions with the artifact, but not when the delete is refused', async () => {
     const created = await draft();
     await service.update(owner, { id: created.id, expectedRevision: 1, title: 'Next' });

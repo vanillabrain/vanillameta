@@ -6,7 +6,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Mcp,          \* MCP connections of the owner (mcp-server.ts safeWrite)
-          Web,          \* browser sessions deleting from the artifact screen
+          Web,          \* browser sessions deleting or restoring on the artifact screen
           Deleter,      \* the owner deleting their account (UserService.deleteUser)
           McpTxns,      \* transactions each MCP connection runs
           MaxVersions,  \* MAX_VERSIONS in ai-artifacts.service.ts (100), scaled down
@@ -30,7 +30,7 @@ VARIABLES
 
 vars == <<art, ver, hist, userExists, userLock, rowLock, tok, created, pc, left, tx>>
 
-NoTx == [op |-> None, a |-> None, expected |-> 0, cur |-> Gone,
+NoTx == [op |-> None, a |-> None, expected |-> 0, cur |-> Gone, src |-> 0, back |-> 0,
          artW |-> [x \in Arts |-> Gone], wrote |-> {}, vins |-> {}, vdel |-> {},
          owned |-> {}, delUser |-> FALSE]
 
@@ -84,9 +84,14 @@ Begin(p) ==
                 \E o \in {"update", "delete"} :
                   /\ Step(p, "lockUser", [NoTx EXCEPT !.op = o, !.a = x, !.expected = e])
                   /\ UNCHANGED created
-     \/ /\ p \in Web                           \* AiArtifactsController delete, no user lock
-        /\ \E x \in Arts, e \in 1..MaxRev :
-             Step(p, "delUpd", [NoTx EXCEPT !.op = "delete", !.a = x, !.expected = e])
+           \/ \E x \in Arts, e \in 1..MaxRev : \E r \in 1..(e - 1) :  \* vm_restore_artifact
+                /\ Step(p, "lockUser", [NoTx EXCEPT !.op = "restore", !.a = x, !.expected = e, !.src = r])
+                /\ UNCHANGED created
+     \/ /\ p \in Web                           \* AiArtifactsController, no user lock
+        /\ \/ \E x \in Arts, e \in 1..MaxRev :     \* delete
+                Step(p, "delUpd", [NoTx EXCEPT !.op = "delete", !.a = x, !.expected = e])
+           \/ \E x \in Arts, e \in 1..MaxRev : \E r \in 1..(e - 1) :  \* restore
+                Step(p, "resRead", [NoTx EXCEPT !.op = "restore", !.a = x, !.expected = e, !.src = r])
         /\ UNCHANGED created
      \/ /\ p = Deleter
         /\ Step(p, "lockUser", [NoTx EXCEPT !.op = "deleteUser"])
@@ -95,6 +100,7 @@ Begin(p) ==
 
 FirstStep(op) == CASE op = "create" -> "create"
                    [] op = "update" -> "updRead"
+                   [] op = "restore" -> "resRead"
                    [] op = "delete" -> "delUpd"
                    [] op = "deleteUser" -> "dFind"
 
@@ -118,6 +124,15 @@ Create(p) ==
         [exists |-> TRUE, rev |-> 1, deleted |-> FALSE, content |-> tok]])
   /\ UNCHANGED <<art, ver, hist, userExists, userLock, created, left>>
 
+\* AiArtifactsService.restore: findOneBy(AiArtifactVersion, {artifactId, revision}), then update with its content.
+ResRead(p) ==
+  /\ pc[p] = "resRead"
+  /\ LET found == {w \in VerView(p) : w[1] = tx[p].a /\ w[2] = tx[p].src} IN
+       IF found # {}
+         THEN /\ Step(p, "updRead", [tx[p] EXCEPT !.back = (CHOOSE w \in found : TRUE)[3]])
+              /\ UNCHANGED <<art, ver, hist, userExists, userLock, rowLock, tok, created, left>>
+         ELSE Abort(p)
+
 \* AiArtifactsService.update: findOneBy({id, ownerId, deletedAt: IsNull()}), then the revision check.
 UpdRead(p) ==
   /\ pc[p] = "updRead"
@@ -139,7 +154,8 @@ UpdWrite(p) ==
          THEN /\ rowLock' = [rowLock EXCEPT ![x] = p]
               /\ tok' = tok + 1
               /\ Step(p, "updIns", [tx[p] EXCEPT !.wrote = @ \cup {x}, !.artW[x] =
-                    [v EXCEPT !.rev = tx[p].cur.rev + 1, !.content = tok]])
+                    [v EXCEPT !.rev = tx[p].cur.rev + 1,
+                              !.content = IF tx[p].op = "restore" THEN tx[p].back ELSE tok]])
               /\ UNCHANGED <<art, ver, hist, userExists, userLock, created, left>>
          ELSE Abort(p)
 
@@ -224,7 +240,7 @@ Done == \A p \in Procs : pc[p] = "done"
 
 Next ==
   \/ \E p \in Procs :
-       \/ Begin(p) \/ LockUser(p) \/ Create(p) \/ UpdRead(p) \/ UpdWrite(p) \/ UpdIns(p)
+       \/ Begin(p) \/ LockUser(p) \/ Create(p) \/ ResRead(p) \/ UpdRead(p) \/ UpdWrite(p) \/ UpdIns(p)
        \/ UpdPrune(p) \/ DelUpd(p) \/ DelVer(p) \/ DFind(p) \/ DDelArt(p) \/ DDelVer(p)
        \/ DUser(p) \/ Commit(p)
   \/ Done /\ UNCHANGED vars

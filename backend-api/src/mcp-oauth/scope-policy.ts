@@ -41,6 +41,8 @@ export const MCP_SCOPE_POLICY: Readonly<
   // so a connection approved for the user's own artifacts does not start reading other people's.
   'artifacts:read-shared': { kind: 'read', capability: 'read' },
   'artifacts:share': { kind: 'write', capability: 'share' },
+  // Bringing back an earlier revision, which may hold what was removed before sharing.
+  'artifacts:restore': { kind: 'write', capability: 'write' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */
