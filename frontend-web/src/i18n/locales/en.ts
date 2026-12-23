@@ -50,6 +50,13 @@ export default {
       item: 'Version {{revision}}',
       viewing: 'Viewing version {{revision}} · {{title}}',
       latest: 'Back to the latest',
+      restore: 'Restore this version',
+      restoring: 'Restoring…',
+      restored: 'Restored version {{revision}}. What it replaced is in the version history.',
+      restoreConflict:
+        'The artifact changed in the meantime, so nothing was restored. Check the latest version and try again.',
+      restoreFailed: 'Could not restore this version. Open the page again and check.',
+      restoreUnconfirmed: 'Could not confirm the restore. Refresh the page and check the latest version.',
       loadFailed: 'Could not load the version history.',
       openFailed: 'Could not open this version.',
     },
@@ -102,6 +109,9 @@ export default {
     artifactsWrite: 'Create, update and delete my artifacts',
     artifactsReadShared:
       'Read artifacts shared with me. Also needed for comments on my artifacts and on ones shared with me',
+    artifactsRestore: 'Restore an earlier version of my artifacts',
+    artifactsRestoreWarning:
+      'The AI can bring back an earlier version of my artifacts, and everyone the artifact is shared with sees it. It may show again what was removed before sharing, so confirm each restore in the connected AI.',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
       'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',

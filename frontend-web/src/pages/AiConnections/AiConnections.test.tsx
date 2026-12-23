@@ -47,6 +47,7 @@ const KINDS = {
   'artifacts:write': 'write',
   'artifacts:read-shared': 'read',
   'artifacts:share': 'write',
+  'artifacts:restore': 'write',
 } as const;
 const request: ConsentRequest = {
   ticket: 'a'.repeat(64),
@@ -156,6 +157,20 @@ it('offers artifact sharing unchecked, with its warning, beside reading shared a
   );
   const read = screen.getByRole('checkbox', { name: /Read artifacts shared with me/ }) as HTMLInputElement;
   expect(read.checked).toBe(true);
+});
+it('offers restoring an earlier version unchecked, with its warning', async () => {
+  vi.mocked(aiConnectionsService.request).mockResolvedValue({
+    ...request,
+    requestedScopes: ['artifacts:read', 'artifacts:restore'] as ConsentRequest['requestedScopes'],
+  });
+  showConsent();
+  const restore = (await screen.findByRole('checkbox', {
+    name: 'Restore an earlier version of my artifacts',
+  })) as HTMLInputElement;
+  expect(restore.checked).toBe(false);
+  expect(document.getElementById(restore.getAttribute('aria-describedby') as string)?.textContent).toContain(
+    'everyone the artifact is shared with',
+  );
 });
 it('sends the write scope once the user ticks it', async () => {
   const withWrite = {

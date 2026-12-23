@@ -203,6 +203,30 @@ export class AiArtifactsService {
     };
   }
 
+  /** An earlier revision becomes the newest one. What it replaces is kept, so a restore can be restored. */
+  async restore(
+    actor: AiArtifactActor,
+    input: { id: unknown; revision: unknown; expectedRevision: unknown },
+    manager?: EntityManager,
+  ): Promise<AiArtifactSummary> {
+    if (!manager)
+      return metadataTransaction(this.repository.manager, transaction =>
+        this.restore(actor, input, transaction),
+      );
+    const artifactId = parse(idSchema, input.id, 'id');
+    const revision = parse(revisionSchema, input.revision, 'revision');
+    // Every input is checked before the lookup: a later 400 would tell a stranger that the revision exists.
+    const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
+    const earlier = await manager.findOneBy(AiArtifactVersion, { artifactId, revision });
+    if (!earlier) throw new NotFoundException();
+    // `update` checks the owner and the current revision, and keeps what the restore replaces.
+    return this.update(
+      actor,
+      { id: artifactId, expectedRevision, title: earlier.title, content: earlier.content },
+      manager,
+    );
+  }
+
   async delete(
     actor: AiArtifactActor,
     input: { id: unknown; expectedRevision: unknown },

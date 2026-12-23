@@ -5,7 +5,7 @@ Codex나 Claude Code를 VanillaMeta의 **원격 MCP**(`/v1/mcp`)에 연결하면
 처음 연결한다면 [Codex로 첫 차트 만들기](./codex-first-chart.md)부터 따라 하세요. 승인 화면, 두 요청 문장, 수정 결과와 다시 여는 방법을 한 흐름으로 확인할 수 있습니다.
 
 ::: info 이 페이지는 AI 아티팩트 도구를 다룹니다
-`artifacts:read`, `artifacts:write`, `artifacts:share`는 승인한 계정이 소유한 AI 아티팩트에만 적용됩니다. 팀원이 공유한 것은 `artifacts:read-shared`로 읽습니다. 같은 연결에서 대시보드를 만들고 고치거나 보고서·대시보드에 댓글을 남기는 도구는 별도 권한(`dashboards:*`, `reports:read`, `comments:*` 등)이 필요하며 [MCP로 연결하기](./mcp.md)에서 설명합니다.
+`artifacts:read`, `artifacts:write`, `artifacts:restore`, `artifacts:share`는 승인한 계정이 소유한 AI 아티팩트에만 적용됩니다. 팀원이 공유한 것은 `artifacts:read-shared`로 읽습니다. 같은 연결에서 대시보드를 만들고 고치거나 보고서·대시보드에 댓글을 남기는 도구는 별도 권한(`dashboards:*`, `reports:read`, `comments:*` 등)이 필요하며 [MCP로 연결하기](./mcp.md)에서 설명합니다.
 :::
 
 ## 준비할 것
@@ -37,6 +37,7 @@ VanillaMeta는 동적 클라이언트 등록(DCR/CIMD)을 제공하지 않습니
 | --- | --- | --- |
 | `artifacts:read` | `vm_list_artifacts`, `vm_get_artifact` | 내가 소유한 AI 아티팩트 목록과 본문 |
 | `artifacts:write` | `vm_create_artifact`, `vm_update_artifact`, `vm_delete_artifact` | 내 AI 차트·표·문서·HTML을 만들고 현재 revision으로 수정·삭제 |
+| `artifacts:restore` | `vm_restore_artifact` | 내 AI 아티팩트를 이전 버전으로 되돌리기 |
 | `artifacts:read-shared` | `vm_list_shared_artifacts`, `vm_get_shared_artifact` | 팀원이 나에게 공유한 AI 아티팩트 목록(최근 수정된 50개)과 현재 본문. 소유자 로그인 ID가 함께 나옵니다 |
 | `artifacts:share` | `vm_list_artifact_shares`, `vm_share_artifact` | 내 AI 아티팩트를 누구와 공유했는지 확인하고 같은 조직 구성원에게 공유. 회수는 화면에서 합니다 |
 | `artifacts:read-shared`와 `comments:read` | `vm_list_artifact_comments` | 내 AI 아티팩트와 공유받은 AI 아티팩트의 댓글 |
@@ -105,7 +106,10 @@ HTML 아티팩트의 스크립트는 화면에서 실행됩니다. 탭, 필터, 
 - 이전 버전은 소유자만 봅니다. 공유받은 사람은 최신 내용만 봅니다.
 - 아티팩트를 삭제하면 이전 버전도 함께 지웁니다.
 - 이 기능이 적용되기 전에 덮어쓴 내용은 남아 있지 않습니다.
-- 화면에서 이전 버전으로 되돌리는 기능은 없습니다.
+
+이전 버전을 연 상태에서 **이 버전으로 되돌리기**를 누르면 그 제목과 내용이 새 버전으로 저장되어 최신 내용이 됩니다. 되돌리기 전 내용도 이전 버전으로 남으므로 다시 되돌릴 수 있습니다. 공유받은 사람에게도 되돌린 내용이 보입니다. 그 사이 다른 곳에서 수정했다면 되돌리지 않고 최신 내용을 다시 불러옵니다. viewer 등급은 되돌릴 수 없습니다.
+
+AI에게 맡기려면 `artifacts:restore` 권한이 필요합니다. «이 아티팩트를 버전 1로 되돌려 줘»라고 요청하면 `vm_restore_artifact`가 같은 방식으로 되돌립니다. 승인 화면에서 기본으로 꺼져 있습니다.
 
 ## 연결 유지와 재인증
 

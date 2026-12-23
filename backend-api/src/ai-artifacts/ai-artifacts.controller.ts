@@ -52,6 +52,20 @@ export class AiArtifactsController {
     return this.sharing.version(actorOf(req).actorId, id, revision);
   }
 
+  @Post(':id/versions/:revision/restore')
+  restore(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('revision') revision: string,
+    @Body() body: { expectedRevision?: unknown },
+  ) {
+    return this.artifacts.restore(actorOf(req), {
+      id,
+      revision: Number(revision),
+      expectedRevision: body?.expectedRevision,
+    });
+  }
+
   @Get(':id/shares')
   shares(@Req() req: AiArtifactRequest, @Param('id') id: string) {
     return this.sharing.shares(actorOf(req).actorId, id);

@@ -203,6 +203,7 @@ describe('AI artifacts shared through MCP', () => {
       'vm_list_artifact_shares',
       'vm_share_artifact',
     ]);
+    expect(await names(['artifacts:restore'])).toEqual(['vm_restore_artifact']);
   });
 
   it('shares with a teammate, whose own connection then finds and reads it', async () => {

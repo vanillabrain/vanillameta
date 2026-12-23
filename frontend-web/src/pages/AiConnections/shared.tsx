@@ -24,12 +24,14 @@ export const SCOPE_LABELS: Record<AiScope, string> = {
   'artifacts:write': 'aiConnections.artifactsWrite',
   'artifacts:read-shared': 'aiConnections.artifactsReadShared',
   'artifacts:share': 'aiConnections.artifactsShare',
+  'artifacts:restore': 'aiConnections.artifactsRestore',
 };
 export const SCOPE_WARNINGS: Partial<Record<AiScope, string>> = {
   'shares:write': 'aiConnections.sharesWriteWarning',
   'dashboards:write': 'aiConnections.dashboardsWriteWarning',
   'dashboards:delete': 'aiConnections.dashboardsDeleteWarning',
   'artifacts:share': 'aiConnections.artifactsShareWarning',
+  'artifacts:restore': 'aiConnections.artifactsRestoreWarning',
 };
 /** The label key of a scope this build knows, or null: a scope it does not know is shown as it is. */
 export const scopeLabelKey = (scope: string): string | null =>

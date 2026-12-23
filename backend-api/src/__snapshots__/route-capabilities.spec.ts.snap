@@ -44,6 +44,7 @@ Array [
   "POST /ai-artifacts/:id/comments/:threadId/replies -> comment",
   "POST /ai-artifacts/:id/comments/:threadId/status -> comment",
   "POST /ai-artifacts/:id/shares -> share",
+  "POST /ai-artifacts/:id/versions/:revision/restore -> write",
   "POST /ai-connections/:id/disconnect -> personal",
   "POST /ai-connections/requests/:ticket/decision -> personal",
   "POST /ai/dashboard-assistant -> read",

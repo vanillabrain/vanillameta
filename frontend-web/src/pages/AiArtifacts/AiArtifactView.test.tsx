@@ -17,6 +17,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     remove: vi.fn(),
     versions: vi.fn(),
     version: vi.fn(),
+    restore: vi.fn(),
   },
 }));
 vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
@@ -383,6 +384,87 @@ it('says so when a revision cannot be opened and still offers the latest', async
   expect(await screen.findByText('aiArtifact.versions.openFailed')).toBeTruthy();
   click('aiArtifact.versions.latest');
   expect(screen.getByText('Readable body')).toBeTruthy();
+});
+
+const openRestorable = async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  await screen.findByText('Old body');
+};
+
+it('restores the earlier revision on screen and shows it as the latest', async () => {
+  await openRestorable();
+  vi.mocked(aiArtifactService.restore).mockResolvedValue(undefined);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    revision: 3,
+    title: 'Restored title',
+    content: { markdown: 'Old body' },
+  });
+
+  click('aiArtifact.versions.restore');
+
+  expect(await screen.findByText('aiArtifact.versions.restored')).toBeTruthy();
+  expect(aiArtifactService.restore).toHaveBeenCalledWith(id, 1, 2);
+  expect(screen.getByRole('heading', { name: 'Restored title' })).toBeTruthy();
+  expect(screen.getByText('Old body')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.versions.viewing')).toBeNull();
+});
+
+it('reads the latest again when the artifact changed before the restore', async () => {
+  await openRestorable();
+  vi.mocked(aiArtifactService.restore).mockRejectedValue({ response: { status: 409, data: {} } });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3 });
+
+  click('aiArtifact.versions.restore');
+
+  expect(await screen.findByText('aiArtifact.versions.restoreConflict')).toBeTruthy();
+  expect(await screen.findByText(/aiArtifact\.revision 3/)).toBeTruthy();
+  click('aiArtifact.versions.restore');
+  await waitFor(() => expect(aiArtifactService.restore).toHaveBeenLastCalledWith(id, 1, 3));
+});
+
+it('keeps the version opened on another artifact when a restore answers late', async () => {
+  await openRestorable();
+  let answer: () => void = () => undefined;
+  vi.mocked(aiArtifactService.restore).mockReturnValue(new Promise(resolve => (answer = resolve)));
+  vi.mocked(aiArtifactService.detail).mockImplementation(async wanted => ({ ...briefing, id: wanted }));
+  click('aiArtifact.versions.restore');
+  fireEvent.click(screen.getByText('go to the other one'));
+  await waitFor(() => expect(aiArtifactService.versions).toHaveBeenLastCalledWith(otherId, expect.anything()));
+  await openFirstDraft();
+  await screen.findByText('Old body');
+
+  await act(async () => answer());
+
+  expect(screen.getByText('Old body')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.versions.restored')).toBeNull();
+});
+
+it.each([
+  ['no answer came back', new Error('network')],
+  ['a proxy answered for the server', { response: { status: 504, data: '' } }],
+])('does not claim a restore failed when %s', async (_, error) => {
+  await openRestorable();
+  vi.mocked(aiArtifactService.restore).mockRejectedValue(error);
+
+  click('aiArtifact.versions.restore');
+
+  expect(await screen.findByText('aiArtifact.versions.restoreUnconfirmed')).toBeTruthy();
+});
+
+it('offers no restore to an owner who may not write', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false });
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  await screen.findByText('Old body');
+
+  expect(screen.queryByRole('button', { name: 'aiArtifact.versions.restore' })).toBeNull();
 });
 
 it('shows the latest again after moving to another artifact', async () => {
