@@ -11,7 +11,8 @@ import { APICallError, LanguageModel, NoObjectGeneratedError, Output, generateTe
 import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../usage/ai-quota.service';
 import { estimateTokens, isJson, normalizeJsonOrRaw } from './llm-json';
-import { AiProviderConfig, aiProviderConfig, globalMonthlyTokens } from './providers/ai-config';
+import { AiProviderConfig } from './providers/ai-config';
+import { resolveAi } from './providers/ai-resolve';
 import { resolveLanguageModel } from './providers/provider-registry';
 
 /** Who a model call is for. `epoch` is the `authVersion` of the verified token, never looked up here. */
@@ -83,8 +84,7 @@ export class LlmGateway implements OnModuleInit {
     }
   }
 
-  private async assertBudget(now = new Date()) {
-    const limit = globalMonthlyTokens();
+  private async assertBudget(limit: number | null, now = new Date()) {
     if (limit === null) return;
     const month = now.getUTCFullYear() * 12 + now.getUTCMonth();
     if (
@@ -122,8 +122,9 @@ export class LlmGateway implements OnModuleInit {
   }
 
   async generate(request: LlmRequest): Promise<string> {
-    const config = aiProviderConfig();
-    if (!config) throw new Error('AI_NOT_CONFIGURED');
+    const resolved = resolveAi();
+    if (!resolved) throw new Error('AI_NOT_CONFIGURED');
+    const config: AiProviderConfig = resolved.config;
     const { caller, system, prompt } = request;
     // The compiler cannot tell a missing epoch from a number here (the project is not `strict`), and the
     // actor lock fails open for a caller that skips it.
@@ -143,7 +144,7 @@ export class LlmGateway implements OnModuleInit {
 
     // A caller that has already given up must not take a slot.
     if (request.abortSignal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
-    await this.assertBudget();
+    await this.assertBudget(resolved.monthlyTokenLimit);
     const callId = `ai_${randomUUID().replace(/-/g, '')}`;
     // Nothing that can throw sits between the reservation and the `try` that settles it.
     await this.quota.reserve(caller.userId, caller.epoch, caller.feature, callId, new Date(), {

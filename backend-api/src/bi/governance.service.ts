@@ -40,7 +40,8 @@ import {
   validateGovernedRecipe,
 } from './governed-query';
 import { aiBlockingCode, aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
-import { governanceAssistantEnabled, isAiConfigured } from '../ai/providers/ai-config';
+import { governanceAssistantEnabled } from '../ai/providers/ai-config';
+import { aiEnabled } from '../ai/providers/ai-resolve';
 
 const denied = () => new ForbiddenException('이 조직 분석을 사용할 권한이 없습니다.');
 const label = (value: unknown, max = 100) => {
@@ -681,7 +682,7 @@ export class GovernanceService {
         display: b.display,
       })),
       capabilities: {
-        ai: scope.policy.allowAi && governanceAssistantEnabled() && isAiConfigured(),
+        ai: scope.policy.allowAi && governanceAssistantEnabled() && aiEnabled(),
         export: scope.policy.allowExport,
         edit: false,
       },
@@ -795,7 +796,7 @@ export class GovernanceService {
           error: 'AI_NOT_CONFIGURED',
           message: '조직 분석 AI 도우미는 아직 사용할 수 없습니다.',
         });
-      if (!isAiConfigured()) throw aiNotConfigured();
+      if (!aiEnabled()) throw aiNotConfigured();
       if (body.viewRevision !== scope.revision)
         throw new ConflictException('접근 범위를 다시 확인해 주세요.');
       const filters = governedFilters(body.filters, scope.recipe.query.columns);

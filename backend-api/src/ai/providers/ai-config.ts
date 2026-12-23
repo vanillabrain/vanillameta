@@ -3,6 +3,7 @@ import { CODEX_MODEL } from '../coding-agent';
 export type AiProviderName = 'anthropic' | 'openai' | 'openai-compatible' | 'codex';
 const PROVIDERS: AiProviderName[] = ['anthropic', 'openai', 'openai-compatible', 'codex'];
 export const OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const ANTHROPIC_BASE_URL = 'https://api.anthropic.com/v1';
 const DEFAULT_OPENAI_MODEL = 'gpt-4o-mini';
 
 export interface AiProviderConfig {
@@ -12,11 +13,12 @@ export interface AiProviderConfig {
   apiKey?: string;
   baseUrl?: string;
   reasoningEffort?: string;
+  noRedirects?: boolean;
 }
 
 const clean = (value: string | undefined) => value?.trim() || undefined;
 
-function validBaseUrl(raw: string, name: string): string {
+export function validBaseUrl(raw: string, name: string): string {
   let url: URL;
   try {
     url = new URL(raw);

@@ -68,7 +68,7 @@ import { importStudio, studioDigest } from './studio-legacy';
 import { studioDemoData } from './studio-demo-data';
 import { pinMetricFormula } from '../bi/metric-formula';
 import { aiNotConfigured, failureCode, isAiRefusal, llmFailure } from '../ai/ai-caller';
-import { isAiConfigured } from '../ai/providers/ai-config';
+import { aiEnabled } from '../ai/providers/ai-resolve';
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const kinds = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
@@ -621,7 +621,7 @@ export class StudioCreationService {
     const catalog = await this.specCatalog(sourceId, actor);
     if (selected.some(id => !catalog.some(m => m.id === id)))
       throw new BadRequestException('선택 지표의 소스와 버전을 확인해 주세요.');
-    if (!isAiConfigured()) throw aiNotConfigured();
+    if (!aiEnabled()) throw aiNotConfigured();
     const analysisContext = await this.trustedSourceContext(sourceId, actor);
     const modelInfo = (profile as any).modelInfo;
     const modelContext =

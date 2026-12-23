@@ -13,7 +13,7 @@ import { StudioOperation } from './studio-contract';
 import { compileConditionDefinition, conditionColumns } from '../bi/source-condition-definition';
 import { studioDigest } from './studio-legacy';
 import { aiNotConfigured, failureCode } from '../ai/ai-caller';
-import { isAiConfigured } from '../ai/providers/ai-config';
+import { aiEnabled } from '../ai/providers/ai-resolve';
 
 @Injectable()
 export class StudioRunService {
@@ -133,7 +133,7 @@ export class StudioRunService {
     actor: number,
     epoch: number,
   ) {
-    if (!isAiConfigured()) throw aiNotConfigured();
+    if (!aiEnabled()) throw aiNotConfigured();
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal?.addEventListener('abort', abort, { once: true });

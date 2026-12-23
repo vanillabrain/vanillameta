@@ -20,6 +20,10 @@ import { AiService } from './ai.service';
 import { LlmGateway } from './llm-gateway.service';
 import { UsageModule } from '../usage/usage.module';
 import { UserMapping } from '../user/entities/user-mapping.entity';
+import { AiSettings } from './entities/ai-settings.entity';
+import { AiSettingsController } from './ai-settings.controller';
+import { AiSettingsService } from './ai-settings.service';
+import { AiSettingsAdminGuard } from './ai-settings-admin.guard';
 
 @Module({
   imports: [
@@ -35,12 +39,15 @@ import { UserMapping } from '../user/entities/user-mapping.entity';
       UserMapping,
       DashboardWidget,
       Widget,
+      AiSettings,
     ]),
   ],
-  controllers: [AiController],
+  controllers: [AiController, AiSettingsController],
   providers: [
     AiDashboardService,
     AiService,
+    AiSettingsService,
+    AiSettingsAdminGuard,
     LlmGateway,
     ConnectionService,
     DatabaseService,

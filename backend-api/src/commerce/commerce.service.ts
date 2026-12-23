@@ -15,7 +15,7 @@ import * as path from 'path';
 import { DuckDBService } from '../analysis/duckdb.service';
 import { AiService } from '../ai/ai.service';
 import { aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
-import { aiStatus, isAiConfigured } from '../ai/providers/ai-config';
+import { aiEnabled, aiStatusNow } from '../ai/providers/ai-resolve';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { CommerceRun } from './entities/commerce-run.entity';
 import { CommerceSource } from './entities/commerce-source.entity';
@@ -158,7 +158,7 @@ export class CommerceService {
     if (failure.explanation) return result();
     if (failure.pending) throw new ConflictException('오류 설명을 준비하고 있습니다.');
     // This path never falls back to a different model than the configured one.
-    if (!isAiConfigured())
+    if (!aiEnabled())
       throw new ServiceUnavailableException({
         error: 'AI_NOT_CONFIGURED',
         message: 'AI 도움을 사용할 수 없습니다. 샘플 재시도와 파일 연결은 계속 사용할 수 있습니다.',
@@ -767,7 +767,7 @@ export class CommerceService {
   ) {
     if (typeof body?.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 1000)
       throw new BadRequestException('prompt must be 1–1000 characters');
-    if (!isAiConfigured()) throw aiNotConfigured();
+    if (!aiEnabled()) throw aiNotConfigured();
     const current = body.currentPresentation ?? {};
     if (!current || typeof current !== 'object' || Array.isArray(current))
       throw new BadRequestException('currentPresentation must be an object');
@@ -811,6 +811,7 @@ export class CommerceService {
       },
     };
     let raw: string;
+    const requestedModel = aiStatusNow().model ?? '';
     try {
       raw = await this.ai.callLlm(
         system,
@@ -841,7 +842,7 @@ export class CommerceService {
       throw new ServiceUnavailableException('AI returned an invalid draft shape');
     return {
       status: ResponseStatus.SUCCESS,
-      data: { draft, requestedModel: aiStatus().model ?? '' },
+      data: { draft, requestedModel },
     };
   }
 

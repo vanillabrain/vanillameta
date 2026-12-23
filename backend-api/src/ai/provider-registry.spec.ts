@@ -205,6 +205,28 @@ describe('resolveLanguageModel', () => {
       baseURL: 'https://api.anthropic.com/v1',
     });
   });
+
+  it.each([
+    ['anthropic', createAnthropic, undefined],
+    ['openai', createOpenAI, undefined],
+    ['openai-compatible', createOpenAICompatible, 'https://llm.example.test/v1'],
+  ] as const)(
+    'sends the key to the entered address only: %s',
+    async (provider, create, baseUrl) => {
+      const outgoing = jest.spyOn(globalThis, 'fetch').mockResolvedValue({} as Response);
+      try {
+        resolveLanguageModel({ provider, model: 'm', apiKey: 'k', baseUrl, noRedirects: true });
+        const options = (create as unknown as jest.Mock).mock.calls[0][0];
+        await options.fetch('https://llm.example.test/v1/x', { method: 'POST' });
+        expect(outgoing).toHaveBeenCalledWith('https://llm.example.test/v1/x', {
+          method: 'POST',
+          redirect: 'manual',
+        });
+      } finally {
+        outgoing.mockRestore();
+      }
+    },
+  );
 });
 
 describe('the ceiling in the boot check', () => {
