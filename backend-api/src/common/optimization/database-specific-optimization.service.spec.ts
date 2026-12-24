@@ -104,6 +104,10 @@ describe('DatabaseSpecificOptimizationService', () => {
   });
 
   describe('getCacheConfig', () => {
+    it('keeps MySQL results for 30 minutes', () => {
+      expect(service.getCacheConfig('mysql2').ttl).toBe(1800);
+    });
+
     it('should return cache config for PostgreSQL', () => {
       const config = service.getCacheConfig('pg');
 
