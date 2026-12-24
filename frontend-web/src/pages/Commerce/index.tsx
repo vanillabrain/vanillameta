@@ -191,7 +191,7 @@ function Commerce() {
   const [presentation, setPresentation] = useState<CommercePresentation>({});
   const [studioBusy, setStudioBusy] = useState(false);
   const [studioError, setStudioError] = useState('');
-  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
   const [deleteError, setDeleteError] = useState('');
   const [showAllOrders, setShowAllOrders] = useState(false);
   const reportRequest = useRef(0);
@@ -460,24 +460,29 @@ function Commerce() {
     navigate(`/commerce/${id}`);
   };
   const deleteProject = async (id: string) => {
-    setDeleteBusy(true);
+    // Another project may be open by the time the answer arrives. It must not be closed or blamed.
+    const stillOpen = () => studioProject.current === id;
+    setDeletingId(id);
     setDeleteError('');
     try {
       await del(`/commerce/${encodeURIComponent(id)}`, { timeout: 180000 }).catch(error => {
         // Already gone, for example deleted in another tab.
         if (error?.response?.status !== 404) throw error;
       });
-      setReport(null);
-      setPresentation({});
-      navigate('/commerce', { replace: true });
+      if (stillOpen()) {
+        setReport(null);
+        setPresentation({});
+        navigate('/commerce', { replace: true });
+      } else setProjects(current => current.filter(project => String(project.id) !== id));
     } catch (error) {
+      if (!stillOpen()) return;
       if ((error as { response?: unknown }).response) setDeleteError(String(errorText(error)));
       else {
         setDeleteError('삭제됐는지 확인하지 못했습니다. 프로젝트 목록에 남아 있으면 다시 삭제해 주세요.');
         void loadProjects();
       }
     } finally {
-      setDeleteBusy(false);
+      setDeletingId('');
     }
   };
   const reselectImportFiles = () => {
@@ -732,10 +737,10 @@ function Commerce() {
                   label="프로젝트 삭제"
                   title={`‘${selectedProject.name}’ 삭제`}
                   description="이 프로젝트를 삭제할까요? 가져온 주문·결제·환불 데이터와 가져오기 기록이 함께 지워집니다. 이 데이터로 이미 만든 Studio 소스는 남습니다. 되돌릴 수 없습니다."
-                  busy={deleteBusy || uploadBusy || studioBusy}
+                  busy={!!deletingId || uploadBusy || studioBusy}
                   onConfirm={() => void deleteProject(routeProjectId)}
                 >
-                  {deleteBusy ? '삭제하는 중…' : '프로젝트 삭제'}
+                  {deletingId === routeProjectId ? '삭제하는 중…' : '프로젝트 삭제'}
                 </ConfirmDelete>
               )}
             </div>

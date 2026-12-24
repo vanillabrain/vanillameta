@@ -529,6 +529,7 @@ export class CommerceService {
     }
   }
 
+  /** Open to a person who left the organization, so it holds nothing that was written from the data. */
   async listProjects(ownerId: number) {
     const items = await this.sources.find({
       where: { ownerId, status: 'ready' },
@@ -541,7 +542,6 @@ export class CommerceService {
         name: item.name,
         version: Number(item.currentVersion || 0),
         digest: item.publishedDigest,
-        presentation: item.presentationJson ? JSON.parse(item.presentationJson) : {},
         updatedAt: item.updatedAt,
       })),
     };

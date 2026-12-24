@@ -92,6 +92,36 @@ it('says so when the answer is lost, and drops the reason when another project i
   await waitFor(() => expect(screen.queryByText(/삭제됐는지 확인하지 못했습니다/)).toBeNull());
 });
 
+it('leaves another project open when the deletion ends after switching to it', async () => {
+  await open();
+  let fail: (reason: unknown) => void = () => undefined;
+  api.del.mockImplementationOnce(() => new Promise((_, reject) => (fail = reject)));
+  await confirm();
+  await screen.findByText('삭제하는 중…');
+  fireEvent.change(screen.getByLabelText('프로젝트'), { target: { value: '8' } });
+  await waitFor(() => expect(screen.queryByText('삭제하는 중…')).toBeNull());
+  fail({ response: { status: 503, data: { message: '파일을 지우지 못했습니다.' } } });
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '프로젝트 삭제' }) as HTMLButtonElement).disabled).toBe(false),
+  );
+  expect(screen.queryByText('파일을 지우지 못했습니다.')).toBeNull();
+  expect((screen.getByLabelText('프로젝트') as HTMLSelectElement).value).toBe('8');
+});
+
+it('only drops the deleted project from the list when another one is open by then', async () => {
+  await open();
+  let finish: () => void = () => undefined;
+  api.del.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
+  await confirm();
+  fireEvent.change(screen.getByLabelText('프로젝트'), { target: { value: '8' } });
+  await waitFor(() => expect(screen.queryByText('삭제하는 중…')).toBeNull());
+  projects = projects.filter(project => project.id !== 7);
+  finish();
+  await waitFor(() => expect(screen.queryByRole('option', { name: '12월 정산' })).toBeNull());
+  expect((screen.getByLabelText('프로젝트') as HTMLSelectElement).value).toBe('8');
+  expect(screen.queryByText(/찾을 수 없거나/)).toBeNull();
+});
+
 it('has no delete button before a project is opened', async () => {
   await open('/commerce');
   expect(screen.queryByRole('button', { name: '프로젝트 삭제' })).toBeNull();

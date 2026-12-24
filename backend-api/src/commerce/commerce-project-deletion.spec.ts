@@ -128,6 +128,16 @@ describe('deleting a sales project with its real files', () => {
     expect(folders()).toBe(1);
   });
 
+  it('lists projects without what was written from their data', async () => {
+    const id = await sample();
+    await db
+      .getRepository(CommerceSource)
+      .update(id, { presentationJson: '{"explanation":"Refunds rose to 4,457"}' });
+    const { data } = await service.listProjects(7);
+    expect(data.map(item => item.id)).toEqual([id]);
+    expect(JSON.stringify(data)).not.toContain('4,457');
+  });
+
   it('refuses another person and an ended session', async () => {
     const id = await sample();
     await expect(service.removeProject(8, id, 0)).rejects.toMatchObject({ status: 404 });
