@@ -440,12 +440,13 @@ export class DuckDBService implements OnModuleDestroy {
   }
 
   /** Call only after SourceCore has checked ownership/configuration and other source references.
-   * Missing directories require explicit server-only allowMissing. No files are written here.
+   * Missing directories require explicit server-only allowMissing, and empty ones allowEmpty.
+   * No files are written here.
    */
   async validateDeletionImport(
     filename: string,
     sourceId: number,
-    options: { allowUnregistered?: boolean; allowMissing?: boolean } = {},
+    options: { allowUnregistered?: boolean; allowMissing?: boolean; allowEmpty?: boolean } = {},
   ): Promise<DeletionImportProof> {
     if (
       typeof filename !== 'string' ||

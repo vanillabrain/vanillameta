@@ -4,6 +4,7 @@ import * as path from 'path';
 import { ForbiddenException } from '@nestjs/common';
 import { DuckDBService } from '../analysis/duckdb.service';
 import { CommerceService } from './commerce.service';
+import { CommerceSource } from './entities/commerce-source.entity';
 
 // This contract uses the real DuckDB worker and an injected AI stub. Avoid loading
 // the unrelated ESM-only SDK through Nest's runtime constructor metadata.
@@ -261,13 +262,20 @@ describe('CommerceService report contract', () => {
       currentVersion: 0,
       publishedDigest: null,
     };
+    const manager: any = {
+      connection: { options: { type: 'postgres' } },
+      transaction: (_isolation, run) => run(manager),
+      findOne: jest.fn().mockResolvedValue({ id: 7 }),
+      existsBy: jest.fn().mockResolvedValue(true),
+      save: jest.fn(async value => ({ ...value, id: 22 })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
     const sourceRepository: any = {
       findOne: jest.fn().mockResolvedValue(existingSource),
-      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      manager,
     };
     const runRepository: any = {
       create: jest.fn(value => value),
-      save: jest.fn(async value => ({ ...value, id: 22 })),
       update: jest.fn(),
     };
     const duckdb: any = {
@@ -297,7 +305,8 @@ describe('CommerceService report contract', () => {
     expect(result.data.state).toBe('succeeded');
     expect(filenames.every(filename => !fs.existsSync(filename))).toBe(true);
     expect(duckdb.removeImport).not.toHaveBeenCalled();
-    expect(sourceRepository.update).toHaveBeenCalledWith(
+    expect(manager.update).toHaveBeenCalledWith(
+      CommerceSource,
       { id: 1, ownerId: 7, currentVersion: 0 },
       expect.objectContaining({ publishedFilename: 'published-managed.duckdb' }),
     );
