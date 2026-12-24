@@ -95,7 +95,8 @@ export async function countHoldings(
 
 /**
  * Runs with the user row locked. Creating a dashboard, source or report takes that lock first, so none
- * appears after the count. The sample installers and a new sales project do not take it.
+ * appears after the count. The sample installers and a new sales project do not take it, but an import
+ * does before it stores files for a project.
  */
 export async function assertNoHoldings(
   manager: EntityManager,
