@@ -181,6 +181,7 @@ describe('SlowQueryMonitorService', () => {
     it('should return correct statistics', async () => {
       const mockQueryBuilder = {
         select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
         where: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         groupBy: jest.fn().mockReturnThis(),
@@ -203,7 +204,7 @@ describe('SlowQueryMonitorService', () => {
         .mockResolvedValueOnce([
           {
             sql_queryHash: 'abc123',
-            sql_query: 'SELECT * FROM users WHERE email = ?',
+            query: 'SELECT * FROM users WHERE email = ?',
             count: '25',
             avgExecutionTime: '3200',
           },
