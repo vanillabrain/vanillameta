@@ -23,10 +23,12 @@ const HTML_POLICY =
 /**
  * The HTML may be a teammate's, so the policy travels inside the document. Only plain HTML whitespace and
  * a doctype may come before it: anything else could start the body, where a policy meta is ignored.
+ * Without the base, a link to a section (#id) resolves to the app's URL, and following it replaces the page.
  */
 function withPolicy(html: string) {
   const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
-  return `${doctype}<meta http-equiv="Content-Security-Policy" content="${HTML_POLICY}">${html.slice(doctype.length)}`;
+  const head = `<meta http-equiv="Content-Security-Policy" content="${HTML_POLICY}"><base href="about:srcdoc">`;
+  return `${doctype}${head}${html.slice(doctype.length)}`;
 }
 
 function HtmlBody({ content }: { content: Record<string, unknown> }) {
