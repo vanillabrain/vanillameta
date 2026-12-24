@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
+import * as Sentry from '@sentry/nestjs';
 import { errorEvent, serveRun, wantsNdjson } from './ndjson-stream';
+
+jest.mock('@sentry/nestjs', () => ({ captureException: jest.fn() }));
 
 const request = (accept?: string) =>
   Object.assign(new EventEmitter(), { headers: accept ? { accept } : {}, aborted: false });
@@ -210,6 +213,27 @@ describe('serveRun with Accept: application/x-ndjson', () => {
     });
     const events = await lines(out as StreamableFile);
     expect(events[events.length - 1]).toMatchObject({ type: 'error', correlationId: 'corr-1' });
+  });
+
+  it('names the correlation id in the error report of a failed stream', async () => {
+    const dsn = process.env.SENTRY_DSN;
+    process.env.SENTRY_DSN = 'http://k@localhost/1';
+    const failure = new ServiceUnavailableException('down');
+    const req = Object.assign(request('application/x-ndjson'), { correlationId: 'corr-7' });
+    try {
+      await lines(
+        (await serveRun(req, response(), async () => {
+          throw failure;
+        })) as StreamableFile,
+      );
+      await new Promise(setImmediate);
+    } finally {
+      if (dsn === undefined) delete process.env.SENTRY_DSN;
+      else process.env.SENTRY_DSN = dsn;
+    }
+    expect(Sentry.captureException).toHaveBeenCalledWith(failure, {
+      tags: { correlationId: 'corr-7' },
+    });
   });
 
   it('does not log a closed connection as a stream error', async () => {
