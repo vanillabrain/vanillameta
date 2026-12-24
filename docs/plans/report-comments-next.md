@@ -12,7 +12,7 @@
 
 ## 현재 구조에서 확인한 사실
 
-- 보고서 댓글에는 알림·메일·실시간 갱신이 없다. 메일·Slack·웹훅 채널(`job-queue/services/job-notification.service.ts`)은 전송 호출이 주석 처리돼 있다. 조직 인앱 알림(`enterprise/notification.service.ts`)은 조직 관리 이벤트 전용이다.
+- 보고서 댓글에는 알림·메일·실시간 갱신이 없다. 메일·Slack·웹훅 전송 코드는 없다(전송 호출이 주석 처리돼 있던 `job-queue/services/job-notification.service.ts`는 2026-12-24에 삭제). 조직 인앱 알림(`enterprise/notification.service.ts`)은 조직 관리 이벤트 전용이다.
 - `progress.gateway`(Socket.IO)는 인증 없이 socket id room으로만 보낸다. 사용자 단위 알림에 쓰려면 인증과 권한 재확인을 새로 만들어야 한다.
 - 수신자는 개인 단위다(`private_report_delivery`, 활성 50명 상한, `relationVersion`, 고정 `pinnedVersion`).
 - MCP 쓰기의 행위자는 grant 사용자 본인이다. 소유자의 Claude가 단 댓글의 `createdBy`는 소유자다.

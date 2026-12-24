@@ -29,7 +29,7 @@
 - `npm run build`는 스펙까지 `tsc --noEmit`으로 검사하는데 `events.controller.spec.ts`가 `../../../frontend-web`을 import해 백엔드 단독 빌드 컨텍스트에서 실패한다. 이미지는 `tsconfig.build.json`(스펙 제외)을 쓰는 `nest build`만 실행한다. 스펙 타입 검사는 CI 몫이다.
 - TypeScript 컴파일이 기본 힙과 2GiB VM에서 메모리 부족(`heap out of memory`, 힙 1.7GB 지정 시 커널 OOM)으로 죽는다. `BUILD_HEAP_MB`(기본 3072) 빌드 인자를 두었고, 최소 약 4GiB 이상 메모리의 빌더가 필요하다.
 - 운영에서 `CloudWatchMetricsService`가 기본 활성이라 AWS 자격 증명이 없는 VM에서 주기적으로 ERROR를 남긴다. 이미지 기본값을 `CLOUDWATCH_METRICS_ENABLED=false`로 했다.
-- `dist/src/i18n`이 빌드 결과에 없다(`i18n.module.ts`가 `__dirname/../../i18n`을 가리킨다). 컨테이너는 정상 기동·응답하고 `I18nContext` 사용은 제거된 상태라 영향이 없다고 보지만, 번역 기능을 되살리면 `nest-cli.json` assets에 추가해야 한다.
+- `dist/src/i18n`이 빌드 결과에 없다(`i18n.module.ts`가 `__dirname/../../i18n`을 가리킨다). 컨테이너는 정상 기동·응답하고 `I18nContext` 사용은 제거된 상태라 영향이 없다고 보지만, 번역 기능을 되살리면 `nest-cli.json` assets에 추가해야 한다. (2026-12-24: 연결되지 않은 `i18n.module.ts`와 번역 JSON은 삭제했다.)
 
 ## 한계 (미실행·미검증)
 

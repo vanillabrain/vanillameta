@@ -120,14 +120,6 @@ describe('module wiring', () => {
   // 'accessTokenExpired', which the client takes for an expired session and answers with a token refresh.
   // The usage endpoint shipped like that.
   describe('guards that need JwtService', () => {
-    // Modules AppModule never reaches (dead code today), by path under src: not served, so not checked. A
-    // basename would also exclude common/optimization/cache.module.ts, which IS mounted.
-    const NOT_MOUNTED = [
-      'job-queue/job-queue.module.ts',
-      'cache/cache.module.ts',
-      'query-timeout/query-timeout.module.ts',
-      'batch-processing/batch-processing.module.ts',
-    ];
     const JWT_GUARDS = /\b(JwtAuthGuard|LegacyOperationsGuard|StudioPublicationGuard)\b/;
 
     const rel = (file: string) => path.relative(__dirname, file).split(path.sep).join('/');
@@ -147,9 +139,7 @@ describe('module wiring', () => {
       }
       return { found, unresolved };
     };
-    const scanned = modules(__dirname)
-      .filter(file => !NOT_MOUNTED.includes(rel(file)))
-      .map(file => ({ file, ...controllerFiles(file) }));
+    const scanned = modules(__dirname).map(file => ({ file, ...controllerFiles(file) }));
     const guarded = scanned
       .filter(m => m.found.some(c => JWT_GUARDS.test(fs.readFileSync(c, 'utf8'))))
       .map(m => m.file);
@@ -161,15 +151,14 @@ describe('module wiring', () => {
     it('finds the modules that serve guarded controllers, including those behind a subclass of the guard', () => {
       const names = guarded.map(rel);
       expect(names).toEqual(
-        expect.arrayContaining(['usage/usage.module.ts', 'ai/ai.module.ts', 'bi/bi.module.ts']),
+        expect.arrayContaining([
+          'usage/usage.module.ts',
+          'ai/ai.module.ts',
+          'bi/bi.module.ts',
+          'common/optimization/cache.module.ts',
+        ]),
       );
       expect(names.length).toBeGreaterThan(15);
-    });
-
-    it('does not exclude a mounted module that merely shares a file name with an unmounted one', () => {
-      expect(NOT_MOUNTED).not.toContain('cache.module.ts');
-      expect(modules(__dirname).map(rel)).toContain('common/optimization/cache.module.ts');
-      expect(guarded.map(rel)).toContain('common/optimization/cache.module.ts');
     });
 
     it('every such module provides JwtService or imports a module that does', () => {
