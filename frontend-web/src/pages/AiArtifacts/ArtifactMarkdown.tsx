@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import Markdown, { Components } from 'react-markdown';
-import remarkCjkFriendly from 'remark-cjk-friendly';
-import remarkGfm from 'remark-gfm';
 import { cn } from '@/lib/utils';
+import MarkdownWorker from './markdown.worker?worker';
+import type { MarkdownTree } from './parseMarkdown';
 
 type HeadingProps = React.PropsWithChildren<unknown>;
 
@@ -71,36 +72,55 @@ const components: Components = {
   hr: () => <hr className="border-border" />,
 };
 
-const MAX_DEPTH = 100;
-type MarkdownNode = { children?: MarkdownNode[] };
+const LIMIT_MS = 20_000;
 
 /**
- * Refuses a document nested too deep before React sees it. Past about 1,200 levels React overflows while it commits,
- * where no error boundary can catch it, and the page or the whole tab dies. Walks with a loop for the same reason.
+ * Parses in a worker. Some texts keep the parser busy for minutes, and on the page's own thread that freezes the tab for
+ * everyone who opens the document. Past the limit this throws, and ArtifactBody shows the text as it was written.
  */
-const limitDepth = () => (tree: MarkdownNode) => {
-  let level = [tree];
-  for (let depth = 0; level.length; depth += 1) {
-    if (depth > MAX_DEPTH) throw new Error('The document is nested too deep');
-    level = level.flatMap(node => node.children ?? []);
-  }
-};
-
-// A single ~ is how Korean writes a range ("10~20%"), so only ~~ strikes text out.
-const plugins: React.ComponentProps<typeof Markdown>['remarkPlugins'] = [
-  limitDepth,
-  [remarkGfm, { singleTilde: false }],
-  // Lets **매출(원)**은 close: plain CommonMark does not end bold between a bracket and a Korean letter.
-  remarkCjkFriendly,
-];
+function useMarkdownTree(markdown: string) {
+  const [result, setResult] = useState<{ of: string; tree?: MarkdownTree; error?: Error }>();
+  useEffect(() => {
+    const worker = new MarkdownWorker();
+    let limit: ReturnType<typeof setTimeout>;
+    const stop = () => {
+      clearTimeout(limit);
+      worker.terminate();
+      // An answer can already be on its way.
+      worker.onmessage = null;
+      worker.onerror = null;
+    };
+    const finish = (answer: { tree: MarkdownTree } | { error: Error }) => {
+      stop();
+      setResult({ of: markdown, ...answer });
+    };
+    worker.onmessage = ({ data }: MessageEvent<'ready' | MarkdownTree>) => {
+      // The limit is for parsing, not for a slow network that is still loading the worker.
+      if (data === 'ready') limit = setTimeout(() => finish({ error: new Error('It takes too long to parse') }), LIMIT_MS);
+      else finish({ tree: data });
+    };
+    worker.onerror = () => finish({ error: new Error('It cannot be parsed') });
+    worker.postMessage(markdown);
+    return stop;
+  }, [markdown]);
+  // The error of an earlier text must not take down the text that replaced it.
+  if (result?.error && result.of === markdown) throw result.error;
+  return result?.tree;
+}
 
 /** A document's text. Raw HTML in it is shown as text, and links keep only safe protocols. */
 export default function ArtifactMarkdown({ markdown }: { markdown: string }) {
+  const { t } = useTranslation();
+  const tree = useMarkdownTree(markdown);
+  // The worker's tree replaces the empty one that react-markdown makes here.
+  const page = useMemo(() => tree && <Markdown rehypePlugins={[() => () => tree]} components={components} />, [tree]);
   return (
     <div className="flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words">
-      <Markdown remarkPlugins={plugins} components={components}>
-        {markdown}
-      </Markdown>
+      {page ?? (
+        <p role="status" className="text-muted-foreground">
+          {t('aiArtifact.loading')}
+        </p>
+      )}
     </div>
   );
 }

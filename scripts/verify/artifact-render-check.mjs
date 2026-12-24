@@ -50,6 +50,7 @@ try {
       const text = await page.frameLocator('iframe[title="artifact"]').locator('body').innerText({ timeout: 10_000 });
       report(text.includes(item.needle), `${label}: iframe 안에 "${item.needle}"`);
     } else if (item.kind === 'document') {
+      await page.locator('article [role="status"]').waitFor({ state: 'detached', timeout: 25_000 }).catch(() => {});
       const text = await page.locator('article').innerText();
       report(text.includes(item.needle), `${label}: 본문에 "${item.needle}"`);
     } else if (item.kind === 'sheet') {

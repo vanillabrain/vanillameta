@@ -37,6 +37,8 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@': path.resolve(__dirname, 'src'),
+      // Its build for browsers needs a page. The document parser runs in a worker, which has none.
+      'decode-named-character-reference': path.resolve(__dirname, 'node_modules/decode-named-character-reference/index.js'),
     },
   },
   // CRA 환경변수(REACT_APP_*)를 그대로 사용

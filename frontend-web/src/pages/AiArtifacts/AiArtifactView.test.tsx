@@ -352,7 +352,7 @@ it('lets the owner open an earlier revision and come back to the latest', async 
 
   click('aiArtifact.versions.latest');
 
-  expect(screen.getByText('Readable body')).toBeTruthy();
+  expect(await screen.findByText('Readable body')).toBeTruthy();
   expect(screen.queryByText('Old body')).toBeNull();
 });
 
@@ -462,7 +462,7 @@ it('says so when a revision cannot be opened and still offers the latest', async
 
   expect(await screen.findByText('aiArtifact.versions.openFailed')).toBeTruthy();
   click('aiArtifact.versions.latest');
-  expect(screen.getByText('Readable body')).toBeTruthy();
+  expect(await screen.findByText('Readable body')).toBeTruthy();
 });
 
 const openRestorable = async () => {
