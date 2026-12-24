@@ -6,6 +6,7 @@ import {
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
 import { ArtifactCommentNotification } from '../reports/report-comment.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
@@ -134,6 +135,7 @@ export class UserService {
         for (let start = 0; start < owned.length; start += 500) {
           const ids = owned.slice(start, start + 500).map(row => row.id);
           await manager.delete(AiArtifactShare, { artifactId: In(ids) });
+          await manager.delete(AiArtifactLink, { artifactId: In(ids) });
           await manager.delete(AiArtifactVersion, { artifactId: In(ids) });
           await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }

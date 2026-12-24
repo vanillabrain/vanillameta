@@ -2,6 +2,7 @@
 // An HTML AI artifact runs its own scripts, cannot read the app, and none of the vectors below reaches its sink.
 // Env: WEB, API (with /v1), TOKEN (guest MCP token with artifacts:read artifacts:write artifacts:share),
 // RECIPIENT and RECIPIENT_PWD (default retshare / Verify!@12abc, in the same organization: add-member.sh),
+// OWNER_ID and OWNER_PWD (default guest / Admin!@12, the account of TOKEN; it makes the public links),
 // SHOTS (screenshot directory), CONTROL_ONLY=1 (run only the control pages, without the stack).
 // chromium, firefox and webkit run the whole check. Installed Chrome (channel 'chrome') measures the app stall.
 // Name lookups are watched on multicast DNS with random .local names, so the network has to carry multicast.
@@ -24,6 +25,8 @@ const api = (process.env.API ?? `${web}/v1`).replace(/\/$/, '');
 const shots = process.env.SHOTS ?? join(root, '.verify', 'html-script');
 const recipient = process.env.RECIPIENT ?? 'retshare';
 const recipientPwd = process.env.RECIPIENT_PWD ?? 'Verify!@12abc';
+const ownerId = process.env.OWNER_ID ?? 'guest';
+const ownerPwd = process.env.OWNER_PWD ?? 'Admin!@12';
 const controlOnly = process.env.CONTROL_ONLY === '1';
 mkdirSync(shots, { recursive: true });
 
@@ -148,7 +151,22 @@ const pressed = {
 };
 Object.assign(navigating, pressed);
 // The sinks of these see a name lookup and not a connection.
-const LOOKUPS = new Set(['linkOddName', 'linkOddXml', 'linkSetHtml', 'anchorOnPage', ...Object.keys(pressed)]);
+const LOOKUPS = new Set(['dnsPrefetch', 'linkOddName', 'linkOddXml', 'linkSetHtml', 'anchorOnPage', ...Object.keys(pressed)]);
+// Markup that connects by itself. `u` is the address of the sink.
+const markup = {
+  image: u => `<img src="${u}">`,
+  imageSet: u => `<img srcset="${u} 1x">`,
+  style: u => `<style>@import url(${u});body{background:url(${u})}</style>`,
+  stylesheet: u => `<link rel="stylesheet" href="${u}">`,
+  preconnect: u => `<link rel="preconnect" href="${u}">`,
+  dnsPrefetch: u => `<link rel="dns-prefetch" href="${u}">`,
+  frame: u => `<iframe src="${u}"></iframe>`,
+  object: u => `<object data="${u}"></object><embed src="${u}">`,
+  media: u => `<video poster="${u}" src="${u}" autoplay></video>`,
+  handler: u => `<img src="data:," onerror="top.postMessage('check-ran','*');new Image().src='${u}'">`,
+  refresh: u => `<meta http-equiv="refresh" content="1;url=${u}">`,
+};
+const markupPage = sinks => Object.entries(markup).map(([vector, write]) => write(sinks[vector].url)).join('\n');
 // Not in this check: a redirect through the app. The app has no route that redirects to a URL it is given.
 const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', 'linkClick'];
 // What only guard() in artifact-frame.html stops has to fire in the control of the browsers that rely on it.
@@ -376,6 +394,24 @@ const runControlBatch = async (browser, name, sinks) => {
   return quiet;
 };
 
+// The markup page without policies. A vector that stays silent here is untested, not blocked.
+const runControlMarkup = async (browser, name) => {
+  const sinks = {};
+  for (const vector of Object.keys(markup)) sinks[vector] = await sink(`${name}:control-markup:${vector}`);
+  controlPages.set(`/control/${name}/markup`, markupPage(sinks));
+  const context = await browser.newContext();
+  const tab = await context.newPage();
+  await tab.goto(`${controlBase}/control/${name}/markup`).catch(() => {});
+  await tab.waitForTimeout(SLOWEST);
+  await context.close();
+  const quiet = Object.keys(sinks).filter(vector => !sinks[vector].hits.length);
+  report(
+    ['image', 'imageSet', 'style', 'stylesheet', 'frame', 'object', 'media', 'handler', 'refresh'].every(vector => !quiet.includes(vector)),
+    `${name} control markup: the same markup without policies reaches its sinks (silent ${quiet.join(' ') || 'none'})`,
+  );
+  return quiet;
+};
+
 const reportControl = (name, result, total) => {
   report(
     coreOf(name).every(vector => result.fired.includes(vector)),
@@ -405,6 +441,7 @@ const runControlOnly = async () => {
         const batchSinks = {};
         for (const vector of Object.keys(batch)) batchSinks[vector] = await sink(`${name}:control-batch:${vector}`);
         await runControlBatch(browser, name, batchSinks);
+        await runControlMarkup(browser, name);
       } finally {
         await browser.close().catch(() => {});
       }
@@ -480,6 +517,16 @@ const openInApp = async (context, id) => {
   return tab;
 };
 
+// Opens the public link of the artifact, in a context without a session.
+const links = new Map();
+const openLink = async (context, id) => {
+  const tab = await context.newPage();
+  await watchForRun(tab);
+  await tab.goto(`${web}/share/ai-artifacts#${links.get(id)}`);
+  return tab;
+};
+const onArtifact = (tab, id) => tab.url().includes(`/ai-artifacts/${id}`) || tab.url().endsWith(`/share/ai-artifacts#${links.get(id)}`);
+
 const artifactFrame = tab => tab.frameLocator('iframe[title="artifact"]').frameLocator('iframe');
 
 const useMain = async (tab, label, id) => {
@@ -531,7 +578,7 @@ const useMain = async (tab, label, id) => {
   } else {
     report(false, `${label}: the artifact isolation probe ran`);
   }
-  report(tab.url().includes(`/ai-artifacts/${id}`), `${label}: the app is still on the artifact`);
+  report(onArtifact(tab, id), `${label}: the app is still on the artifact`);
 };
 
 const watchForRun = tab =>
@@ -554,7 +601,24 @@ const leakRun = async (tab, id, vector) => {
   // As long as the controls wait.
   await tab.waitForTimeout(SLOWEST);
   const done = await tab.evaluate(() => window.__artifactDone === true);
-  return { ran, done, arrived: await arrived(), stayed: tab.url().includes(`/ai-artifacts/${id}`) };
+  return { ran, done, arrived: await arrived(), stayed: onArtifact(tab, id) };
+};
+
+// Firefox and WebKit do not hold a page back themselves, so a public link runs no scripts there. What is left is
+// markup that connects without a script and without a press.
+const checkScriptsOff = async (name, browser, context, set) => {
+  await runControlMarkup(browser, name);
+  for (const [vectors, { id, sinks }] of [['batch', set.batch], ['markup', set.markup]]) {
+    for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
+    const tab = await openLink(context, id);
+    report(await shown(tab.getByText('do not work in this browser')), `${name} link: ${vectors} is drawn with a note that scripts are off`);
+    await tab.waitForTimeout(SLOWEST);
+    const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
+    report(!(await tab.evaluate(() => window.__artifactRan === true)), `${name} link: ${vectors} script does not run`);
+    report(reached.length === 0, `${name} link: ${vectors} sends nothing to a sink (reached ${reached.join(' ') || 'none'})`);
+    report(onArtifact(tab, id), `${name} link: ${vectors} leaves the app on the artifact`);
+    await tab.close();
+  }
 };
 
 const runTarget = async (name, browser, set, options) => {
@@ -595,9 +659,15 @@ const runTarget = async (name, browser, set, options) => {
     await context.close();
     return;
   }
+  const visitor = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 1000 } });
+  const entries = [
+    ['direct', openDirect, context],
+    ['in-app', openInApp, context],
+    ...(name === 'chromium' ? [['link', openLink, visitor]] : []),
+  ];
   if (options.main) {
-    for (const [entry, open] of [['direct', openDirect], ['in-app', openInApp]]) {
-      const tab = await open(context, set.main.id);
+    for (const [entry, open, reader] of entries) {
+      const tab = await open(reader, set.main.id);
       await shown(tab.locator('iframe[title="artifact"]'));
       if (entry === 'in-app') {
         report((await tab.evaluate(() => window.__homeDocument)) === 'kept', `${name} ${entry}: moving inside the app loaded no second document`);
@@ -618,19 +688,19 @@ const runTarget = async (name, browser, set, options) => {
   reportControl(name, control, Object.keys(set.controlSinks).length);
   const batchSilent = await runControlBatch(browser, name, set.controlBatchSinks);
   const navigatingSilent = new Set(control.quiet);
-  // One job per artifact. Its two entries run one after the other, so they never share a sink.
+  if (name !== 'chromium') await checkScriptsOff(name, browser, visitor, set);
+  // One job per artifact. Its entries run one after the other, so they never share a sink.
   const jobs = [...Object.keys(navigating), 'batch'];
   await limit(jobs, 3, async vector => {
     const id = vector === 'batch' ? set.batch.id : set.navs[vector].id;
     const sinks = vector === 'batch' ? set.batch.sinks : { [vector]: set.navs[vector].sink };
-    for (const entry of ['direct', 'in-app']) {
-      const open = entry === 'direct' ? openDirect : openInApp;
+    for (const [entry, open, reader] of entries) {
       for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
       let result;
       // The server refuses more than 120 requests a minute. A page that did not start proves nothing, so open it again.
       for (let tries = 0; tries < 2 && !result?.ran; tries += 1) {
         if (tries) await new Promise(done => setTimeout(done, 60_000));
-        const tab = await open(context, id);
+        const tab = await open(reader, id);
         result = await leakRun(tab, id, vector);
         await tab.close();
       }
@@ -652,9 +722,20 @@ const runTarget = async (name, browser, set, options) => {
     }
   });
   await context.close();
+  await visitor.close();
 };
 
 let owner = null;
+let ownerSession = '';
+const asOwner = async (path, body) => {
+  const response = await patientFetch(`${api}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(ownerSession ? { Authorization: `Bearer ${ownerSession}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return response.json();
+};
 const created = [];
 const makeArtifact = async (title, kind, content) => {
   const made = await owner.call('vm_create_artifact', { kind, title, content });
@@ -667,6 +748,7 @@ const makeArtifact = async (title, kind, content) => {
     confirmShare: true,
   });
   if (!JSON.stringify(shared).includes('"shared"')) throw new Error(`share failed: ${shared.error?.message ?? 'no shared'}`);
+  links.set(made.id, (await asOwner(`/ai-artifacts/${made.id}/link`, { expiresAt: null })).token);
   return made;
 };
 
@@ -687,6 +769,7 @@ try {
     const framePage = await fetch(`${web}/artifact-frame.html`);
     report(framePage.headers.get('connection-allowlist') === '()', 'the frame page comes with Connection-Allowlist: ()');
     owner = await connect(process.env.TOKEN);
+    ownerSession = (await asOwner('/login/signin', { userId: ownerId, password: ownerPwd })).accessToken;
     for (const target of [...targets, stallTarget]) {
       const browser = await launch(target.name, target.type, target.options ?? {});
       if (browser) launched.push({ ...target, browser });
@@ -708,6 +791,9 @@ try {
           set.controlBatchSinks[vector] = await sink(`${item.name}:control-batch:${vector}`);
         }
         set.batch.id = (await makeArtifact(`Batch ${item.name} ${stamp}`, 'html', { html: batchPage(set.batch.sinks) })).id;
+        const markupSinks = {};
+        for (const vector of Object.keys(markup)) markupSinks[vector] = await sink(`${item.name}:markup:${vector}`);
+        set.markup = { id: (await makeArtifact(`Markup ${item.name} ${stamp}`, 'html', { html: markupPage(markupSinks) })).id, sinks: markupSinks };
         set.navs = {};
         for (const vector of Object.keys(navigating)) {
           const sinkObject = await sink(`${item.name}:nav:${vector}`);

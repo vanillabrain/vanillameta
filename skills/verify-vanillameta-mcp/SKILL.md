@@ -118,6 +118,7 @@ K=skills/verify-vanillameta-mcp
 OWNER=$($K/grant-token.sh "artifacts:read artifacts:write artifacts:share artifacts:restore") NARROW=$($K/grant-token.sh) WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/restore node $K/restore-check.mjs
 ```
 
+- `public-link-check.mjs` makes, replaces and revokes the public link of an artifact in a browser and opens it without an account. Needs `retshare` and no token. See `features/public-link.md`.
 - `html-script-check.mjs` checks what an html artifact's own scripts can do, in chromium, firefox and webkit: the page works, it cannot read the app, and its requests, form posts and navigations reach no local sink. Needs `TOKEN` and `retshare` (see `features/view-artifacts.md`). `CONTROL_ONLY=1` runs without the stack.
 - `team-share-check.mjs` resolves `@modelcontextprotocol/client` from `backend-api/node_modules`, so install the host-side dependencies first (`npm run install:all`; Docker launch does not create them). It connects two accounts with the official MCP client, shares an HTML artifact, comments from both sides, then opens the same conversation in a browser and revokes. See `features/team-share.md`.
 

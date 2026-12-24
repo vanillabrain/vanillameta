@@ -4,6 +4,7 @@ exports[`route capability classification prints one line per route so a changed 
 Array [
   "ALL /mcp -> public",
   "DELETE /ai-artifacts/:id -> write",
+  "DELETE /ai-artifacts/:id/link -> service",
   "DELETE /ai-artifacts/:id/shares/:recipientId -> service",
   "DELETE /ai/settings -> manage",
   "DELETE /artifacts/files/:id -> write",
@@ -47,6 +48,7 @@ Array [
   "POST /ai-artifacts/:id/comments -> comment",
   "POST /ai-artifacts/:id/comments/:threadId/replies -> comment",
   "POST /ai-artifacts/:id/comments/:threadId/status -> comment",
+  "POST /ai-artifacts/:id/link -> publish",
   "POST /ai-artifacts/:id/shares -> share",
   "POST /ai-artifacts/:id/versions/:revision/restore -> write",
   "POST /ai-connections/:id/disconnect -> personal",

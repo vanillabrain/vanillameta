@@ -4,6 +4,8 @@ import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import { EnterpriseEnrollment } from './entities/enterprise-enrollment.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 
 /** The four grades as input, and what a change of grade leaves in the audit trail. */
@@ -40,6 +42,8 @@ describe('EnterpriseService grades', () => {
         EnterpriseMembership,
         EnterpriseAuditEvent,
         EnterpriseEnrollment,
+        AiArtifact,
+        AiArtifactLink,
       ],
     }).initialize();
     service = new EnterpriseService(db);
