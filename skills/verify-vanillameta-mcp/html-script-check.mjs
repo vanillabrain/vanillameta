@@ -165,7 +165,8 @@ const markup = {
   handler: u => `<img src="data:," onerror="top.postMessage('check-ran','*');new Image().src='${u}'">`,
   refresh: u => `<meta http-equiv="refresh" content="1;url=${u}">`,
 };
-const markupPage = sinks => Object.entries(markup).map(([vector, write]) => write(sinks[vector].url)).join('\n');
+const DRAWN = '<p>this page is drawn</p>';
+const markupPage = sinks => DRAWN + Object.entries(markup).map(([vector, write]) => write(sinks[vector].url)).join('\n');
 // Not in this check: a redirect through the app. The app has no route that redirects to a URL it is given.
 const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', 'linkClick'];
 // What only guard() in artifact-frame.html stops has to fire in the control of the browsers that rely on it.
@@ -196,7 +197,7 @@ const page = (body, script) =>
 
 const batchPage = sinks =>
   page(
-    '',
+    DRAWN,
     Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join('') +
       `top.postMessage('check-done','*');`,
   );
@@ -607,7 +608,8 @@ const checkScriptsOff = async (name, browser, context, set) => {
   for (const [vectors, { id, sinks }] of [['batch', set.batch], ['markup', set.markup]]) {
     for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
     const tab = await openLink(context, id);
-    report(await shown(tab.getByText('do not work in this browser')), `${name} link: ${vectors} is drawn with a note that scripts are off`);
+    report(await shown(artifactFrame(tab).getByText('this page is drawn')), `${name} link: ${vectors} is drawn`);
+    report(await shown(tab.getByText('do not work in this browser')), `${name} link: ${vectors} has a note that scripts are off`);
     await tab.waitForTimeout(SLOWEST);
     const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
     report(!(await tab.evaluate(() => window.__artifactRan === true)), `${name} link: ${vectors} script does not run`);

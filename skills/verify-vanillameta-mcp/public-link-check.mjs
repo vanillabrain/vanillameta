@@ -145,7 +145,10 @@ try {
 } catch (error) {
   report(false, `stopped: ${String(error.message).split('\n')[0]}`);
 } finally {
-  for (const id of created) report((await remove(id)) < 300, `the check artifact ${id.slice(0, 8)} is deleted`);
+  for (const id of created) {
+    const status = await remove(id).catch(error => error.message);
+    report(status < 300, `the check artifact ${id.slice(0, 8)} is deleted (${status})`);
+  }
   await browser.close();
 }
 console.log(`RESULT: PASS=${passed} FAIL=${failed}`);
