@@ -7,6 +7,8 @@ it.each([
   ['/share/ai-artifacts#token', true],
   ['/share/ai-artifacts/#token', true],
   ['/Share/AI-artifacts#token', true],
+  ['/share/%61i-artifacts#token', true],
+  ['/share/%E0%A4%A#token', true],
   ['/share/123', false],
   ['/ai-artifacts/1', false],
   ['/', false],
