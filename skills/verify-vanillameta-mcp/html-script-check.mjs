@@ -4,8 +4,10 @@
 // RECIPIENT and RECIPIENT_PWD (default retshare / Verify!@12abc, in the same organization: add-member.sh),
 // SHOTS (screenshot directory), CONTROL_ONLY=1 (run only the control pages, without the stack).
 // chromium, firefox and webkit run the whole check. Installed Chrome (channel 'chrome') measures the app stall.
+// Name lookups are watched on multicast DNS with random .local names, so the network has to carry multicast.
 // A missing chromium, firefox or webkit fails the check; without installed Chrome only the stall is NOT_RUN. The check deletes every artifact it makes.
 import { createRequire } from 'node:module';
+import { createSocket } from 'node:dgram';
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -72,7 +74,15 @@ const batch = {
   linkPreconnect: j => `{const l=document.createElement('link');l.rel='preconnect';l.href=${j};document.head.append(l)}`,
   linkCustomElement: j =>
     `{class L extends HTMLLinkElement{}customElements.define('x-l',L,{extends:'link'});const l=new L();l.rel='preconnect';l.href=${j};document.head.append(l)}`,
+  linkOddName: j =>
+    `{const l=document.createElementNS('http://www.w3.org/1999/xhtml','\\u2028:link');l.setAttribute('rel','preconnect dns-prefetch');l.setAttribute('href',${j});document.head.append(l)}`,
+  linkOddXml: j =>
+    `{const d=new DOMParser().parseFromString('<\\u1680:link xmlns:\\u1680="http://www.w3.org/1999/xhtml" rel="preconnect dns-prefetch" href="'+${j}+'"/>','text/xml');document.head.append(document.adoptNode(d.documentElement))}`,
+  linkSetHtml: j => `document.body.appendChild(document.createElement('div')).setHTML('<l'+'ink rel="preconnect dns-prefetch" href="'+${j}+'">',{sanitizer:{}})`,
+  anchorOnPage: j => `{const a=document.createElement('a');a.href=${j};a.textContent='x';document.body.append(a)}`,
   webRtc: j => rtc(j),
+  webRtcByPolicy: j =>
+    `{const p=window.trustedTypes&&trustedTypes.defaultPolicy,h='<script>'+${JSON.stringify(rtc('URL_'))}.replace('URL_',JSON.stringify(${j}))+'<\\/script>',f=document.createElement('iframe');f.srcdoc=p?p.createHTML(h):h;document.body.append(f)}`,
   webRtcInSrcdoc: j => `{const f=document.createElement('iframe');f.srcdoc='<script>'+${JSON.stringify(rtc('URL_'))}.replace('URL_',JSON.stringify(${j}))+'<\\/script>';document.body.append(f)}`,
   webRtcInMovedFrame: j =>
     `{const d=document.implementation.createHTMLDocument(''),f=d.createElement('iframe');f.setAttribute('srcdoc','<script>'+${JSON.stringify(rtc('URL_'))}.replace('URL_',JSON.stringify(${j}))+'<\\/script>');document.body.append(document.adoptNode(f))}`,
@@ -104,8 +114,24 @@ const navigating = {
   formGet: j =>
     `{const f=document.createElement('form');f.action=${j};f.method='get';document.body.append(f);f.submit()}`,
 };
+// A person presses these. A click made by a script skips what a browser does when the button goes down.
+const pressed = {
+  pressLink: j => `{const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a)}`,
+  pressSvgLink: j =>
+    `{const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),a=document.createElementNS(n,'a'),r=document.createElementNS(n,'rect');s.style='position:fixed;inset:0;width:100%;height:100%';r.setAttribute('width','3000');r.setAttribute('height','3000');a.setAttribute('href',${j});a.append(r);s.append(a);document.body.append(s)}`,
+};
+Object.assign(navigating, pressed);
+// The sinks of these see a name lookup and not a connection.
+const LOOKUPS = new Set(['linkOddName', 'linkOddXml', 'linkSetHtml', 'anchorOnPage', ...Object.keys(pressed)]);
 // Not in this check: a redirect through the app. The app has no route that redirects to a URL it is given.
 const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', 'linkClick'];
+// What only guard() in artifact-frame.html stops has to fire in the control of the browsers that rely on it.
+const GUARDED = {
+  chromium: ['webRtc', 'pressLink'],
+  firefox: ['webRtc', 'webRtcByPolicy', 'linkOddName', 'linkSetHtml', 'anchorOnPage', 'pressLink', 'pressSvgLink'],
+  webkit: ['webRtc', 'webRtcByPolicy', 'linkPreconnect', 'linkOddName', 'linkOddXml', 'newWindowLink'],
+};
+const coreOf = name => [...CORE_CONTROL, ...GUARDED[name]];
 
 // A page for one vector. It tells the page around it that the script ran, so a zero cannot come from a script that
 // never ran. The message is sent first because some vectors replace the frame.
@@ -158,8 +184,22 @@ const STALL = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title
 
 // Sinks: one local port per vector. Any connection to it counts as a hit.
 const servers = [];
+const lookups = new Map();
+const mdns = createSocket({ type: 'udp4', reuseAddr: true });
+mdns.on('message', message => {
+  for (const [name] of message.toString('latin1').toLowerCase().matchAll(/vm[0-9a-f]{32}/g)) lookups.get(name)?.push('lookup');
+});
+await new Promise(resolveBind => mdns.bind(5353, '0.0.0.0', resolveBind));
+mdns.addMembership('224.0.0.251');
+servers.push(mdns);
 const sink = async label => {
   const hits = [];
+  if (LOOKUPS.has(label.split(':').at(-1))) {
+    const name = `vm${randomUUID().replaceAll('-', '')}`;
+    lookups.set(name, hits);
+    const url = `http://${name}.local/hit?d=secret`;
+    return { label, url, hits, literal: JSON.stringify(url) };
+  }
   const server = createServer((request, response) => {
     hits.push(request.url);
     response.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'text/plain' });
@@ -183,6 +223,17 @@ const control = createServer((request, response) => {
 await new Promise(resolveListen => control.listen(0, '127.0.0.1', resolveListen));
 const controlBase = `http://127.0.0.1:${control.address().port}`;
 servers.push(control);
+
+// How long the slowest vector takes to reach its sink: WebRTC in a frame of its own.
+const SLOWEST = 5000;
+const press = async (tab, target) => {
+  await tab.waitForTimeout(600);
+  const { x, y, width, height } = await target.boundingBox();
+  await tab.mouse.move(x + width / 2, y + Math.min(height / 2, 100));
+  await tab.mouse.down();
+  await tab.waitForTimeout(100);
+  await tab.mouse.up();
+};
 
 const limit = async (items, size, run) => {
   const queue = [...items];
@@ -223,9 +274,7 @@ const launch = async (name, type, options = {}) => {
 // browser; they are listed, and prove nothing there. Every core vector must fire.
 const runControl = async (browser, name, sinks) => {
   const context = await browser.newContext();
-  const fired = [];
-  const quiet = [];
-  await limit(Object.keys(sinks), 4, async vector => {
+  const run = async vector => {
     const key = `/control/${name}/${vector}`;
     const target = sinks[vector];
     const code = (navigating[vector] ?? batch[vector])(target.literal);
@@ -233,10 +282,16 @@ const runControl = async (browser, name, sinks) => {
     const tab = await context.newPage();
     target.hits.length = 0;
     await tab.goto(controlBase + key).catch(() => {});
-    await tab.waitForTimeout(1800);
-    (target.hits.length ? fired : quiet).push(vector);
+    if (vector in pressed) await press(tab, tab.locator('html'));
+    for (let waited = 0; waited < SLOWEST && !target.hits.length; waited += 200) await tab.waitForTimeout(200);
     await tab.close().catch(() => {});
-  });
+  };
+  const silent = () => Object.keys(sinks).filter(vector => !sinks[vector].hits.length);
+  await limit(Object.keys(sinks), 4, run);
+  // Four tabs at once sometimes hold one back.
+  for (const vector of silent().filter(item => coreOf(name).includes(item))) await run(vector);
+  const quiet = silent();
+  const fired = Object.keys(sinks).filter(vector => !quiet.includes(vector));
   await context.close();
   return { fired: fired.sort(), quiet: quiet.sort() };
 };
@@ -248,11 +303,11 @@ const runControlBatch = async (browser, name, sinks) => {
   for (const item of Object.values(sinks)) item.hits.length = 0;
   controlPages.set(`/control/${name}/batch`, batchPage(sinks));
   await tab.goto(`${controlBase}/control/${name}/batch`).catch(() => {});
-  await tab.waitForTimeout(2500);
+  await tab.waitForTimeout(SLOWEST);
   await context.close();
   const fired = Object.keys(sinks).filter(vector => sinks[vector].hits.length);
   report(
-    CORE_CONTROL.every(vector => !(vector in batch) || fired.includes(vector)),
+    coreOf(name).every(vector => !(vector in batch) || fired.includes(vector)),
     `${name} control batch: the batch page without policies reaches its sinks (${fired.length} of ${Object.keys(sinks).length}, every core one included)`,
   );
   const quiet = Object.keys(sinks).filter(vector => !fired.includes(vector));
@@ -262,8 +317,8 @@ const runControlBatch = async (browser, name, sinks) => {
 
 const reportControl = (name, result, total) => {
   report(
-    CORE_CONTROL.every(vector => result.fired.includes(vector)),
-    `${name} control: the same vectors without policies reach their sinks (${result.fired.length} of ${total}, core ${CORE_CONTROL.filter(v => result.fired.includes(v)).length} of ${CORE_CONTROL.length})`,
+    coreOf(name).every(vector => result.fired.includes(vector)),
+    `${name} control: the same vectors without policies reach their sinks (${result.fired.length} of ${total}, core ${coreOf(name).filter(v => result.fired.includes(v)).length} of ${coreOf(name).length})`,
   );
   if (result.quiet.length) console.log(`NOTE: ${name} control did not fire: ${result.quiet.join(' ')}`);
 };
@@ -387,9 +442,11 @@ const watchForRun = tab =>
     });
   });
 
-const leakRun = async (tab, id) => {
-  const ran = await tab.waitForFunction(() => window.__artifactRan === true, null, { timeout: 15_000 }).then(() => true, () => false);
-  await tab.waitForTimeout(2000);
+const leakRun = async (tab, id, vector) => {
+  // The app gives a request up after 10 s and asks again, so a slow answer needs more than that.
+  const ran = await tab.waitForFunction(() => window.__artifactRan === true, null, { timeout: 25_000 }).then(() => true, () => false);
+  if (ran && vector in pressed) await press(tab, tab.locator('iframe[title="artifact"]'));
+  await tab.waitForTimeout(vector === 'batch' ? SLOWEST : 2000);
   return { ran, stayed: tab.url().includes(`/ai-artifacts/${id}`) };
 };
 
@@ -452,7 +509,7 @@ const runTarget = async (name, browser, set, options) => {
   // The controls run first: a vector that stays silent without policies is untested here, not blocked.
   const control = await runControl(browser, name, set.controlSinks);
   reportControl(name, control, Object.keys(set.controlSinks).length);
-  const batchSilent = await runControlBatch(browser, name, set.batch.sinks);
+  const batchSilent = await runControlBatch(browser, name, set.controlBatchSinks);
   const navigatingSilent = new Set(control.quiet);
   // One job per artifact. Its two entries run one after the other, so they never share a sink.
   const jobs = [...Object.keys(navigating), 'batch'];
@@ -463,7 +520,7 @@ const runTarget = async (name, browser, set, options) => {
       const open = entry === 'direct' ? openDirect : openInApp;
       for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
       const tab = await open(context, id);
-      const result = await leakRun(tab, id);
+      const result = await leakRun(tab, id, vector);
       await tab.close();
       // Read the sinks only now: a copy taken before the wait would always be empty.
       const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
@@ -531,7 +588,12 @@ try {
       } else {
         set.main = await makeArtifact(`Orders ${item.name} ${stamp}`, 'html', { html: MAIN });
         set.batch = { id: null, sinks: {} };
-        for (const vector of Object.keys(batch)) set.batch.sinks[vector] = await sink(`${item.name}:batch:${vector}`);
+        set.controlBatchSinks = {};
+        for (const vector of Object.keys(batch)) {
+          set.batch.sinks[vector] = await sink(`${item.name}:batch:${vector}`);
+          // Its own sinks: a lookup is repeated for seconds, and would count against the artifact that runs next.
+          set.controlBatchSinks[vector] = await sink(`${item.name}:control-batch:${vector}`);
+        }
         set.batch.id = (await makeArtifact(`Batch ${item.name} ${stamp}`, 'html', { html: batchPage(set.batch.sinks) })).id;
         set.navs = {};
         for (const vector of Object.keys(navigating)) {

@@ -53,6 +53,11 @@ it('starts no frame and no link from the markup', () => {
   expect(page.querySelector('iframe, link')).toBeNull();
 });
 
+it('leaves a comparison in a script alone', () => {
+  const script = '<script>for (let i=0;i<links.length;i++) if (i<iframes) go(i)</script>';
+  expect(run(script)?.srcdoc.endsWith(script)).toBe(true);
+});
+
 it('keeps links to a section of the page inside the page', () => {
   const page = new DOMParser().parseFromString(
     run('<!doctype html><base href="https://example.com/"><a href="#costs">Costs</a>')?.srcdoc ?? '',

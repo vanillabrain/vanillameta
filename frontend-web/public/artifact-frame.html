@@ -7,8 +7,8 @@
   - Chrome and Edge 152+: the server sends this page with "Connection-Allowlist: ()", and the frame inside inherits
     it. Only a header can carry that rule, which is why this is a page and not a srcdoc. Without the header, Chrome
     still looks up and connects to the host of a navigation that the policy below refuses.
-  - Firefox and Safari ignore the header. guard() takes away what the policy does not cover: WebRTC, link hints
-    and links to a new window.
+  - Firefox and Safari ignore the header. guard() takes away what the policy does not cover: WebRTC, <link> and the
+    connections a browser opens for a link. It works from inside the page, so treat it as the weaker of the two.
 -->
 <html lang="en">
   <head>
@@ -48,23 +48,28 @@
         const { getRootNode } = Node.prototype;
         const { click } = HTMLElement.prototype;
         const { define } = CustomElementRegistry.prototype;
-        const { setTimeout, String } = window;
+        const { setTimeout } = window;
         const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
         const typeOf = getter(Event, 'type');
         const parentOf = getter(Node, 'parentNode');
-        const anchorHref = getter(HTMLAnchorElement, 'href');
-        const areaHref = getter(HTMLAreaElement, 'href');
+        const rootOf = getter(Document, 'documentElement');
+        const localName = getter(Element, 'localName');
+        const namespace = getter(Element, 'namespaceURI');
         const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
-        const refuse = () => {
-          throw new TypeError('An artifact cannot do this');
-        };
 
         // WebRTC ignores the policy. Deleting it here is enough only while no other window can start: a frame with
         // srcdoc, a blob: page or a javascript: page would each bring a new copy.
         for (const name of Object.getOwnPropertyNames(window)) if (/rtc/i.test(name)) delete window[name];
         delete window.XSLTProcessor;
         delete URL.createObjectURL;
-        const FORBIDDEN = /srcdoc|shadowrootmode|<!entity|<(?:[^\s<>/]*:)?link/i;
+
+        // Every parser has to ask the policy below. These are the ones that do. A browser may add one that does not.
+        const PARSERS = /^(?:innerHTML|outerHTML|insertAdjacentHTML|getHTML)$/;
+        for (const owner of [Document, Document.prototype, Element.prototype, ShadowRoot.prototype])
+          for (const name of Object.getOwnPropertyNames(owner))
+            if (/html/i.test(name) && !PARSERS.test(name)) delete owner[name];
+        // XML allows a prefix before the name, made of anything but these characters.
+        const FORBIDDEN = /shadowrootmode|<!entity|<(?:[^\t\n\r \/<>]*:)?(?:iframe|link)[\t\n\f\r \/>]/i;
         trustedTypes.createPolicy('default', {
           createHTML: (html, type, sink) => {
             if (matches(/srcdoc/i, sink) || matches(FORBIDDEN, html)) return null;
@@ -75,52 +80,66 @@
           createScript: (code, type, sink) => (matches(/^Location/, sink) ? null : code),
           createScriptURL: url => url,
         });
+        // A page that calls the policy itself names no sink.
+        delete TrustedTypePolicyFactory.prototype.defaultPolicy;
 
-        // <link> looks up and connects to a host before the policy is asked.
-        const refuseLink = (owner, name, at) => {
+        // <link> looks up and connects to a host before the policy is asked. <iframe> brings a new window.
+        const refuse = (owner, name, elementOf = made => made) => {
           const original = owner[name];
           owner[name] = function (...args) {
-            if (args.length > at) args[at] = args[at] === null ? null : String(args[at]);
-            if (matches(/^(?:.*:)?link$/i, args[at])) refuse();
-            return apply(original, this, args);
+            const made = apply(original, this, args);
+            const element = elementOf(made);
+            if (
+              element &&
+              matches(/^(?:iframe|link)$/, apply(localName, element, [])) &&
+              apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml'
+            )
+              throw new TypeError('An artifact cannot make this element');
+            return made;
           };
         };
-        refuseLink(Document.prototype, 'createElement', 0);
-        refuseLink(Document.prototype, 'createElementNS', 1);
-        refuseLink(DOMImplementation.prototype, 'createDocument', 1);
+        refuse(Document.prototype, 'createElement');
+        refuse(Document.prototype, 'createElementNS');
+        refuse(DOMImplementation.prototype, 'createDocument', made => apply(rootOf, made, []));
         // Without the options, a class cannot stand for a built-in element such as <link>.
         CustomElementRegistry.prototype.define = function (name, constructor) {
           return apply(define, this, [name, constructor]);
         };
 
-        // Safari connects to the host of a target="_blank" link before the sandbox refuses the window. A listener of the
-        // page can change the link after this one has looked, so every link is stopped and only a section is followed.
-        const linkHref = node => {
+        // Browsers connect to the host of a link early: Firefox when the button goes down, Safari before the sandbox
+        // refuses a new window. A listener of the page can change the link after this one has looked, so every link is
+        // stopped and only a section is followed. In MathML any element can be a link.
+        const isLink = node => {
           try {
-            return apply(anchorHref, node, []);
+            return (
+              matches(/^(?:a|area)$/, apply(localName, node, [])) ||
+              apply(namespace, node, []) === 'http://www.w3.org/1998/Math/MathML'
+            );
           } catch {
-            try {
-              return apply(areaHref, node, []);
-            } catch {
-              return undefined;
-            }
+            return false;
           }
         };
-        const follow = event => {
+        const linkOf = event => {
           const path = apply(composedPath, event, []);
-          let link;
-          for (let i = 0; i < path.length && !link; i += 1) if (linkHref(path[i]) !== undefined) link = path[i];
+          for (let i = 0; i < path.length; i += 1) if (isLink(path[i])) return path[i];
+        };
+        const press = event => {
+          if (linkOf(event)) apply(preventDefault, event, []);
+        };
+        const follow = event => {
+          const link = linkOf(event);
           if (!link) return;
-          const href = linkHref(link);
+          const href = apply(getAttribute, link, ['href']) ?? '';
           let stopped = matches(/return\s+false/, apply(getAttribute, link, ['onclick']) ?? '');
           apply(preventDefault, event, []);
           defineProperty(event, 'preventDefault', { value: () => void (stopped = true) });
           defineProperty(event, 'defaultPrevented', { get: () => stopped });
           setTimeout(() => {
-            if (!stopped && matches(/^about:srcdoc#/, href)) location.href = href;
+            if (!stopped && matches(/^\s*#/, href)) location.href = href;
           }, 0);
         };
         const listen = () => {
+          apply(addEventListener, window, ['mousedown', press, true]);
           apply(addEventListener, window, ['click', follow, true]);
           apply(addEventListener, window, ['auxclick', follow, true]);
         };
@@ -148,7 +167,7 @@
           } catch {
             return true;
           }
-          return top === document || (apply(parentOf, target, []) === null && linkHref(target) === undefined);
+          return top === document || (apply(parentOf, target, []) === null && !isLink(target));
         };
         HTMLElement.prototype.click = function () {
           if (passes(this)) apply(click, this, []);
@@ -169,12 +188,14 @@
 
       /**
        * Only plain HTML whitespace and a doctype may come before the head: anything else could start the body, where a
-       * policy is ignored. A tag starts only where its name is written out, so renaming it in the text is enough.
+       * policy is ignored. A tag starts only where its whole name is written out, so renaming it in the text is enough,
+       * and i<links.length in a script stays as it is.
        */
       function pageOf(html) {
         const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
         const rest = html.slice(doctype.length);
-        return doctype + head + rest.replace(/<(?=iframe|link)/gi, '<blocked-').replace(/shadowrootmode/gi, 'data-$&');
+        const tag = /<(?=(?:iframe|link)[\t\n\f\r \/>])/gi;
+        return doctype + head + rest.replace(tag, '<blocked-').replace(/shadowrootmode/gi, 'data-$&');
       }
 
       addEventListener('message', event => {
