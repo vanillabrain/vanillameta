@@ -304,24 +304,7 @@ it('should handle callback', (done) => {
 
 ### Jest 설정
 
-#### `jest.config.js` (단위 테스트)
-```javascript
-module.exports = {
-  displayName: 'Unit Tests',
-  testMatch: ['**/*.spec.ts'],
-  modulePathMapping: {
-    '^@/(.*)$': '<rootDir>/src/$1',
-  },
-  coverageThreshold: {
-    global: {
-      branches: 75,
-      functions: 90,
-      lines: 80,
-      statements: 85,
-    },
-  },
-};
-```
+단위 테스트 설정은 `backend-api/package.json`의 `jest` 키 하나다. 별도 설정 파일을 만들지 않는다.
 
 ### 테스트 실행 스크립트
 

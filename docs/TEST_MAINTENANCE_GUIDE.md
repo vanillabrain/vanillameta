@@ -132,7 +132,7 @@ beforeEach(() => {
 ### 느린 테스트 식별
 
 ```javascript
-// jest.config.js
+// package.json의 "jest" 키에 넣을 값
 module.exports = {
   reporters: [
     'default',

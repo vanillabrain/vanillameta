@@ -161,6 +161,9 @@ web_modules/
 # Optional npm cache directory
 .npm
 
+# Jest transform cache
+.jest-cache/
+
 # Optional eslint cache
 .eslintcache
 
