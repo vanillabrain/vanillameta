@@ -14,7 +14,9 @@ import { User } from '../user/entities/user.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { isManagedMode, mayCreateOrganization } from './organization-mode';
-import { isMemberRole, normalizeRole, StoredRole } from './role-capabilities';
+import { isMemberRole, normalizeRole, roleAllows, StoredRole } from './role-capabilities';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 
 @Injectable()
@@ -375,7 +377,7 @@ export class EnterpriseService {
         organization.version,
       );
       // A change of grade is told apart from a change of team; the legacy member and editor are one grade.
-      if (normalizeRole(member.role) !== normalizeRole(role))
+      if (normalizeRole(member.role) !== normalizeRole(role)) {
         await this.audit(
           manager,
           organization.id,
@@ -384,6 +386,17 @@ export class EnterpriseService {
           targetId,
           organization.version,
         );
+        // The rows go, so the links of this person do not open again when the grade comes back.
+        if (!roleAllows(role, 'publish'))
+          await manager.remove(
+            await manager
+              .createQueryBuilder(AiArtifactLink, 'l')
+              .innerJoin(AiArtifact, 'a', 'a.id = l.artifactId AND a.ownerId = :targetId', {
+                targetId,
+              })
+              .getMany(),
+          );
+      }
       return {
         organizationVersion: organization.version,
         member: { id: user.id, userId: user.userId, team, role, active: input.active },

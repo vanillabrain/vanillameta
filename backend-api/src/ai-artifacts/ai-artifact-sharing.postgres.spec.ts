@@ -3,7 +3,12 @@ jest.mock('@ai-sdk/provider', () => ({}));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomBytes, randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import type { AuthService } from '../auth/auth.service';
@@ -22,6 +27,7 @@ import {
   REPORT_COMMENT_ENTITIES,
 } from '../reports/report-comment.entity';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -98,6 +104,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         UserMapping,
         EnterpriseMembership,
         AiArtifact,
+        AiArtifactLink,
         AiArtifactShare,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
@@ -359,5 +366,37 @@ suite('AI artifact sharing on PostgreSQL', () => {
     await commit();
     expect(await attempt).toBeInstanceOf(NotFoundException);
     expect(await commentRows(id)).toEqual([0, 0]);
+  });
+
+  it('keeps one public link per artifact when two are made at once, and the link opens on PostgreSQL', async () => {
+    const id = await artifact();
+    const made = await Promise.all([
+      sharing.createLink(owner, 0, id, { expiresAt: null }),
+      sharing.createLink(owner, 0, id, { expiresAt: null }),
+    ]);
+
+    expect(await db.getRepository(AiArtifactLink).countBy({ artifactId: id })).toBe(1);
+    const opened = await Promise.allSettled(made.map(({ token }) => sharing.readLink(token)));
+    expect(opened.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(await sharing.shares(owner, id)).toMatchObject({ link: { status: 'active' } });
+    await sharing.revokeLink(owner, id);
+    expect(await sharing.shares(owner, id)).toMatchObject({ link: null });
+  });
+
+  it('makes no link while a change of grade that takes publish away is under way', async () => {
+    const id = await artifact();
+    const commit = await holding(runner =>
+      runner.manager.update(EnterpriseMembership, { userId: owner }, { role: 'viewer' as any }),
+    );
+    const attempt = sharing.createLink(owner, 0, id, { expiresAt: null }).then(
+      () => 'made',
+      error => error,
+    );
+    await blocked();
+    await commit();
+
+    expect(await attempt).toBeInstanceOf(ForbiddenException);
+    expect(await db.getRepository(AiArtifactLink).countBy({ artifactId: id })).toBe(0);
+    await db.getRepository(EnterpriseMembership).update({ userId: owner }, { role: 'editor' });
   });
 });

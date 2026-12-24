@@ -742,7 +742,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_create_artifact',
       {
         description:
-          'Create an artifact owned by the caller. kind is html, document, sheet or chart. content must match the kind: html {html}, document {markdown}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line|area|pie, labels: string[], series: [{name, data: number[]}]} (pie takes one series without negative values). A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not images or raw HTML. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. html is at most 200,000 characters.',
+          'Create an artifact owned by the caller. kind is html, document, sheet or chart. content must match the kind: html {html}, document {markdown}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line|area|pie, labels: string[], series: [{name, data: number[]}]} (pie takes one series without negative values). A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not images or raw HTML. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. People without an account may open the page by a link its owner makes in the browser. For them scripts run only in a current Chrome or Edge, so write the main content as HTML and not only from a script. html is at most 200,000 characters.',
         inputSchema: z
           .object({
             kind: z.enum(['html', 'document', 'sheet', 'chart']),
@@ -768,7 +768,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
+          'Update one of your own artifacts. Everyone who can open it sees the update at once, by a share or by its public link. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
         inputSchema: z
           .object({
             id: uuid(),
@@ -924,7 +924,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_list_artifact_shares',
       {
         description:
-          'Owner only: list who an AI artifact you own is shared with (login ID, team, status) and its current revision. ' +
+          'Owner only: list who an AI artifact you own is shared with (login ID, team, status) and its current revision. publicLink tells whether anyone with its link can open it without signing in. ' +
           'candidates lists up to 20 active members of the same organization matching query (login ID or team). ' +
           ARTIFACT_SHARE_UNTRUSTED,
         inputSchema: z
