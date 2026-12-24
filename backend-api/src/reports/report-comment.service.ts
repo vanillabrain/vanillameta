@@ -46,6 +46,7 @@ import {
   ArtifactSuggestion,
 } from './report-comment.entity';
 import { canonicalReport, parseReport, reportHash, reportId, ReportActor } from './report-contract';
+import { REPORT_COMMENT_KIND } from './artifact-comment-cleanup';
 import { RequestReusedException } from './report-comment-contract';
 import { ReportSharingService } from './report-sharing.service';
 import {
@@ -60,7 +61,7 @@ import { ReportDelivery } from './report-sharing.entity';
 
 export { markSuggestionsApplied } from './report-suggestion-apply';
 
-const KIND = 'report';
+const KIND = REPORT_COMMENT_KIND;
 const denied = () => new ForbiddenException('현재 이 보고서에 접근할 수 없습니다.');
 const validEpoch = (value: number) => Number.isSafeInteger(value) && value >= 0;
 const missingThread = () => new NotFoundException('댓글 스레드를 찾을 수 없습니다.');

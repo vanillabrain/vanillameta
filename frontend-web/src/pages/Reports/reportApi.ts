@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { get, post } from '@/helpers/apiHelper';
+import { del, get, post } from '@/helpers/apiHelper';
 import { PublishedBlock } from '../Dashboard/Studio/studioPublication';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -118,6 +118,15 @@ export const reportApi = {
     return z
       .array(z.object({ id: z.string().uuid(), title: z.string(), revision: hash, updatedAt: z.string() }))
       .parse((await get('/reports', undefined, { ...options, signal })).data);
+  },
+  /** Owned reports that cannot be opened now. The title is withheld for another organization's report. */
+  async unavailable(signal?: AbortSignal) {
+    return z
+      .array(z.object({ id: z.string().uuid(), title: z.string().nullable(), updatedAt: z.string() }))
+      .parse((await get('/reports/unavailable', undefined, { ...options, signal })).data);
+  },
+  async remove(id: string) {
+    await del('/reports/' + id, options);
   },
   async root(id: number) {
     return rootSchema.parse((await get('/reports/roots/' + id, undefined, options)).data);

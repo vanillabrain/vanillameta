@@ -253,8 +253,8 @@ export class ReportSharingService {
         ownership: 'owned' | 'received';
       }> = [];
       for (const hint of page) {
-        const head = await this.head(manager, hint.id, true);
         try {
+          const head = await this.head(manager, hint.id, true);
           const access = await this.readable(manager, head, actor);
           const stored = await this.reports.stored(manager, head, access.version);
           if (stored.revision !== access.hash) throw denied();
@@ -267,7 +267,9 @@ export class ReportSharingService {
             ownership: access.role === 'owner' ? 'owned' : 'received',
           });
         } catch (error) {
-          if (!(error instanceof ForbiddenException)) throw error;
+          // Not found: its owner deleted it since the list was read.
+          if (!(error instanceof ForbiddenException || error instanceof NotFoundException))
+            throw error;
         }
       }
       return { items, nextCursor: candidates.length > 50 ? page[page.length - 1].id : null };

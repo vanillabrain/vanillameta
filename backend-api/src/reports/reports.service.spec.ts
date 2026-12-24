@@ -32,6 +32,7 @@ import {
   PrivateReportChunk,
   PrivateReportRequest,
 } from './report.entity';
+import { REPORT_SHARING_ENTITIES } from './report-sharing.entity';
 import { ReportSave } from './report-contract';
 import {
   REPORT_COMMENT_ENTITIES,
@@ -88,6 +89,7 @@ describe('private reports with SQLite transactions and native aggregate capture'
         DashboardRevision,
         StudioRun,
         ...REPORT_ENTITIES,
+        ...REPORT_SHARING_ENTITIES,
         ...REPORT_COMMENT_ENTITIES,
       ],
     }).initialize();
@@ -356,6 +358,41 @@ describe('private reports with SQLite transactions and native aggregate capture'
     await db.manager.update(Dashboard, dashboardId, { assetActive: false });
     await expect(reports.get(id, actor)).rejects.toThrow();
     expect(await db.manager.count(PrivateReportRevision, { where: { reportId: id } })).toBe(1);
+  });
+  it('lists an owned report either to open or only to delete, and deletes both kinds', async () => {
+    await reports.save(id, command, actor);
+    const ids = (items: { id: string }[]) => items.map(item => item.id).filter(item => item === id);
+    const unavailable = async () =>
+      (await reports.unavailable(actor)).filter(item => item.id === id);
+    expect(ids(await reports.list(actor))).toEqual([id]);
+    expect(await unavailable()).toEqual([]);
+
+    // The dashboard was archived: the title is still the person's own to see.
+    await db.manager.update(Dashboard, dashboardId, { assetActive: false });
+    expect(ids(await reports.list(actor))).toEqual([]);
+    expect(await unavailable()).toEqual([expect.objectContaining({ title: 'Revenue report' })]);
+    await db.manager.update(Dashboard, dashboardId, { assetActive: true });
+
+    // The stored analysis cannot be read: the rest of the list must still load.
+    const state = await db.manager.findOneByOrFail(StudioState, { dashboardId });
+    await db.manager.update(StudioState, { dashboardId }, { document: '{"document":{}}' });
+    expect(ids(await reports.list(actor))).toEqual([]);
+    expect(await unavailable()).toHaveLength(1);
+    await db.manager.update(StudioState, { dashboardId }, { document: state.document });
+
+    // Another organization now: that title is not shown any more.
+    await db.manager.insert(EnterpriseMembership, {
+      userId: 7,
+      organizationId: 3,
+      role: 'member',
+      team: 'Team',
+    });
+    expect(ids(await reports.list(actor))).toEqual([]);
+    expect(await unavailable()).toEqual([expect.objectContaining({ title: null })]);
+
+    await reports.remove(id, actor);
+    expect(await unavailable()).toEqual([]);
+    expect(await db.manager.count(PrivateReportChunk, { where: { reportId: id } })).toBe(0);
   });
   it('detects corrupt, missing, reordered chunks before returning any report', async () => {
     await reports.save(id, command, actor);

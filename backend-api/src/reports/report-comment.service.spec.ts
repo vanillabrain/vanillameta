@@ -16,6 +16,7 @@ import {
   PrivateReport,
   PrivateReportRevision,
   PrivateReportChunk,
+  PrivateReportRequest,
 } from './report.entity';
 import { REPORT_SHARING_ENTITIES, ReportDelivery } from './report-sharing.entity';
 import {
@@ -323,6 +324,79 @@ describe(`report comments and suggestions with real ${
       ),
     ).rejects.toThrow();
     expect(await counts()).toEqual({ threads: 0, comments: 0, suggestions: 0, receipts: 0 });
+  });
+
+  describe('deleting a report', () => {
+    const recipient = { id: 8, authVersion: 0 };
+    const other = '99999999-9999-4999-8999-999999999999';
+    const every = [
+      ...REPORT_ENTITIES,
+      ...REPORT_SHARING_ENTITIES,
+      ...REPORT_COMMENT_ENTITIES,
+    ] as (new () => object)[];
+    const rows = async () => {
+      const left: Record<string, number> = {};
+      for (const entity of every) {
+        const count = await db.manager.count(entity);
+        if (count) left[entity.name] = count;
+      }
+      return left;
+    };
+    const fill = async () => {
+      await revision(2, V1_BLOCKS);
+      await share();
+      const created = await service.createThread(id, thread(2), recipient);
+      await service.reply(
+        id,
+        created.thread.id,
+        { requestId: randomUUID(), body: 'Thanks' },
+        owner,
+      );
+      await service.createSuggestion(id, suggestion(2, 'grew', 'rose'), recipient);
+      await db.manager.insert(PrivateReportRequest, {
+        ownerId: 7,
+        organizationKey: 1,
+        requestId: randomUUID(),
+        reportId: id,
+        payloadHash: 'x',
+        version: 2,
+      });
+    };
+    const addOther = () =>
+      db.manager.insert(PrivateReport, {
+        id: other,
+        ownerId: 7,
+        organizationKey: 5,
+        dashboardId: 1,
+        sourceId: 1,
+        version: 1,
+        revision: 'x',
+        title: 'Written in an earlier organization',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      });
+
+    it('removes its versions, shares, comments and suggestions, and leaves other reports', async () => {
+      await fill();
+      await addOther();
+      // Every table holds something, so the next check covers each of them.
+      expect(Object.keys(await rows()).sort()).toEqual(every.map(entity => entity.name).sort());
+
+      expect(await reports.remove(id, owner)).toEqual({ id, deleted: true });
+
+      expect(await rows()).toEqual({ PrivateReport: 1 });
+      expect(await db.manager.findOneBy(PrivateReport, { id: other })).not.toBeNull();
+      await expect(reports.remove(id, owner)).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('refuses anybody but the owner, and an ended session', async () => {
+      await fill();
+      const before = await rows();
+      await expect(reports.remove(id, recipient)).rejects.toMatchObject({ status: 404 });
+      await expect(reports.remove(id, { id: 7, authVersion: 9 })).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(await rows()).toEqual(before);
+    });
   });
 
   it('lets the owner anchor whole, text and image threads on the head without touching the report', async () => {

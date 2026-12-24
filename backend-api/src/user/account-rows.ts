@@ -12,6 +12,7 @@ import { ExportJob, ExportPart } from '../bi/entities/export-job.entity';
 import { BiOrganizationMember } from '../bi/governance.entity';
 import { SourceModelReceipt } from '../bi/source-model-receipt.entity';
 import { CommerceRun } from '../commerce/entities/commerce-run.entity';
+import { CommerceSource } from '../commerce/entities/commerce-source.entity';
 import { StudioExecution } from '../dashboard-studio/entities/studio-execution.entity';
 import { StudioPublicationRequest } from '../dashboard-studio/entities/studio-publication.entity';
 import { StudioRemixRequest } from '../dashboard-studio/entities/studio-remix.entity';
@@ -75,8 +76,10 @@ const ACCOUNT_ROWS = [
   rows(UserQuota, 'userId'),
   rows(EnterpriseNotificationState, 'recipientId'),
   rows(CommerceRun, 'ownerId'),
-  // What is left once assertNoHoldings passed: entries for dashboards that no longer exist.
+  // What is left once assertNoHoldings passed: entries for dashboards that no longer exist, and sales
+  // projects that never got their files.
   rows(UserMapping, 'userInfoId'),
+  rows(CommerceSource, 'ownerId'),
 
   rows(BiOrganizationMember, 'actorId'),
   rows(DocumentShare, 'ownerId', 'granteeId'),

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Loader2, Sparkles, Upload } from 'lucide-react';
 import ReactECharts from 'echarts-for-react';
+import ConfirmDelete from '@/components/ConfirmDelete';
 import PageTitleBox from '@/components/PageTitleBox';
 import Seo from '@/seo/Seo';
 import { AnalysisUiProvider, analysisFieldClassName } from '@/components/analysis/AnalysisUi';
@@ -14,7 +15,7 @@ import { Notice } from '@/components/ui/notice';
 import { Separator } from '@/components/ui/separator';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TextField } from '@/components/ui/text-field';
-import { get, post, postForm, put } from '@/helpers/apiHelper';
+import { del, get, post, postForm, put } from '@/helpers/apiHelper';
 import { cn } from '@/lib/utils';
 import type { CommercePresentation, CommerceProject, CommerceReport } from './types';
 import ImportHelp, { parseImportDiagnostic } from './ImportHelp';
@@ -190,6 +191,8 @@ function Commerce() {
   const [presentation, setPresentation] = useState<CommercePresentation>({});
   const [studioBusy, setStudioBusy] = useState(false);
   const [studioError, setStudioError] = useState('');
+  const [deletingId, setDeletingId] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const [showAllOrders, setShowAllOrders] = useState(false);
   const reportRequest = useRef(0);
   const projectRequest = useRef(0);
@@ -249,12 +252,14 @@ function Commerce() {
     if (studioProject.current === nextProject) return;
     studioProject.current = nextProject;
     setStudioError('');
+    setDeleteError('');
     abandonStudioRequest();
   }, [routeProjectId, abandonStudioRequest]);
   useEffect(
     () => () => {
       uploadRequest.current += 1;
       studioRequest.current += 1;
+      studioProject.current = '';
     },
     [],
   );
@@ -454,6 +459,32 @@ function Commerce() {
     setSelectedId(String(id));
     setImportTargetId(String(id));
     navigate(`/commerce/${id}`);
+  };
+  const deleteProject = async (id: string) => {
+    // Another project may be open by the time the answer arrives. It must not be closed or blamed.
+    const stillOpen = () => studioProject.current === id;
+    setDeletingId(id);
+    setDeleteError('');
+    try {
+      await del(`/commerce/${encodeURIComponent(id)}`, { timeout: 180000 }).catch(error => {
+        // Already gone, for example deleted in another tab.
+        if (error?.response?.status !== 404) throw error;
+      });
+      if (stillOpen()) {
+        setReport(null);
+        setPresentation({});
+        navigate('/commerce', { replace: true });
+      } else setProjects(current => current.filter(project => String(project.id) !== id));
+    } catch (error) {
+      if (!stillOpen()) return;
+      if ((error as { response?: unknown }).response) setDeleteError(String(errorText(error)));
+      else {
+        setDeleteError('삭제됐는지 확인하지 못했습니다. 프로젝트 목록에 남아 있으면 다시 삭제해 주세요.');
+        void loadProjects();
+      }
+    } finally {
+      setDeletingId('');
+    }
   };
   const reselectImportFiles = () => {
     const input = fileInputRefs.current.orders;
@@ -702,6 +733,17 @@ function Commerce() {
                 <Sparkles aria-hidden="true" className="size-4" />
                 AI 분석 만들기
               </Button>
+              {routeProjectId && selectedProject && (
+                <ConfirmDelete
+                  label="프로젝트 삭제"
+                  title={`‘${selectedProject.name}’ 삭제`}
+                  description="이 프로젝트를 삭제할까요? 가져온 주문·결제·환불 데이터와 가져오기 기록이 함께 지워집니다. 이 데이터로 이미 만든 Studio 소스는 남습니다. 되돌릴 수 없습니다."
+                  busy={!!deletingId || uploadBusy || studioBusy}
+                  onConfirm={() => void deleteProject(routeProjectId)}
+                >
+                  {deletingId === routeProjectId ? '삭제하는 중…' : '프로젝트 삭제'}
+                </ConfirmDelete>
+              )}
             </div>
           </div>
         </div>
@@ -713,6 +755,11 @@ function Commerce() {
             이 데이터로 Studio 만들기: 현재 버전의 전체 주문·주문일 기준 코호트(UTC)만 비공개 소스로 옮깁니다. 리포트의
             날짜·채널 필터는 전달되지 않으며, AI 요청과 저장은 Studio에서 직접 해야 합니다.
           </p>
+        )}
+        {deleteError && (
+          <Notice severity="error" className="wrap-anywhere">
+            {deleteError}
+          </Notice>
         )}
         {studioError && (
           <Notice severity="error" className="wrap-anywhere">

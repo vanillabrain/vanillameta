@@ -3,7 +3,7 @@ import { Check, Column, Entity, Index, JoinColumn, ManyToOne, PrimaryColumn } fr
 /**
  * Comments, replies and suggested edits on artifacts (artifactKind 'report', 'dashboard' or 'ai_artifact').
  * No FK to the artifact tables: dashboard deletion and handover, and AI artifact and account deletion,
- * remove their rows themselves; reports have no delete path yet, adding one must handle these rows.
+ * and report deletion, remove their rows themselves.
  * Must stay identical to migrations/postgres/1793560000000-add-artifact-comments.ts plus
  * 1793580000000-add-dashboard-comment-anchor.ts, 1793590000000-add-artifact-comment-notification.ts and
  * 1793600000000-add-comment-thread-visibility.ts.
@@ -109,7 +109,7 @@ export class ArtifactCommentReceipt {
  * One in-app notification per recipient (comment-notification.ts). Holds no comment text. Reads
  * re-check access, so a row never grants anything; relationVersion is the recipient's delivery
  * relation when written (null for the owner) and hides rows from an earlier share. No FK:
- * deleteDashboardComments removes dashboard rows; a future report delete path must remove these too.
+ * deleteArtifactComments removes them with the artifact.
  */
 @Entity('artifact_comment_notification')
 @Index('IDX_artifact_comment_notification_recipient', ['recipientId', 'createdAt'])

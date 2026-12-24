@@ -3,11 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
 import { createReadStream } from 'fs';
 import * as fs from 'fs/promises';
@@ -17,6 +18,7 @@ import { AiService } from '../ai/ai.service';
 import { aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
 import { aiEnabled, aiStatusNow } from '../ai/providers/ai-resolve';
 import { ResponseStatus } from '../common/enum/response-status.enum';
+import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { CommerceRun } from './entities/commerce-run.entity';
 import { CommerceSource } from './entities/commerce-source.entity';
 
@@ -51,6 +53,7 @@ const money = (minor: bigint): string => {
 
 @Injectable()
 export class CommerceService {
+  private readonly logger = new Logger(CommerceService.name);
   private readonly sampleRequests = new Map<number, Promise<any>>();
   private readonly importAttempts = new Map<number, symbol>();
   // Single-server, short-lived context: no raw errors, paths, customer rows or credentials.
@@ -358,6 +361,8 @@ export class CommerceService {
     const run = await this.runs.save(
       this.runs.create({ ownerId, sourceId, status: 'running', inputDigest, expectedVersion }),
     );
+    // Files of this import that no project uses.
+    let unused: string | undefined;
     try {
       const importer = (this.duckdb as any).importCommerce;
       if (typeof importer !== 'function')
@@ -366,10 +371,10 @@ export class CommerceService {
         files: Object.fromEntries(present.map(key => [key, files[key][0].path])),
         sampleType,
       });
+      unused = result?.filename;
       if (!result || typeof result.validation?.valid !== 'boolean')
         throw new Error('worker returned an invalid import result');
       if (!result.validation.valid) {
-        await this.duckdb.removeImport(result.filename);
         await this.runs.update(run.id, {
           status: 'rejected',
           resultJson: JSON.stringify({
@@ -417,7 +422,6 @@ export class CommerceService {
       }
       const current = await this.owned(ownerId, sourceId);
       if (current.publishedDigest === inputDigest) {
-        await this.duckdb.removeImport(result.filename);
         await this.cleanupUploads(files);
         await this.runs.update(run.id, {
           status: 'noop',
@@ -438,7 +442,6 @@ export class CommerceService {
         };
       }
       if (Number(current.currentVersion || 0) !== expectedVersion) {
-        await this.duckdb.removeImport(result.filename);
         await this.runs.update(run.id, {
           status: 'superseded',
           errorMessage: 'A newer import was published first.',
@@ -448,6 +451,8 @@ export class CommerceService {
         );
       }
       const nextVersion = expectedVersion + 1;
+      // An update that fails may still have been stored, so its files stay.
+      unused = undefined;
       const publication = await this.sources.update(
         { id: sourceId, ownerId, currentVersion: expectedVersion },
         {
@@ -463,7 +468,7 @@ export class CommerceService {
         },
       );
       if (publication.affected !== 1) {
-        await this.duckdb.removeImport(result.filename);
+        unused = result.filename;
         await this.runs.update(run.id, {
           status: 'superseded',
           errorMessage: 'A newer import was published first.',
@@ -472,6 +477,10 @@ export class CommerceService {
           'A newer import was published first; this result was discarded.',
         );
       }
+      if (source.publishedFilename)
+        await this.removeStoredFiles(source.publishedFilename, sourceId).catch(() =>
+          this.logger.warn(`Files of the previous version of project ${sourceId} were not removed`),
+        );
       await this.runs.update(run.id, {
         status: 'succeeded',
         publishedVersion: nextVersion,
@@ -510,9 +519,17 @@ export class CommerceService {
         });
       }
       throw error;
+    } finally {
+      if (unused)
+        try {
+          await this.duckdb.removeImport(unused);
+        } catch {
+          this.logger.warn(`Files of import ${run.id} were not removed`);
+        }
     }
   }
 
+  /** Open to a person who left the organization, so it holds nothing that was written from the data. */
   async listProjects(ownerId: number) {
     const items = await this.sources.find({
       where: { ownerId, status: 'ready' },
@@ -525,7 +542,6 @@ export class CommerceService {
         name: item.name,
         version: Number(item.currentVersion || 0),
         digest: item.publishedDigest,
-        presentation: item.presentationJson ? JSON.parse(item.presentationJson) : {},
         updatedAt: item.updatedAt,
       })),
     };
@@ -568,6 +584,53 @@ export class CommerceService {
     } finally {
       await this.cleanupUploads(files || {});
     }
+  }
+
+  /**
+   * Removes a project with its runs and stored files. The files go first and outside the lock, because
+   * the file worker may be busy with an import. If they cannot be removed the project stays, and if the
+   * rows then stay, deleting again accepts that the files are gone. A Studio source made from the project
+   * has its own copy.
+   */
+  async removeProject(ownerId: number, id: number, epoch: number) {
+    const lockProject = async (manager: EntityManager) => {
+      await lockSourceActor(manager, ownerId, epoch);
+      const source = await manager.findOne(CommerceSource, {
+        where: { id, ownerId },
+        ...(manager.connection.options.type !== 'sqlite'
+          ? { lock: { mode: 'pessimistic_write' as const } }
+          : {}),
+      });
+      if (!source) throw new NotFoundException('프로젝트를 찾을 수 없습니다.');
+      return source;
+    };
+    const { publishedFilename } = await sourceWriteTransaction(this.sources.manager, lockProject);
+    if (publishedFilename)
+      try {
+        await this.removeStoredFiles(publishedFilename, id);
+      } catch {
+        throw new ServiceUnavailableException(
+          '저장된 파일을 지우지 못해 프로젝트를 그대로 두었습니다. 잠시 후 다시 시도해 주세요.',
+        );
+      }
+    return sourceWriteTransaction(this.sources.manager, async manager => {
+      const source = await lockProject(manager);
+      if (source.publishedFilename !== publishedFilename)
+        throw new ConflictException(
+          '삭제하는 동안 새 데이터를 가져왔습니다. 확인한 뒤 다시 삭제해 주세요.',
+        );
+      await manager.delete(CommerceRun, { sourceId: id, ownerId });
+      await manager.delete(CommerceSource, { id, ownerId });
+      return { status: ResponseStatus.SUCCESS, data: { id, deleted: true } };
+    });
+  }
+
+  private async removeStoredFiles(filename: string, sourceId: number) {
+    const proof = await this.duckdb.validateDeletionImport(filename, sourceId, {
+      allowUnregistered: true,
+      allowMissing: true,
+    });
+    await this.duckdb.removeOwnedImport(filename, sourceId, proof);
   }
 
   async getRun(ownerId: number, id: number) {

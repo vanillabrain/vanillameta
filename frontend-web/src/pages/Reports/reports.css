@@ -168,7 +168,16 @@
   display: grid;
   gap: 12px;
 }
-.report-list a {
+.report-list li {
+  display: flex;
+  align-items: center;
+  padding-right: 16px;
+}
+.report-list a,
+.report-list li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -399,6 +408,13 @@
   }
   .report-toolbar {
     gap: 8px;
+  }
+  .report-list a,
+  .report-list li > div {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 16px;
   }
   .report-heading {
     align-items: flex-start;

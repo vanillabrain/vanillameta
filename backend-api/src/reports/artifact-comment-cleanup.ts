@@ -1,11 +1,14 @@
 import { EntityManager, In } from 'typeorm';
+import type { CommentOperation } from './report-comment-contract';
 import {
   ArtifactComment,
   ArtifactCommentNotification,
   ArtifactCommentReceipt,
   ArtifactCommentThread,
+  ArtifactSuggestion,
 } from './report-comment.entity';
 
+export const REPORT_COMMENT_KIND = 'report';
 export const DASHBOARD_COMMENT_KIND = 'dashboard';
 export const AI_ARTIFACT_COMMENT_KIND = 'ai_artifact';
 /** Receipt operations by kind; report receipts use unprefixed names in the same table. */
@@ -19,7 +22,17 @@ export const AI_ARTIFACT_OPERATIONS = [
   'artifact.comment.reply',
   'artifact.thread.status',
 ] as const;
+/** A record, so a new report operation does not compile until it is listed. */
+const REPORT_OPERATIONS: Record<CommentOperation, true> = {
+  'thread.create': true,
+  'comment.reply': true,
+  'thread.status': true,
+  'thread.visibility': true,
+  'suggestion.create': true,
+  'suggestion.dismiss': true,
+};
 const OPERATIONS = {
+  [REPORT_COMMENT_KIND]: Object.keys(REPORT_OPERATIONS),
   [DASHBOARD_COMMENT_KIND]: DASHBOARD_OPERATIONS,
   [AI_ARTIFACT_COMMENT_KIND]: AI_ARTIFACT_OPERATIONS,
 };
@@ -46,6 +59,18 @@ export async function deleteArtifactComments(
     .select('"c"."id"')
     .innerJoin(ArtifactCommentThread, 't', '"t"."id" = "c"."threadId"')
     .where('"t"."artifactKind" = :kind AND "t"."artifactId" IN (:...artifactIds)');
+  if (kind === REPORT_COMMENT_KIND) {
+    // Only reports have suggested edits. Their receipts name the suggestion.
+    const suggestions = await manager.find(ArtifactSuggestion, {
+      where: { artifactId: In(artifactIds) },
+      select: { id: true },
+    });
+    for (let start = 0; start < suggestions.length; start += 500) {
+      const ids = In(suggestions.slice(start, start + 500).map(row => row.id));
+      await manager.delete(ArtifactCommentReceipt, { resultId: ids });
+      await manager.delete(ArtifactSuggestion, { id: ids });
+    }
+  }
   // PostgreSQL folds unquoted camelCase identifiers to lower case, so every column is quoted.
   await manager
     .createQueryBuilder()
