@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DataSource } from 'typeorm';
+import { BatchJob } from '../batch/entities/batch-job.entity';
 import { Component } from '../component/entities/component.entity';
 import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
@@ -94,6 +95,20 @@ describe('the sign-up sample when an account is deleted', () => {
     expect(await db.getRepository(Database).findOneByOrFail({})).toMatchObject({
       ownerId: staying,
     });
+  });
+
+  it('also when a batch job of the person ran on it', async () => {
+    const { id } = await db.getRepository(Database).findOneByOrFail({ ownerId: leaving });
+    const dataset = await db.getRepository(Dataset).findOneByOrFail({ databaseId: id });
+    await db.getRepository(BatchJob).insert({
+      name: 'job',
+      type: 'data_import',
+      datasetId: dataset.id,
+      createdBy: 'leaving',
+    } as never);
+    expect((await service.deletionBlockers(leaving)).holdings).toEqual({});
+    expect(await remove()).toBe('success');
+    expect([await count(BatchJob), await count(Dataset)]).toEqual([0, 1]);
   });
 
   it('also when the dashboard is already gone', async () => {

@@ -118,7 +118,6 @@ export class UserService {
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
         sample = await untouchedSample(manager, current.id);
         await assertNoHoldings(manager, current.id, sample);
-        if (sample) await deleteSample(manager, sample);
         // ai_artifact, its shares, earlier revisions and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
         await manager.delete(ArtifactCommentNotification, {
@@ -140,6 +139,8 @@ export class UserService {
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await deleteAccountRows(manager, current);
+        // Afterwards: a batch job of the person may still point at the sample's dataset.
+        if (sample) await deleteSample(manager, sample);
         await manager.delete(User, current.id);
         return 'success';
       });

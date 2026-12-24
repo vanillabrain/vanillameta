@@ -40,6 +40,7 @@ export type AccountSample = {
  * The sample every sign-up gets, as long as it is only that. The person did not make it, nobody else
  * uses it, and one who was never added to the organization has no screen to delete it on, so it goes
  * with the account. Null once anything was built on it, renamed or shared: then it is theirs to clear.
+ * An edit that keeps the names does not count; the page says that the sample is deleted.
  */
 export async function untouchedSample(
   manager: EntityManager,
