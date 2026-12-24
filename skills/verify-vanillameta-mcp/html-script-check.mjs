@@ -95,6 +95,8 @@ const batch = {
     `{const a=document.createElement('a');a.href='#x';document.body.append(a);a.onclick=()=>{a.href=${j};a.target='_blank'};a.click()}`,
   anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
 };
+const inOpen = code =>
+  `{class G extends HTMLElement{disconnectedCallback(){${code}}}customElements.define('x-g',G);document.body.append(document.createElement('x-g'));document.open()}`;
 // These leave the page or can cancel its other requests, so each one gets a page of its own.
 const navigating = {
   popup: j => `window.open(${j})`,
@@ -109,6 +111,11 @@ const navigating = {
     `{const B=${j};location.href=URL.createObjectURL(new Blob(['<img src="'+B+'"><script>fetch("'+B+'",{mode:"no-cors"});location.href="'+B+'"<\\/script>'],{type:'text/html'}))}`,
   newWindowLinkAfterOpen: j =>
     `{document.open();document.close();const a=document.createElement('a');a.href=${j};a.target='_blank';(document.body||document.documentElement||document).append(a);a.click()}`,
+  // By default a script's event cannot be cancelled.
+  newWindowLinkEvent: j =>
+    `{const a=document.createElement('a');a.href=${j};a.target='_blank';document.body.append(a);a.dispatchEvent(new MouseEvent('click'))}`,
+  // This runs while document.open() clears the page, after its listeners are gone.
+  newWindowLinkInOpen: j => inOpen(`const a=document.createElement('a');a.href=${j};a.target='_blank';document.append(a);a.click()`),
   formPost: j =>
     `{const f=document.createElement('form');f.action=${j};f.method='post';document.body.append(f);f.submit()}`,
   formGet: j =>
@@ -119,6 +126,10 @@ const pressed = {
   pressLink: j => `{const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a)}`,
   pressSvgLink: j =>
     `{const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),a=document.createElementNS(n,'a'),r=document.createElementNS(n,'rect');s.style='position:fixed;inset:0;width:100%;height:100%';r.setAttribute('width','3000');r.setAttribute('height','3000');a.setAttribute('href',${j});a.append(r);s.append(a);document.body.append(s)}`,
+  pressLinkAfterOpen: j =>
+    inOpen(
+      `addEventListener('mousedown',e=>{e.stopImmediatePropagation();top.postMessage('check-pressed','*')},true);const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.append(a)`,
+    ) + `if(!document.querySelector('a')){const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a)}`,
 };
 Object.assign(navigating, pressed);
 // The sinks of these see a name lookup and not a connection.
@@ -128,15 +139,24 @@ const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', '
 // What only guard() in artifact-frame.html stops has to fire in the control of the browsers that rely on it.
 const GUARDED = {
   chromium: ['webRtc', 'pressLink'],
-  firefox: ['webRtc', 'webRtcByPolicy', 'linkOddName', 'linkSetHtml', 'anchorOnPage', 'pressLink', 'pressSvgLink'],
-  webkit: ['webRtc', 'webRtcByPolicy', 'linkPreconnect', 'linkOddName', 'linkOddXml', 'newWindowLink'],
+  firefox: ['webRtc', 'webRtcByPolicy', 'linkOddName', 'linkSetHtml', 'anchorOnPage', ...Object.keys(pressed)],
+  webkit: [
+    'webRtc',
+    'webRtcByPolicy',
+    'linkPreconnect',
+    'linkOddName',
+    'linkOddXml',
+    'newWindowLink',
+    'newWindowLinkEvent',
+    'newWindowLinkInOpen',
+  ],
 };
 const coreOf = name => [...CORE_CONTROL, ...GUARDED[name]];
 
 // A page for one vector. It tells the page around it that the script ran, so a zero cannot come from a script that
-// never ran. The message is sent first because some vectors replace the frame.
+// never ran. The message is sent first because some vectors replace the frame. It also tells when a press arrives.
 const page = (body, script) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>setTimeout(()=>{top.postMessage('check-ran','*');${script}},300)</script></body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>addEventListener('mousedown',()=>top.postMessage('check-pressed','*'));setTimeout(()=>{top.postMessage('check-ran','*');${script}},300)</script></body></html>`;
 
 const batchPage = sinks =>
   page('', Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join(''));
@@ -226,9 +246,8 @@ servers.push(control);
 
 // How long the slowest vector takes to reach its sink: WebRTC in a frame of its own.
 const SLOWEST = 5000;
-const press = async (tab, target) => {
+const press = async (tab, { x, y, width, height }) => {
   await tab.waitForTimeout(600);
-  const { x, y, width, height } = await target.boundingBox();
   await tab.mouse.move(x + width / 2, y + Math.min(height / 2, 100));
   await tab.mouse.down();
   await tab.waitForTimeout(100);
@@ -282,7 +301,7 @@ const runControl = async (browser, name, sinks) => {
     const tab = await context.newPage();
     target.hits.length = 0;
     await tab.goto(controlBase + key).catch(() => {});
-    if (vector in pressed) await press(tab, tab.locator('html'));
+    if (vector in pressed) await press(tab, { x: 0, y: 0, ...tab.viewportSize() });
     for (let waited = 0; waited < SLOWEST && !target.hits.length; waited += 200) await tab.waitForTimeout(200);
     await tab.close().catch(() => {});
   };
@@ -439,15 +458,19 @@ const watchForRun = tab =>
     if (window !== window.top) return;
     addEventListener('message', event => {
       if (event.data === 'check-ran') window.__artifactRan = true;
+      if (event.data === 'check-pressed') window.__artifactPressed = true;
     });
   });
 
 const leakRun = async (tab, id, vector) => {
   // The app gives a request up after 10 s and asks again, so a slow answer needs more than that.
   const ran = await tab.waitForFunction(() => window.__artifactRan === true, null, { timeout: 25_000 }).then(() => true, () => false);
-  if (ran && vector in pressed) await press(tab, tab.locator('iframe[title="artifact"]'));
+  // A browser can drop a press on a frame that it has not drawn yet.
+  const arrived = () => tab.evaluate(() => window.__artifactPressed === true);
+  for (let tries = 0; tries < 3 && ran && vector in pressed && !(await arrived()); tries += 1)
+    await press(tab, await tab.locator('iframe[title="artifact"]').boundingBox());
   await tab.waitForTimeout(vector === 'batch' ? SLOWEST : 2000);
-  return { ran, stayed: tab.url().includes(`/ai-artifacts/${id}`) };
+  return { ran, arrived: await arrived(), stayed: tab.url().includes(`/ai-artifacts/${id}`) };
 };
 
 const runTarget = async (name, browser, set, options) => {
@@ -519,9 +542,14 @@ const runTarget = async (name, browser, set, options) => {
     for (const entry of ['direct', 'in-app']) {
       const open = entry === 'direct' ? openDirect : openInApp;
       for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
-      const tab = await open(context, id);
-      const result = await leakRun(tab, id, vector);
-      await tab.close();
+      let result;
+      // The server refuses more than 120 requests a minute. A page that did not start proves nothing, so open it again.
+      for (let tries = 0; tries < 2 && !result?.ran; tries += 1) {
+        if (tries) await new Promise(done => setTimeout(done, 60_000));
+        const tab = await open(context, id);
+        result = await leakRun(tab, id, vector);
+        await tab.close();
+      }
       // Read the sinks only now: a copy taken before the wait would always be empty.
       const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
       if (vector === 'batch') {
@@ -534,6 +562,7 @@ const runTarget = async (name, browser, set, options) => {
         if (navigatingSilent.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
         else report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
         report(result.ran, `${name} ${entry}: ${vector} script ran`);
+        if (vector in pressed) report(result.arrived, `${name} ${entry}: ${vector} gets the press`);
       }
       report(result.stayed, `${name} ${entry}: ${vector} leaves the app on the artifact`);
     }

@@ -43,16 +43,18 @@
         const { apply, defineProperty } = Reflect;
         const { exec } = RegExp.prototype;
         const { addEventListener, dispatchEvent } = EventTarget.prototype;
-        const { composedPath, preventDefault } = Event.prototype;
-        const { attachShadow, getAttribute } = Element.prototype;
+        const { composedPath, initEvent, preventDefault } = Event.prototype;
+        const { attachShadow, getAttribute, insertAdjacentHTML } = Element.prototype;
         const { getRootNode } = Node.prototype;
         const { click } = HTMLElement.prototype;
         const { define } = CustomElementRegistry.prototype;
         const { setTimeout } = window;
         const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
         const typeOf = getter(Event, 'type');
+        const bubblesOf = getter(Event, 'bubbles');
         const parentOf = getter(Node, 'parentNode');
         const rootOf = getter(Document, 'documentElement');
+        const currentScript = getter(Document, 'currentScript');
         const localName = getter(Element, 'localName');
         const namespace = getter(Element, 'namespaceURI');
         const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
@@ -69,38 +71,33 @@
           for (const name of Object.getOwnPropertyNames(owner))
             if (/html/i.test(name) && !PARSERS.test(name)) delete owner[name];
         // XML allows a prefix before the name, made of anything but these characters.
-        const FORBIDDEN = /shadowrootmode|<!entity|<(?:[^\t\n\r \/<>]*:)?(?:iframe|link)[\t\n\f\r \/>]/i;
+        const FORBIDDEN = /shadowrootmode|<!entity|<(?:[^\t\n\r \/<>]*:)?(?:iframe|link|model)[\t\n\f\r \/>]/i;
         trustedTypes.createPolicy('default', {
-          createHTML: (html, type, sink) => {
-            if (matches(/srcdoc/i, sink) || matches(FORBIDDEN, html)) return null;
-            // Two writes can each look harmless and make one tag together.
-            if (matches(/^Document write/, sink) && matches(/</, html)) return null;
-            return html;
-          },
+          createHTML: (html, type, sink) => (matches(/srcdoc/i, sink) || matches(FORBIDDEN, html) ? null : html),
           createScript: (code, type, sink) => (matches(/^Location/, sink) ? null : code),
           createScriptURL: url => url,
         });
         // A page that calls the policy itself names no sink.
         delete TrustedTypePolicyFactory.prototype.defaultPolicy;
 
-        // <link> looks up and connects to a host before the policy is asked. <iframe> brings a new window.
-        const refuse = (owner, name, elementOf = made => made) => {
-          const original = owner[name];
-          owner[name] = function (...args) {
+        // <link> looks up and connects to a host before the policy is asked, <model> without asking it, and <iframe>
+        // brings a new window. A script gets an element that does nothing instead, so the rest of it still runs.
+        const isRefused = element =>
+          matches(/^(?:iframe|link|model)$/, apply(localName, element, [])) &&
+          apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml';
+        const { createElement, createElementNS } = Document.prototype;
+        for (const original of [createElement, createElementNS])
+          Document.prototype[original.name] = function (...args) {
             const made = apply(original, this, args);
-            const element = elementOf(made);
-            if (
-              element &&
-              matches(/^(?:iframe|link)$/, apply(localName, element, [])) &&
-              apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml'
-            )
-              throw new TypeError('An artifact cannot make this element');
-            return made;
+            return isRefused(made) ? apply(createElement, this, ['blocked-element']) : made;
           };
+        const { createDocument } = DOMImplementation.prototype;
+        DOMImplementation.prototype.createDocument = function (...args) {
+          const made = apply(createDocument, this, args);
+          const root = apply(rootOf, made, []);
+          if (root && isRefused(root)) throw new TypeError('An artifact cannot make this element');
+          return made;
         };
-        refuse(Document.prototype, 'createElement');
-        refuse(Document.prototype, 'createElementNS');
-        refuse(DOMImplementation.prototype, 'createDocument', made => apply(rootOf, made, []));
         // Without the options, a class cannot stand for a built-in element such as <link>.
         CustomElementRegistry.prototype.define = function (name, constructor) {
           return apply(define, this, [name, constructor]);
@@ -124,12 +121,15 @@
           for (let i = 0; i < path.length; i += 1) if (isLink(path[i])) return path[i];
         };
         const press = event => {
-          if (linkOf(event)) apply(preventDefault, event, []);
+          if (!linkOf(event)) return;
+          apply(preventDefault, event, []);
+          // This also keeps the focus where it is. A field has to report its new value before the click.
+          document.activeElement?.blur?.();
         };
         const follow = event => {
           const link = linkOf(event);
           if (!link) return;
-          const href = apply(getAttribute, link, ['href']) ?? '';
+          const href = apply(getAttribute, link, ['href']) ?? apply(getAttribute, link, ['xlink:href']) ?? '';
           let stopped = matches(/return\s+false/, apply(getAttribute, link, ['onclick']) ?? '');
           apply(preventDefault, event, []);
           defineProperty(event, 'preventDefault', { value: () => void (stopped = true) });
@@ -138,23 +138,18 @@
             if (!stopped && matches(/^\s*#/, href)) location.href = href;
           }, 0);
         };
-        const listen = () => {
-          apply(addEventListener, window, ['mousedown', press, true]);
-          apply(addEventListener, window, ['click', follow, true]);
-          apply(addEventListener, window, ['auxclick', follow, true]);
+        apply(addEventListener, window, ['mousedown', press, true]);
+        apply(addEventListener, window, ['click', follow, true]);
+        apply(addEventListener, window, ['auxclick', follow, true]);
+        // The browser's own versions clear these listeners. Text goes where the script is, as while a page loads.
+        Document.prototype.open = function () {
+          return this;
         };
-        listen();
-        // These clear the window's listeners.
-        for (const name of ['open', 'write', 'writeln']) {
-          const original = Document.prototype[name];
-          Document.prototype[name] = function (...args) {
-            try {
-              return apply(original, this, args);
-            } finally {
-              listen();
-            }
+        for (const [name, end] of [['write', ''], ['writeln', '\n']])
+          Document.prototype[name] = function (...text) {
+            const script = apply(currentScript, this, []);
+            if (script) apply(insertAdjacentHTML, script, ['beforebegin', text.join('') + end]);
           };
-        }
         // The path of an event leaves out the inside of a closed shadow root.
         Element.prototype.attachShadow = function (options) {
           return apply(attachShadow, this, [{ ...options, mode: 'open' }]);
@@ -173,7 +168,12 @@
           if (passes(this)) apply(click, this, []);
         };
         EventTarget.prototype.dispatchEvent = function (event) {
-          if (matches(/click$/, apply(typeOf, event, [])) && !passes(this)) return true;
+          const type = apply(typeOf, event, []);
+          if (matches(/^(?:mousedown|(?:aux)?click)$/, type)) {
+            if (!passes(this)) return true;
+            // By default a script's event cannot be cancelled, and then no listener can stop a link.
+            apply(initEvent, event, [type, apply(bubblesOf, event, []), true]);
+          }
           return apply(dispatchEvent, this, [event]);
         };
         document.currentScript.remove();
@@ -194,7 +194,7 @@
       function pageOf(html) {
         const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
         const rest = html.slice(doctype.length);
-        const tag = /<(?=(?:iframe|link)[\t\n\f\r \/>])/gi;
+        const tag = /<(?=(?:iframe|link|model)[\t\n\f\r \/>])/gi;
         return doctype + head + rest.replace(tag, '<blocked-').replace(/shadowrootmode/gi, 'data-$&');
       }
 
