@@ -16,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import ArtifactBody from './ArtifactBody';
 import ArtifactGrid from './ArtifactGrid';
-import { dropDraft, keepDraft, keptDraft } from './keptDrafts';
+import { dropDraft, keepDraft, keptDraft, lastSave, startSave } from './keptDrafts';
 import { CHART_TYPES, contentOf, Draft, draftOf, emptyDraft, GRID_LIMITS, Problem } from './artifactDraft';
 
 type Props = {
@@ -25,19 +25,18 @@ type Props = {
   initial?: { title: string; content: Record<string, unknown>; revision: number };
   /** Where unsaved text is kept when the editor goes away. */
   keepAs: string;
-  /**
-   * `base` is the revision this text was written over; undefined for a new artifact. Gives back how to leave the
-   * editor, which happens only when the person is still in it.
-   */
-  onSave: (title: string, content: Record<string, unknown>, base?: number) => Promise<() => void>;
+  /** `base` is the revision this text was written over; undefined for a new artifact. Gives back the artifact id. */
+  onSave: (title: string, content: Record<string, unknown>, base?: number) => Promise<string>;
   /** Called after a save, before the editor closes, to read the result. */
   onSaved?: () => Promise<unknown>;
+  /** Leaves the editor after a save. Not called when the person already left. */
+  onDone: (id: string) => void;
   /** Called when a save lost to another change. Gives back the revision it lost to. */
   onConflict?: () => Promise<number | undefined>;
   onCancel: () => void;
 };
 
-export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved, onConflict, onCancel }: Props) {
+export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved, onDone, onConflict, onCancel }: Props) {
   const { t } = useTranslation();
   const columnName = (column: number) =>
     kind === 'chart'
@@ -64,7 +63,9 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
     };
   }, []);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [saving, setSaving] = useState(false);
+  // Read once: the save may finish between this and the effect that follows it.
+  const [earlier] = useState(() => lastSave(keepAs));
+  const [saving, setSaving] = useState(earlier !== undefined);
   const [asking, setAsking] = useState(false);
   // A page's scripts run when shown, so its preview waits for a press instead of following every key.
   const [ran, setRan] = useState(start.draft);
@@ -72,8 +73,9 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
 
   useEffect(() => {
     if (dirty) keepDraft(keepAs, { title, draft, start, base });
-    else dropDraft(keepAs);
-  }, [keepAs, dirty, title, draft, start, base]);
+    // Dropping also forgets the save, and the next editor has to find one that is still running.
+    else if (!saving) dropDraft(keepAs);
+  }, [keepAs, dirty, saving, title, draft, start, base]);
   const cancel = () => {
     dropDraft(keepAs);
     onCancel();
@@ -91,19 +93,13 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
     );
   }, [kind, latest, t]);
 
-  const save = async () => {
-    const outcome = contentOf(draft);
-    if (!title.trim()) return setProblem({ key: 'noTitle' });
-    if (outcome.problem) return setProblem(outcome.problem);
-    setSaving(true);
-    setProblem(null);
+  const follow = async (run: Promise<string>) => {
     try {
-      const leave = await onSave(title.trim(), outcome.content, base);
-      // The person may have left, come back and typed more while this ran; that text is not saved yet.
-      const now = keptDraft(keepAs);
-      if (now?.draft === draft && now.title === title) dropDraft(keepAs);
+      const id = await run;
+      // This editor may have kept the text again after the save dropped it.
+      dropDraft(keepAs);
       await onSaved?.();
-      if (mounted.current) leave();
+      if (mounted.current) onDone(id);
     } catch (error) {
       const { status } = commentFailure(error);
       if (status === 409) {
@@ -124,7 +120,18 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
       });
       setSaving(false);
     }
-    return undefined;
+  };
+  useEffect(() => {
+    if (earlier) void follow(earlier);
+  }, []);
+
+  const save = () => {
+    const outcome = contentOf(draft);
+    if (!title.trim()) return setProblem({ key: 'noTitle' });
+    if (outcome.problem) return setProblem(outcome.problem);
+    setSaving(true);
+    setProblem(null);
+    return void follow(startSave(keepAs, onSave(title.trim(), outcome.content, base)));
   };
 
   return (
@@ -200,7 +207,7 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button disabled={saving} onClick={() => void save()}>
+        <Button disabled={saving} onClick={save}>
           {t(
             saving
               ? 'aiArtifact.edit.saving'

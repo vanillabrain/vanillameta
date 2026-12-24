@@ -60,6 +60,30 @@ it('reads chart values as people write them and names the cell it cannot read', 
   expect(chart([[null, null]]).problem?.key).toBe('noRows');
 });
 
+it('names the cell or column that is longer than the server takes', () => {
+  const sheet = (columns: string[], rows: string[][]) => contentOf({ kind: 'sheet', grid: { columns, rows } }).problem;
+  expect(sheet(['a', 'b'.repeat(201)], [])).toEqual({ key: 'longColumn', column: 2, max: 200 });
+  expect(
+    sheet(
+      ['a', 'b'],
+      [
+        ['', ''],
+        ['', 'x'.repeat(10_001)],
+      ],
+    ),
+  ).toEqual({
+    key: 'longCell',
+    row: 2,
+    column: 2,
+    max: 10_000,
+  });
+  expect(sheet(['b'.repeat(200)], [['x'.repeat(10_000)]])).toBeUndefined();
+  expect(chart([['x'.repeat(201), 1]]).problem).toEqual({ key: 'longCell', row: 1, column: 1, max: 200 });
+  expect(
+    contentOf({ kind: 'chart', chartType: 'bar', grid: { columns: ['', 's'.repeat(101)], rows: [['a', 1]] } }).problem,
+  ).toEqual({ key: 'longColumn', column: 2, max: 100 });
+});
+
 it('refuses a pie the server would refuse', () => {
   expect(chart([['a', 1, 2]], 'pie').problem?.key).toBe('pieValues');
   expect(
@@ -115,4 +139,5 @@ it('grows the grid for a pasted table, and leaves it alone when the table does n
   });
   expect(pasteTable(grid, { row: 0, column: 0 }, [['1', '2', '3', '4']], limit, name)).toBeNull();
   expect(pasteTable(grid, { row: 0, column: 0 }, Array(6).fill(['1']), limit, name)).toBeNull();
+  expect(pasteTable(grid, { row: 0, column: 0 }, Array(300_000).fill(['1']), limit, name)).toBeNull();
 });

@@ -63,7 +63,7 @@ const see = l =>
     .waitFor()
     .then(
       () => true,
-      () => false
+      () => false,
     );
 
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
@@ -81,188 +81,221 @@ const opened = (p, t) =>
     made.add(idOf(p));
     return see(p.getByRole('heading', { name: t }));
   });
-// 1. a person writes a document from the hub
-await g.goto(web + '/dashboard');
-await g.getByRole('link', { name: '새 아티팩트' }).click();
-await see(g.getByText('무엇을 만들까요?'));
-await shot(g, 'p-choose');
-await g.getByRole('link', { name: /문서/ }).last().click();
-await g.getByLabel('제목', { exact: true }).fill('사람 문서 ' + T);
-await g.getByLabel('본문 (마크다운)').fill(md);
-await see(g.locator('article table'));
-await shot(g, 'p-doc-new');
-await btn(g, '저장').click();
-ok(await opened(g, '사람 문서 ' + T), 'a person makes a document in the browser');
-const doc = idOf(g);
-// 2. sheet pasted from a spreadsheet
-await g.goto(web + '/ai-artifacts/new?kind=sheet');
-await g.getByLabel('제목', { exact: true }).fill('사람 시트 ' + T);
-await g.getByLabel('열 1 이름').evaluate(el => {
-  const d = new DataTransfer();
-  d.setData('text/plain', '지역\t매출\t코드\n서울\t1200\t007\n부산\t640\t008\n대구\t300\t009\n제주\t90\t010\n');
-  el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
-});
-await shot(g, 'p-sheet-new');
-await btn(g, '저장').click();
-ok(
-  (await opened(g, '사람 시트 ' + T)) &&
-    (await g.getByRole('cell', { name: '007' }).count()) === 1 &&
-    (await g.getByRole('cell', { name: '제주' }).count()) === 1,
-  'a pasted table becomes a sheet'
-);
-// 3. charts typed by hand
-const charts = {};
-for (const [label, t] of [
-  ['막대', 'bar'],
-  ['선', 'line'],
-  ['영역', 'area'],
-  ['원형', 'pie'],
-]) {
-  await g.goto(web + '/ai-artifacts/new?kind=chart');
-  await g.getByLabel('제목', { exact: true }).fill(label + ' ' + T);
-  let i = 0;
-  for (const [a, b] of [
-    ['1월', '1,200'],
-    ['2월', '1,800'],
-    ['3월', '1,500'],
-  ]) {
-    i++;
-    await g.getByLabel(i + '행 1열', { exact: true }).fill(a);
-    await g.getByLabel(i + '행 2열', { exact: true }).fill(b);
-  }
-  await btn(g, label).click();
-  ok(await see(g.locator('canvas')), label + ' chart shows while typing');
-  if (t === 'pie') {
-    await g.waitForTimeout(1200);
-    await shot(g, 'p-chart-new');
-  }
+// A chart that lost its series still has a canvas, so look for coloured pixels in it.
+const drawn = p =>
+  p
+    .waitForFunction(() => {
+      const canvas = document.querySelector('canvas');
+      if (!canvas?.width) return false;
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let coloured = 0;
+      for (let i = 0; i < data.length; i += 4)
+        if (
+          data[i + 3] > 60 &&
+          Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]) > 60
+        )
+          coloured += 1;
+      return coloured > 500;
+    })
+    .then(
+      () => true,
+      () => false,
+    );
+try {
+  // 1. a person writes a document from the hub
+  await g.goto(web + '/dashboard');
+  await g.getByRole('link', { name: '새 아티팩트' }).click();
+  await see(g.getByText('무엇을 만들까요?'));
+  await shot(g, 'p-choose');
+  await g.getByRole('link', { name: /문서/ }).last().click();
+  await g.getByLabel('제목', { exact: true }).fill('사람 문서 ' + T);
+  await g.getByLabel('본문 (마크다운)').fill(md);
+  await see(g.locator('article table'));
+  await shot(g, 'p-doc-new');
   await btn(g, '저장').click();
-  ok((await opened(g, label + ' ' + T)) && (await see(g.locator('canvas'))), label + ' chart is saved and drawn');
-  await g.waitForTimeout(1200);
-  await shot(g, 'p-chart-' + t);
-  charts[t] = idOf(g);
-}
-// 4. web page
-await g.goto(web + '/ai-artifacts/new?kind=html');
-await g.getByLabel('제목', { exact: true }).fill('사람 웹 ' + T);
-await g.getByLabel('HTML 코드').fill(html);
-await btn(g, '미리보기 새로 고침').click();
-const f = g.frameLocator('iframe[title=artifact]');
-await f.locator('#b').click();
-ok((await f.locator('#o').textContent()) === '합계 24', 'the page preview runs');
-await shot(g, 'p-html-new');
-await btn(g, '저장').click();
-ok(await opened(g, '사람 웹 ' + T), 'a person makes a web page');
-// 5. share and comment
-await g.goto(web + '/ai-artifacts/' + doc);
-await g.getByLabel('이름 또는 팀 검색').fill('retshare');
-await btn(g, '검색').click();
-await btn(g, 'retshare 공유').click();
-ok(await see(btn(g, 'retshare 회수')), 'the owner shares it');
-await g.getByLabel(/^새 댓글/).fill('숫자 확인 부탁합니다 ' + T);
-await btn(g, '댓글 남기기').click();
-ok(await see(g.getByText('숫자 확인 부탁합니다 ' + T)), 'the owner comments');
-await m.goto(web + '/dashboard');
-await btn(m, '공유받음').click();
-ok(await see(m.getByText('사람 문서 ' + T)), 'the teammate finds it under shared');
-await m.goto(web + '/ai-artifacts/' + doc);
-ok(
-  (await see(m.getByText('숫자 확인 부탁합니다 ' + T))) && (await m.locator('article table').count()) === 1,
-  'the teammate sees the drawn document and the comment'
-);
-ok((await btn(m, '편집').count()) === 0, 'the teammate is not offered editing');
-await m
-  .getByRole('button', { name: /답글/ })
-  .first()
-  .click()
-  .catch(() => {});
-await m
-  .locator('textarea')
-  .first()
-  .fill('확인했습니다 ' + T);
-await m.getByRole('button', { name: /답글/ }).last().click();
-ok(await see(m.locator('main').getByText('확인했습니다 ' + T)), 'the teammate replies');
-await shot(m, 'p-mate');
-// 6. edit in the browser while an AI edits too
-await g.reload();
-ok(await see(g.getByText('확인했습니다 ' + T)), 'the owner sees the reply');
-await btn(g, '편집').click();
-await g.getByLabel('본문 (마크다운)').fill('# 사람이 고침\n\n**매출(원)**은 10~20% 늘었습니다.');
-await g.getByRole('link', { name: '아티팩트 목록' }).click();
-await see(g.getByText('산출물 제목 검색'));
-await g.goBack();
-ok(
-  (await see(g.getByText('저장하지 않은 내용을 이어서 씁니다.'))) &&
-    (await g.getByLabel('본문 (마크다운)').inputValue()).startsWith('# 사람이 고침'),
-  'unsaved text is still there after a look at the list'
-);
-await mcp('vm_update_artifact', { id: doc, expectedRevision: 1, content: { markdown: '# AI가 고침' } });
-await btn(g, '저장').click();
-ok(await see(g.getByText(/그 사이 다른 곳에서/)), 'a save over an AI edit is stopped, text kept');
-await shot(g, 'p-conflict');
-await btn(g, '이 내용으로 저장').click();
-ok(
-  (await see(g.locator('article').getByRole('heading', { name: '사람이 고침' }))) && (await see(btn(g, '편집'))),
-  'the second save goes through'
-);
-ok((await g.locator('article strong').textContent()) === '매출(원)', 'korean bold is drawn');
-const kept = g.getByRole('region', { name: '버전 기록' });
-await kept.getByRole('button', { name: /^버전 2 / }).click();
-ok(await see(g.locator('article').getByRole('heading', { name: 'AI가 고침' })), 'the AI edit is in the history');
-await shot(g, 'p-history');
-await m.reload();
-ok(await see(m.locator('article').getByRole('heading', { name: '사람이 고침' })), 'the teammate sees the new version');
-const read = await mcp('vm_get_artifact', { id: doc });
-ok(read.revision === 3 && read.content.markdown.startsWith('# 사람이 고침'), 'the AI reads what the person wrote');
-// 7. edit sheet cell and a chart, narrow screen
-await g.goto(web + '/ai-artifacts/' + charts.bar);
-await btn(g, '편집').click();
-await g.getByLabel('2행 2열', { exact: true }).fill('99');
-await btn(g, '저장').click();
-ok(await see(g.getByRole('cell', { name: '99', exact: true })), 'a chart value is edited');
-const big = await fetch(api + '/ai-artifacts', {
-  method: 'POST',
-  headers: { ...auth, 'Content-Type': 'application/json' },
-  body: JSON.stringify({ kind: 'document', title: '긴 문서 ' + T, content: { markdown: '가'.repeat(200000) } }),
-});
-if (big.status === 201) made.add((await big.clone().json()).id);
-ok(big.status === 201, 'a 200,000 character korean document is saved (' + big.status + ')');
-// 1,500 and 2,000 levels once froze the page and crashed the tab; 20,000 only failed to draw.
-for (const depth of [1500, 2000, 20000]) {
-  const deep = await fetch(api + '/ai-artifacts', {
+  ok(await opened(g, '사람 문서 ' + T), 'a person makes a document in the browser');
+  const doc = idOf(g);
+  // 2. sheet pasted from a spreadsheet
+  await g.goto(web + '/ai-artifacts/new?kind=sheet');
+  await g.getByLabel('제목', { exact: true }).fill('사람 시트 ' + T);
+  await g.getByLabel('열 1 이름').evaluate(el => {
+    const d = new DataTransfer();
+    d.setData('text/plain', '지역\t매출\t코드\n서울\t1200\t007\n부산\t640\t008\n대구\t300\t009\n제주\t90\t010\n');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+  });
+  await shot(g, 'p-sheet-new');
+  await btn(g, '저장').click();
+  ok(
+    (await opened(g, '사람 시트 ' + T)) &&
+      (await g.getByRole('cell', { name: '007' }).count()) === 1 &&
+      (await g.getByRole('cell', { name: '제주' }).count()) === 1,
+    'a pasted table becomes a sheet',
+  );
+  // 3. charts typed by hand
+  const charts = {};
+  for (const [label, t] of [
+    ['막대', 'bar'],
+    ['선', 'line'],
+    ['영역', 'area'],
+    ['원형', 'pie'],
+  ]) {
+    await g.goto(web + '/ai-artifacts/new?kind=chart');
+    await g.getByLabel('제목', { exact: true }).fill(label + ' ' + T);
+    // Before the values, so the default bar chart is never drawn.
+    await btn(g, label).click();
+    let i = 0;
+    for (const [a, b] of [
+      ['1월', '1,200'],
+      ['2월', '1,800'],
+      ['3월', '1,500'],
+    ]) {
+      i++;
+      await g.getByLabel(i + '행 1열', { exact: true }).fill(a);
+      await g.getByLabel(i + '행 2열', { exact: true }).fill(b);
+    }
+    ok(await drawn(g), label + ' chart shows while typing');
+    if (t === 'pie') {
+      await g.waitForTimeout(1200);
+      await shot(g, 'p-chart-new');
+    }
+    await btn(g, '저장').click();
+    ok((await opened(g, label + ' ' + T)) && (await drawn(g)), label + ' chart is saved and drawn');
+    await g.waitForTimeout(1200);
+    await shot(g, 'p-chart-' + t);
+    charts[t] = idOf(g);
+  }
+  // 4. web page
+  await g.goto(web + '/ai-artifacts/new?kind=html');
+  await g.getByLabel('제목', { exact: true }).fill('사람 웹 ' + T);
+  await g.getByLabel('HTML 코드').fill(html);
+  await btn(g, '미리보기 새로 고침').click();
+  const f = g.frameLocator('iframe[title=artifact]');
+  await f.locator('#b').click();
+  ok((await f.locator('#o').textContent()) === '합계 24', 'the page preview runs');
+  await shot(g, 'p-html-new');
+  await btn(g, '저장').click();
+  ok(await opened(g, '사람 웹 ' + T), 'a person makes a web page');
+  // 5. share and comment
+  await g.goto(web + '/ai-artifacts/' + doc);
+  await g.getByLabel('이름 또는 팀 검색').fill('retshare');
+  await btn(g, '검색').click();
+  await btn(g, 'retshare 공유').click();
+  ok(await see(btn(g, 'retshare 회수')), 'the owner shares it');
+  await g.getByLabel(/^새 댓글/).fill('숫자 확인 부탁합니다 ' + T);
+  await btn(g, '댓글 남기기').click();
+  ok(await see(g.getByText('숫자 확인 부탁합니다 ' + T)), 'the owner comments');
+  await m.goto(web + '/dashboard');
+  await btn(m, '공유받음').click();
+  ok(await see(m.getByText('사람 문서 ' + T)), 'the teammate finds it under shared');
+  await m.goto(web + '/ai-artifacts/' + doc);
+  ok(
+    (await see(m.getByText('숫자 확인 부탁합니다 ' + T))) && (await m.locator('article table').count()) === 1,
+    'the teammate sees the drawn document and the comment',
+  );
+  ok((await btn(m, '편집').count()) === 0, 'the teammate is not offered editing');
+  await m
+    .getByRole('button', { name: /답글/ })
+    .first()
+    .click()
+    .catch(() => {});
+  await m
+    .locator('textarea')
+    .first()
+    .fill('확인했습니다 ' + T);
+  await m.getByRole('button', { name: /답글/ }).last().click();
+  ok(await see(m.locator('main').getByText('확인했습니다 ' + T)), 'the teammate replies');
+  await shot(m, 'p-mate');
+  // 6. edit in the browser while an AI edits too
+  await g.reload();
+  ok(await see(g.getByText('확인했습니다 ' + T)), 'the owner sees the reply');
+  await btn(g, '편집').click();
+  await g.getByLabel('본문 (마크다운)').fill('# 사람이 고침\n\n**매출(원)**은 10~20% 늘었습니다.');
+  await g.getByRole('link', { name: '아티팩트 목록' }).click();
+  await see(g.getByText('산출물 제목 검색'));
+  await g.goBack();
+  ok(
+    (await see(g.getByText('저장하지 않은 내용을 이어서 씁니다.'))) &&
+      (await g.getByLabel('본문 (마크다운)').inputValue()).startsWith('# 사람이 고침'),
+    'unsaved text is still there after a look at the list',
+  );
+  await mcp('vm_update_artifact', { id: doc, expectedRevision: 1, content: { markdown: '# AI가 고침' } });
+  await btn(g, '저장').click();
+  ok(await see(g.getByText(/그 사이 다른 곳에서/)), 'a save over an AI edit is stopped, text kept');
+  await shot(g, 'p-conflict');
+  await btn(g, '이 내용으로 저장').click();
+  ok(
+    (await see(g.locator('article').getByRole('heading', { name: '사람이 고침' }))) && (await see(btn(g, '편집'))),
+    'the second save goes through',
+  );
+  ok((await g.locator('article strong').textContent()) === '매출(원)', 'korean bold is drawn');
+  const kept = g.getByRole('region', { name: '버전 기록' });
+  await kept.getByRole('button', { name: /^버전 2 / }).click();
+  ok(await see(g.locator('article').getByRole('heading', { name: 'AI가 고침' })), 'the AI edit is in the history');
+  await shot(g, 'p-history');
+  await m.reload();
+  ok(await see(m.locator('article').getByRole('heading', { name: '사람이 고침' })), 'the teammate sees the new version');
+  const read = await mcp('vm_get_artifact', { id: doc });
+  ok(read.revision === 3 && read.content.markdown.startsWith('# 사람이 고침'), 'the AI reads what the person wrote');
+  // 7. edit sheet cell and a chart, narrow screen
+  await g.goto(web + '/ai-artifacts/' + charts.bar);
+  await btn(g, '편집').click();
+  await g.getByLabel('2행 2열', { exact: true }).fill('99');
+  await btn(g, '저장').click();
+  ok(await see(g.getByRole('cell', { name: '99', exact: true })), 'a chart value is edited');
+  const big = await fetch(api + '/ai-artifacts', {
     method: 'POST',
     headers: { ...auth, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      kind: 'document',
-      title: `깊은 문서 ${depth} ${T}`,
-      content: { markdown: '>'.repeat(depth) + ' x' },
-    }),
+    body: JSON.stringify({ kind: 'document', title: '긴 문서 ' + T, content: { markdown: '가'.repeat(200000) } }),
   });
-  const deepId = (await deep.json()).id;
-  made.add(deepId);
-  await g.goto(web + '/ai-artifacts/' + deepId);
-  const told = await see(g.getByText('이 내용은 화면에 그릴 수 없습니다.'));
-  await btn(g, '편집').click();
-  await g.getByLabel('본문 (마크다운)').fill('다시 그림');
+  if (big.status === 201) made.add((await big.clone().json()).id);
+  ok(big.status === 201, 'a 200,000 character korean document is saved (' + big.status + ')');
+  // 1,500 and 2,000 levels once froze the page and crashed the tab; 20,000 only failed to draw.
+  for (const depth of [1500, 2000, 20000]) {
+    const deep = await fetch(api + '/ai-artifacts', {
+      method: 'POST',
+      headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'document',
+        title: `깊은 문서 ${depth} ${T}`,
+        content: { markdown: '>'.repeat(depth) + ' x' },
+      }),
+    });
+    const deepId = (await deep.json()).id;
+    made.add(deepId);
+    await g.goto(web + '/ai-artifacts/' + deepId);
+    const told = await see(g.getByText('이 내용은 화면에 그릴 수 없습니다.'));
+    await btn(g, '편집').click();
+    await g.getByLabel('본문 (마크다운)').fill('다시 그림');
+    ok(
+      told && (await see(g.locator('article p', { hasText: '다시 그림' }))),
+      `a document ${depth} levels deep leaves the page usable`,
+    );
+    await btn(g, '취소').click();
+    await btn(g, '버리기').click();
+  }
+  await g.setViewportSize({ width: 390, height: 844 });
+  await g.goto(web + '/ai-artifacts/new?kind=chart');
   ok(
-    told && (await see(g.locator('article p', { hasText: '다시 그림' }))),
-    `a document ${depth} levels deep leaves the page usable`
+    (await see(g.getByLabel('제목', { exact: true }))) &&
+      (await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth)),
+    'the editor fits a phone',
   );
-  await btn(g, '취소').click();
-  await btn(g, '버리기').click();
+  await shot(g, 'p-phone');
+} catch (error) {
+  ok(false, 'stopped: ' + error.message);
+} finally {
+  for (const id of made) {
+    try {
+      const now = await (await fetch(api + '/ai-artifacts/' + id, { headers: auth })).json();
+      ok(
+        (await fetch(`${api}/ai-artifacts/${id}?revision=${now.revision}`, { method: 'DELETE', headers: auth })).ok,
+        'removed ' + now.title,
+      );
+    } catch (error) {
+      ok(false, `not removed ${id}: ${error.message}`);
+    }
+  }
+  await br.close();
 }
-await g.setViewportSize({ width: 390, height: 844 });
-await g.goto(web + '/ai-artifacts/new?kind=chart');
-await see(g.getByLabel('제목', { exact: true }));
-ok(await g.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the editor fits a phone');
-await shot(g, 'p-phone');
-for (const id of made) {
-  const now = await (await fetch(api + '/ai-artifacts/' + id, { headers: auth })).json();
-  ok(
-    (await fetch(`${api}/ai-artifacts/${id}?revision=${now.revision}`, { method: 'DELETE', headers: auth })).ok,
-    'removed ' + now.title
-  );
-}
-await br.close();
 process.exitCode = bad ? 1 : 0;
 console.log(bad ? bad + ' failed' : 'all passed');

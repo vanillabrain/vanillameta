@@ -36,8 +36,9 @@ export default function NewArtifact() {
             if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
             const made = await aiArtifactService.create(kind, title, content);
             void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
-            return () => navigate(link(`/ai-artifacts/${made.id}`), { replace: true });
+            return made.id;
           }}
+          onDone={id => navigate(link(`/ai-artifacts/${id}`), { replace: true })}
           onCancel={() => navigate(listHref)}
         />
       ) : (

@@ -42,6 +42,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Link to="/elsewhere">go elsewhere</Link>
+        <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
         <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
         <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
         <Routes>
@@ -629,10 +630,10 @@ it('does not say the latest version was loaded when that read failed', async () 
 
 const type = (label: string | RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const leaveAndReturn = async () => {
+const leaveAndReturn = async (link = 'go back to the first one') => {
   fireEvent.click(screen.getByText('go elsewhere'));
   await screen.findByText('another screen');
-  fireEvent.click(screen.getByText('go back to the first one'));
+  fireEvent.click(screen.getByText(link));
 };
 const refusal = (status: number) => Object.assign(new Error(String(status)), { response: { status } });
 
@@ -854,6 +855,7 @@ it('does not save one account text into the account that signed in meanwhile, an
   session.scope = 'session-a';
   act(() => void window.dispatchEvent(new Event('focus')));
   expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('A wrote this');
+  await screen.findByText('aiArtifact.edit.refused');
   click('aiArtifact.edit.cancel');
   click('aiArtifact.edit.discard');
 });
@@ -889,20 +891,52 @@ it.each([
   expect(content.rows.slice(0, 1)).toEqual(first);
 });
 
-it('keeps what was typed after coming back while an earlier save was still running', async () => {
-  let finish: () => void = () => undefined;
+it('takes over a save that is still running after coming back, instead of making a second artifact', async () => {
+  let finish: (made: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.create).mockReturnValue(new Promise(resolve => (finish = resolve)) as never);
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<void>(resolve => (finish = resolve)));
+  show('/ai-artifacts/new?kind=document');
+  type('aiArtifact.edit.title', 'Plan');
+  type('aiArtifact.edit.markdown', 'First');
+  click('aiArtifact.edit.save');
+  await leaveAndReturn('go back to the new one');
+
+  const save = (await screen.findByRole('button', { name: 'aiArtifact.edit.saving' })) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLElement).closest('fieldset')?.disabled).toBe(true);
+  await act(async () => finish({ ...briefing, revision: 1 }));
+
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+  expect(aiArtifactService.create).toHaveBeenCalledTimes(1);
+});
+
+it('gives the text back when the save it took over fails', async () => {
+  let fail: (error: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<never>((_, reject) => (fail = reject)));
   show('/ai-artifacts/' + id);
   await startEditing();
   type('aiArtifact.edit.markdown', 'First');
   click('aiArtifact.edit.save');
   await leaveAndReturn();
-  await screen.findByLabelText('aiArtifact.edit.markdown');
-  type('aiArtifact.edit.markdown', 'First and more');
-  await act(async () => finish());
-  await leaveAndReturn();
+  await screen.findByRole('button', { name: 'aiArtifact.edit.saving' });
+  await act(async () => fail(refusal(500)));
 
-  const box = (await screen.findByLabelText('aiArtifact.edit.markdown')) as HTMLTextAreaElement;
-  expect(box.value).toBe('First and more');
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.edit.unconfirmed');
+  const box = screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement;
+  expect(box.value).toBe('First');
+  expect(box.closest('fieldset')?.disabled).toBe(false);
+});
+
+it('moves to the next page of rows with Enter', async () => {
+  const rows = Array.from({ length: 51 }, (_, index) => [`r${index + 1}`]);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'sheet',
+    content: { columns: ['a'], rows },
+  } as never);
+  show('/ai-artifacts/' + id);
+  await startEditing();
+  fireEvent.keyDown(screen.getByDisplayValue('r50'), { key: 'Enter' });
+  expect(document.activeElement).toBe(screen.getByDisplayValue('r51'));
 });

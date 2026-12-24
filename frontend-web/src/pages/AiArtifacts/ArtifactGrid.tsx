@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -49,6 +50,8 @@ export default function ArtifactGrid({ grid, onChange, limit, labelHeading, colu
   const down = (event: React.KeyboardEvent, row: number, column: number) => {
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    // The next row has to be on the page before it can take the focus.
+    if (row + 1 === start + PAGE && row + 1 < rows.length) flushSync(() => setFrom(row + 1));
     table.current?.querySelector<HTMLElement>(`[data-cell="${row + 1}:${column}"]`)?.focus();
   };
 

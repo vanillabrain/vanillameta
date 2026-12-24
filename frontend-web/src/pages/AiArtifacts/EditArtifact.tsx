@@ -18,8 +18,9 @@ export default function EditArtifact({ artifact, keepAs, onReload, onClose }: Pr
       initial={{ title: artifact.title, content: artifact.content, revision: artifact.revision }}
       onSave={async (title, content, base) => {
         await aiArtifactService.update(artifact.id, base, title, content);
-        return onClose;
+        return artifact.id;
       }}
+      onDone={onClose}
       onSaved={onReload}
       onConflict={async () => (await onReload())?.revision}
       onCancel={onClose}

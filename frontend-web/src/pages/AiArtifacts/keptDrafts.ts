@@ -25,7 +25,25 @@ export function keepDraft(key: string, draft: KeptDraft) {
   window.addEventListener('beforeunload', warn);
 }
 
+/**
+ * The last save of each kept text, running or failed. An editor opened later follows it: a second save would make a
+ * second artifact, and a failure that nobody was there to see still has to be told.
+ */
+const saves = new Map<string, Promise<string>>();
+
+export const lastSave = (key: string) => saves.get(key);
+
+export function startSave(key: string, save: Promise<string>) {
+  const run = save.then(id => {
+    dropDraft(key);
+    return id;
+  });
+  saves.set(key, run);
+  return run;
+}
+
 export function dropDraft(key: string) {
   kept.delete(key);
+  saves.delete(key);
   if (!kept.size) window.removeEventListener('beforeunload', warn);
 }

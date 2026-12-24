@@ -12,13 +12,14 @@ export type Draft =
   | { kind: 'sheet'; grid: Grid }
   | { kind: 'chart'; chartType: ChartType; grid: Grid };
 
-export type Problem = { key: string; row?: number; column?: number };
+export type Problem = { key: string; row?: number; column?: number; max?: number };
 /** One of the two. */
 export type Outcome = { content?: Record<string, unknown>; problem?: Problem };
 
 /** The server's limits. A chart counts its label column. */
 export const GRID_LIMITS = { sheet: { rows: 1000, columns: 40 }, chart: { rows: 1000, columns: 9 } };
 const TEXT_LIMIT = 200_000;
+const CELL_LIMIT = { sheet: { name: 200, cell: 10_000 }, chart: { name: 100, cell: 200 } };
 
 export function draftOf(kind: AiArtifactKind, content: Record<string, unknown>): Draft {
   const value = content as any;
@@ -71,6 +72,15 @@ export function contentOf(draft: Draft): Outcome {
   const first = draft.kind === 'chart' ? 1 : 0;
   const unnamed = columns.findIndex((name, index) => index >= first && !name.trim());
   if (unnamed >= 0) return { problem: { key: 'emptyColumn', column: unnamed + 1 } };
+  const max = CELL_LIMIT[draft.kind];
+  const longName = columns.findIndex(name => name.length > max.name);
+  if (longName >= 0) return { problem: { key: 'longColumn', column: longName + 1, max: max.name } };
+  for (let row = 0; row < all.length; row += 1) {
+    // Only the label of a chart row is text; its values are read as numbers below.
+    const cells = draft.kind === 'chart' ? all[row].slice(0, 1) : all[row];
+    const column = cells.findIndex(cell => typeof cell === 'string' && cell.length > max.cell);
+    if (column >= 0) return { problem: { key: 'longCell', row: row + 1, column: column + 1, max: max.cell } };
+  }
   if (draft.kind === 'sheet') return { content: { columns, rows: all } };
   // Rows left empty at the end are the unused part of the form, not values.
   let length = all.length;
@@ -115,9 +125,11 @@ export function pasteTable(
   limit: { rows: number; columns: number },
   columnName: (column: number) => string,
 ): Grid | null {
+  // Before the spread below, which fails on a very long table.
+  if (at.row + table.length > limit.rows) return null;
   const width = Math.max(grid.columns.length, at.column + Math.max(...table.map(row => row.length)));
   const height = Math.max(grid.rows.length, at.row + table.length);
-  if (width > limit.columns || height > limit.rows) return null;
+  if (width > limit.columns) return null;
   const columns = Array.from({ length: width }, (_, index) => grid.columns[index] ?? columnName(index + 1));
   const rows = Array.from({ length: height }, (_, row) =>
     Array.from({ length: width }, (_unused, column) => grid.rows[row]?.[column] ?? null),

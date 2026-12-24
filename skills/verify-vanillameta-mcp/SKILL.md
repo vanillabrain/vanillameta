@@ -107,6 +107,7 @@ TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NOD
 - `web-edit-check.mjs` makes a document, sheet, web page and each chart type by hand in a browser, then shares, comments, replies and edits, with one AI edit in between to force a conflict. Needs `retshare` and one token:
 
 ```bash
+K=skills/verify-vanillameta-mcp
 TOKEN=$($K/grant-token.sh) WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/web-edit node $K/web-edit-check.mjs
 ```
 
