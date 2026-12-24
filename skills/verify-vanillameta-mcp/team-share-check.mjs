@@ -152,6 +152,7 @@ try {
 
   const theirs = await page('retshare', 'Verify!@12abc');
   await theirs.goto(`${web}/ai-artifacts/${made.id}`);
+  await theirs.getByRole('button', { name: /^댓글(,|$)/ }).click();
   const section = theirs.getByRole('region', { name: '댓글', exact: true });
   await section.getByLabel('새 댓글 (버전 2)').fill('화면에서 남긴 글');
   await section.getByRole('button', { name: '댓글 남기기' }).click();
@@ -172,6 +173,7 @@ try {
   }
   await mine.screenshot({ path: join(shots, 'owner.png'), fullPage: true });
 
+  await mine.getByRole('button', { name: '팀원에게 공유' }).click();
   await mine.getByRole('button', { name: 'retshare 회수' }).click();
   report(await shown(mine.getByText('공유한 사람이 없습니다.')), 'the owner revokes on screen');
   report((await mate.call('vm_get_shared_artifact', { id: made.id })).error?.code === 'NOT_FOUND', 'after the revoke the other AI gets NOT_FOUND');

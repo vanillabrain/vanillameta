@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/comments/CommentThread';
 import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
@@ -16,6 +16,28 @@ const withAccount = (comment: CommentEntry): CommentEntry =>
         author: { ...comment.author, clientName: `${comment.author.clientName ?? 'AI'} (${comment.author.userId})` },
       }
     : comment;
+
+export const useArtifactComments = (id: string, scope: string | null) =>
+  useQuery({
+    queryKey: ['ai-artifact', scope, id, 'comments'],
+    queryFn: async ({ signal }) => {
+      const list = await artifactCommentApi.list(id, signal);
+      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
+      return list;
+    },
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+
+/** The thread in the address, and a value that is new each time someone follows a link, also the same link again. */
+export function useThreadLink() {
+  const linked = useSearchParams()[0].get('thread');
+  const { key, hash } = useLocation();
+  const [visit, setVisit] = useState(key);
+  // A footnote inside a document only changes the hash.
+  if (!hash && visit !== key) setVisit(key);
+  return { linked, visit };
+}
 
 /** One conversation for the owner and everyone the artifact is shared with. */
 export default function ArtifactComments({
@@ -36,25 +58,16 @@ export default function ArtifactComments({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const linked = useSearchParams()[0].get('thread');
-  const [picked, setPicked] = useState<{ linked: string | null; id: string } | null>(null);
+  const { linked, visit } = useThreadLink();
+  const [picked, setPicked] = useState<{ visit: string; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const queryKey = ['ai-artifact', scope, id, 'comments'];
-  const query = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const list = await artifactCommentApi.list(id, signal);
-      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
-      return list;
-    },
-    retry: false,
-    refetchOnWindowFocus: true,
-  });
+  const query = useArtifactComments(id, scope);
   const threads = query.data?.threads;
-  const active = picked && picked.linked === linked ? picked.id : linked;
+  const active = picked?.visit === visit ? picked.id : linked;
   const hasLinked = !!threads?.some(thread => thread.id === linked);
-  // A notification link opens the screen with ?thread=; the ref runs once the list has that thread.
+  // A notification link opens the screen with ?thread=; the ref runs once the list has that thread, and on each visit.
   const showLinked = useCallback(
     (list: HTMLOListElement | null) => {
       if (list && hasLinked)
@@ -62,7 +75,7 @@ export default function ArtifactComments({
           .find(item => item.id === `comment-thread-${linked}`)
           ?.scrollIntoView({ block: 'center' });
     },
-    [linked, hasLinked],
+    [linked, hasLinked, visit],
   );
 
   const run = async (action: () => Promise<ArtifactCommentWrite>) => {
@@ -92,7 +105,7 @@ export default function ArtifactComments({
               : [...list.threads, thread],
           },
       );
-      setPicked({ linked, id: thread.id });
+      setPicked({ visit, id: thread.id });
       return true;
     } catch (cause) {
       const { status, code } = commentFailure(cause);
@@ -109,12 +122,9 @@ export default function ArtifactComments({
   const failedStatus = query.isError ? commentFailure(query.error).status : null;
   const unavailable = failedStatus === 403 || failedStatus === 404;
   return (
-    <section
-      aria-label={t('aiArtifact.comments.title')}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-5"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{t('aiArtifact.comments.title')}</h2>
+    <section aria-label={t('aiArtifact.comments.title')} className="flex min-w-0 flex-col gap-3">
+      <div className="flex h-8 items-center justify-between gap-3 pr-10">
+        <h2 className="text-base font-semibold">{t('aiArtifact.comments.title')}</h2>
         {!unavailable && (
           <Button
             type="button"
@@ -158,7 +168,7 @@ export default function ArtifactComments({
                     resolved={resolved}
                     active={active === thread.id}
                     busy={busy}
-                    onSelect={() => setPicked({ linked, id: thread.id })}
+                    onSelect={() => setPicked({ visit, id: thread.id })}
                     onToggleStatus={
                       thread.canManage
                         ? () =>

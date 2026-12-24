@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { del, get, post } from '@/helpers/apiHelper';
+import { del, get, post, put } from '@/helpers/apiHelper';
 
 const summarySchema = z.object({
   id: z.string().uuid(),
@@ -64,6 +64,15 @@ export const aiArtifactService = {
     const detail = detailSchema.parse((await get(artifactPath(id), undefined, { signal })).data);
     if (detail.id !== id) throw new Error('Artifact mismatch');
     return detail;
+  },
+  // Unlike the writes below, these two are sent again after a token refresh: the refused request wrote nothing,
+  // and someone may have been typing for longer than a token lasts.
+  async create(kind: AiArtifactKind, title: string, content: Record<string, unknown>): Promise<AiArtifactSummary> {
+    return summarySchema.parse((await post(root, { kind, title, content })).data);
+  },
+  /** Refused with 409 when the artifact moved past `expectedRevision`. */
+  async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {
+    await put(artifactPath(id), { expectedRevision, title, content });
   },
   async versions(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });

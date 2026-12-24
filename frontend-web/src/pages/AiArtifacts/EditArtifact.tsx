@@ -1,0 +1,35 @@
+import React from 'react';
+import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
+import ArtifactEditor from './ArtifactEditor';
+
+type Props = {
+  artifact: AiArtifactDetail;
+  keepAs: string;
+  /** What the bar offers besides saving. */
+  actions: React.ReactNode;
+  /** Reads the artifact again and gives back what it found. */
+  onReload: () => Promise<AiArtifactDetail | undefined>;
+  onClose: () => void;
+};
+
+export default function EditArtifact({ artifact, keepAs, actions, onReload, onClose }: Props) {
+  return (
+    <ArtifactEditor
+      kind={artifact.kind}
+      keepAs={keepAs}
+      actions={actions}
+      initial={{ title: artifact.title, content: artifact.content, revision: artifact.revision }}
+      onSave={async (title, content, base) => {
+        await aiArtifactService.update(artifact.id, base, title, content);
+        return artifact.id;
+      }}
+      onDone={() => {
+        onClose();
+        window.scrollTo(0, 0);
+      }}
+      onSaved={onReload}
+      onConflict={async () => (await onReload())?.revision}
+      onCancel={onClose}
+    />
+  );
+}

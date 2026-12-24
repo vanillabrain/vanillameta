@@ -69,6 +69,7 @@ async function bootstrap() {
   expressApp.use('/v1/reports', express.json({ limit: '3mb' }));
   // An HTML or document artifact holds up to 200,000 characters, about 600 KB of Korean text.
   expressApp.use('/v1/mcp', express.json({ limit: '1mb' }));
+  expressApp.use('/v1/ai-artifacts', express.json({ limit: '1mb' }));
   expressApp.use(express.json({ limit: '100kb' }));
   expressApp.use(express.urlencoded({ limit: '100kb', extended: true }));
 

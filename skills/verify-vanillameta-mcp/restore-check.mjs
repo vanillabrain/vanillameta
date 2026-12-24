@@ -107,13 +107,14 @@ try {
 
   browser = await chromium.launch();
   const page = await open('guest', 'Admin!@12', id);
+  await page.getByRole('button', { name: 'Version history' }).click();
   const history = page.getByRole('region', { name: 'Version history' });
   await history.getByRole('button', { name: /^Version 1 · / }).click();
   report(await shown(frame(page, 'words 1')), 'the owner sees version 1 before restoring it');
   await page.screenshot({ path: join(shots, 'before.png'), fullPage: true });
   await page.getByRole('button', { name: 'Restore this version' }).click();
   report(await shown(page.getByRole('status').filter({ hasText: 'Restored version 1' })), 'the screen confirms the restore');
-  report(await shown(page.getByText('Revision 5')), 'the screen shows revision 5');
+  report(await shown(page.getByText('Version 5 · Edited')), 'the screen shows revision 5');
   report(await shown(page.getByRole('heading', { level: 1, name: title, exact: true })), 'the title is the one of version 1');
   report(await shown(frame(page, 'words 1')), 'the content is the one of version 1');
   report(await shown(history.getByRole('button', { name: /^Version 4 · / })), 'version 4 is in the history');
@@ -129,8 +130,8 @@ try {
 
   const matePage = await open('retshare', 'Verify!@12abc', id);
   report(await shown(frame(matePage, 'words 1')), 'retshare sees the restored content');
-  report(await shown(matePage.getByText('Revision 5')), 'retshare sees revision 5');
-  report((await matePage.getByRole('region', { name: 'Version history' }).count()) === 0, 'retshare has no version history to restore from');
+  report(await shown(matePage.getByText('Version 5 · Edited')), 'retshare sees revision 5');
+  report((await matePage.getByRole('button', { name: 'Version history' }).count()) === 0, 'retshare has no version history to restore from');
   await matePage.screenshot({ path: join(shots, 'recipient.png'), fullPage: true });
   const denied = await rest(mateJwt, `${id}/versions/4/restore`, { expectedRevision: 5 });
   report(denied.status === 404, `retshare cannot restore over REST (${denied.status})`);
@@ -151,9 +152,9 @@ try {
   report(await shown(page.getByRole('alert').filter({ hasText: 'nothing was restored' })), 'a stale screen restore is refused and says so');
   report((await rest(ownerJwt, id)).body.revision === 6, 'the refused restore changed nothing');
   await page.screenshot({ path: join(shots, 'conflict.png'), fullPage: true });
-  await page.getByText('Revision 6').waitFor();
+  await page.getByText('Version 6 · Edited').waitFor();
   await page.getByRole('button', { name: 'Restore this version' }).click();
-  report(await shown(page.getByText('Revision 7')), 'the second try restores over the version now on screen');
+  report(await shown(page.getByText('Version 7 · Edited')), 'the second try restores over the version now on screen');
 
   // Timing: an update and a restore that store the same 190,000 characters. The update changes only the title, so neither uploads them.
   const timed = await owner.call('vm_create_artifact', { kind: 'html', title: `${title} timing`, content: { html: html('x'.repeat(190_000)) } });

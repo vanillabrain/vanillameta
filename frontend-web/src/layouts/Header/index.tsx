@@ -15,6 +15,7 @@ function Header() {
   const { t, i18n } = useTranslation();
 
   const menuList = [
+    { name: t('aiArtifact.new.menu'), link: '/ai-artifacts/new' },
     { name: t('data.source'), link: '/data/source/create' },
     { name: t('data.dataset'), link: '/data/set/create' },
     { name: t('nav.widget'), link: '/widget/create' },
