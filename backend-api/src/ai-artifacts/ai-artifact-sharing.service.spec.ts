@@ -519,7 +519,6 @@ describe('AI artifact sharing', () => {
 
     it('stops when the owner is deactivated and stays stopped after reactivation', async () => {
       const { token } = await make();
-      // What the enterprise change of activity writes: the active flag and the next session epoch.
       await setUser(owner, { active: false, authVersion: 1 });
       await closed(token);
       expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ status: 'suspended' });
@@ -530,7 +529,6 @@ describe('AI artifact sharing', () => {
 
     it('stops when the owner moves to another organization and stays stopped when they come back', async () => {
       const { token } = await make();
-      // What a transfer writes: the organization and role change, and the next session epoch.
       await setMember(owner, { organizationId: OTHER_ORG, role: 'member' as any });
       await closed(token);
       await setUser(owner, { authVersion: 1 });

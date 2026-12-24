@@ -28,7 +28,6 @@ function HtmlFrame({ html, reader }: { html: string; reader: Reader }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptsOff, setScriptsOff] = useState(false);
   useEffect(() => {
-    // Only the window of this frame may say that its scripts are off.
     const listen = (event: MessageEvent) => {
       if (event.source === frame.current?.contentWindow && event.data?.scriptsOff === true) setScriptsOff(true);
     };

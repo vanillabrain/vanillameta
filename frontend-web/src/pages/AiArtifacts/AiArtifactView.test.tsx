@@ -413,7 +413,6 @@ it('says so only when the frame of this page reports that its scripts cannot run
   const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
   expect(screen.queryByText('aiArtifact.scriptsOff')).toBeNull();
 
-  // Another window cannot say it for the frame.
   window.dispatchEvent(new MessageEvent('message', { data: { scriptsOff: true }, source: window }));
   expect(screen.queryByText('aiArtifact.scriptsOff')).toBeNull();
 

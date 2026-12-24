@@ -6,7 +6,6 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PublicArtifact from './PublicArtifact';
 
-// The real service runs; only the client without a session is replaced, as in fileArtifactService.test.ts.
 const anonymousGet = vi.hoisted(() => vi.fn());
 vi.mock('axios', () => {
   const client = { get: anonymousGet, interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } } };

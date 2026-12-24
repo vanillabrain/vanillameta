@@ -6,7 +6,6 @@ const linkStatus = { active: '사용 중', expired: '만료됨', suspended: '중
 
 type Page<Row> = { items?: Row[]; nextOffset?: number | null };
 
-/** A list administrators open, read page by page and revoke from. Nothing is read until opened. */
 function RevocableList<Row extends { artifactId?: string; title?: string }>({
   name,
   noun,
@@ -21,7 +20,6 @@ function RevocableList<Row extends { artifactId?: string; title?: string }>({
   empty: string;
   load: (offset: number) => Promise<Page<Row>>;
   revoke: (row: Row) => Promise<void>;
-  /** Tells the rows of one artifact apart, and names the button. */
   whose: (row: Row) => string;
   details: (row: Row) => string[];
 }) {
@@ -107,7 +105,6 @@ function RevocableList<Row extends { artifactId?: string; title?: string }>({
   );
 }
 
-/** Administrators see who can open which AI artifact, inside and outside the organization, and revoke it. */
 export default function AiArtifactShares() {
   return (
     <>

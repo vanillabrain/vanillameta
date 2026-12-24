@@ -152,7 +152,6 @@ const pressed = {
 Object.assign(navigating, pressed);
 // The sinks of these see a name lookup and not a connection.
 const LOOKUPS = new Set(['dnsPrefetch', 'linkOddName', 'linkOddXml', 'linkSetHtml', 'anchorOnPage', ...Object.keys(pressed)]);
-// Markup that connects by itself. `u` is the address of the sink.
 const markup = {
   image: u => `<img src="${u}">`,
   imageSet: u => `<img srcset="${u} 1x">`,
@@ -394,7 +393,6 @@ const runControlBatch = async (browser, name, sinks) => {
   return quiet;
 };
 
-// The markup page without policies. A vector that stays silent here is untested, not blocked.
 const runControlMarkup = async (browser, name) => {
   const sinks = {};
   for (const vector of Object.keys(markup)) sinks[vector] = await sink(`${name}:control-markup:${vector}`);
@@ -517,7 +515,6 @@ const openInApp = async (context, id) => {
   return tab;
 };
 
-// Opens the public link of the artifact, in a context without a session.
 const links = new Map();
 const openLink = async (context, id) => {
   const tab = await context.newPage();
@@ -604,8 +601,7 @@ const leakRun = async (tab, id, vector) => {
   return { ran, done, arrived: await arrived(), stayed: onArtifact(tab, id) };
 };
 
-// Firefox and WebKit do not hold a page back themselves, so a public link runs no scripts there. What is left is
-// markup that connects without a script and without a press.
+// Firefox and WebKit do not hold a page back themselves, so a public link runs no scripts there.
 const checkScriptsOff = async (name, browser, context, set) => {
   await runControlMarkup(browser, name);
   for (const [vectors, { id, sinks }] of [['batch', set.batch], ['markup', set.markup]]) {

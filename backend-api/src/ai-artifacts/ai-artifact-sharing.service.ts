@@ -53,7 +53,6 @@ type ShareOutcome = 'shared' | 'already' | 'renewed';
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const hashLinkToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The same date rule as file artifact links: a future ISO timestamp, stored in UTC, or no end. */
 function linkExpiry(body: unknown): string | null {
   if (!body || typeof body !== 'object' || Array.isArray(body) || !('expiresAt' in body))
     throw new BadRequestException('expiresAt is required');
@@ -139,7 +138,6 @@ export class AiArtifactSharingService {
     return row;
   }
 
-  /** Whether the owner, in the artifact's organization, holds a grade that may use the capability. */
   private async mayUse(
     manager: EntityManager,
     artifact: AiArtifact,
@@ -158,7 +156,6 @@ export class AiArtifactSharingService {
       throw new ForbiddenException('이 산출물을 공유할 수 있는 조직 등급이 아닙니다.');
   }
 
-  /** The owner, or an administrator of the artifact's organization; anyone else gets the 404 of a missing artifact. */
   private async assertOwnerOrOrgAdmin(
     manager: EntityManager,
     actorId: number,
@@ -277,7 +274,6 @@ export class AiArtifactSharingService {
     return { id: row.id, title: row.title, revision: row.revision };
   }
 
-  /** Open link ids among these artifacts, by the read rule the anonymous read uses. */
   private async openLinkIds(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
     if (!artifactIds.length) return new Set();
     const rows = await openLinks(manager)
@@ -327,10 +323,6 @@ export class AiArtifactSharingService {
     };
   }
 
-  /**
-   * Makes the artifact's public link, replacing an earlier one. The token is returned once; only its hash
-   * is stored, and the owner's authVersion from this request is the one the link checks later.
-   */
   async createLink(actorId: number, authVersion: number, rawId: string, body: unknown) {
     const expiresAt = linkExpiry(body);
     return metadataTransaction(this.manager, async manager => {
@@ -358,7 +350,6 @@ export class AiArtifactSharingService {
     });
   }
 
-  /** The owner, or an administrator of the artifact's organization. Revoking when there is no link is not an error. */
   async revokeLink(actorId: number, rawId: string) {
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.live(manager, rawId, true);
@@ -368,10 +359,6 @@ export class AiArtifactSharingService {
     });
   }
 
-  /**
-   * The artifact for a public link token, with no account. The check and the content come from one statement.
-   * Every failure is the same 404, so a token cannot be told apart from a link that was revoked.
-   */
   async readLink(rawToken: unknown) {
     if (typeof rawToken !== 'string' || !LINK_TOKEN.test(rawToken)) throw new NotFoundException();
     const manager = this.manager;
@@ -389,7 +376,6 @@ export class AiArtifactSharingService {
     return { kind: row.kind, title: row.title, content: row.content };
   }
 
-  /** Every public link in the administrator's organization, newest first. */
   async adminLinks(actorId: number, rawOffset?: unknown) {
     const offset = parse(offsetSchema, rawOffset);
     const manager = this.manager;

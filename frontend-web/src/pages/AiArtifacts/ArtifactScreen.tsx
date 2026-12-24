@@ -188,7 +188,6 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <div hidden={panel !== 'versions'}>
               <VersionList history={history} />
             </div>
-            {/* Not hidden but gone: the address of a new link is shown once. */}
             {panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
           </>
         )}

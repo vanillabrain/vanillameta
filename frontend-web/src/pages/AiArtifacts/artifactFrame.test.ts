@@ -9,11 +9,9 @@ type Options = {
   trustedTypes?: boolean;
   fromParent?: boolean;
   brands?: { brand: string; version: string }[] | null;
-  /** 'refused' makes the probe fail the way the header does; 'connected' lets it through. */
   probe?: 'refused' | 'connected' | 'network';
 };
 
-/** Loads the real page, gives it one message, and waits for its answer. skills/verify-vanillameta-mcp checks the isolation in browsers. */
 async function run(
   message: unknown,
   { trustedTypes = true, fromParent = true, brands = CHROMIUM_152, probe = 'refused' }: Options = {},
@@ -27,7 +25,6 @@ async function run(
       if (brands) Object.defineProperty(view.navigator, 'userAgentData', { value: { brands }, configurable: true });
       Object.assign(view, {
         fetch: () => {
-          // Recorded while the page is still being read: a policy that is already there would stop the probe.
           probes.push(view.document.querySelector('meta[http-equiv="Content-Security-Policy"]') === null);
           if (probe === 'connected') return Promise.resolve({ type: 'opaque' });
           return Promise.reject(new TypeError(probe === 'refused' ? 'Refused' : 'Failed to fetch'));

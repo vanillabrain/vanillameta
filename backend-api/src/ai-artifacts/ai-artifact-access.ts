@@ -34,11 +34,6 @@ export function openShares(manager: EntityManager) {
     .setParameters({ active: true, roles: MEMBER_ROLES });
 }
 
-/**
- * The read rule for public links, in one place: the links that open right now. The owner must still be
- * an active member of the artifact's organization, in a grade that may publish, with the session epoch
- * the link was made with. The expiry is compared as text: both sides are toISOString() values.
- */
 export function openLinks(manager: EntityManager) {
   return manager
     .createQueryBuilder(AiArtifactLink, 'l')

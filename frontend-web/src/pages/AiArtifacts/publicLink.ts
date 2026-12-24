@@ -1,4 +1,3 @@
-/** The page that opens an AI artifact by its public link. The token stands after the '#'. */
 export const PUBLIC_LINK_PATH = '/share/ai-artifacts';
 
 /**

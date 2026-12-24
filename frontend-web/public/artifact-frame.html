@@ -297,7 +297,6 @@
         return doctype + head + safe;
       }
 
-      // One path for both readers. A page without scripts still shows, and the app is told why.
       addEventListener('message', async event => {
         if (event.source !== parent) return;
         const member = typeof event.data?.artifact === 'string';

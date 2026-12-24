@@ -1,7 +1,5 @@
 #!/usr/bin/env node
-// Drives the public link of one AI artifact: the owner guest makes, replaces and revokes it in the browser, and a
-// visitor without a session opens it. Env: WEB, API (with /v1), SHOTS (screenshot directory).
-// Needs retshare in guest's organization (add-member.sh). It creates its own artifacts and deletes them.
+// Env: WEB, API (with /v1), SHOTS (screenshot directory).
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -21,7 +19,6 @@ const report = (ok, message) => {
   else failed += 1;
   console.log(`${ok ? 'PASS' : 'FAIL'}: ${message}`);
 };
-// Waits up to 10 seconds, so a check never reads the page before React has drawn the change.
 const shown = locator => locator.first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
 const request = async (method, path, { session, body, headers } = {}) => {
   const response = await fetch(`${api}${path}`, {

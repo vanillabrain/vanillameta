@@ -113,7 +113,6 @@ export const aiArtifactService = {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z.object({ items: z.array(shareSchema), link: linkSchema.nullable() }).parse(response.data);
   },
-  /** Replaces an earlier link. The token is returned once, and only the screen that asked for it has it. */
   async createLink(id: string, expiresAt: string | null) {
     const response = await post(`${artifactPath(id)}/link`, { expiresAt }, once);
     return createdLinkSchema.parse(response.data);
@@ -125,7 +124,6 @@ export const aiArtifactService = {
     const response = await get(`${root}/admin/links`, { offset });
     return z.object({ items: z.array(adminLinkSchema), nextOffset: z.number().int().nullable() }).parse(response.data);
   },
-  /** Sends the token in a header, never in the address, and no session: the page is for people who have no account. */
   async publicArtifact(token: string, signal?: AbortSignal): Promise<AiArtifactPublic> {
     const response = await anonymous.get('/ai-artifact-link', {
       headers: { 'X-Artifact-Link-Token': z.string().min(1).max(256).parse(token) },
