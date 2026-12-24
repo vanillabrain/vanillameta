@@ -1,7 +1,7 @@
 <!doctype html>
 <!--
-  Runs one HTML artifact so that it can reach neither the app nor any server. The app loads this page in a
-  sandboxed iframe and posts { artifact: html } to it. The page runs the HTML in a second frame.
+  Runs one HTML artifact away from the app, and away from every server as far as the browser allows. The app loads this
+  page in a sandboxed iframe and posts { artifact: html } to it. The page runs the HTML in a second frame.
 
   Two layers, because no browser has one that is enough:
   - Chrome and Edge 152+: the server sends this page with "Connection-Allowlist: ()", and the frame inside inherits
@@ -50,7 +50,7 @@
         const { attachShadow, getAttribute, insertAdjacentHTML } = Element.prototype;
         const { click } = HTMLElement.prototype;
         const { define } = CustomElementRegistry.prototype;
-        const { MouseEvent, setTimeout } = window;
+        const { Event: PlainEvent, MouseEvent, setTimeout } = window;
         const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
         const typeOf = getter(Event, 'type');
         const bubblesOf = getter(Event, 'bubbles');
@@ -62,6 +62,8 @@
         ];
         const rootOf = getter(Document, 'documentElement');
         const currentScript = getter(Document, 'currentScript');
+        const inputType = getter(HTMLInputElement, 'type');
+        const fieldOf = getter(HTMLLabelElement, 'control');
         const localName = getter(Element, 'localName');
         const namespace = getter(Element, 'namespaceURI');
         const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
@@ -77,7 +79,7 @@
         // srcdoc, a blob: page or a javascript: page would each bring a new copy.
         for (const name of Object.getOwnPropertyNames(window)) if (/rtc/i.test(name)) deleteProperty(window, name);
         deleteProperty(window, 'XSLTProcessor');
-        deleteProperty(URL, 'createObjectURL');
+        URL.createObjectURL = () => 'data:,';
 
         // Every parser has to ask the policy below. These are the ones that do. A browser may add one that does not.
         const PARSERS = /^(?:innerHTML|outerHTML|insertAdjacentHTML|getHTML)$/;
@@ -99,9 +101,11 @@
         });
         // A page that calls the policy itself names no sink.
         deleteProperty(TrustedTypePolicyFactory.prototype, 'defaultPolicy');
+        // Libraries make a policy when they load. What theirs returns is text, which goes through the one above.
+        TrustedTypePolicyFactory.prototype.createPolicy = (name, rules) => ({ name, ...rules });
 
         // <link> looks up and connects to a host before the policy is asked, <model> without asking it, and <iframe>
-        // brings a new window. A script gets an element that does nothing instead, so the rest of it still runs.
+        // brings a new window. A script gets an element that only fails to load, so the rest of it still runs.
         const isRefused = element =>
           matches(/^(?:iframe|link|model)$/, apply(localName, element, [])) &&
           apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml';
@@ -109,7 +113,10 @@
         for (const original of [createElement, createElementNS])
           Document.prototype[original.name] = function (...args) {
             const made = apply(original, this, args);
-            return isRefused(made) ? apply(createElement, this, ['blocked-element']) : made;
+            if (!isRefused(made)) return made;
+            const blocked = apply(createElement, this, ['blocked-element']);
+            setTimeout(() => apply(dispatchEvent, blocked, [new PlainEvent('error')]), 0);
+            return blocked;
           };
         const { createDocument } = DOMImplementation.prototype;
         DOMImplementation.prototype.createDocument = function (...args) {
@@ -126,25 +133,39 @@
         // Browsers connect to the host of a link early: Firefox when the button goes down, Safari before the sandbox
         // refuses a new window. A listener of the page can change the link after this one has looked, so every link is
         // stopped and only a section is followed. In MathML any element can be a link.
-        const isLink = node =>
+        const canBeLink = node =>
           matches(/^(?:a|area)$/, read(localName, node)) ||
           read(namespace, node) === 'http://www.w3.org/1998/Math/MathML';
+        const hrefOf = node => apply(getAttribute, node, ['href']) ?? apply(getAttribute, node, ['xlink:href']);
+        // Without an address it is left alone, or a formula in a label or a button would swallow the click.
+        const isLink = node => canBeLink(node) && hrefOf(node) !== null;
+        const isBox = node => matches(/^(?:checkbox|radio)$/, read(inputType, node));
+
+        // Cancels what the browser would do. The page sees, and the answer tells, only what the page cancelled.
+        const hold = event => {
+          apply(preventDefault, event, []); // First, because the page can make any of the rest throw.
+          let stopped = false;
+          const stop = () => void (stopped = true);
+          defineProperty(event, 'preventDefault', { configurable: true, value: stop });
+          defineProperty(event, 'defaultPrevented', { configurable: true, get: () => stopped });
+          defineProperty(event, 'returnValue', { configurable: true, get: () => !stopped, set: go => go || stop() });
+          return () => stopped;
+        };
+
         let moveFocus = () => undefined;
         const press = event => {
+          moveFocus = () => undefined;
           const path = apply(composedPath, event, []);
           let held = false;
           // The path does not show a link that <use> copies.
           for (let i = 0; i < path.length; i += 1)
             held ||= isLink(path[i]) || matches(/^use$/, read(localName, path[i]));
           if (!held) return;
-          let stopped = false;
-          apply(preventDefault, event, []);
-          defineProperty(event, 'preventDefault', { value: () => void (stopped = true) });
-          defineProperty(event, 'defaultPrevented', { get: () => stopped });
+          const isStopped = hold(event);
           // The browser no longer moves the focus. A field reports its new value only when it loses it.
           moveFocus = () => {
             moveFocus = () => undefined;
-            if (stopped) return;
+            if (isStopped()) return;
             for (const node of path) {
               node.focus?.({ preventScroll: true });
               if (document.activeElement === node) return;
@@ -152,18 +173,42 @@
             document.activeElement?.blur?.();
           };
         };
+
+        let unwrap = () => undefined;
         const follow = event => {
+          const isClick = apply(typeOf, event, []) === 'click';
           const path = apply(composedPath, event, []);
           let link;
-          for (let i = 0; i < path.length && !link; i += 1) if (isLink(path[i])) link = path[i];
+          for (let i = 0; i < path.length && !link; i += 1) {
+            // A check box in a link takes the click itself.
+            if (isClick && (isBox(path[i]) || isBox(read(fieldOf, path[i])))) return;
+            if (isLink(path[i])) link = path[i];
+          }
           if (!link) return;
-          const href = apply(getAttribute, link, ['href']) ?? apply(getAttribute, link, ['xlink:href']) ?? '';
-          let stopped = matches(/return\s+false/, apply(getAttribute, link, ['onclick']) ?? '');
-          apply(preventDefault, event, []);
-          defineProperty(event, 'preventDefault', { value: () => void (stopped = true) });
-          defineProperty(event, 'defaultPrevented', { get: () => stopped });
+          const href = hrefOf(link);
+          const isStopped = hold(event);
+          unwrap();
+          if (!isClick) return;
+          // onclick can also cancel by returning false, which leaves no trace on an event that is already cancelled.
+          const wrapped = [];
+          for (const node of path) {
+            const { onclick } = node;
+            if (typeof onclick !== 'function') continue;
+            const wrapper = function (...args) {
+              const answer = apply(onclick, this, args);
+              if (answer === false) event.preventDefault();
+              return answer;
+            };
+            node.onclick = wrapper;
+            wrapped.push(() => node.onclick === wrapper && (node.onclick = onclick));
+          }
+          unwrap = () => {
+            unwrap = () => undefined;
+            for (const restore of wrapped) restore();
+          };
           setTimeout(() => {
-            if (!stopped && matches(/^\s*#/, href)) location.href = href;
+            unwrap();
+            if (!isStopped() && matches(/^\s*#/, href)) location.href = href;
           }, 0);
         };
         apply(addEventListener, window, ['mousedown', press, true]);
@@ -183,10 +228,11 @@
         Element.prototype.attachShadow = function (options) {
           return apply(attachShadow, this, [{ ...options, mode: 'open' }]);
         };
-        // An event that a script sends can miss the window, so it is cancelled before it starts if it is for a link.
-        const isInLink = target => {
+        // An event that a script sends can miss the window, so it is cancelled before it starts. No person is needed for
+        // it, so everything that can still become a link counts.
+        const isForLink = target => {
           for (let node = target; node; ) {
-            if (isLink(node)) return true;
+            if (canBeLink(node)) return true;
             let parent = null;
             for (let i = 0; i < parentsOf.length && !parent; i += 1) parent = read(parentsOf[i], node);
             node = parent;
@@ -195,17 +241,19 @@
         };
         const send = (target, event) => {
           const type = apply(typeOf, event, []);
-          if (matches(/^(?:mousedown|(?:aux)?click)$/, type) && isInLink(target)) {
-            apply(initEvent, event, [type, apply(bubblesOf, event, []), true]);
-            apply(preventDefault, event, []);
-          }
-          return apply(dispatchEvent, target, [event]);
+          if (!matches(/^(?:mousedown|(?:aux)?click)$/, type) || !isForLink(target))
+            return apply(dispatchEvent, target, [event]);
+          apply(initEvent, event, [type, apply(bubblesOf, event, []), true]);
+          hold(event);
+          apply(dispatchEvent, target, [event]);
+          return !event.defaultPrevented;
         };
         EventTarget.prototype.dispatchEvent = function (event) {
           return send(this ?? window, event);
         };
         HTMLElement.prototype.click = function () {
-          if (isInLink(this)) send(this, new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+          if (isForLink(this))
+            send(this, new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
           else apply(click, this, []);
         };
         document.currentScript.remove();

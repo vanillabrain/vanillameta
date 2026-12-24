@@ -15,7 +15,7 @@ const sheetSchema = z.object({
   rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
 });
 
-/** public/artifact-frame.html runs the page and holds every rule that keeps it away from the app and from servers. */
+/** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
 function HtmlBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
   const { html } = htmlSchema.parse(content);

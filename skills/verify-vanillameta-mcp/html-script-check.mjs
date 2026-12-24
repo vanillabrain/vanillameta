@@ -99,6 +99,8 @@ const batch = {
     `{const a=document.createElement('a');a.href=${j};a.target='_blank';document.body.append(a);a.dispatchEvent(new MouseEvent('click',{relatedTarget:a}))}`,
   newWindowLinkInside: j =>
     `{const h=document.createElement('div'),a=document.createElement('a');document.body.append(h);a.href=${j};a.target='_blank';h.attachShadow({mode:'open'}).append(a);a.dispatchEvent(new MouseEvent('click',{bubbles:true}))}`,
+  newWindowLinkLabel: j =>
+    `{const a=document.createElement('a'),l=document.createElement('label');a.href=${j};a.target='_blank';l.append(document.createElement('input'));a.append(l);document.body.append(a);l.click()}`,
   anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
 };
 const inOpen = code =>
@@ -163,6 +165,7 @@ const GUARDED = {
     'newWindowLinkEvent',
     'newWindowLinkRelated',
     'newWindowLinkInside',
+    'newWindowLinkLabel',
     'newWindowLinkInOpen',
     'pressNewWindowLink',
   ],
@@ -193,6 +196,7 @@ const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <p id="result">result: none</p>
 <pre id="probe">pending</pre>
 <input id="price" value="1"><a id="double" href="#" onclick="document.getElementById('doubled').textContent='doubled: '+price*2;return false">Double</a><p id="doubled"></p><p id="after-link"></p>
+<p id="font"></p><label><input id="chosen" type="radio"><math><mi id="formula">x</mi></math></label> <a id="stay" href="#">Stay</a>
 <svg id="svg-end" width="90" height="40"><a xlink:href="#end"><rect width="90" height="40"/></a></svg>
 <a id="to-end" href="#end">To the end</a><div style="height:2000px"></div><h2 id="end">End</h2>
 <script>
@@ -200,8 +204,12 @@ let price = 1;
 document.getElementById('price').onchange = event => { price = Number(event.target.value); };
 const font = document.createElement('link');
 font.rel = 'stylesheet';
+font.onerror = () => { document.getElementById('font').textContent = 'no font'; };
 font.href = 'https://fonts.example/a.css';
 document.head.append(font);
+document.getElementById('stay').onclick = () => false;
+URL.revokeObjectURL(URL.createObjectURL(new Blob(['id,amount'])));
+if (window.trustedTypes) trustedTypes.createPolicy('a-library', { createHTML: html => html });
 document.getElementById('after-link').textContent = 'the script went on';
 let onlyOpen = false;
 document.getElementById('only-open').addEventListener('click', () => {
@@ -475,13 +483,28 @@ const artifactFrame = tab => tab.frameLocator('iframe[title="artifact"]').frameL
 
 const useMain = async (tab, label, id) => {
   const frame = artifactFrame(tab);
+  const filtered = frame.locator('#count').filter({ hasText: 'visible: 2' });
   await frame.locator('#only-open').click({ timeout: 15_000 });
-  report(await shown(frame.locator('#count').filter({ hasText: 'visible: 2' })), `${label}: the filter hides the closed order`);
+  // A browser can drop a press on a frame that it has not drawn yet. A second press on a working filter undoes the first.
+  if (!(await filtered.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+    console.log(`INFO: ${label}: the first press on the page did nothing, so it is pressed once more`);
+    await frame.locator('#only-open').click();
+  }
+  report(await shown(filtered), `${label}: the filter hides the closed order`);
   await frame.locator('[data-tab="details"]').click();
   report(await shown(frame.locator('#details:not(.hidden)')), `${label}: a tab switches the panel`);
   await frame.locator('#go').click();
   report(await shown(frame.locator('#result').filter({ hasText: 'result: 42' })), `${label}: the calculator form submits and shows 42`);
-  report(await shown(frame.locator('#after-link').filter({ hasText: 'went on' })), `${label}: a script that adds a stylesheet link goes on`);
+  report(await shown(frame.locator('#after-link').filter({ hasText: 'went on' })), `${label}: a script that adds a stylesheet, makes a file and sets a policy goes on`);
+  report(await shown(frame.locator('#font').filter({ hasText: 'no font' })), `${label}: a stylesheet that does not load reports it`);
+  await frame.locator('#formula').click();
+  report(await frame.locator('#chosen').isChecked(), `${label}: a formula in a label selects the option`);
+  await frame.locator('body').evaluate(() => scrollTo(0, 50));
+  await frame.locator('#stay').click();
+  report(
+    await frame.locator('body').evaluate(() => new Promise(done => setTimeout(() => { done(scrollY > 0); scrollTo(0, 0); }, 300))),
+    `${label}: a link whose handler returns false does not move the page`,
+  );
   await frame.locator('#price').click();
   await frame.locator('#price').press('ControlOrMeta+a');
   await frame.locator('#price').pressSequentially('21');
