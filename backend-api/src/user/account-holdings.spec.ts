@@ -117,7 +117,8 @@ describe('what an account leaves behind', () => {
       await add(UserMapping, { dashboardId: id, userInfoId: leaving });
     }
     if (name === 'sources') await add(Database, { ownerId: leaving });
-    if (name === 'commerceSources') await add(CommerceSource, { ownerId: leaving });
+    if (name === 'commerceSources')
+      await add(CommerceSource, { ownerId: leaving, status: 'ready' });
     if (name === 'reports') await add(PrivateReport, { ownerId: leaving });
     if (name === 'publicLinks') await studioLink({});
 
@@ -145,6 +146,7 @@ describe('what an account leaves behind', () => {
     const trashed = await add(Dashboard, { delYn: 'Y' });
     await add(UserMapping, { dashboardId: trashed.id, userInfoId: leaving });
     await add(UserMapping, { dashboardId: 999, userInfoId: leaving });
+    await add(CommerceSource, { ownerId: leaving, status: 'empty' });
     await link({ active: false });
     await link({ uuid: 'v', expiresAt: EARLIER.toISOString() });
     await studioLink({ revokedAt: EARLIER.toISOString() });
@@ -156,6 +158,7 @@ describe('what an account leaves behind', () => {
 
     expect(await db.getRepository(UserMapping).find()).toMatchObject([{ userInfoId: staying }]);
     expect(await db.getRepository(Database).count()).toBe(1);
+    expect(await db.getRepository(CommerceSource).count()).toBe(0);
     expect(await db.getRepository(PrivateReport).count()).toBe(1);
   });
 

@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { EntityManager } from 'typeorm';
+import { EntityManager, Not } from 'typeorm';
 import { CommerceSource } from '../commerce/entities/commerce-source.entity';
 import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
 import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
@@ -32,7 +32,8 @@ const HOLDINGS: Record<string, { label: string; count: Count }> = {
   },
   commerceSources: {
     label: '매출·환불 자료',
-    count: (manager, ownerId) => manager.countBy(CommerceSource, { ownerId }),
+    // An empty one never got its files. No screen lists it, so it goes with the account.
+    count: (manager, ownerId) => manager.countBy(CommerceSource, { ownerId, status: Not('empty') }),
   },
   reports: {
     label: '보고서',

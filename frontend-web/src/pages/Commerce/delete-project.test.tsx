@@ -1,0 +1,78 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import Commerce from './index';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), postForm: vi.fn(), put: vi.fn(), del: vi.fn() }));
+vi.mock('@/helpers/apiHelper', () => api);
+vi.mock('@/pages/Dashboard/Components/AiDashboardPanel', () => ({ default: () => null }));
+vi.mock('echarts-for-react', () => ({ default: () => null }));
+vi.mock('@/components/PageTitleBox', () => ({
+  default: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+vi.mock('@/seo/Seo', () => ({ default: () => null }));
+
+const report = {
+  project: { id: 7, name: '12월 정산' },
+  summary: { paymentTotal: 100, refundTotal: 10, netCollected: 90, paidOrders: 2, refundedOrders: 1, refundOrderRate: 0.5 },
+  daily: [{ date: '2024-01-31', paymentTotal: 100, refundTotal: 10, netCollected: 90 }],
+  channels: [{ channel: 'direct', paymentTotal: 100, refundTotal: 10, netCollected: 90 }],
+  reasons: [{ reason: 'damaged', refundTotal: 10, refunds: 1 }],
+  orders: [],
+};
+let projects: { id: number; name: string }[];
+beforeEach(() => {
+  projects = [
+    { id: 7, name: '12월 정산' },
+    { id: 8, name: '11월 정산' },
+  ];
+  api.get.mockImplementation(async (url: string) => ({
+    data: { status: 'SUCCESS', data: url === '/commerce' ? projects : report },
+  }));
+  api.del.mockImplementation(async () => {
+    projects = projects.filter(project => project.id !== 7);
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+const open = async (path = '/commerce/7') => {
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/commerce" element={<Commerce />} />
+        <Route path="/commerce/:projectId" element={<Commerce />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findAllByText('11월 정산');
+};
+const confirm = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: '프로젝트 삭제' }));
+  const dialog = await screen.findByRole('alertdialog', { name: '12월 정산 프로젝트를 삭제할까요?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
+};
+
+it('deletes the open project and returns to the list without it', async () => {
+  await open();
+  await confirm();
+  await waitFor(() => expect(screen.queryByText('12월 정산')).toBeNull());
+  expect(api.del).toHaveBeenCalledWith('/commerce/7');
+  expect(screen.getByText('내 프로젝트')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '11월 정산' })).toBeTruthy();
+});
+
+it('keeps the project on screen and shows the reason when it could not be deleted', async () => {
+  await open();
+  api.del.mockRejectedValueOnce({ response: { status: 503, data: { message: '파일을 지우지 못했습니다.' } } });
+  await confirm();
+  expect(await screen.findByText('파일을 지우지 못했습니다.')).toBeTruthy();
+  expect(screen.getAllByText('12월 정산').length).toBeGreaterThan(0);
+});
+
+it('has no delete button before a project is opened', async () => {
+  await open('/commerce');
+  expect(screen.queryByRole('button', { name: '프로젝트 삭제' })).toBeNull();
+});

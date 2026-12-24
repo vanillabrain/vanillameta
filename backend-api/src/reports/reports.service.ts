@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { catalogActorContext } from '../bi/source-classifications';
-import { sourceWriteTransaction } from '../database/source-write-lock';
+import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
 import { lockMetricSources } from '../metric/metric-write-lock';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
@@ -43,6 +43,7 @@ import {
   REPORT_OWNER_LIMIT,
   REPORT_PAYLOAD_LIMIT,
 } from './report-contract';
+import { deleteReport } from './report-deletion';
 import { appliedSuggestionIds, markSuggestionsApplied } from './report-suggestion-apply';
 
 export type ReportPayload = {
@@ -120,6 +121,16 @@ export class ReportsService {
       throw new ForbiddenException('보고서의 현재 조직과 소스를 확인해 주세요.');
     return root;
   }
+  /** Decides both lists, so every owned report is in exactly one of them, also when its analysis is unreadable. */
+  private async canOpen(manager: EntityManager, head: PrivateReport, actor: ReportActor) {
+    try {
+      await this.allowed(manager, head, actor, true);
+      return true;
+    } catch (error) {
+      if (error instanceof QueryFailedError) throw error;
+      return false;
+    }
+  }
   private requireHead(manager: EntityManager, id: string) {
     return manager.findOneOrFail(PrivateReport, { where: { id } }).catch(() => {
       throw new NotFoundException('보고서를 찾을 수 없습니다.');
@@ -192,20 +203,53 @@ export class ReportsService {
       });
       const items: Array<{ id: string; title: string; revision: string; updatedAt: string }> = [];
       for (const head of heads) {
-        try {
-          await this.allowed(manager, head, actor, true);
-          const stored = await this.stored(manager, head);
-          items.push({
-            id: head.id,
-            title: stored.title,
-            revision: stored.revision,
-            updatedAt: stored.savedAt,
-          });
-        } catch (error) {
-          if (!(error instanceof ForbiddenException)) throw error;
-        }
+        if (!(await this.canOpen(manager, head, actor))) continue;
+        const stored = await this.stored(manager, head);
+        items.push({
+          id: head.id,
+          title: stored.title,
+          revision: stored.revision,
+          updatedAt: stored.savedAt,
+        });
       }
       return items;
+    });
+  }
+  /**
+   * Reports the person wrote but cannot open now, for example after leaving an organization or handing
+   * over the dashboard. They still count towards storage and stop an account deletion, so they are
+   * listed to be deleted. A title from another organization is not shown: that access is over.
+   */
+  async unavailable(actor: ReportActor) {
+    return sourceWriteTransaction(this.db, async manager => {
+      const context = await catalogActorContext(manager, actor.id, actor.authVersion, true);
+      const heads = await manager.find(PrivateReport, {
+        where: { ownerId: actor.id },
+        order: { updatedAt: 'DESC', id: 'ASC' },
+      });
+      const items: Array<{ id: string; title: string | null; updatedAt: string }> = [];
+      for (const head of heads) {
+        const here = head.organizationKey === (context.organizationId ?? 0);
+        if (here && (await this.canOpen(manager, head, actor))) continue;
+        items.push({ id: head.id, title: here ? head.title : null, updatedAt: head.updatedAt });
+      }
+      return items;
+    });
+  }
+  /** Needs only ownership, so a person can also delete a report they can no longer open. */
+  async remove(rawId: string, actor: ReportActor) {
+    const id = parseReport(reportId, rawId);
+    return sourceWriteTransaction(this.db, async manager => {
+      await lockSourceActor(manager, actor.id, actor.authVersion);
+      const head = await manager.findOne(PrivateReport, {
+        where: { id, ownerId: actor.id },
+        ...(this.db.options.type !== 'sqlite'
+          ? { lock: { mode: 'pessimistic_write' as const } }
+          : {}),
+      });
+      if (!head) throw new NotFoundException('보고서를 찾을 수 없습니다.');
+      await deleteReport(manager, id);
+      return { id, deleted: true };
     });
   }
   async get(rawId: string, actor: ReportActor, version?: number) {

@@ -18,7 +18,7 @@ const PERSON =
 const ENTITY_FILE = /\.(entity|entities)\.ts$/;
 
 /** Rows that stop the deletion until the person removes them (account-holdings.ts). */
-const BLOCKING = ['commerce_source', 'database', 'private_report'];
+const BLOCKING = ['database', 'private_report'];
 
 /** Rows kept on purpose after the account is gone, and why. Decided with the owner on 2026-12-24. */
 const KEPT: Record<string, string> = {
@@ -100,6 +100,9 @@ function filler(column: ColumnMetadata) {
   serial += 1;
   if (column.propertyName === 'artifactKind') return 'ai_artifact';
   if (column.propertyName === 'visibility') return 'private';
+  // Only a sales project without files goes with the account; any other stops the deletion.
+  if (column.entityMetadata.tableName === 'commerce_source' && column.propertyName === 'status')
+    return 'empty';
   if (column.type === 'boolean' || column.type === Boolean) return false;
   if (/date|time/.test(String(column.type)) || column.type === Date) return new Date();
   if (/json/.test(String(column.type))) return {};

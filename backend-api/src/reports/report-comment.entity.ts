@@ -109,7 +109,7 @@ export class ArtifactCommentReceipt {
  * One in-app notification per recipient (comment-notification.ts). Holds no comment text. Reads
  * re-check access, so a row never grants anything; relationVersion is the recipient's delivery
  * relation when written (null for the owner) and hides rows from an earlier share. No FK:
- * deleteDashboardComments removes dashboard rows; a future report delete path must remove these too.
+ * deleteArtifactComments removes them with the artifact.
  */
 @Entity('artifact_comment_notification')
 @Index('IDX_artifact_comment_notification_recipient', ['recipientId', 'createdAt'])

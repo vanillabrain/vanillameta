@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Param,
@@ -32,6 +33,12 @@ export class ReportsController {
   @Header('Cache-Control', 'no-store')
   root(@Param('dashboardId', ParseIntPipe) id: number, @Req() req: ReportRequest) {
     return this.reports.rootOptions(id, req.user.accessKeyData);
+  }
+  /** Owned reports the person cannot open any more. Only deleting them is left. */
+  @Get('unavailable')
+  @Header('Cache-Control', 'no-store')
+  unavailable(@Req() req: ReportRequest) {
+    return this.reports.unavailable(req.user.accessKeyData);
   }
   @Get('library')
   library(@Req() req: ReportRequest, @Query('afterId') afterId?: string) {
@@ -69,6 +76,10 @@ export class ReportsController {
       req.user.accessKeyData,
       version === undefined ? undefined : Number(version),
     );
+  }
+  @Delete(':id')
+  remove(@Param('id') id: string, @Req() req: ReportRequest) {
+    return this.reports.remove(id, req.user.accessKeyData);
   }
   @Get(':id/versions')
   @Header('Cache-Control', 'no-store')

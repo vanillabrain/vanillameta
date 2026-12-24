@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseIntPipe,
@@ -173,6 +174,11 @@ export class CommerceController {
       body?.sampleType,
       body?.projectId == null || body.projectId === '' ? undefined : Number(body.projectId),
     );
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.commerce.removeProject(this.actor(req), id, requestEpoch(req));
   }
 
   @Get('runs/:id')

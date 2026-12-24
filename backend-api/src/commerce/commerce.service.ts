@@ -17,6 +17,7 @@ import { AiService } from '../ai/ai.service';
 import { aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
 import { aiEnabled, aiStatusNow } from '../ai/providers/ai-resolve';
 import { ResponseStatus } from '../common/enum/response-status.enum';
+import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { CommerceRun } from './entities/commerce-run.entity';
 import { CommerceSource } from './entities/commerce-source.entity';
 
@@ -568,6 +569,39 @@ export class CommerceService {
     } finally {
       await this.cleanupUploads(files || {});
     }
+  }
+
+  /**
+   * Removes a project with its runs and stored files. The files go before the commit: if they cannot be
+   * removed the project stays, and if the commit fails, deleting again accepts that they are gone.
+   * A Studio source made from the project has its own copy.
+   */
+  async removeProject(ownerId: number, id: number, epoch: number) {
+    return sourceWriteTransaction(this.sources.manager, async manager => {
+      await lockSourceActor(manager, ownerId, epoch);
+      const source = await manager.findOne(CommerceSource, {
+        where: { id, ownerId },
+        ...(manager.connection.options.type !== 'sqlite'
+          ? { lock: { mode: 'pessimistic_write' as const } }
+          : {}),
+      });
+      if (!source) throw new NotFoundException('프로젝트를 찾을 수 없습니다.');
+      if (source.publishedFilename)
+        try {
+          const proof = await this.duckdb.validateDeletionImport(source.publishedFilename, id, {
+            allowUnregistered: true,
+            allowMissing: true,
+          });
+          await this.duckdb.removeOwnedImport(source.publishedFilename, id, proof);
+        } catch {
+          throw new ServiceUnavailableException(
+            '저장된 파일을 지우지 못해 프로젝트를 그대로 두었습니다. 잠시 후 다시 시도해 주세요.',
+          );
+        }
+      await manager.delete(CommerceRun, { sourceId: id, ownerId });
+      await manager.delete(CommerceSource, { id, ownerId });
+      return { status: ResponseStatus.SUCCESS, data: { id, deleted: true } };
+    });
   }
 
   async getRun(ownerId: number, id: number) {
