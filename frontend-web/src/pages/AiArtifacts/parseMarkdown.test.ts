@@ -9,7 +9,12 @@ it.each([
   ['a table that gets a cell for every column', row(1000, 'h') + row(1000, '-') + 'a\n'.repeat(5000)],
   ['a long address that many links repeat', address + '[a] '.repeat(5000)],
   ['a long address inside a quote', `> ${address}${'[a] '.repeat(5000)}`],
+  [
+    'a long Korean address that many images show',
+    `[a]: https://x.example/${'한'.repeat(10_000)}\n\n${'![][a] '.repeat(480)}`,
+  ],
   ['a long list', '-\n'.repeat(30_000)],
+  ['many blocks of code', '    x\n#\n'.repeat(24_000)],
   ['many references to one footnote', '[^1]'.repeat(20_000) + '\n\n[^1]: note'],
 ])('refuses %s', (_name, markdown) => {
   expect(() => parseMarkdown(markdown)).toThrow('too large');

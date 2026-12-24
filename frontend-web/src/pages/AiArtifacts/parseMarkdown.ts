@@ -19,6 +19,9 @@ const processor = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .freeze();
 
+// An address is written with %ED%95%9C for one Korean letter: three characters for each byte.
+const addressLength = (url: string) => new TextEncoder().encode(url).length * 3;
+
 const childrenOf = (node: Nodes): Nodes[] => ('children' in node ? node.children : []);
 
 /**
@@ -42,11 +45,12 @@ function limit(tree: Root) {
       if (node.type === 'footnoteReference') elements += 3;
       // Safari takes seconds to lay out a list of 25,000 items.
       if (node.type === 'listItem') elements += 1;
+      if (node.type === 'code') elements += 1;
       if (node.type === 'linkReference' || node.type === 'imageReference') references.push(node.identifier);
       if (node.type === 'definition')
         addresses.set(
           node.identifier,
-          Math.max(node.url.length + (node.title?.length ?? 0), addresses.get(node.identifier) ?? 0),
+          Math.max(addressLength(node.url) + (node.title?.length ?? 0), addresses.get(node.identifier) ?? 0),
         );
     }
     level = level.flatMap(childrenOf);
