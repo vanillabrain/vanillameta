@@ -8,24 +8,26 @@ import tailwindcss from '@tailwindcss/vite';
 
 // Protected organization documents are embeddable only by our trusted same-origin portal.
 // Public /embed and /share routes keep their existing framing behavior.
-const organizationFrames: Plugin = {
-  name: 'organization-frame-policy',
-  configureServer: installOrganizationHeaders,
-  configurePreviewServer: installOrganizationHeaders,
+const documentHeaders: Plugin = {
+  name: 'document-headers',
+  configureServer: installDocumentHeaders,
+  configurePreviewServer: installDocumentHeaders,
 };
-function installOrganizationHeaders(server: ViteDevServer | PreviewServer) {
+function installDocumentHeaders(server: ViteDevServer | PreviewServer) {
   server.middlewares.use((req, res, next) => {
     if (/^\/organizations(?:[/?]|$)/.test(req.url || '')) {
       res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
       res.setHeader('Cache-Control', 'no-store');
     }
+    // Keeps an HTML artifact from connecting anywhere. See public/artifact-frame.html.
+    if (/^\/artifact-frame\.html(?:\?|$)/.test(req.url || '')) res.setHeader('Connection-Allowlist', '()');
     next();
   });
 }
 export default defineConfig({
   plugins: [
     serviceWorkerBuild(),
-    organizationFrames,
+    documentHeaders,
     tailwindcss(),
     react(),
     // CRA 호환: import { ReactComponent as X } from '*.svg'

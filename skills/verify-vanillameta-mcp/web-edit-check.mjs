@@ -170,7 +170,7 @@ try {
   await g.getByLabel('제목', { exact: true }).fill('사람 웹 ' + T);
   await g.getByLabel('HTML 코드').fill(html);
   await btn(g, '미리보기 새로 고침').click();
-  const f = g.frameLocator('iframe[title=artifact]');
+  const f = g.frameLocator('iframe[title=artifact]').frameLocator('iframe');
   await f.locator('#b').click();
   ok((await f.locator('#o').textContent()) === '합계 24', 'the page preview runs');
   await shot(g, 'p-html-new');

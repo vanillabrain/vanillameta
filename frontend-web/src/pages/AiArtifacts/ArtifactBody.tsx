@@ -15,35 +15,23 @@ const sheetSchema = z.object({
   rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
 });
 
-// Scripts run inline. The frame never gets allow-same-origin, so it cannot read the app or its storage.
-// allow-forms lets a form's submit handler run; form-action 'none' stops the browser from sending the form.
-const HTML_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'";
-
-/**
- * The HTML may be a teammate's, so the policy travels inside the document. Only plain HTML whitespace and
- * a doctype may come before it: anything else could start the body, where a policy meta is ignored.
- * Without the base, a link to a section (#id) resolves to the app's URL, and following it replaces the page.
- */
-function withPolicy(html: string) {
-  const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
-  const head = `<meta http-equiv="Content-Security-Policy" content="${HTML_POLICY}"><base href="about:srcdoc">`;
-  return `${doctype}${head}${html.slice(doctype.length)}`;
-}
-
+/** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
 function HtmlBody({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const { html } = htmlSchema.parse(content);
   return (
-    <iframe
-      title="artifact"
-      sandbox="allow-scripts allow-forms"
-      referrerPolicy="no-referrer"
-      {...({
-        csp: HTML_POLICY,
-      } as unknown as React.IframeHTMLAttributes<HTMLIFrameElement>)}
-      srcDoc={withPolicy(html)}
-      className="h-[var(--artifact-height)] w-full rounded-xl border border-border bg-white"
-    />
+    <div className="flex min-w-0 flex-col gap-3">
+      {!('trustedTypes' in window) && <p className="text-sm text-muted-foreground">{t('aiArtifact.scriptsOff')}</p>}
+      <iframe
+        key={html}
+        title="artifact"
+        src={`${import.meta.env.BASE_URL}artifact-frame.html`}
+        sandbox="allow-scripts allow-forms"
+        referrerPolicy="no-referrer"
+        onLoad={event => event.currentTarget.contentWindow?.postMessage({ artifact: html }, '*')}
+        className="h-[var(--artifact-height)] w-full rounded-xl border border-border bg-white"
+      />
+    </div>
   );
 }
 
