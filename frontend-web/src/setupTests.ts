@@ -14,7 +14,7 @@ vi.mock('./pages/AiArtifacts/markdown.worker?worker', async () => {
         queueMicrotask(() => {
           let data: unknown;
           try {
-            data = parseMarkdown(markdown);
+            data = structuredClone(parseMarkdown(markdown));
           } catch {
             return this.onerror?.();
           }

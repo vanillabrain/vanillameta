@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Markdown, { Components } from 'react-markdown';
-import type { Plugin } from 'unified';
 import { cn } from '@/lib/utils';
 import MarkdownWorker from './markdown.worker?worker';
 import type { MarkdownTree } from './parseMarkdown';
@@ -113,13 +112,8 @@ function useMarkdownTree(markdown: string) {
 export default function ArtifactMarkdown({ markdown }: { markdown: string }) {
   const { t } = useTranslation();
   const tree = useMarkdownTree(markdown);
-  const page = useMemo(() => {
-    if (!tree) return null;
-    const useTree: Plugin<[], string, MarkdownTree> = function () {
-      this.parser = () => tree;
-    };
-    return <Markdown remarkPlugins={[useTree]} components={components} />;
-  }, [tree]);
+  // The worker's tree replaces the empty one that react-markdown makes here.
+  const page = useMemo(() => tree && <Markdown rehypePlugins={[() => () => tree]} components={components} />, [tree]);
   return (
     <div className="flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words">
       {page ?? (
