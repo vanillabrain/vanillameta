@@ -131,6 +131,7 @@ export default {
       openFailed: 'Could not open this version.',
     },
     delete: {
+      dismiss: 'Close',
       action: 'Delete artifact',
       title: 'Delete this artifact?',
       description: 'People you shared it with lose access too. This cannot be undone on screen.',

@@ -13,8 +13,13 @@ const INK = '#182230';
 const QUIET = '#667085';
 const LABELLED_BARS = 12;
 
-export const amount = (value: unknown) =>
-  typeof value === 'number' ? value.toLocaleString(undefined, { maximumFractionDigits: 20 }) : String(value ?? '');
+export const amount = (value: unknown) => {
+  const plain = String(value ?? '');
+  // A number long enough for an exponent would read as 0 or as hundreds of digits.
+  return typeof value === 'number' && !plain.includes('e')
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 20 })
+    : plain;
+};
 
 const base = {
   color: COLORS,
@@ -38,13 +43,17 @@ const legend = {
 
 export function chartOption({ chartType, labels, series }: z.infer<typeof chartSchema>) {
   if (chartType === 'pie') {
-    const total = series[0].data.reduce((sum, value) => sum + value, 0);
     return {
       ...base,
       tooltip: {
         ...tooltip,
         trigger: 'item',
-        valueFormatter: (value: number) => `${amount(value)} (${((value / total) * 100).toFixed(2)}%)`,
+        // ECharts leaves out slices switched off in the legend. An element, because a string is read as HTML.
+        formatter: ({ name, value, percent }: { name: string; value: number; percent: number }) => {
+          const line = document.createElement('span');
+          line.textContent = `${name}: ${amount(value)} (${percent}%)`;
+          return line;
+        },
       },
       legend: { ...legend, data: labels },
       series: [

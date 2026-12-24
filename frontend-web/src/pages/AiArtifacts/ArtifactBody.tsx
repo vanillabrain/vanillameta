@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
@@ -57,13 +57,15 @@ function DocumentBody({ content }: { content: Record<string, unknown> }) {
 }
 
 const table = {
-  frame: 'max-h-[var(--artifact-height)] overflow-auto rounded-xl border border-border bg-card',
+  frame:
+    'outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-h-[var(--artifact-height)] overflow-auto rounded-xl border border-border bg-card',
   head: 'sticky top-0 border-b border-border bg-muted px-4 py-2.5 text-left font-semibold whitespace-nowrap',
   cell: 'border-b border-border px-4 py-2.5 align-top group-last:border-b-0',
   number: 'text-right tabular-nums whitespace-nowrap',
 };
 
 function SheetBody({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const { columns, rows } = sheetSchema.parse(content);
   // Numbers line up on the right only when the whole column is numbers.
   const numeric = columns.map((_, column) => {
@@ -71,7 +73,7 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
     return values.length > 0 && values.every(value => typeof value === 'number');
   });
   return (
-    <div className={table.frame}>
+    <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.new.sheet')}>
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
@@ -106,14 +108,17 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
 
 function ChartBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
-  const chart = chartSchema.parse(content);
-  const { labels, series } = chart;
+  // The same option object for the same content: a new one makes ECharts start over and forget the legend.
+  const { labels, series, option } = useMemo(() => {
+    const chart = chartSchema.parse(content);
+    return { ...chart, option: chartOption(chart) };
+  }, [content]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="rounded-xl border border-border bg-card p-3 sm:p-5">
-        <ReactECharts option={chartOption(chart)} style={{ height: 'clamp(300px, 52dvh, 520px)' }} notMerge={true} />
+      <div className="overflow-hidden rounded-xl border border-border bg-card p-3 sm:p-5">
+        <ReactECharts option={option} style={{ height: 'clamp(300px, 52dvh, 520px)' }} notMerge={true} />
       </div>
-      <div className={table.frame}>
+      <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.chartValues')}>
         <table className="w-full border-separate border-spacing-0 text-sm" aria-label={t('aiArtifact.chartValues')}>
           <thead>
             <tr>

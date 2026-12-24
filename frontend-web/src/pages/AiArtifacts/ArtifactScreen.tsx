@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import ArtifactBody from './ArtifactBody';
@@ -32,26 +32,29 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   // Unsaved text from an earlier visit opens the editor again.
   const [editing, setEditing] = useState(() => canWrite && !!keptDraft(keepAs));
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : null);
-  useEffect(() => {
+  // Each visit by a thread link opens the comments, also the same link again after they were closed.
+  // During the render, so they are already in sight when the list scrolls to the thread.
+  const visit = useLocation().key;
+  const [seenVisit, setSeenVisit] = useState(visit);
+  if (seenVisit !== visit) {
+    setSeenVisit(visit);
     if (linkedThread) setPanel('comments');
-  }, [linkedThread]);
+  }
   const history = useVersionHistory({ id, revision, scope, enabled: owned, onChanged: onReload });
   const comments = useArtifactComments(id, scope);
   const open = comments.data?.threads.filter(thread => thread.status === 'open').length ?? 0;
 
   const side = useRef<HTMLElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const toggle = (next: Panel) => (event: React.MouseEvent<HTMLElement>) => {
-    opener.current = event.currentTarget;
-    setPanel(panel === next ? null : next);
-  };
+  const buttons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
+  const pressed = useRef(false);
   useEffect(() => {
     // Only after a press: a panel opened by a link leaves the focus alone.
-    if (panel && opener.current) side.current?.focus({ preventScroll: true });
+    if (panel && pressed.current) side.current?.focus({ preventScroll: true });
+    pressed.current = false;
   }, [panel]);
   const close = () => {
+    if (panel) buttons.current[panel]?.focus({ preventScroll: true });
     setPanel(null);
-    opener.current?.focus({ preventScroll: true });
   };
 
   useEffect(() => {
@@ -67,12 +70,18 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
 
   const button = (name: Panel, label: string, icon: React.ReactNode, text?: React.ReactNode) => (
     <Button
+      ref={element => {
+        buttons.current[name] = element;
+      }}
       variant={panel === name ? 'secondary' : 'ghost'}
       size={text ? 'default' : 'icon'}
       aria-label={label}
       aria-expanded={panel === name}
       title={label}
-      onClick={toggle(name)}
+      onClick={() => {
+        pressed.current = true;
+        setPanel(panel === name ? null : name);
+      }}
     >
       {icon}
       {text}
@@ -156,23 +165,26 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
           </>
         )}
       </div>
-      {/* Closed panels stay in the page: a comment being typed must survive a look at the versions. */}
+      {/* Closed panels stay in the page: a comment being typed must survive a look at the versions.
+          The negative margin is the footer's height, so its end does not push the panel under the app header. */}
       <aside
         ref={side}
         hidden={!panel}
         tabIndex={-1}
         aria-label={t('aiArtifact.panel')}
-        className="z-40 overflow-y-auto overscroll-contain bg-background p-5 outline-none not-[[hidden]]:animate-in not-[[hidden]]:fade-in-0 max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:shadow-2xl max-sm:left-0 max-sm:max-h-[75dvh] max-sm:rounded-t-2xl max-sm:border-t sm:w-[380px] sm:border-l sm:max-lg:top-[7.5625rem] lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:shrink-0"
+        className="z-30 overflow-y-auto overscroll-contain bg-background p-5 outline-none not-[[hidden]]:animate-in not-[[hidden]]:fade-in-0 max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:shadow-2xl max-sm:left-0 max-sm:max-h-[75dvh] max-sm:rounded-t-2xl max-sm:border-t sm:w-[380px] sm:border-l sm:max-lg:top-[7.5625rem] lg:sticky lg:top-16 lg:-mb-[50px] lg:h-[calc(100dvh-4rem)] lg:shrink-0"
       >
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="absolute top-5 right-4"
-          aria-label={t('aiArtifact.closePanel')}
-          onClick={close}
-        >
-          <X />
-        </Button>
+        <div className="sticky top-0 z-10 -mr-1 flex h-0 justify-end">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="bg-background"
+            aria-label={t('aiArtifact.closePanel')}
+            onClick={close}
+          >
+            <X />
+          </Button>
+        </div>
         {owned && (
           <>
             <div hidden={panel !== 'versions'}>

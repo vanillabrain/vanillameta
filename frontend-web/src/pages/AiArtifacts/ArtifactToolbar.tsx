@@ -12,7 +12,7 @@ type Props = {
   children?: React.ReactNode;
   /** Shown under the bar and pinned with it, so a refused save is seen next to the button that was pressed. */
   notice?: React.ReactNode;
-  /** Keeps the bar on one line and in sight on a phone too. */
+  /** Keeps the bar in sight on a phone too. */
   editing?: boolean;
 };
 
@@ -27,14 +27,14 @@ export default function ArtifactToolbar({ title, children, notice, editing }: Pr
         editing && 'max-sm:sticky max-sm:top-[108px]',
       )}
     >
-      <div className={cn('flex min-h-14 items-center gap-x-2 gap-y-1 px-3 py-2 sm:px-5', !editing && 'max-sm:flex-wrap')}>
+      <div className="flex min-h-14 items-center gap-x-2 gap-y-1 px-3 py-2 max-sm:flex-wrap sm:px-5">
         <Button asChild variant="ghost" size="icon">
           <Link to={listHref} aria-label={t('aiArtifact.back')} title={t('aiArtifact.back')}>
             <ArrowLeft />
           </Link>
         </Button>
-        <div className={cn('min-w-0 flex-1', !editing && 'max-sm:basis-[calc(100%-3rem)]')}>{title}</div>
-        <div className={cn('flex shrink-0 items-center gap-1.5', !editing && 'max-sm:w-full max-sm:justify-end')}>
+        <div className={cn('min-w-0 flex-1', editing ? 'max-sm:min-w-28' : 'max-sm:basis-[calc(100%-3rem)]')}>{title}</div>
+        <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', !editing && 'max-sm:w-full max-sm:justify-end')}>
           {children}
         </div>
       </div>

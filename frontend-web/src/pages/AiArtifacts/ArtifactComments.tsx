@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/comments/CommentThread';
 import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
@@ -49,6 +49,7 @@ export default function ArtifactComments({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const linked = useSearchParams()[0].get('thread');
+  const visit = useLocation().key;
   const [picked, setPicked] = useState<{ linked: string | null; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +58,7 @@ export default function ArtifactComments({
   const threads = query.data?.threads;
   const active = picked && picked.linked === linked ? picked.id : linked;
   const hasLinked = !!threads?.some(thread => thread.id === linked);
-  // A notification link opens the screen with ?thread=; the ref runs once the list has that thread.
+  // A notification link opens the screen with ?thread=; the ref runs once the list has that thread, and on each visit.
   const showLinked = useCallback(
     (list: HTMLOListElement | null) => {
       if (list && hasLinked)
@@ -65,7 +66,7 @@ export default function ArtifactComments({
           .find(item => item.id === `comment-thread-${linked}`)
           ?.scrollIntoView({ block: 'center' });
     },
-    [linked, hasLinked],
+    [linked, hasLinked, visit],
   );
 
   const run = async (action: () => Promise<ArtifactCommentWrite>) => {

@@ -131,6 +131,7 @@ export default {
       openFailed: '이 버전을 열 수 없습니다.',
     },
     delete: {
+      dismiss: '닫기',
       action: '아티팩트 삭제',
       title: '이 아티팩트를 삭제할까요?',
       description: '공유받은 사람도 더는 열 수 없습니다. 화면에서 되돌릴 수 없습니다.',

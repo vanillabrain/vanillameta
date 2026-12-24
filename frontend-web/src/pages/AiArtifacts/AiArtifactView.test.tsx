@@ -37,6 +37,7 @@ vi.mock('echarts-for-react', () => ({
 
 const id = '33333333-3333-4333-8333-333333333333';
 const otherId = '44444444-4444-4444-8444-444444444444';
+const linkedThread = '55555555-5555-4555-8555-555555555555';
 const context = { version: 1, query: 'alpha', kind: 'ai', sort: 'title', display: 'grid', view: 'active' };
 function show(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
@@ -47,6 +48,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
           <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
           <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
           <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
+          <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread}>go to the linked thread</Link>
           <Routes>
             <Route path="/elsewhere" element={<p>another screen</p>} />
             <Route path="/ai-artifacts/new" element={<NewArtifact />} />
@@ -374,7 +376,19 @@ it('keeps a comment being typed while the versions are looked at, and gives the 
 
 it('opens the comments for a link to one conversation', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  show('/ai-artifacts/' + id + '?thread=55555555-5555-4555-8555-555555555555');
+  show('/ai-artifacts/' + id + '?thread=' + linkedThread);
+
+  expect(await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
+});
+
+it('opens the comments again when the same thread link is followed after they were closed', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id + '?thread=' + linkedThread);
+  await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' });
+  click('aiArtifact.closePanel');
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
+
+  fireEvent.click(screen.getByText('go to the linked thread'));
 
   expect(await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
 });
