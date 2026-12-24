@@ -13,9 +13,12 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { TextField } from '@/components/ui/text-field';
 import ArtifactBody from './ArtifactBody';
+import { cn } from '@/lib/utils';
 import ArtifactGrid from './ArtifactGrid';
+import ArtifactToolbar from './ArtifactToolbar';
 import { dropDraft, keepDraft, keptDraft, lastSave, startSave } from './keptDrafts';
 import { CHART_TYPES, contentOf, Draft, draftOf, emptyDraft, GRID_LIMITS, Problem } from './artifactDraft';
 
@@ -34,9 +37,21 @@ type Props = {
   /** Called when a save lost to another change. Gives back the revision it lost to. */
   onConflict?: () => Promise<number | undefined>;
   onCancel: () => void;
+  /** What the bar offers besides saving. */
+  actions?: React.ReactNode;
 };
 
-export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved, onDone, onConflict, onCancel }: Props) {
+export default function ArtifactEditor({
+  kind,
+  initial,
+  keepAs,
+  onSave,
+  onSaved,
+  onDone,
+  onConflict,
+  onCancel,
+  actions,
+}: Props) {
   const { t } = useTranslation();
   const columnName = (column: number) =>
     kind === 'chart'
@@ -135,18 +150,50 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
   };
 
   return (
-    <section aria-label={t(`aiArtifact.new.${kind}`)} className="flex min-w-0 flex-col gap-5">
-      {kept && <p role="status">{t('aiArtifact.edit.restored')}</p>}
+    <section aria-label={t(`aiArtifact.new.${kind}`)} className="flex min-w-0 flex-col">
+      <ArtifactToolbar
+        editing
+        title={
+          <Input
+            aria-label={t('aiArtifact.edit.title')}
+            placeholder={t('aiArtifact.edit.title')}
+            className="max-w-2xl text-base font-semibold"
+            value={title}
+            maxLength={200}
+            disabled={saving}
+            onChange={event => setTitle(event.target.value)}
+          />
+        }
+        notice={
+          problem && (
+            <p role="alert" className="border-t border-border px-5 py-2 text-destructive">
+              {t(`aiArtifact.edit.${problem.key}`, problem)}
+            </p>
+          )
+        }
+      >
+        {actions}
+        <Button variant="outline" disabled={saving} onClick={() => (dirty ? setAsking(true) : cancel())}>
+          {t('aiArtifact.edit.cancel')}
+        </Button>
+        <Button disabled={saving} onClick={save}>
+          {t(
+            saving
+              ? 'aiArtifact.edit.saving'
+              : problem?.key === 'conflict'
+              ? 'aiArtifact.edit.overwrite'
+              : 'aiArtifact.edit.save',
+          )}
+        </Button>
+      </ArtifactToolbar>
       {/* What is typed during a save would not be in it. */}
-      <fieldset disabled={saving} className="contents">
-        <TextField
-          label={t('aiArtifact.edit.title')}
-          value={title}
-          maxLength={200}
-          onChange={event => setTitle(event.target.value)}
-        />
+      <fieldset
+        disabled={saving}
+        className="@container mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-4 p-3 sm:p-6"
+      >
+        {kept && <p role="status">{t('aiArtifact.edit.restored')}</p>}
         {(draft.kind === 'document' || draft.kind === 'html') && (
-          <div className="grid min-w-0 gap-5 lg:grid-cols-2">
+          <div className="grid min-w-0 gap-5 @4xl:grid-cols-2">
             <TextField
               multiline
               rows={20}
@@ -154,7 +201,7 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
               helperText={t(draft.kind === 'document' ? 'aiArtifact.edit.markdownHint' : 'aiArtifact.edit.htmlHint')}
               value={draft.text}
               spellCheck={false}
-              inputProps={{ className: 'max-h-[70vh] min-h-[480px] w-full overflow-y-auto font-mono' }}
+              inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
               onChange={event => setDraft({ kind: draft.kind, text: event.target.value })}
             />
             <div className="flex min-w-0 flex-col gap-3">
@@ -170,56 +217,41 @@ export default function ArtifactEditor({ kind, initial, keepAs, onSave, onSaved,
             </div>
           </div>
         )}
-        {draft.kind === 'chart' && (
-          <div role="group" aria-label={t('aiArtifact.edit.chartType')} className="flex flex-wrap gap-2">
-            {CHART_TYPES.map(chartType => (
-              <Button
-                key={chartType}
-                size="sm"
-                variant={draft.chartType === chartType ? 'default' : 'outline'}
-                aria-pressed={draft.chartType === chartType}
-                onClick={() => setDraft({ ...draft, chartType })}
-              >
-                {t(`aiArtifact.edit.${chartType}`)}
-              </Button>
-            ))}
-          </div>
-        )}
         {(draft.kind === 'sheet' || draft.kind === 'chart') && (
-          <ArtifactGrid
-            grid={draft.grid}
-            onChange={grid => setDraft({ ...draft, grid })}
-            limit={GRID_LIMITS[draft.kind]}
-            labelHeading={draft.kind === 'chart' ? t('aiArtifact.category') : undefined}
-            columnName={columnName}
-          />
-        )}
-        {draft.kind === 'chart' && (
-          <div className="flex min-w-0 flex-col gap-3">
-            <h2 className="text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
-            {preview}
+          <div className={cn('grid min-w-0 items-start gap-5', draft.kind === 'chart' && '@4xl:grid-cols-2')}>
+            <div className="flex min-w-0 flex-col gap-4">
+              {draft.kind === 'chart' && (
+                <div role="group" aria-label={t('aiArtifact.edit.chartType')} className="flex flex-wrap gap-2">
+                  {CHART_TYPES.map(chartType => (
+                    <Button
+                      key={chartType}
+                      size="sm"
+                      variant={draft.chartType === chartType ? 'default' : 'outline'}
+                      aria-pressed={draft.chartType === chartType}
+                      onClick={() => setDraft({ ...draft, chartType })}
+                    >
+                      {t(`aiArtifact.edit.${chartType}`)}
+                    </Button>
+                  ))}
+                </div>
+              )}
+              <ArtifactGrid
+                grid={draft.grid}
+                onChange={grid => setDraft({ ...draft, grid })}
+                limit={GRID_LIMITS[draft.kind]}
+                labelHeading={draft.kind === 'chart' ? t('aiArtifact.category') : undefined}
+                columnName={columnName}
+              />
+            </div>
+            {draft.kind === 'chart' && (
+              <div className="flex min-w-0 flex-col gap-3">
+                <h2 className="flex min-h-8 items-center text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
+                {preview}
+              </div>
+            )}
           </div>
         )}
       </fieldset>
-      {problem && (
-        <p role="alert" className="text-destructive">
-          {t(`aiArtifact.edit.${problem.key}`, problem)}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={saving} onClick={save}>
-          {t(
-            saving
-              ? 'aiArtifact.edit.saving'
-              : problem?.key === 'conflict'
-              ? 'aiArtifact.edit.overwrite'
-              : 'aiArtifact.edit.save',
-          )}
-        </Button>
-        <Button variant="outline" disabled={saving} onClick={() => (dirty ? setAsking(true) : cancel())}>
-          {t('aiArtifact.edit.cancel')}
-        </Button>
-      </div>
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>

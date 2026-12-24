@@ -17,6 +17,18 @@ const withAccount = (comment: CommentEntry): CommentEntry =>
       }
     : comment;
 
+export const useArtifactComments = (id: string, scope: string | null) =>
+  useQuery({
+    queryKey: ['ai-artifact', scope, id, 'comments'],
+    queryFn: async ({ signal }) => {
+      const list = await artifactCommentApi.list(id, signal);
+      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
+      return list;
+    },
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+
 /** One conversation for the owner and everyone the artifact is shared with. */
 export default function ArtifactComments({
   id,
@@ -41,16 +53,7 @@ export default function ArtifactComments({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const queryKey = ['ai-artifact', scope, id, 'comments'];
-  const query = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const list = await artifactCommentApi.list(id, signal);
-      if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
-      return list;
-    },
-    retry: false,
-    refetchOnWindowFocus: true,
-  });
+  const query = useArtifactComments(id, scope);
   const threads = query.data?.threads;
   const active = picked && picked.linked === linked ? picked.id : linked;
   const hasLinked = !!threads?.some(thread => thread.id === linked);
@@ -109,12 +112,9 @@ export default function ArtifactComments({
   const failedStatus = query.isError ? commentFailure(query.error).status : null;
   const unavailable = failedStatus === 403 || failedStatus === 404;
   return (
-    <section
-      aria-label={t('aiArtifact.comments.title')}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-5"
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{t('aiArtifact.comments.title')}</h2>
+    <section aria-label={t('aiArtifact.comments.title')} className="flex min-w-0 flex-col gap-3">
+      <div className="flex h-8 items-center justify-between gap-3 pr-10">
+        <h2 className="text-base font-semibold">{t('aiArtifact.comments.title')}</h2>
         {!unavailable && (
           <Button
             type="button"

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import {
@@ -46,11 +47,18 @@ export default function DeleteArtifact({
     }
   };
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="relative">
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button type="button" variant="outline" disabled={busy}>
-            {t('aiArtifact.delete.action')}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={busy}
+            aria-label={t('aiArtifact.delete.action')}
+            title={t('aiArtifact.delete.action')}
+          >
+            <Trash2 />
           </Button>
         </AlertDialogTrigger>
         <AlertDialogContent>
@@ -65,7 +73,10 @@ export default function DeleteArtifact({
         </AlertDialogContent>
       </AlertDialog>
       {failure && (
-        <p role="alert" className="text-destructive">
+        <p
+          role="alert"
+          className="absolute top-full right-0 z-10 mt-2 w-64 rounded-lg border border-border bg-background p-3 text-destructive shadow-md"
+        >
           {t(`aiArtifact.delete.${failure}`)}
         </p>
       )}

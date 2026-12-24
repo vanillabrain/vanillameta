@@ -1,5 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ArtifactEditor from './ArtifactEditor';
 import { Draft } from './artifactDraft';
@@ -23,10 +24,10 @@ const open = (then: () => void) => {
   const onDone = vi.fn();
   React.startTransition(() =>
     root.render(
-      <>
+      <MemoryRouter>
         <ArtifactEditor kind="document" keepAs={key} onSave={vi.fn()} onDone={onDone} onCancel={vi.fn()} />
         <Slow then={then} />
-      </>,
+      </MemoryRouter>,
     ),
   );
   return onDone;

@@ -51,8 +51,8 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
     });
   const shared = new Set(shares.data?.filter(item => item.status === 'active').map(item => item.recipientId));
   return (
-    <section aria-label={t('aiArtifact.share.title')} className="flex flex-col gap-3 rounded-xl border bg-card p-5">
-      <h2 className="text-lg font-semibold">{t('aiArtifact.share.title')}</h2>
+    <section aria-label={t('aiArtifact.share.title')} className="flex flex-col gap-3">
+      <h2 className="pr-10 text-base leading-8 font-semibold">{t('aiArtifact.share.title')}</h2>
       {shares.isError && <p role="alert">{t('aiArtifact.share.loadFailed')}</p>}
       {failed && (
         <p role="alert" className="text-destructive">
@@ -62,8 +62,8 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       {shares.data?.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
       <ul className="flex flex-col gap-2">
         {shares.data?.map(item => (
-          <li key={item.recipientId} className="flex min-w-0 flex-wrap items-center gap-3">
-            <span className="min-w-0 break-words">
+          <li key={item.recipientId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="min-w-0 flex-1 break-words">
               {item.userId}
               {item.team ? ` · ${item.team}` : ''}
             </span>
@@ -89,14 +89,14 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       {canShare ? (
         <>
           <form
-            className="flex min-w-0 flex-wrap items-center gap-2"
+            className="flex min-w-0 items-center gap-2"
             onSubmit={event => {
               event.preventDefault();
               void search(query, 0);
             }}
           >
             <Input
-              className="max-w-xs"
+              className="min-w-0 flex-1"
               maxLength={100}
               aria-label={t('aiArtifact.share.search')}
               placeholder={t('aiArtifact.share.search')}
@@ -112,8 +112,8 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
             {found?.items
               .filter(peer => !shared.has(peer.id))
               .map(peer => (
-                <li key={peer.id} className="flex min-w-0 flex-wrap items-center gap-3">
-                  <span className="min-w-0 break-words">
+                <li key={peer.id} className="flex min-w-0 items-center gap-3">
+                  <span className="min-w-0 flex-1 break-words">
                     {peer.userId}
                     {peer.team ? ` · ${peer.team}` : ''}
                   </span>

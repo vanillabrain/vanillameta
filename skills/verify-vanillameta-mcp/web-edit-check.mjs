@@ -68,6 +68,7 @@ const see = l =>
 
 const shot = (p, n) => p.screenshot({ path: `${shots}/${n}.png`, fullPage: true });
 const btn = (p, n) => p.getByRole('button', { name: n, exact: true });
+const comments = p => p.getByRole('button', { name: /^댓글(,|$)/ }).click();
 // DEV=1 for a Vite dev server: React's development build also throws an error its boundary caught.
 const caught = /nested too deep|Maximum call stack/;
 const page = e => (process.env.DEV && caught.test(e.message) ? undefined : ok(false, 'page error ' + e.message));
@@ -177,10 +178,12 @@ try {
   ok(await opened(g, '사람 웹 ' + T), 'a person makes a web page');
   // 5. share and comment
   await g.goto(web + '/ai-artifacts/' + doc);
+  await btn(g, '팀원에게 공유').click();
   await g.getByLabel('이름 또는 팀 검색').fill('retshare');
   await btn(g, '검색').click();
   await btn(g, 'retshare 공유').click();
   ok(await see(btn(g, 'retshare 회수')), 'the owner shares it');
+  await comments(g);
   await g.getByLabel(/^새 댓글/).fill('숫자 확인 부탁합니다 ' + T);
   await btn(g, '댓글 남기기').click();
   ok(await see(g.getByText('숫자 확인 부탁합니다 ' + T)), 'the owner comments');
@@ -188,6 +191,7 @@ try {
   await btn(m, '공유받음').click();
   ok(await see(m.getByText('사람 문서 ' + T)), 'the teammate finds it under shared');
   await m.goto(web + '/ai-artifacts/' + doc);
+  await comments(m);
   ok(
     (await see(m.getByText('숫자 확인 부탁합니다 ' + T))) && (await m.locator('article table').count()) === 1,
     'the teammate sees the drawn document and the comment',
@@ -207,6 +211,7 @@ try {
   await shot(m, 'p-mate');
   // 6. edit in the browser while an AI edits too
   await g.reload();
+  await comments(g);
   ok(await see(g.getByText('확인했습니다 ' + T)), 'the owner sees the reply');
   await btn(g, '편집').click();
   await g.getByLabel('본문 (마크다운)').fill('# 사람이 고침\n\n**매출(원)**은 10~20% 늘었습니다.');
@@ -228,6 +233,7 @@ try {
     'the second save goes through',
   );
   ok((await g.locator('article strong').textContent()) === '매출(원)', 'korean bold is drawn');
+  await btn(g, '버전 기록').click();
   const kept = g.getByRole('region', { name: '버전 기록' });
   await kept.getByRole('button', { name: /^버전 2 / }).click();
   ok(await see(g.locator('article').getByRole('heading', { name: 'AI가 고침' })), 'the AI edit is in the history');

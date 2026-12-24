@@ -267,7 +267,7 @@ it('reopens a matching owner AI artifact with the current hub search and keeps i
   );
   const link = screen.getByRole('link', { name: 'Alpha briefing' });
   expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/33333333-3333-4333-8333-333333333333\?/);
-  expect(screen.getAllByText(/AI 문서 · 버전 4/)).toHaveLength(1);
+  expect(screen.getAllByText(/문서 · 버전 4/)).toHaveLength(1);
   expect(screen.getAllByText(/내 문서/)).toHaveLength(1);
   const returned = new URLSearchParams(link.getAttribute('href')?.split('?')[1]);
   expect(JSON.parse(returned.get('artifactReturn') ?? '{}')).toMatchObject({
