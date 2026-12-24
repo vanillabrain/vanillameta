@@ -94,7 +94,8 @@ export class UserController {
   @Delete('delete-account')
   @ApiOperation({
     summary: '사용자 계정 삭제',
-    description: '사용자 계정을 영구적으로 삭제합니다. 비밀번호 확인이 필요합니다.',
+    description:
+      '사용자 계정을 영구적으로 삭제합니다. 비밀번호 확인이 필요합니다. 대시보드, 데이터 소스, 매출·환불 자료, 보고서, 공개 링크가 남아 있으면 409와 남은 개수를 돌려줍니다.',
   })
   @ApiBearerAuth('AccessToken')
   @ApiOkResponse({

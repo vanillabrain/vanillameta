@@ -1,3 +1,4 @@
+import { ACCOUNT_HOLDING_ENTITIES } from '../user/account-holdings';
 import { ACCOUNT_ROW_ENTITIES } from '../user/account-rows';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
@@ -8,6 +9,8 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
+import { Database } from '../database/entities/database.entity';
+import { lockSourceActor } from '../database/source-write-lock';
 import { User } from '../user/entities/user.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { RefreshToken } from '../auth/entites/refresh_token.entity';
@@ -69,6 +72,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       extra: { connectionLimit: 8 },
     }).initialize();
@@ -107,6 +111,16 @@ suite('UC051 isolated local MySQL identity integrity', () => {
   afterAll(async () => {
     if (db?.isInitialized) await db.destroy();
   });
+  const waitForLock = async () => {
+    for (let tries = 0; tries < 100; tries += 1) {
+      const [row] = await db.query(
+        'SELECT COUNT(*) AS waiting FROM performance_schema.data_lock_waits',
+      );
+      if (Number(row.waiting)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw new Error('Nothing waited for the lock.');
+  };
   const setup = async () => {
     const organization = (await enterprise.create(1, { name: 'Synthetic organization' }))
       .organization;
@@ -223,6 +237,24 @@ suite('UC051 isolated local MySQL identity integrity', () => {
     expect(await db.getRepository(User).count({ where: { id: 2 } })).toBe(1);
     expect(await db.getRepository(EnterpriseMembership).count({ where: { userId: 2 } })).toBe(1);
   });
+  it('refuses to delete an account when a data source appears while the deletion waits', async () => {
+    let deleting: Promise<unknown>;
+    await db.transaction(async manager => {
+      await lockSourceActor(manager, 2, 0);
+      deleting = users.deleteUser('actor-2', 'unit-password').catch(error => error);
+      await waitForLock();
+      await manager.save(Database, {
+        ownerId: 2,
+        name: 'Late source',
+        connectionConfig: 'x',
+        engine: 'mysql',
+        type: 'mysql',
+        timezone: 'UTC',
+      } as never);
+    });
+    expect(await deleting).toMatchObject({ status: 409, response: { holdings: { sources: 1 } } });
+    expect(await db.getRepository(User).count({ where: { id: 2 } })).toBe(1);
+  });
   it('does not undo employee revocation when an older login rehash finishes late', async () => {
     const body = await setup();
     await enterprise.add(1, body);
@@ -272,6 +304,9 @@ suite('UC051 isolated local MySQL identity integrity', () => {
     const membership = await runner.getTable('enterprise_membership');
     for (const fk of membership.foreignKeys.filter(key => key.referencedTableName === 'user'))
       await runner.dropForeignKey(membership, fk);
+    // Its foreign key needs the login name index.
+    await runner.dropTable('background_job_results');
+    await runner.dropTable('background_jobs');
     const user = await runner.getTable('user');
     // Both current entity indexes and older named constraints enforce these columns.
     const identityIndex = (index: { isUnique: boolean; columnNames: string[] }) =>

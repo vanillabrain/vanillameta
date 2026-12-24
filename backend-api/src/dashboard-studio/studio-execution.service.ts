@@ -1203,7 +1203,17 @@ export class StudioExecutionService implements OnModuleInit {
           'edit',
           manager,
         );
-      }
+      } else if (
+        // The person may have deleted the account meanwhile; saving would bring the row back.
+        !(await manager.findOne(StudioExecution, {
+          select: { runId: true },
+          where: { runId: row.runId },
+          ...(this.db.options.type !== 'sqlite'
+            ? { lock: { mode: 'pessimistic_write' as const } }
+            : {}),
+        }))
+      )
+        return row;
       return manager.save(StudioExecution, row);
     });
   }

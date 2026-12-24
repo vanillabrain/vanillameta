@@ -708,6 +708,7 @@ describe('UC051 staff search and consented organization transfer', () => {
       authVersion: 1,
       jwtId: null,
     });
+    expect(await db.getRepository(RefreshToken).count()).toBe(0);
   });
   it('rolls back membership, tokens, relationship revocation, versions and audits after a late failure', async () => {
     await seedReportDeliveries();

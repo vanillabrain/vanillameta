@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { DataSource, Repository } from 'typeorm';
+import { RefreshToken } from '../auth/entities/refresh_token.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
@@ -100,6 +101,7 @@ describe('EnterpriseService organization and membership lifecycle', () => {
       synchronize: true,
       entities: [
         User,
+        RefreshToken,
         EnterpriseOrganization,
         EnterpriseMembership,
         EnterpriseAuditEvent,
@@ -773,6 +775,11 @@ describe('EnterpriseService organization and membership lifecycle', () => {
   it('updates role and team and revokes tokens with an authVersion bump when activity changes', async () => {
     await service.create(1, { name: 'Acme' });
     await invite(1, 2, 'member', 1, 'sales');
+    const tokens = db.getRepository(RefreshToken);
+    await tokens.save([
+      { id: 77, refreshToken: 'ended' },
+      { id: 78, refreshToken: 'of somebody else' },
+    ]);
     await users.update(2, { jwtId: 77 });
 
     const deactivated = await service.update(1, 2, {
@@ -790,6 +797,7 @@ describe('EnterpriseService organization and membership lifecycle', () => {
       authVersion: 1,
       jwtId: null,
     });
+    expect((await tokens.find()).map(row => row.id)).toEqual([78]);
     expect(await memberships.findOneByOrFail({ userId: 2 })).toMatchObject({
       team: 'ops',
       role: 'admin',

@@ -9,6 +9,7 @@ import { createHash, randomBytes } from 'crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { groupKeys, groupWrite } from './group.service';
 import { serializeMetadataWork } from '../common/metadata-work';
+import { removeSignInToken } from '../auth/sign-in-token';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
@@ -365,6 +366,7 @@ export class StaffTransferService {
         { userId: row.userId, organizationId: row.sourceOrganizationId },
         { organizationId: row.targetOrganizationId, role: 'member', team: row.team },
       );
+      await removeSignInToken(manager, row.userId);
       await manager.update(
         User,
         { id: row.userId },

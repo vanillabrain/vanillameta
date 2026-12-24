@@ -10,6 +10,7 @@ import type { AuthService } from '../auth/auth.service';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { ACCOUNT_HOLDING_ENTITIES } from '../user/account-holdings';
 import { ACCOUNT_ROW_ENTITIES } from '../user/account-rows';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { UserService } from '../user/user.service';
@@ -102,6 +103,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       synchronize: true,
     }).initialize();
