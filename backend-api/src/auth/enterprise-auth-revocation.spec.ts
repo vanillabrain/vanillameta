@@ -472,6 +472,7 @@ describe('UserService.deleteUser organization departure guard', () => {
       countBy: jest.fn().mockResolvedValue(0),
       createQueryBuilder: () => nothingLeft,
       find: jest.fn().mockResolvedValue([]),
+      findBy: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
       findOne: jest.fn().mockResolvedValue({
         id: 7,

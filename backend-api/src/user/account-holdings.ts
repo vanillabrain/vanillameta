@@ -6,6 +6,7 @@ import { DashboardPublication } from '../dashboard/entities/dashboard-publicatio
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { Database } from '../database/entities/database.entity';
 import { PrivateReport } from '../reports/report.entity';
+import { ACCOUNT_SAMPLE_ENTITIES, AccountSample } from './account-sample';
 import { UserMapping } from './entities/user-mapping.entity';
 
 type Count = (manager: EntityManager, userId: number) => Promise<number>;
@@ -71,21 +72,40 @@ export const ACCOUNT_HOLDING_ENTITIES = [
   PrivateReport,
   DashboardPublication,
   StudioPublication,
+  ...ACCOUNT_SAMPLE_ENTITIES,
 ];
+
+/** `sample` goes with the account, so it is not counted. */
+export async function countHoldings(
+  manager: EntityManager,
+  userId: number,
+  sample: AccountSample | null,
+) {
+  const inSample: Record<string, number> = {
+    sources: sample ? 1 : 0,
+    dashboards: sample?.dashboard?.delYn === 'N' ? 1 : 0,
+  };
+  const holdings: Record<string, number> = {};
+  for (const [name, { count }] of Object.entries(HOLDINGS)) {
+    const found = (await count(manager, userId)) - (inSample[name] ?? 0);
+    if (found) holdings[name] = found;
+  }
+  return holdings;
+}
 
 /**
  * Runs with the user row locked. Creating a dashboard, source or report takes that lock first, so none
  * appears after the count. The sample installers and a new sales project do not take it.
  */
-export async function assertNoHoldings(manager: EntityManager, userId: number) {
-  const holdings: Record<string, number> = {};
-  const left: string[] = [];
-  for (const [name, { label, count }] of Object.entries(HOLDINGS)) {
-    const found = await count(manager, userId);
-    if (!found) continue;
-    holdings[name] = found;
-    left.push(`${label} ${found}개`);
-  }
+export async function assertNoHoldings(
+  manager: EntityManager,
+  userId: number,
+  sample: AccountSample | null,
+) {
+  const holdings = await countHoldings(manager, userId, sample);
+  const left = Object.entries(holdings).map(
+    ([name, found]) => `${HOLDINGS[name].label} ${found}개`,
+  );
   if (left.length)
     throw new ConflictException({
       code: 'ACCOUNT_HAS_HOLDINGS',

@@ -21,7 +21,9 @@ import { AuthService } from '../auth/auth.service.js';
 import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { sourceWriteTransaction } from '../database/source-write-lock';
-import { assertNoHoldings } from './account-holdings';
+import { assertNoHoldings, countHoldings } from './account-holdings';
+import { AccountSample, deleteSample, removeSampleFile, untouchedSample } from './account-sample';
+import { isManagedMode } from '../enterprise/organization-mode';
 import { deleteAccountRows, lockAccountGrants } from './account-rows';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity.js';
@@ -88,8 +90,23 @@ export class UserService {
     }
   }
 
+  /** What has to be cleared before deleteUser accepts. A preview: deleteUser decides again. */
+  async deletionBlockers(id: number) {
+    return serializeMetadataWork(this.userRepository.manager.connection, async () => {
+      const { manager } = this.userRepository;
+      const inOrganization = (await manager.countBy(EnterpriseMembership, { userId: id })) > 0;
+      return {
+        inOrganization,
+        // Then the screens for dashboards and sources are closed to this person.
+        needsOrganization: !inOrganization && isManagedMode(),
+        holdings: await countHoldings(manager, id, await untouchedSample(manager, id)),
+      };
+    });
+  }
+
   async deleteUser(userId: string, password: string) {
     let artifactFiles: string[] = [];
+    let sample: AccountSample | null = null;
     let result: 'Unauthorized' | 'success';
     try {
       // READ COMMITTED: MySQL would otherwise count the holdings as they were before the wait for the lock.
@@ -99,7 +116,8 @@ export class UserService {
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
-        await assertNoHoldings(manager, current.id);
+        sample = await untouchedSample(manager, current.id);
+        await assertNoHoldings(manager, current.id, sample);
         // ai_artifact, its shares, earlier revisions and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
         await manager.delete(ArtifactCommentNotification, {
@@ -121,6 +139,8 @@ export class UserService {
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await deleteAccountRows(manager, current);
+        // Afterwards: a batch job of the person may still point at the sample's dataset.
+        if (sample) await deleteSample(manager, sample);
         await manager.delete(User, current.id);
         return 'success';
       });
@@ -145,6 +165,10 @@ export class UserService {
     // The account and its rows are already committed as deleted, so a failed byte removal only leaves unreachable files.
     for (const failure of await removeArtifactFileBlobs(artifactFiles))
       this.logger.error(`artifact file ${failure.id} left on disk: ${failure.reason}`);
+    if (sample && result === 'success')
+      await removeSampleFile(sample).catch(() =>
+        this.logger.error(`sample file of source ${sample.source.id} left on disk`),
+      );
     return result;
   }
 

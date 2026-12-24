@@ -19,6 +19,7 @@ import {
   DocumentRefresh,
   DocumentVersion,
 } from '../documents/document.entity';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
 import { PrivateReport } from '../reports/report.entity';
 import { hashPassword } from '../utils/password.util';
@@ -127,6 +128,22 @@ describe('what an account leaves behind', () => {
     expect(body).toMatchObject({ code: 'ACCOUNT_HAS_HOLDINGS', holdings: { [name]: 1 } });
     expect(Object.keys(body.holdings)).toEqual([name]);
     expect(body.message).toContain(text);
+  });
+
+  it('tells beforehand what would stop the deletion', async () => {
+    expect(await service.deletionBlockers(leaving)).toEqual({
+      inOrganization: false,
+      needsOrganization: false,
+      holdings: {},
+    });
+    await add(Database, { ownerId: leaving });
+    await add(PrivateReport, { ownerId: staying });
+    await add(EnterpriseMembership, { userId: leaving, organizationId: 1, role: 'editor' });
+    expect(await service.deletionBlockers(leaving)).toEqual({
+      inOrganization: true,
+      needsOrganization: false,
+      holdings: { sources: 1 },
+    });
   });
 
   it('counts everything that is left at once', async () => {

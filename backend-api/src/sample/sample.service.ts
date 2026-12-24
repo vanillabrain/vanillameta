@@ -19,12 +19,14 @@ import { encryptConnectionConfig } from '../utils/crypto.util';
 import { lockMetricSources } from '../metric/metric-write-lock';
 import { ForbiddenException } from '@nestjs/common';
 import { serializeMetadataWork, metadataTransaction } from '../common/metadata-work';
+import {
+  SAMPLE_DASHBOARD_TITLE,
+  SAMPLE_DATASET_TITLE,
+  SAMPLE_DB_NAME,
+  SAMPLE_WIDGET_TITLES,
+} from './sample-names';
 
-const SAMPLE_DB_NAME = '샘플 매출 데이터';
 const SAMPLE_TABLE = 'sales_data';
-const SAMPLE_DATASET_TITLE = '샘플: 지역별 매출';
-const SAMPLE_DASHBOARD_TITLE = '시작하기: 샘플 매출 대시보드';
-const SAMPLE_WIDGET_TITLES = ['샘플: 이번 달 총 매출', '샘플: 지역별 매출 추이'];
 
 const REGIONS = ['서울', '부산', '대구', '인천', '광주'];
 const CATEGORIES = ['전자제품', '의류', '식품', '가구', '도서'];

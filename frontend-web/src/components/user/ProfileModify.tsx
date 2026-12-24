@@ -69,7 +69,7 @@ const ProfileModify = props => {
           alert.success(t('profile.success'), {
             onClose: () => {
               getUserState();
-              setChangedUserInfo(initialState);
+              setChangedUserInfo({ ...initialState, userEmail: data.email });
             },
           });
         }

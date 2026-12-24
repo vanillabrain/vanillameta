@@ -121,14 +121,14 @@ export class ReportsService {
       throw new ForbiddenException('보고서의 현재 조직과 소스를 확인해 주세요.');
     return root;
   }
-  /** Decides both lists, so every owned report is in exactly one of them, also when its analysis is unreadable. */
-  private async canOpen(manager: EntityManager, head: PrivateReport, actor: ReportActor) {
+  /** Decides both lists, so every owned report is in exactly one of them, also when its analysis or its saved text is unreadable. */
+  private async openable(manager: EntityManager, head: PrivateReport, actor: ReportActor) {
     try {
       await this.allowed(manager, head, actor, true);
-      return true;
+      return await this.stored(manager, head);
     } catch (error) {
       if (error instanceof QueryFailedError) throw error;
-      return false;
+      return null;
     }
   }
   private requireHead(manager: EntityManager, id: string) {
@@ -203,8 +203,8 @@ export class ReportsService {
       });
       const items: Array<{ id: string; title: string; revision: string; updatedAt: string }> = [];
       for (const head of heads) {
-        if (!(await this.canOpen(manager, head, actor))) continue;
-        const stored = await this.stored(manager, head);
+        const stored = await this.openable(manager, head, actor);
+        if (!stored) continue;
         items.push({
           id: head.id,
           title: stored.title,
@@ -230,7 +230,7 @@ export class ReportsService {
       const items: Array<{ id: string; title: string | null; updatedAt: string }> = [];
       for (const head of heads) {
         const here = head.organizationKey === (context.organizationId ?? 0);
-        if (here && (await this.canOpen(manager, head, actor))) continue;
+        if (here && (await this.openable(manager, head, actor))) continue;
         items.push({ id: head.id, title: here ? head.title : null, updatedAt: head.updatedAt });
       }
       return items;

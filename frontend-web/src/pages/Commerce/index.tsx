@@ -949,7 +949,7 @@ function Commerce() {
                 <p className="text-sm text-muted-foreground">
                   파일 묶음마다 USD 또는 KRW 한 통화를 사용해 주세요. KRW는 원 단위 정수이며 환율 변환은 제공하지 않습니다.
                 </p>
-                <Button onClick={upload} disabled={uploadBusy} className="self-start">
+                <Button onClick={upload} disabled={uploadBusy || !!deletingId} className="self-start">
                   {uploadBusy ? (
                     <>
                       <Loader2 aria-hidden="true" className="size-4 animate-spin" />

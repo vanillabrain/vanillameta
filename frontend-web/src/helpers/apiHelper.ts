@@ -147,9 +147,9 @@ export const ORGANIZATION_PAGE_PATH = '/organization';
 /**
  * 보내지 않는 곳: 조직 페이지 자신(반복 방지), BI 거버넌스 `/organizations`(외부 파트너가 조직 밖에서 쓰는 화면이다.
  * Layout 의 알림 종이 조직 소속이 필요한 API 를 주기적으로 불러 403 을 받아도 쫓아내면 안 된다),
- * 조직을 떠난 사람이 자기 것을 지우는 `/reports`와 `/commerce`, 그리고 로그인 전·공개·공유 화면.
+ * 조직을 떠난 사람이 자기 것과 계정을 지우는 `/reports`, `/commerce`, `/account`, 그리고 로그인 전·공개·공유 화면.
  */
-const NO_REDIRECT_PATHS = ['/organization', '/organizations', '/reports', '/commerce', '/login', '/signup'];
+const NO_REDIRECT_PATHS = ['/organization', '/organizations', '/reports', '/commerce', '/account', '/login', '/signup'];
 const NO_REDIRECT_PREFIXES = ['/share/', '/embed/', '/published/', '/artifacts/shared/'];
 export function organizationRequiredRedirect(status: unknown, data: unknown, pathname: string): string | null {
   if (status !== 403) return null;
