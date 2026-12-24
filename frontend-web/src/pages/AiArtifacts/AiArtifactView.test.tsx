@@ -307,6 +307,19 @@ it('puts the script, form and outside-request rules in the policy', async () => 
   );
 });
 
+it('keeps links to a section of the page inside the page', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'html',
+    content: { html: '<!doctype html><base href="https://example.com/"><a href="#costs">Costs</a>' },
+  });
+  show('/ai-artifacts/' + id);
+
+  const source = (await screen.findByTitle('artifact')).getAttribute('srcdoc') ?? '';
+  const page = new DOMParser().parseFromString(source, 'text/html');
+  expect(page.querySelector('a')?.href).toBe('about:srcdoc#costs');
+});
+
 const history = {
   items: [{ revision: 1, title: 'First draft', savedAt: '2026-11-20T00:00:00.000Z' }],
   limit: 100,

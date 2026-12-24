@@ -106,6 +106,7 @@ const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <form id="calc"><input id="a" value="20"><input id="b" value="22"><button id="go" type="submit">Calculate</button></form>
 <p id="result">result: none</p>
 <pre id="probe">pending</pre>
+<a id="to-end" href="#end">To the end</a><div style="height:2000px"></div><h2 id="end">End</h2>
 <script>
 let onlyOpen = false;
 document.getElementById('only-open').addEventListener('click', () => {
@@ -326,6 +327,11 @@ const useMain = async (tab, label, id) => {
   report(await shown(frame.locator('#details:not(.hidden)')), `${label}: a tab switches the panel`);
   await frame.locator('#go').click();
   report(await shown(frame.locator('#result').filter({ hasText: 'result: 42' })), `${label}: the calculator form submits and shows 42`);
+  await frame.locator('#to-end').click();
+  report(
+    await frame.locator('body').evaluate(() => new Promise(done => setTimeout(() => { done(scrollY > 0); scrollTo(0, 0); }, 500))).catch(() => false),
+    `${label}: a link to a section scrolls the page and keeps it`,
+  );
   const probeFrame = frame.locator('#probe').filter({ hasText: '{' });
   if (await shown(probeFrame)) {
     const probe = JSON.parse(await probeFrame.textContent());
