@@ -35,8 +35,8 @@ export default function Reports() {
   const deleteButton = (id: string, name: string) => (
     <ConfirmDelete
       label={`${name} 삭제`}
-      question={`${name} 보고서를 삭제할까요?`}
-      description="모든 저장 버전과 댓글이 함께 지워지고, 공유받은 직원도 더 이상 볼 수 없습니다. 되돌릴 수 없습니다."
+      title={`‘${name}’ 삭제`}
+      description="이 보고서를 삭제할까요? 모든 저장 버전과 댓글이 함께 지워지고, 공유받은 직원도 더 이상 볼 수 없습니다. 되돌릴 수 없습니다."
       busy={busy}
       onConfirm={() => void remove(id)}
     />
@@ -73,10 +73,10 @@ export default function Reports() {
                 ))}
               </ul>
             ) : (
-              <p>아직 저장된 보고서가 없습니다. Studio의 ‘비공개 보고서 작성’을 선택하세요.</p>
+              <p className="mt-6">아직 저장된 보고서가 없습니다. Studio의 ‘비공개 보고서 작성’을 선택하세요.</p>
             )}
             {state.data.unavailable.length > 0 && (
-              <section aria-labelledby="unavailable-reports">
+              <section aria-labelledby="unavailable-reports" className="mt-10">
                 <h2 id="unavailable-reports">지금은 열 수 없는 보고서</h2>
                 <p className="text-muted-foreground">
                   조직이 바뀌었거나 원본 대시보드·소스를 더 이상 쓸 수 없는 보고서입니다. 보관 용량을 차지하므로 필요 없으면

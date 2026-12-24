@@ -41,10 +41,10 @@ const open = async () => {
   await screen.findByText('12월 매출');
 };
 
-it('deletes a report only after the question that names it is confirmed', async () => {
+it('deletes a report only after the dialog that names it is confirmed', async () => {
   await open();
   fireEvent.click(screen.getByRole('button', { name: '12월 매출 삭제' }));
-  let dialog = await screen.findByRole('alertdialog', { name: '12월 매출 보고서를 삭제할까요?' });
+  let dialog = await screen.findByRole('alertdialog', { name: '‘12월 매출’ 삭제' });
   fireEvent.click(within(dialog).getByRole('button', { name: '취소' }));
   expect(api.del).not.toHaveBeenCalled();
 

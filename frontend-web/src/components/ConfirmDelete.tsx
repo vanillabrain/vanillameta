@@ -13,17 +13,17 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 
-/** A delete button that asks first. The name is part of the question, so the wrong row is noticed. */
+/** A delete button that asks first. Put the name in the title, so the wrong row is noticed. */
 export default function ConfirmDelete({
   label,
-  question,
+  title,
   description,
   busy,
   onConfirm,
   children,
 }: {
   label: string;
-  question: string;
+  title: string;
   description: string;
   busy: boolean;
   onConfirm: () => void;
@@ -46,7 +46,7 @@ export default function ConfirmDelete({
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="wrap-anywhere">{question}</AlertDialogTitle>
+          <AlertDialogTitle className="wrap-anywhere">{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

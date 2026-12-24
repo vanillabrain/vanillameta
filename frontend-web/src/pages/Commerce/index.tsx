@@ -730,8 +730,8 @@ function Commerce() {
               {routeProjectId && selectedProject && (
                 <ConfirmDelete
                   label="프로젝트 삭제"
-                  question={`${selectedProject.name} 프로젝트를 삭제할까요?`}
-                  description="가져온 주문·결제·환불 데이터와 가져오기 기록이 함께 지워집니다. 이 데이터로 이미 만든 Studio 소스는 남습니다. 되돌릴 수 없습니다."
+                  title={`‘${selectedProject.name}’ 삭제`}
+                  description="이 프로젝트를 삭제할까요? 가져온 주문·결제·환불 데이터와 가져오기 기록이 함께 지워집니다. 이 데이터로 이미 만든 Studio 소스는 남습니다. 되돌릴 수 없습니다."
                   busy={deleteBusy || uploadBusy || studioBusy}
                   onConfirm={() => void deleteProject(routeProjectId)}
                 >

@@ -51,7 +51,7 @@ const open = async (path = '/commerce/7') => {
 };
 const confirm = async () => {
   fireEvent.click(await screen.findByRole('button', { name: '프로젝트 삭제' }));
-  const dialog = await screen.findByRole('alertdialog', { name: '12월 정산 프로젝트를 삭제할까요?' });
+  const dialog = await screen.findByRole('alertdialog', { name: '‘12월 정산’ 삭제' });
   fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
 };
 
