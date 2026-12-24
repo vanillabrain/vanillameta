@@ -532,8 +532,8 @@ describe('AI artifact sharing', () => {
       const { token } = await make();
       // What a transfer writes: the organization and role change, and the next session epoch.
       await setMember(owner, { organizationId: OTHER_ORG, role: 'member' as any });
-      await setUser(owner, { authVersion: 1 });
       await closed(token);
+      await setUser(owner, { authVersion: 1 });
 
       await setMember(owner, { organizationId: ORG, role: 'editor' as any });
       await closed(token);

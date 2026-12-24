@@ -768,7 +768,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
+          'Update one of your own artifacts. Everyone who can open it sees the update at once, by a share or by its public link. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
         inputSchema: z
           .object({
             id: uuid(),

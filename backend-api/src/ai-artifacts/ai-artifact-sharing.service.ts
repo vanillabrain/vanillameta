@@ -69,12 +69,8 @@ function linkExpiry(body: unknown): string | null {
   return new Date(expiresAt).toISOString();
 }
 
-function linkStatus(
-  expiresAt: string | null,
-  open: boolean,
-  now = new Date().toISOString(),
-): LinkStatus {
-  if (expiresAt !== null && expiresAt <= now) return 'expired';
+function linkStatus(expiresAt: string | null, open: boolean): LinkStatus {
+  if (expiresAt !== null && expiresAt <= new Date().toISOString()) return 'expired';
   return open ? 'active' : 'suspended';
 }
 
@@ -160,11 +156,6 @@ export class AiArtifactSharingService {
   private async assertMayShare(manager: EntityManager, artifact: AiArtifact) {
     if (!(await this.mayUse(manager, artifact, 'share')))
       throw new ForbiddenException('이 산출물을 공유할 수 있는 조직 등급이 아닙니다.');
-  }
-
-  private async assertMayPublish(manager: EntityManager, artifact: AiArtifact) {
-    if (!(await this.mayUse(manager, artifact, 'publish')))
-      throw new ForbiddenException('이 산출물을 게시할 수 있는 조직 등급이 아닙니다.');
   }
 
   /** The owner, or an administrator of the artifact's organization; anyone else gets the 404 of a missing artifact. */
@@ -344,7 +335,14 @@ export class AiArtifactSharingService {
     const expiresAt = linkExpiry(body);
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
-      await this.assertMayPublish(manager, artifact);
+      // Waits for a change of grade under way, which would not see the row this adds.
+      if (manager.connection.options.type !== 'sqlite')
+        await manager.findOne(EnterpriseMembership, {
+          where: { userId: actorId },
+          lock: { mode: 'pessimistic_read' },
+        });
+      if (!(await this.mayUse(manager, artifact, 'publish')))
+        throw new ForbiddenException('이 산출물을 게시할 수 있는 조직 등급이 아닙니다.');
       const owner = await manager.findOneBy(User, { id: actorId, active: true, authVersion });
       if (!owner) throw new UnauthorizedException();
       const token = randomBytes(32).toString('base64url');
