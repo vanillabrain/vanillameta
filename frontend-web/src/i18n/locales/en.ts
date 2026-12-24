@@ -753,17 +753,18 @@ export default {
       organization: 'Organization membership',
     },
     hints: {
-      dashboards: 'Delete dashboards from the artifact list.',
-      sources: 'Delete sources from the data page.',
+      dashboards: 'Stop sharing, permissions and publishing first, then delete them from the artifact list.',
+      sources: 'Delete the widgets and datasets that use a source first, then the source on the data page.',
       commerceSources: 'Open the project and choose ‘프로젝트 삭제’ (delete project).',
       reports: 'Reports you can no longer open are listed below the others.',
-      publicLinks: 'Deleting a dashboard also ends its public links.',
+      publicLinks: 'Stop publishing on each dashboard. A published dashboard cannot be deleted.',
       organization:
-        'Ask to leave on the organization page, and another administrator completes it. Clear your dashboards and data sources first.',
+        'Ask to leave on the organization page, and another administrator completes it. Clear your dashboards, data sources and public links first. If you are the only administrator, appoint another one first.',
+      needsOrganization: 'You can only delete these while you belong to an organization. Please ask its administrator.',
     },
     readyTitle: 'Your account can be deleted',
     removed:
-      'Your AI artifacts, uploaded files, imported documents and AI app connections are deleted with the account. People you shared them with can no longer open them.',
+      'The sample from your sign-up, your AI artifacts, uploaded files, imported documents and AI app connections are deleted with the account. People you shared them with can no longer open them.',
     password: 'Current password',
     submit: 'Delete account',
     submitting: 'Deleting…',

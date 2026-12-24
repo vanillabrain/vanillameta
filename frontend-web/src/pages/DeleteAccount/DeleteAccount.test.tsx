@@ -22,7 +22,9 @@ vi.mock('react-i18next', async () => {
 });
 
 const forgetUserState = vi.fn();
-const left = (holdings: Record<string, number>, inOrganization = false) => ({ data: { inOrganization, holdings } });
+const left = (holdings: Record<string, number>, inOrganization = false, needsOrganization = false) => ({
+  data: { inOrganization, needsOrganization, holdings },
+});
 const open = () =>
   render(
     <AuthContext.Provider value={{ userState: { userId: 'minayoon', userEmail: null }, forgetUserState } as never}>
@@ -70,6 +72,13 @@ it('offers the deletion once a new check finds nothing left', async () => {
   fireEvent.click(await screen.findByRole('button', { name: text.recheck }));
   expect(await screen.findByLabelText(text.password)).toBeTruthy();
   expect(screen.queryByText(text.holdings.reports)).toBeNull();
+});
+
+it('sends a person outside the organization only to screens that are open to them', async () => {
+  api.getDeletionBlockers.mockResolvedValue(left({ sources: 1, reports: 1 }, false, true));
+  open();
+  expect(await screen.findByText(text.hints.needsOrganization)).toBeTruthy();
+  expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/reports']);
 });
 
 it('does not hide a kind this screen does not know', async () => {

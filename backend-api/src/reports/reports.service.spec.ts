@@ -394,7 +394,7 @@ describe('private reports with SQLite transactions and native aggregate capture'
     expect(await unavailable()).toEqual([]);
     expect(await db.manager.count(PrivateReportChunk, { where: { reportId: id } })).toBe(0);
   });
-  it('detects corrupt, missing, reordered chunks before returning any report', async () => {
+  it('never returns a report with corrupt, missing or reordered chunks', async () => {
     await reports.save(id, command, actor);
     const chunk = await db.manager.findOneBy(PrivateReportChunk, {
       reportId: id,
@@ -407,7 +407,9 @@ describe('private reports with SQLite transactions and native aggregate capture'
       { payload: chunk.payload + ' ' },
     );
     await expect(reports.get(id, actor)).rejects.toThrow('무결성');
-    await expect(reports.list(actor)).rejects.toThrow('무결성');
+    // One damaged report must not close the list; it is offered for deletion instead.
+    expect((await reports.list(actor)).some(item => item.id === id)).toBe(false);
+    expect((await reports.unavailable(actor)).map(item => item.id)).toContain(id);
     await db.manager.update(
       PrivateReportChunk,
       { reportId: id, version: 1, ordinal: 0 },

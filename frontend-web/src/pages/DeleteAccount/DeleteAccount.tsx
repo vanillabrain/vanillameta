@@ -20,7 +20,9 @@ const PLACES = {
   publicLinks: '/dashboard',
   organization: '/organization',
 };
-type Blockers = { inOrganization: boolean; holdings: Record<string, number> };
+/** Screens the server closes to a person without an organization, in an installation that manages one. */
+const CLOSED_OUTSIDE = ['dashboards', 'sources', 'publicLinks'];
+type Blockers = { inOrganization: boolean; needsOrganization: boolean; holdings: Record<string, number> };
 
 export default function DeleteAccount() {
   const session = useConnectionScope();
@@ -122,6 +124,7 @@ function DeleteAccountForm() {
           <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-lg border border-border p-0">
             {left.map(([name, count]) => {
               const known = name in PLACES;
+              const closed = blockers?.needsOrganization && CLOSED_OUTSIDE.includes(name);
               const label = known ? t(`deleteAccount.holdings.${name}`) : name;
               return (
                 <li key={name} className="flex items-center gap-4 p-4">
@@ -132,9 +135,13 @@ function DeleteAccountForm() {
                         <span className="ml-2 font-normal text-muted-foreground">{t('deleteAccount.count', { count })}</span>
                       )}
                     </p>
-                    {known && <p className="m-0 mt-1 text-sm text-muted-foreground">{t(`deleteAccount.hints.${name}`)}</p>}
+                    {known && (
+                      <p className="m-0 mt-1 text-sm text-muted-foreground">
+                        {t(`deleteAccount.hints.${closed ? 'needsOrganization' : name}`)}
+                      </p>
+                    )}
                   </div>
-                  {known && (
+                  {known && !closed && (
                     <Button asChild variant="outline" size="sm">
                       <Link to={PLACES[name as keyof typeof PLACES]} aria-label={`${label} ${t('deleteAccount.openLink')}`}>
                         {t('deleteAccount.openLink')}

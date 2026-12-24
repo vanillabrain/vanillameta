@@ -133,6 +133,7 @@ describe('what an account leaves behind', () => {
   it('tells beforehand what would stop the deletion', async () => {
     expect(await service.deletionBlockers(leaving)).toEqual({
       inOrganization: false,
+      needsOrganization: false,
       holdings: {},
     });
     await add(Database, { ownerId: leaving });
@@ -140,6 +141,7 @@ describe('what an account leaves behind', () => {
     await add(EnterpriseMembership, { userId: leaving, organizationId: 1, role: 'editor' });
     expect(await service.deletionBlockers(leaving)).toEqual({
       inOrganization: true,
+      needsOrganization: false,
       holdings: { sources: 1 },
     });
   });
