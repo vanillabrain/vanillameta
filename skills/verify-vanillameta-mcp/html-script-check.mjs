@@ -693,11 +693,17 @@ const runTarget = async (name, browser, set, options) => {
     for (const [entry, open, reader] of entries) {
       for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
       let result;
-      // The server refuses more than 120 requests a minute. A page that did not start proves nothing, so open it again.
-      for (let tries = 0; tries < 2 && !result?.ran; tries += 1) {
-        if (tries) await new Promise(done => setTimeout(done, 60_000));
+      // The server refuses more than 120 requests a minute. A page that did not start, or that never got the press,
+      // proves nothing, so open it again. The sinks keep what the first page sent.
+      const proves = () => result?.ran && (!(vector in pressed) || result.arrived);
+      for (let tries = 0; tries < 2 && !proves(); tries += 1) {
+        if (tries) {
+          console.log(`INFO: ${name} ${entry}: ${vector} is opened again (ran ${result.ran}, pressed ${result.arrived})`);
+          await new Promise(done => setTimeout(done, 60_000));
+        }
         const tab = await open(reader, id);
-        result = await leakRun(tab, id, vector);
+        const next = await leakRun(tab, id, vector);
+        result = { ...next, stayed: next.stayed && result?.stayed !== false };
         await tab.close();
       }
       // Read the sinks only now: a copy taken before the wait would always be empty.

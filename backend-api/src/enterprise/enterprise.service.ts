@@ -386,6 +386,7 @@ export class EnterpriseService {
           targetId,
           organization.version,
         );
+        // The rows go, so the links of this person do not open again when the grade comes back.
         if (!roleAllows(role, 'publish'))
           await manager.remove(
             await manager
