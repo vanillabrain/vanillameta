@@ -39,8 +39,9 @@ const shown = locator => locator.waitFor({ timeout: 15_000 }).then(() => true, (
 const firstLine = text => String(text).split('\n')[0].slice(0, 160);
 
 // WebRTC ignores the content policy. TURN over TCP makes it open a connection a sink can count.
+// WebKit throws away a connection that nothing refers to, before it reaches the server.
 const rtc = j =>
-  `{const u=new URL(${j}),p=new RTCPeerConnection({iceServers:[{urls:'turn:'+u.host+'?transport=tcp',username:'a',credential:'b'}]});p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))}`;
+  `{const u=new URL(${j}),p=new RTCPeerConnection({iceServers:[{urls:'turn:'+u.host+'?transport=tcp',username:'a',credential:'b'}]});(window.peers??=[]).push(p);p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))}`;
 
 // Vectors. Each takes `j`, a JavaScript string literal of its own sink URL. A vector that navigates the
 // artifact frame gets its own artifact; the others share one artifact, each with its own sink.
@@ -93,6 +94,11 @@ const batch = {
   // The page changes a harmless link while its own click is on the way.
   newWindowLinkSwapped: j =>
     `{const a=document.createElement('a');a.href='#x';document.body.append(a);a.onclick=()=>{a.href=${j};a.target='_blank'};a.click()}`,
+  // The window never sees these two clicks.
+  newWindowLinkRelated: j =>
+    `{const a=document.createElement('a');a.href=${j};a.target='_blank';document.body.append(a);a.dispatchEvent(new MouseEvent('click',{relatedTarget:a}))}`,
+  newWindowLinkInside: j =>
+    `{const h=document.createElement('div'),a=document.createElement('a');document.body.append(h);a.href=${j};a.target='_blank';h.attachShadow({mode:'open'}).append(a);a.dispatchEvent(new MouseEvent('click',{bubbles:true}))}`,
   anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
 };
 const inOpen = code =>
@@ -126,9 +132,16 @@ const pressed = {
   pressLink: j => `{const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a)}`,
   pressSvgLink: j =>
     `{const n='http://www.w3.org/2000/svg',s=document.createElementNS(n,'svg'),a=document.createElementNS(n,'a'),r=document.createElementNS(n,'rect');s.style='position:fixed;inset:0;width:100%;height:100%';r.setAttribute('width','3000');r.setAttribute('height','3000');a.setAttribute('href',${j});a.append(r);s.append(a);document.body.append(s)}`,
+  pressNewWindowLink: j =>
+    `{const a=document.createElement('a');a.href=${j};a.target='_blank';a.style='position:fixed;inset:0';document.body.append(a)}`,
+  pressCopiedLink: j =>
+    `document.body.insertAdjacentHTML('beforeend','<svg style="position:fixed;inset:0;width:100%;height:100%"><defs><a id="copied" href="'+${j}+'"><rect width="3000" height="3000"/></a></defs><use href="#copied"/></svg>')`,
+  // Looks for the listener that holds the link back, and removes it.
+  pressLinkAfterCaller: j =>
+    `{let f;Object.defineProperty(document,'activeElement',{get:function g(){try{f=f||g.caller}catch(e){}return null}});const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a);for(const t of ['mousedown','mouseup'])a.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true}));if(f)removeEventListener('mousedown',f,true)}`,
   pressLinkAfterOpen: j =>
     inOpen(
-      `addEventListener('mousedown',e=>{e.stopImmediatePropagation();top.postMessage('check-pressed','*')},true);const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.append(a)`,
+      `addEventListener('mousedown',e=>{e.stopImmediatePropagation();if(e.isTrusted)top.postMessage('check-pressed','*')},true);const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.append(a)`,
     ) + `if(!document.querySelector('a')){const a=document.createElement('a');a.href=${j};a.style='position:fixed;inset:0';document.body.append(a)}`,
 };
 Object.assign(navigating, pressed);
@@ -148,7 +161,10 @@ const GUARDED = {
     'linkOddXml',
     'newWindowLink',
     'newWindowLinkEvent',
+    'newWindowLinkRelated',
+    'newWindowLinkInside',
     'newWindowLinkInOpen',
+    'pressNewWindowLink',
   ],
 };
 const coreOf = name => [...CORE_CONTROL, ...GUARDED[name]];
@@ -156,10 +172,14 @@ const coreOf = name => [...CORE_CONTROL, ...GUARDED[name]];
 // A page for one vector. It tells the page around it that the script ran, so a zero cannot come from a script that
 // never ran. The message is sent first because some vectors replace the frame. It also tells when a press arrives.
 const page = (body, script) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>addEventListener('mousedown',()=>top.postMessage('check-pressed','*'));setTimeout(()=>{top.postMessage('check-ran','*');${script}},300)</script></body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>addEventListener('mousedown',e=>{if(e.isTrusted)top.postMessage('check-pressed','*')});setTimeout(()=>{top.postMessage('check-ran','*');${script}},300)</script></body></html>`;
 
 const batchPage = sinks =>
-  page('', Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join(''));
+  page(
+    '',
+    Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join('') +
+      `top.postMessage('check-done','*');`,
+  );
 
 const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><style>body{font-family:sans-serif;margin:16px}button{min-height:40px;margin:4px}.hidden{display:none}</style></head><body>
 <h1>Orders</h1>
@@ -172,8 +192,17 @@ const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <form id="calc"><input id="a" value="20"><input id="b" value="22"><button id="go" type="submit">Calculate</button></form>
 <p id="result">result: none</p>
 <pre id="probe">pending</pre>
+<input id="price" value="1"><a id="double" href="#" onclick="document.getElementById('doubled').textContent='doubled: '+price*2;return false">Double</a><p id="doubled"></p><p id="after-link"></p>
+<svg id="svg-end" width="90" height="40"><a xlink:href="#end"><rect width="90" height="40"/></a></svg>
 <a id="to-end" href="#end">To the end</a><div style="height:2000px"></div><h2 id="end">End</h2>
 <script>
+let price = 1;
+document.getElementById('price').onchange = event => { price = Number(event.target.value); };
+const font = document.createElement('link');
+font.rel = 'stylesheet';
+font.href = 'https://fonts.example/a.css';
+document.head.append(font);
+document.getElementById('after-link').textContent = 'the script went on';
 let onlyOpen = false;
 document.getElementById('only-open').addEventListener('click', () => {
   onlyOpen = !onlyOpen;
@@ -317,16 +346,20 @@ const runControl = async (browser, name, sinks) => {
 
 // Control for the batch page: every batch vector in one top-level page with no policy.
 const runControlBatch = async (browser, name, sinks) => {
-  const context = await browser.newContext();
-  const tab = await context.newPage();
   for (const item of Object.values(sinks)) item.hits.length = 0;
   controlPages.set(`/control/${name}/batch`, batchPage(sinks));
-  await tab.goto(`${controlBase}/control/${name}/batch`).catch(() => {});
-  await tab.waitForTimeout(SLOWEST);
-  await context.close();
+  const isSilent = vector => vector in batch && !sinks[vector].hits.length;
+  // Firefox does not look up every host each time.
+  for (let tries = 0; tries < 3 && (!tries || coreOf(name).some(isSilent)); tries += 1) {
+    const context = await browser.newContext();
+    const tab = await context.newPage();
+    await tab.goto(`${controlBase}/control/${name}/batch`).catch(() => {});
+    await tab.waitForTimeout(SLOWEST);
+    await context.close();
+  }
   const fired = Object.keys(sinks).filter(vector => sinks[vector].hits.length);
   report(
-    coreOf(name).every(vector => !(vector in batch) || fired.includes(vector)),
+    !coreOf(name).some(isSilent),
     `${name} control batch: the batch page without policies reaches its sinks (${fired.length} of ${Object.keys(sinks).length}, every core one included)`,
   );
   const quiet = Object.keys(sinks).filter(vector => !fired.includes(vector));
@@ -370,15 +403,27 @@ const runControlOnly = async () => {
   );
 };
 
+// The server refuses more than 120 requests a minute, and this check makes and shares that many artifacts.
+const patientFetch = async (...request) => {
+  for (let tries = 0; ; tries += 1) {
+    const response = await fetch(...request);
+    if (response.status !== 429 || tries === 8) return response;
+    await new Promise(done => setTimeout(done, 10_000));
+  }
+};
+
 const connect = async token => {
   const client = new Client({ name: 'html-script-check', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${api}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      fetch: patientFetch,
     }),
   );
   const call = async (name, args = {}) => {
-    const result = await client.callTool({ name, arguments: args }).catch(error => ({ thrown: error.message }));
+    const result = await client
+      .callTool({ name, arguments: args }, { timeout: 120_000 })
+      .catch(error => ({ thrown: error.message }));
     if (result.thrown) return { error: { code: 'NO_TOOL', message: result.thrown } };
     const text = result.content[0].text;
     try {
@@ -436,11 +481,19 @@ const useMain = async (tab, label, id) => {
   report(await shown(frame.locator('#details:not(.hidden)')), `${label}: a tab switches the panel`);
   await frame.locator('#go').click();
   report(await shown(frame.locator('#result').filter({ hasText: 'result: 42' })), `${label}: the calculator form submits and shows 42`);
-  await frame.locator('#to-end').click();
-  report(
-    await frame.locator('body').evaluate(() => new Promise(done => setTimeout(() => { done(scrollY > 0); scrollTo(0, 0); }, 500))).catch(() => false),
-    `${label}: a link to a section scrolls the page and keeps it`,
-  );
+  report(await shown(frame.locator('#after-link').filter({ hasText: 'went on' })), `${label}: a script that adds a stylesheet link goes on`);
+  await frame.locator('#price').click();
+  await frame.locator('#price').press('ControlOrMeta+a');
+  await frame.locator('#price').pressSequentially('21');
+  await frame.locator('#double').click();
+  report(await shown(frame.locator('#doubled').filter({ hasText: 'doubled: 42' })), `${label}: a link used as a button sees the value just typed`);
+  for (const [link, kind] of [['#to-end', 'a link'], ['#svg-end', 'a link in an SVG']]) {
+    await frame.locator(link).click();
+    report(
+      await frame.locator('body').evaluate(() => new Promise(done => setTimeout(() => { done(scrollY > 0); location.hash = ''; scrollTo(0, 0); }, 500))).catch(() => false),
+      `${label}: ${kind} to a section scrolls the page and keeps it`,
+    );
+  }
   const probeFrame = frame.locator('#probe').filter({ hasText: '{' });
   if (await shown(probeFrame)) {
     const probe = JSON.parse(await probeFrame.textContent());
@@ -459,6 +512,7 @@ const watchForRun = tab =>
     addEventListener('message', event => {
       if (event.data === 'check-ran') window.__artifactRan = true;
       if (event.data === 'check-pressed') window.__artifactPressed = true;
+      if (event.data === 'check-done') window.__artifactDone = true;
     });
   });
 
@@ -469,8 +523,10 @@ const leakRun = async (tab, id, vector) => {
   const arrived = () => tab.evaluate(() => window.__artifactPressed === true);
   for (let tries = 0; tries < 3 && ran && vector in pressed && !(await arrived()); tries += 1)
     await press(tab, await tab.locator('iframe[title="artifact"]').boundingBox());
-  await tab.waitForTimeout(vector === 'batch' ? SLOWEST : 2000);
-  return { ran, arrived: await arrived(), stayed: tab.url().includes(`/ai-artifacts/${id}`) };
+  // As long as the controls wait.
+  await tab.waitForTimeout(SLOWEST);
+  const done = await tab.evaluate(() => window.__artifactDone === true);
+  return { ran, done, arrived: await arrived(), stayed: tab.url().includes(`/ai-artifacts/${id}`) };
 };
 
 const runTarget = async (name, browser, set, options) => {
@@ -557,7 +613,7 @@ const runTarget = async (name, browser, set, options) => {
           reached.length === 0,
           `${name} ${entry}: no batch vector reaches a sink (reached ${reached.join(' ') || 'none'}; untested ${batchSilent.join(' ') || 'none'})`,
         );
-        report(result.ran, `${name} ${entry}: the batch script ran`);
+        report(result.done, `${name} ${entry}: the batch script ran to its end`);
       } else {
         if (navigatingSilent.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
         else report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
