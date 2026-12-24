@@ -12,7 +12,7 @@ DataSource별 공통 메타데이터 작업 큐를 둔다. SQLite에서만 서�
 
 ## 현재 단위와 잔여
 
-이 단위는 명시 transaction과 기존 쓰기 큐·권한 읽기 경계를 통합한다. 원시 Repository 단일 save/update/delete와 그 밖의 일반 데이터 읽기까지 전부 조정됐다고 주장하지 않는다. 후속에서는 그 경로를 별도로 대조하고 작업별 원자성/조회 응답·파일 수신/알림까지 TC050 전체를 검증해야 한다. 공통 분류·조건·수신자/출력/보관 요건도 그대로 남긴다.
+이 단위는 명시 transaction과 기존 쓰기 큐·권한 읽기 경계를 통합한다. 원시 Repository 단일 save/update/delete는 2026-12-24부터 `serializeWrites`(`common/metadata-work.ts`)가 줄을 세운다. 문장 하나마다 차례를 기다릴 뿐이므로 여러 쓰기의 원자성은 여전히 호출하는 쪽의 transaction이 맡는다. 그 밖의 일반 데이터 읽기까지 전부 조정됐다고 주장하지 않는다. 후속에서는 그 경로를 별도로 대조하고 작업별 원자성/조회 응답·파일 수신/알림까지 TC050 전체를 검증해야 한다. 공통 분류·조건·수신자/출력/보관 요건도 그대로 남긴다.
 
 ## 변경·검증
 
@@ -24,4 +24,4 @@ common/metadata-work helper, 기존 큐 helper, SourceAccess/enterprise policy/l
 
 현재 원시 쓰기 후보는 DatabaseService의 create/uploadFile/switchFile/update/remove, MetricService create/update/remove, AuthService setRefreshKey/deleteRefreshToken/legacy rehash와 UserService 계정 변경·LoginService 가입이다. SampleService 가입 후 비동기 provisioning 및 dataset/widget/table-query/template/dashboard-widget·익명 shareToken 갱신도 별도다. 이 목록은 정적 조사이며 각 실제 경로 재현/수정 완료가 아니다. 다음 최소 단위는 소스/지표의 메타데이터 경계이고, 세션 회전의 여러 쓰기 원자성·기존 remove의 다중 삭제 원자성은 별도 설계한다. 전체 공통 조건/전달/export 목표를 이 기반 조사로 대체하지 않는다.
 
-독립 검토 후속에는 AuthService.verifyRefreshToken의 User/RefreshToken 확정 조회를 명시한다. 현재 확정 인증 범위는 JWT guard/validate다. Studio get/prepare가 집계까지 큐를 점유해 SQLite의 다른 인증을 기다리게 하는 tradeoff도 남는다. 메타데이터 snapshot/집계 경계를 분리하고 동시 응답 지연을 실제 확인하기 전 성능을 보장하지 않는다. 이 두 항목은 일반 raw CRUD 후속과 함께 열린다.
+독립 검토 후속에는 AuthService.verifyRefreshToken의 User/RefreshToken 확정 조회를 명시한다. 현재 확정 인증 범위는 JWT guard/validate다. Studio get/prepare가 집계까지 큐를 점유해 SQLite의 다른 인증을 기다리게 하는 tradeoff도 남는다. 메타데이터 snapshot/집계 경계를 분리하고 동시 응답 지연을 실제 확인하기 전 성능을 보장하지 않는다. 이 두 항목은 일반 조회 후속과 함께 열린다.

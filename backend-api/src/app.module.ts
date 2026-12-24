@@ -63,6 +63,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
 // import { DatabaseModule } from './database/database.module';
 // import { DatasetModule } from './dataset/dataset.module';
 // import { WidgetModule } from './widget/widget.module';
@@ -114,6 +115,7 @@ import { ProgressModule } from './progress/progress.module';
 import { CommerceModule } from './commerce/commerce.module';
 import { apiEnvFiles } from './config-env';
 import { metadataDatabaseConfig, metadataDatabaseType } from './common/metadata-database';
+import { serializeWrites } from './common/metadata-work';
 
 @Module({
   imports: [
@@ -247,6 +249,10 @@ import { metadataDatabaseConfig, metadataDatabaseType } from './common/metadata-
   ],
 })
 export class AppModule implements NestModule {
+  constructor(db: DataSource) {
+    serializeWrites(db);
+  }
+
   configure(consumer: MiddlewareConsumer) {
     // Correlation ID 미들웨어를 모든 라우트에 적용
     consumer.apply(CorrelationIdMiddleware).forRoutes('*');
