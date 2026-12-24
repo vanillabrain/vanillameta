@@ -1,6 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { HelmetProvider } from 'react-helmet-async';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
@@ -36,23 +37,28 @@ vi.mock('echarts-for-react', () => ({
 
 const id = '33333333-3333-4333-8333-333333333333';
 const otherId = '44444444-4444-4444-8444-444444444444';
+const linkedThread = '55555555-5555-4555-8555-555555555555';
 const context = { version: 1, query: 'alpha', kind: 'ai', sort: 'title', display: 'grid', view: 'active' };
 function show(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Link to="/elsewhere">go elsewhere</Link>
-        <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
-        <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
-        <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
-        <Routes>
-          <Route path="/elsewhere" element={<p>another screen</p>} />
-          <Route path="/ai-artifacts/new" element={<NewArtifact />} />
-          <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
-          <Route path="/dashboard" element={<p>artifact list</p>} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <HelmetProvider>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <Link to="/elsewhere">go elsewhere</Link>
+          <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
+          <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
+          <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
+          <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread}>go to the linked thread</Link>
+          <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread + '#footnote'}>go to a footnote</Link>
+          <Routes>
+            <Route path="/elsewhere" element={<p>another screen</p>} />
+            <Route path="/ai-artifacts/new" element={<NewArtifact />} />
+            <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
+            <Route path="/dashboard" element={<p>artifact list</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </HelmetProvider>,
   );
 }
 beforeEach(() => {
@@ -90,7 +96,7 @@ it('returns from the viewer to the same filtered hub', async () => {
   expect(target.searchParams.get('artifactDisplay')).toBe('grid');
 });
 
-it('shows real chart values as visible rows and labels bars without replacing supplied series names', async () => {
+it('shows real chart values as visible rows without replacing supplied series names', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
     id,
     kind: 'chart',
@@ -124,8 +130,6 @@ it('shows real chart values as visible rows and labels bars without replacing su
   expect(Array.from(table.tBodies[0].rows, row => Array.from(row.cells, cell => cell.textContent))).toEqual(oracle);
   const series = screen.getByTestId('chart-option').textContent ?? '';
   expect(series).toContain('"name":"Net revenue"');
-  expect(series).toContain('"show":true');
-  expect(series).toContain('"position":"top"');
 });
 
 const briefing = {
@@ -142,6 +146,14 @@ const briefing = {
 };
 const mate = { recipientId: 5, userId: 'mate', team: 'sales', status: 'active' as const };
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const openPanel = async (name: string) => {
+  const button = await screen.findByRole('button', { name });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+};
+const commentBox = async () => {
+  await openPanel('aiArtifact.comments.title');
+  return (await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })) as HTMLTextAreaElement;
+};
 
 it('shows a recipient who shared it and offers no sharing or deletion', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
@@ -167,6 +179,7 @@ it('lets the owner find a teammate, share, and revoke', async () => {
     nextCursor: null,
   });
   show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.share.title');
   const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
 
   fireEvent.change(within(panel).getByLabelText('aiArtifact.share.search'), { target: { value: 'ma' } });
@@ -185,6 +198,7 @@ it('keeps revocation available to an owner who may no longer share', async () =>
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false });
   vi.mocked(aiArtifactService.shares).mockResolvedValue([{ ...mate, status: 'suspended' }]);
   show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.share.title');
 
   await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
   expect(screen.getByText('aiArtifact.share.suspended')).toBeTruthy();
@@ -194,7 +208,7 @@ it('keeps revocation available to an owner who may no longer share', async () =>
 it('offers no deletion to an owner whose role no longer allows it', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false, canDelete: false });
   show('/ai-artifacts/' + id);
-  await screen.findByRole('region', { name: 'aiArtifact.share.title' });
+  await screen.findByRole('button', { name: 'aiArtifact.share.title' });
 
   expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
 });
@@ -223,6 +237,9 @@ it('stays on the artifact and says so when deletion fails', async () => {
   click('aiArtifact.delete.confirm');
 
   await screen.findByText('aiArtifact.delete.failed');
+  click('aiArtifact.delete.dismiss');
+  expect(screen.queryByText('aiArtifact.delete.failed')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'aiArtifact.delete.action' }));
   expect(screen.getByRole('heading', { name: 'Alpha briefing' })).toBeTruthy();
 });
 
@@ -302,6 +319,7 @@ const firstDraft = {
   savedAt: '2026-11-20T00:00:00.000Z',
 };
 const openFirstDraft = async () => {
+  await openPanel('aiArtifact.versions.title');
   const section = await screen.findByRole('region', { name: 'aiArtifact.versions.title' });
   fireEvent.click(await within(section).findByRole('button', { name: /First draft/ }));
 };
@@ -330,11 +348,12 @@ it('does not take a new comment about the latest revision while an earlier one i
   vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
   vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
   show('/ai-artifacts/' + id);
-  expect(await screen.findByLabelText('aiArtifact.comments.new')).toBeTruthy();
+  expect(await commentBox()).toBeTruthy();
 
   await openFirstDraft();
   expect(await screen.findByText('Old body')).toBeTruthy();
 
+  await openPanel('aiArtifact.comments.title');
   expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).not.toBeNull();
   expect(screen.getByText('aiArtifact.comments.pausedOnEarlier')).toBeTruthy();
 
@@ -342,6 +361,44 @@ it('does not take a new comment about the latest revision while an earlier one i
 
   expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
   expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
+});
+
+it('keeps a comment being typed while the versions are looked at, and gives the focus back on Escape', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id);
+  fireEvent.change(await commentBox(), { target: { value: 'half a thought' } });
+  await openPanel('aiArtifact.versions.title');
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
+  expect((await commentBox()).value).toBe('half a thought');
+
+  (document.activeElement as HTMLElement).blur();
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'aiArtifact.comments.title' }));
+});
+
+it('opens the comments for a link to one conversation', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id + '?thread=' + linkedThread);
+
+  expect(await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
+});
+
+it('opens the comments again when the same thread link is followed after they were closed', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id + '?thread=' + linkedThread);
+  await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' });
+  click('aiArtifact.closePanel');
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
+
+  fireEvent.click(screen.getByText('go to the linked thread'));
+
+  expect(await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
+
+  click('aiArtifact.closePanel');
+  fireEvent.click(screen.getByText('go to a footnote'));
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
 });
 
 it('says there are no earlier revisions yet', async () => {
@@ -418,7 +475,7 @@ it('restores the earlier revision on screen and shows it as the latest', async (
 
   expect(await screen.findByText('aiArtifact.versions.restored')).toBeTruthy();
   expect(aiArtifactService.restore).toHaveBeenCalledWith(id, 1, 2);
-  expect(screen.getByRole('heading', { name: 'Restored title' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Restored title' })).toBeTruthy();
   expect(screen.getByText('Old body')).toBeTruthy();
   expect(screen.queryByText('aiArtifact.versions.viewing')).toBeNull();
 });
@@ -507,7 +564,7 @@ it('takes comments again after leaving an artifact on an earlier revision and co
   fireEvent.click(screen.getByText('go back to the first one'));
 
   expect(await screen.findByText('Readable body')).toBeTruthy();
-  expect(screen.getByLabelText('aiArtifact.comments.new').closest('[hidden]')).toBeNull();
+  expect((await commentBox()).closest('[hidden]')).toBeNull();
   expect(screen.queryByText('aiArtifact.comments.pausedOnEarlier')).toBeNull();
 });
 
@@ -545,7 +602,7 @@ it('keeps a typed comment while the artifact is read again after it changed', as
     response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
   });
   show('/ai-artifacts/' + id);
-  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  const box = await commentBox();
   fireEvent.change(box, { target: { value: 'typed' } });
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
   expect(await screen.findByText('second text')).toBeTruthy();
@@ -572,7 +629,7 @@ const typeThenReadAgain = async (failure: unknown) => {
     response: { status: 409, data: { success: false, code: 409, data: { code: 'REVISION_CONFLICT', message: 'x' } } },
   });
   show('/ai-artifacts/' + id);
-  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  const box = await commentBox();
   fireEvent.change(box, { target: { value: 'typed' } });
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
   return box;
@@ -598,7 +655,7 @@ it.each([
 ])('drops the body and the typed comment after another sign-in when %s', async (_, next) => {
   vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockImplementation(next);
   show('/ai-artifacts/' + id);
-  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  const box = await commentBox();
   fireEvent.change(box, { target: { value: 'typed' } });
   session.scope = 'session-b';
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
@@ -613,7 +670,7 @@ it.each(['focus', 'storage'])('clears the previous screen on a %s event after an
     .mockResolvedValueOnce(receivedDoc)
     .mockRejectedValue({ response: { status: 404, data: {} } });
   show('/ai-artifacts/' + id);
-  const box = (await screen.findByLabelText('aiArtifact.comments.new')) as HTMLTextAreaElement;
+  const box = await commentBox();
   fireEvent.change(box, { target: { value: 'typed' } });
   session.scope = 'session-b';
   fireEvent(window, new Event(event));
@@ -705,7 +762,7 @@ it('saves an edit over the revision on screen and shows the new content', async 
 
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
   expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Better body' });
-  expect(screen.getByText('Better body')).toBeTruthy();
+  expect(await screen.findByText('Better body')).toBeTruthy();
 });
 
 it('keeps the text when someone else saved first, and saves over it only when asked again', async () => {

@@ -120,6 +120,10 @@
   body {
     @apply text-sm leading-relaxed antialiased;
   }
+  :root {
+    /* What is left of the window below the app header and an artifact's bar. */
+    --artifact-height: max(420px, calc(100dvh - 10.5rem));
+  }
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {
     cursor: pointer;

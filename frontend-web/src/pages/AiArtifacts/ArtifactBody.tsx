@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
-import { CHART_TYPES } from './artifactDraft';
+import { cn } from '@/lib/utils';
+import { amount, chartOption, chartSchema } from './chartOption';
 import ArtifactMarkdown from './ArtifactMarkdown';
 
 const htmlSchema = z.object({ html: z.string() });
@@ -12,11 +13,6 @@ const documentSchema = z.object({ markdown: z.string() });
 const sheetSchema = z.object({
   columns: z.array(z.string()),
   rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
-});
-const chartSchema = z.object({
-  chartType: z.enum(CHART_TYPES),
-  labels: z.array(z.string()),
-  series: z.array(z.object({ name: z.string(), data: z.array(z.number()) })),
 });
 
 // Scripts run inline. The frame never gets allow-same-origin, so it cannot read the app or its storage.
@@ -44,7 +40,7 @@ function HtmlBody({ content }: { content: Record<string, unknown> }) {
         csp: HTML_POLICY,
       } as unknown as React.IframeHTMLAttributes<HTMLIFrameElement>)}
       srcDoc={withPolicy(html)}
-      className="min-h-[480px] w-full rounded-xl border border-border bg-white"
+      className="h-[var(--artifact-height)] w-full rounded-xl border border-border bg-white"
     />
   );
 }
@@ -52,21 +48,37 @@ function HtmlBody({ content }: { content: Record<string, unknown> }) {
 function DocumentBody({ content }: { content: Record<string, unknown> }) {
   const { markdown } = documentSchema.parse(content);
   return (
-    <article className="min-w-0 rounded-xl border border-border bg-card p-6">
-      <ArtifactMarkdown markdown={markdown} />
+    <article className="@container mx-auto w-full max-w-[840px] min-w-0 rounded-xl border border-border bg-card">
+      <div className="px-5 py-6 @xl:px-14 @xl:py-12">
+        <ArtifactMarkdown markdown={markdown} />
+      </div>
     </article>
   );
 }
 
+const table = {
+  frame:
+    'outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-h-[var(--artifact-height)] overflow-auto rounded-xl border border-border bg-card',
+  head: 'sticky top-0 border-b border-border bg-muted px-4 py-2.5 text-left font-semibold whitespace-nowrap',
+  cell: 'border-b border-border px-4 py-2.5 align-top group-last:border-b-0',
+  number: 'text-right tabular-nums whitespace-nowrap',
+};
+
 function SheetBody({ content }: { content: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const { columns, rows } = sheetSchema.parse(content);
+  // Numbers line up on the right only when the whole column is numbers.
+  const numeric = columns.map((_, column) => {
+    const values = rows.map(row => row[column]).filter(value => value !== null);
+    return values.length > 0 && values.every(value => typeof value === 'number');
+  });
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
-      <table className="w-full border-collapse text-sm">
+    <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.new.sheet')}>
+      <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
             {columns.map((column, columnIndex) => (
-              <th key={columnIndex} className="border-b border-border px-4 py-2 text-left font-semibold">
+              <th key={columnIndex} className={cn(table.head, numeric[columnIndex] && 'text-right')}>
                 {column}
               </th>
             ))}
@@ -74,9 +86,15 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
         </thead>
         <tbody>
           {rows.map((row, rowIndex) => (
-            <tr key={rowIndex}>
+            <tr key={rowIndex} className="group hover:bg-muted/60">
               {columns.map((_, columnIndex) => (
-                <td key={columnIndex} className="border-b border-border px-4 py-2">
+                <td
+                  key={columnIndex}
+                  className={cn(
+                    table.cell,
+                    numeric[columnIndex] ? table.number : 'max-w-md break-words whitespace-pre-wrap',
+                  )}
+                >
                   {row[columnIndex] === null ? '' : String(row[columnIndex])}
                 </td>
               ))}
@@ -88,58 +106,27 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function chartOption({ chartType, labels, series }: z.infer<typeof chartSchema>) {
-  if (chartType === 'pie')
-    return {
-      tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-      legend: { type: 'scroll', data: labels },
-      series: [
-        {
-          name: series[0].name,
-          type: 'pie',
-          radius: '65%',
-          top: 40,
-          label: { formatter: '{b} {d}%' },
-          data: labels.map((name, index) => ({ name, value: series[0].data[index] })),
-        },
-      ],
-    };
-  return {
-    tooltip: { trigger: 'axis' },
-    legend: { data: series.map(item => item.name) },
-    xAxis: { type: 'category', data: labels },
-    yAxis: { type: 'value' },
-    series: series.map(item => ({
-      name: item.name,
-      type: chartType === 'area' ? 'line' : chartType,
-      data: item.data,
-      ...(chartType === 'bar' ? { label: { show: true, position: 'top' } } : {}),
-      ...(chartType === 'area' ? { areaStyle: { opacity: 0.3 } } : {}),
-    })),
-  };
-}
-
 function ChartBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
-  const chart = chartSchema.parse(content);
-  const { labels, series } = chart;
+  // The same option object for the same content: a new one makes ECharts start over and forget the legend.
+  const { labels, series, option } = useMemo(() => {
+    const chart = chartSchema.parse(content);
+    return { ...chart, option: chartOption(chart) };
+  }, [content]);
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <ReactECharts option={chartOption(chart)} style={{ height: 420 }} notMerge={true} />
-      <div className="mt-4 overflow-x-auto">
-        <table className="w-full border-collapse text-sm" aria-label={t('aiArtifact.chartValues')}>
-          <caption className="pb-2 text-left font-medium">{t('aiArtifact.chartValues')}</caption>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="overflow-hidden rounded-xl border border-border bg-card p-3 sm:p-5">
+        <ReactECharts option={option} style={{ height: 'clamp(300px, 52dvh, 520px)' }} notMerge={true} />
+      </div>
+      <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.chartValues')}>
+        <table className="w-full border-separate border-spacing-0 text-sm" aria-label={t('aiArtifact.chartValues')}>
           <thead>
             <tr>
-              <th scope="col" className="border-b border-border px-4 py-2 text-left font-semibold">
+              <th scope="col" className={table.head}>
                 {t('aiArtifact.category')}
               </th>
               {series.map((item, seriesIndex) => (
-                <th
-                  key={item.name + '-' + seriesIndex}
-                  scope="col"
-                  className="border-b border-border px-4 py-2 text-left font-semibold"
-                >
+                <th key={item.name + '-' + seriesIndex} scope="col" className={cn(table.head, 'text-right')}>
                   {item.name}
                 </th>
               ))}
@@ -147,13 +134,13 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
           </thead>
           <tbody>
             {labels.map((label, rowIndex) => (
-              <tr key={`${label}-${rowIndex}`}>
-                <th scope="row" className="border-b border-border px-4 py-2 text-left font-normal">
+              <tr key={`${label}-${rowIndex}`} className="group hover:bg-muted/60">
+                <th scope="row" className={cn(table.cell, 'text-left font-normal break-words')}>
                   {label}
                 </th>
                 {series.map((item, seriesIndex) => (
-                  <td key={item.name + '-' + seriesIndex} className="border-b border-border px-4 py-2">
-                    {String(item.data[rowIndex] ?? '')}
+                  <td key={item.name + '-' + seriesIndex} className={cn(table.cell, table.number)}>
+                    {amount(item.data[rowIndex])}
                   </td>
                 ))}
               </tr>

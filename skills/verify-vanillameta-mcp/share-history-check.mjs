@@ -80,6 +80,7 @@ try {
   await page.goto(`${web}/ai-artifacts/${made.id}`);
   const main = page.locator('main');
   await main.getByRole('heading', { level: 1, name: title }).waitFor({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Version history' }).click();
   const history = page.getByRole('region', { name: 'Version history' });
   await history.getByRole('button', { name: /^Version 1 · / }).click();
   report(await shown(page.getByRole('status').filter({ hasText: `Viewing version 1 · ${title}` })), 'owner opens version 1');
@@ -88,6 +89,7 @@ try {
   await page.getByRole('button', { name: 'Back to the latest' }).click();
   report(await shown(main.getByText('second words')), 'back to the latest shows revision 2');
 
+  await page.getByRole('button', { name: 'Share with teammates' }).click();
   const panel = page.getByRole('region', { name: 'Share with teammates' });
   report(await shown(panel.getByText('Not shared with anyone.')), 'the new artifact is not shared');
   await panel.getByRole('textbox', { name: 'Search by name or team' }).fill('retshare');
@@ -108,7 +110,7 @@ try {
   await row.first().click();
   await other.locator('main').getByRole('heading', { level: 1, name: title }).waitFor({ timeout: 15_000 });
   report(await shown(other.getByText('Shared by guest')), 'retshare sees who shared it');
-  report((await other.getByRole('region', { name: 'Version history' }).count()) === 0, 'retshare has no version history');
+  report((await other.getByRole('button', { name: 'Version history' }).count()) === 0, 'retshare has no version history');
   report((await other.getByRole('button', { name: 'Delete artifact' }).count()) === 0, 'retshare has no delete button');
   report((await status(member, `/ai-artifacts/${made.id}/versions`)) === 404, 'retshare cannot list versions over REST');
 
