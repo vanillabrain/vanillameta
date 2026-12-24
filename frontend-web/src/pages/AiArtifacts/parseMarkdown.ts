@@ -19,8 +19,8 @@ const processor = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .freeze();
 
-// An address is written with %ED%95%9C for one Korean letter: three characters for each byte.
-const addressLength = (url: string) => new TextEncoder().encode(url).length * 3;
+// What an address cannot hold is written as up to nine characters, such as %ED%95%9C for one Korean letter.
+const addressLength = (url: string) => url.length + 8 * (url.match(/[^!#$%&-;=?-Z_a-z~]/g)?.length ?? 0);
 
 const childrenOf = (node: Nodes): Nodes[] => ('children' in node ? node.children : []);
 

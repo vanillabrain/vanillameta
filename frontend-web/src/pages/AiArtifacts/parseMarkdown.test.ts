@@ -26,3 +26,8 @@ it('takes a table that fills a whole document', () => {
   expect(table.length).toBeGreaterThan(190_000);
   expect(() => parseMarkdown(table)).not.toThrow();
 });
+
+it('takes a table with three shared links in every row', () => {
+  const table = row(3, 'h') + row(3, '---') + row(3, ' [order][a] ').repeat(4000);
+  expect(() => parseMarkdown(`[a]: https://x.example/${'u'.repeat(100)}\n\n${table}`)).not.toThrow();
+});
