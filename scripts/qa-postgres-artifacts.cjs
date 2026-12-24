@@ -6,10 +6,10 @@ const path = require("node:path");
 const base = process.env.QA_API_URL || "http://127.0.0.1:4251/v1";
 const fixtureRoot =
   process.env.ARTIFACT_FIXTURE_DIR ||
-  "/Users/moonklabs/workspace-vanilla/phase2-evidence/ai-artifact-platform-20261031/fixtures";
+  path.join(__dirname, "..", "..", "phase2-evidence/ai-artifact-platform-20261031/fixtures");
 const evidence =
   process.env.ARTIFACT_EVIDENCE_DIR ||
-  "/Users/moonklabs/workspace-vanilla/phase2-evidence/postgres-artifact-20261031";
+  path.join(__dirname, "..", "..", "phase2-evidence/postgres-artifact-20261031");
 fs.mkdirSync(evidence, { recursive: true, mode: 0o700 });
 
 const suffix = randomBytes(5).toString("hex");

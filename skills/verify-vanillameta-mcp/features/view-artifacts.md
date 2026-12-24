@@ -11,8 +11,8 @@ List the ids, then judge them in a real browser:
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"
+JWT=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
+curl --max-time 30 -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"
 env -u NODE_OPTIONS WEB=$VM_WEB_URL SHOTS=$VM_EVIDENCE_DIR/render ITEMS='[{"name":"doc","id":"<id>","kind":"document","title":"<title>","needle":"<text in the body>"}]' node scripts/verify/artifact-render-check.mjs
 ```
 

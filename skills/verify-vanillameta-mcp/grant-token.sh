@@ -25,20 +25,20 @@ print(v if isinstance(v,str) else json.dumps(v))' "$1"; }
 urlq() { python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1"; }
 
 creds=$(python3 -c 'import json,sys;print(json.dumps({"userId":sys.argv[1],"password":sys.argv[2]}))' "$VM_USER" "$VM_PASSWORD")
-body=$(curl -sS -c "$jar" -H 'Content-Type: application/json' -d "$creds" "$API/login/signin")
+body=$(curl --max-time 30 -sS -c "$jar" -H 'Content-Type: application/json' -d "$creds" "$API/login/signin")
 JWT=$(printf '%s' "$body" | field accessToken)
 [ -n "$JWT" ] || fail "$VM_USER login: ${body:0:200}"
 
 # The default (managed) install creates guest's organization at startup; create one only when guest has none.
-member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
+member=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
 if [ -z "$member" ] || [ "$member" = null ]; then
-  org=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+  org=$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' -b "$jar" -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
     -d '{"name":"Verification"}' "$API/enterprise/organizations")
   case "$org" in
     200|201) ;;
     # Another setup may have added the membership between the check and the create; accept only if it is there now.
     409)
-      member=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
+      member=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field membership)
       { [ -n "$member" ] && [ "$member" != null ]; } || fail "organization (409 without membership)" ;;
     *) fail "organization ($org)" ;;
   esac
@@ -53,26 +53,26 @@ PY
 )
 redirect='http://localhost:53683/callback'
 auth="$API/mcp-oauth/authorize?response_type=code&client_id=claude-code&redirect_uri=$(urlq "$redirect")&code_challenge=$challenge&code_challenge_method=S256&state=$state&scope=$(urlq "$scopes")&resource=$(urlq "$API/mcp")"
-curl -sS -c "$jar" -b "$jar" -D "$headers" -o /dev/null "$auth"
+curl --max-time 30 -sS -c "$jar" -b "$jar" -D "$headers" -o /dev/null "$auth"
 location=$(awk 'tolower($1)=="location:"{print $2}' "$headers" | tr -d '\r')
 case "$location" in
   */ai-connections/approve/*) ticket=${location##*/} ;;
   *) fail "authorize did not redirect to the consent screen: ${location:-no Location header} (scopes: $scopes)" ;;
 esac
 
-review=$(curl -sS -b "$jar" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" "$API/ai-connections/requests/$ticket")
+review=$(curl --max-time 30 -sS -b "$jar" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" "$API/ai-connections/requests/$ticket")
 review_token=$(printf '%s' "$review" | field reviewToken)
 [ -n "$review_token" ] || fail "consent request lookup: ${review:0:200}"
 granted=$(printf '%s' "$review" | python3 -c 'import sys,json;print(json.dumps(json.load(sys.stdin)["requestedScopes"]))')
 
-decision=$(curl -sS -b "$jar" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" -H 'Content-Type: application/json' \
+decision=$(curl --max-time 30 -sS -b "$jar" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" -H 'Content-Type: application/json' \
   -d "{\"decision\":\"approve\",\"reviewToken\":\"$review_token\",\"scopes\":$granted}" "$API/ai-connections/requests/$ticket/decision")
 code=$(printf '%s' "$decision" | python3 -c 'import sys,json,urllib.parse as u
 try: print(u.parse_qs(u.urlparse(json.load(sys.stdin)["redirectUrl"]).query)["code"][0])
 except Exception: print("")')
 [ -n "$code" ] || fail "approval returned no code: ${decision:0:200}"
 
-resp=$(curl -sS -H "Host: $API_HOST" --data-urlencode grant_type=authorization_code --data-urlencode "code=$code" \
+resp=$(curl --max-time 30 -sS -H "Host: $API_HOST" --data-urlencode grant_type=authorization_code --data-urlencode "code=$code" \
   --data-urlencode "redirect_uri=$redirect" --data-urlencode client_id=claude-code --data-urlencode "code_verifier=$verifier" \
   --data-urlencode "resource=$API/mcp" "$API/mcp-oauth/token")
 token=$(printf '%s' "$resp" | field access_token)

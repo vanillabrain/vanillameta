@@ -19,6 +19,7 @@
     "lint": "npm run lint:api && npm run lint:web",
     "lint:api": "npm --prefix backend-api run lint",
     "lint:web": "npm --prefix frontend-web run lint",
+    "check:repo": "node scripts/check-verify-scripts.mjs && node scripts/check-unreached-backend.cjs",
     "test": "npm run test:api -- --runInBand && npm run test:web",
     "test:api": "npm --prefix backend-api run test --",
     "test:web": "npm --prefix frontend-web run test",

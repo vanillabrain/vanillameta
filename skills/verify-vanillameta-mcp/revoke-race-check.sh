@@ -18,7 +18,7 @@ out=$VM_EVIDENCE_DIR/revoke-race; mkdir -p "$out"
 API=$VM_API_URL
 TITLE="Race Disconnect $(date +%s)"
 
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin" \
+JWT=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin" \
   | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
 [ -n "$JWT" ] || abort "guest login"
 before=$(sql "SELECT id FROM mcp_oauth_grant WHERE revoked = false ORDER BY id")
@@ -30,17 +30,17 @@ grant=$(comm -13 <(printf '%s\n' "$before") <(sql "SELECT id FROM mcp_oauth_gran
 finish() {
   local id revision
   while IFS='|' read -r id revision; do
-    [ -n "$id" ] && curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id?revision=$revision"
+    [ -n "$id" ] && curl --max-time 30 -s -o /dev/null -X DELETE -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id?revision=$revision"
   done < <(sql "SELECT id, revision FROM ai_artifact WHERE \"ownerId\" = ${actor:-0} AND title IN ('$TITLE', '$TITLE control') AND \"deletedAt\" IS NULL")
   left=$(sql "SELECT COUNT(*) FROM ai_artifact WHERE \"ownerId\" = ${actor:-0} AND title IN ('$TITLE', '$TITLE control') AND \"deletedAt\" IS NULL")
   [ "${left:-0}" = 0 ] || echo "FAIL: cleanup left $left probe artifact(s) titled '$TITLE'"
   if [ "$(sql "SELECT revoked FROM mcp_oauth_grant WHERE id = '$grant'")" = f ]; then
-    curl -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"
+    curl --max-time 30 -s -o /dev/null -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$API/ai-connections/$grant/disconnect"
   fi
 }
 actor=$(sql "SELECT \"actorId\" FROM mcp_oauth_grant WHERE id = '$grant'")
 trap finish EXIT
-mcp() { curl -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+mcp() { curl --max-time 30 -sS -w '\n%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' -d "$1" "$API/mcp"; }
 list='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 check "tools/list before the disconnect" 200 "$(mcp "$list" | tail -1)"
@@ -57,7 +57,7 @@ docker exec "$pg" psql -U vanillameta -d vanillameta -Atc \
   "BEGIN; SELECT id FROM \"user\" WHERE id = $actor FOR UPDATE; SELECT pg_sleep(8); COMMIT;" >/dev/null 2>&1 &
 holder=$!
 sleep 1
-curl -sS -o "$out/disconnect.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+curl --max-time 30 -sS -o "$out/disconnect.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
   -d '{}' "$API/ai-connections/$grant/disconnect" >"$out/disconnect.code" &
 disconnect=$!
 sleep 1

@@ -40,9 +40,9 @@ Full proof: Launch. Single feature on the kept stack: the recipe in `features/`.
 
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"        # restores VM_API_URL, VM_WEB_URL, VM_EVIDENCE_DIR
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" \
+JWT=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" \
   | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"        # {"items":[{id,kind,title,...}]}
+curl --max-time 30 -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts"        # {"items":[{id,kind,title,...}]}
 ```
 
 The seeded `guest` user is the admin of the organization `VanillaMeta`, which the default install creates at startup. A consent screen needs that membership. The e2e script that `launch.sh` runs, and `grant-token.sh`, create one named `Verification` only when `guest` has none. That script also revokes every grant in its last step, so a kept stack has no active grant. Get a token for MCP calls with `grant-token.sh` (see Helpers).

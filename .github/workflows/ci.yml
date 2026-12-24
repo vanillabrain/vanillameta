@@ -35,6 +35,10 @@ jobs:
       - name: Lint
         run: npx eslint src --ext .ts
 
+      - name: Repository checks (verification scripts, unreached files)
+        working-directory: .
+        run: npm run check:repo
+
       - name: Build
         run: npm run build
 

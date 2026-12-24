@@ -29,12 +29,12 @@ The endpoint and the button, on a kept stack:
 
 ```sh
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
-tools_list() { curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+JWT=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
+tools_list() { curl --max-time 30 -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$VM_API_URL/mcp"; }
 tools_list                                                                                           # 200 before the disconnect
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-connections"                                  # newest createdAt is the one just granted
-curl -s -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$VM_API_URL/ai-connections/<id>/disconnect"   # {"revoked":true}
+curl --max-time 30 -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-connections"                                  # newest createdAt is the one just granted
+curl --max-time 30 -s -X POST -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' -d '{}' "$VM_API_URL/ai-connections/<id>/disconnect"   # {"revoked":true}
 tools_list                                                                                           # 401 after the disconnect
 ```
 

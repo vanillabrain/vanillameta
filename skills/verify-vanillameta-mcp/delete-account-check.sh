@@ -23,9 +23,9 @@ trap leftovers EXIT
 leftovers
 API=$VM_API_URL
 PW='Verify!@12abc'
-signup=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"userId\":\"retdel\",\"password\":\"$PW\",\"email\":\"retdel@example.com\"}" "$API/login/signup")
+signup=$(curl --max-time 30 -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"userId\":\"retdel\",\"password\":\"$PW\",\"email\":\"retdel@example.com\"}" "$API/login/signup")
 case "$signup" in 200|201) echo "PASS: 가입 ($signup)"; ok=$((ok+1)) ;; *) abort "가입 응답 $signup (가입이 닫혀 있거나 요청 제한에 걸렸을 수 있음)" ;; esac
-TOKEN=$(curl -s -H 'Content-Type: application/json' -d "{\"userId\":\"retdel\",\"password\":\"$PW\"}" $API/login/signin | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
+TOKEN=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d "{\"userId\":\"retdel\",\"password\":\"$PW\"}" $API/login/signin | python3 -c 'import sys,json;print(json.load(sys.stdin).get("accessToken",""))')
 [ -n "$TOKEN" ] || abort "로그인 토큰을 받지 못함"
 echo "PASS: 로그인 토큰 발급"; ok=$((ok+1))
 UID_=$(sql "SELECT id FROM \"user\" WHERE \"userId\"='retdel'")
@@ -48,14 +48,14 @@ shares() { sql "SELECT COUNT(*) FROM ai_artifact_share WHERE \"artifactId\" LIKE
 versions() { sql "SELECT string_agg(\"artifactId\", ',' ORDER BY \"artifactId\") FROM ai_artifact_version WHERE \"artifactId\" LIKE 'retdel-%'"; }
 check "시작 공유: 보낸 1 + 받은 1" 2 "$(shares)"
 check "시작 이전 버전: 본인 a1 + 타인 a3" retdel-a1,retdel-a3 "$(versions)"
-code=$(curl -s -o "$VM_EVIDENCE_DIR/delete-wrong.json" -w '%{http_code}' -X DELETE -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"password":"wrong-password-1","userId":"retdel","email":"retdel@example.com"}' "$API/user/delete-account")
+code=$(curl --max-time 30 -s -o "$VM_EVIDENCE_DIR/delete-wrong.json" -w '%{http_code}' -X DELETE -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"password":"wrong-password-1","userId":"retdel","email":"retdel@example.com"}' "$API/user/delete-account")
 echo "틀린 비밀번호 응답 $code: $(head -c 160 "$VM_EVIDENCE_DIR/delete-wrong.json")"
 check "틀린 비밀번호 응답 본문" Unauthorized "$(tr -d '"[:space:]' <"$VM_EVIDENCE_DIR/delete-wrong.json")"
 check "틀린 비밀번호 뒤에도 행 3개" 3 "$(sql "SELECT COUNT(*) FROM ai_artifact WHERE id LIKE 'retdel-%'")"
 check "틀린 비밀번호 뒤에도 계정이 남음" 1 "$(sql "SELECT COUNT(*) FROM \"user\" WHERE id=$UID_")"
 check "틀린 비밀번호 뒤에도 공유 2개" 2 "$(shares)"
 check "틀린 비밀번호 뒤에도 이전 버전 그대로" retdel-a1,retdel-a3 "$(versions)"
-code=$(curl -s -o "$VM_EVIDENCE_DIR/delete-ok.json" -w '%{http_code}' -X DELETE -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "{\"password\":\"$PW\",\"userId\":\"retdel\",\"email\":\"retdel@example.com\"}" "$API/user/delete-account")
+code=$(curl --max-time 30 -s -o "$VM_EVIDENCE_DIR/delete-ok.json" -w '%{http_code}' -X DELETE -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d "{\"password\":\"$PW\",\"userId\":\"retdel\",\"email\":\"retdel@example.com\"}" "$API/user/delete-account")
 echo "계정 삭제 응답 $code: $(head -c 160 "$VM_EVIDENCE_DIR/delete-ok.json")"
 check "계정 삭제 응답 본문" success "$(tr -d '"[:space:]' <"$VM_EVIDENCE_DIR/delete-ok.json")"
 check "계정 행이 사라짐" 0 "$(sql "SELECT COUNT(*) FROM \"user\" WHERE id=$UID_")"

@@ -21,7 +21,7 @@ Use the documented `ego-browser nodejs` API. Figma Present renders its design on
 
 ## Evidence
 
-Choose a writable evidence directory before driving, outside the repository, and create it (`mkdir -p`). The original runs used `/Users/moonklabs/workspace-vanilla/phase2-evidence/existing-screen-catalog-20261026/design-completion/` on the author's machine; use it only if it exists for you. Save action and result screenshots there with unique descriptive names, and write a dated Markdown record there. Record prototype URL, starting frame, theme, steps, observed outcome, and any inaccessible conditions. Inspect each screenshot for clipping, overlap, typography, alignment, theme contrast and visible focus when applicable. A screenshot proves appearance only. State explicitly that sample data and frame transitions are simulated and do not prove persisted side effects. Product data, permissions, and AI must be verified separately against the real app with `vanillameta-verify`.
+Choose a writable evidence directory before driving, outside the repository, and create it (`mkdir -p`). Save action and result screenshots there with unique descriptive names, and write a dated Markdown record there. Record prototype URL, starting frame, theme, steps, observed outcome, and any inaccessible conditions. Inspect each screenshot for clipping, overlap, typography, alignment, theme contrast and visible focus when applicable. A screenshot proves appearance only. State explicitly that sample data and frame transitions are simulated and do not prove persisted side effects. Product data, permissions, and AI must be verified separately against the real app with `vanillameta-verify`.
 
 ## Cleanup
 

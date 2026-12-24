@@ -88,7 +88,7 @@ if command -v curl &> /dev/null; then
   fi
   
   echo "Health check: $API_URL/health"
-  curl -s -o /dev/null -w "HTTP Status: %{http_code}, Response Time: %{time_total}s\n" "$API_URL/health" || echo "❌ Health check 실패"
+  curl --max-time 30 -s -o /dev/null -w "HTTP Status: %{http_code}, Response Time: %{time_total}s\n" "$API_URL/health" || echo "❌ Health check 실패"
 else
   echo "⚠️ curl이 설치되지 않아 API 테스트를 건너뜁니다."
 fi

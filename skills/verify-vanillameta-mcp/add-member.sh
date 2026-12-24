@@ -13,12 +13,12 @@ field() { python3 -c 'import sys,json
 d=json.load(sys.stdin)
 for k in sys.argv[1].split("."): d=d.get(k) if isinstance(d,dict) else None
 print("" if d is None else d)' "$1"; }
-login() { curl -sS -H 'Content-Type: application/json' -d "{\"userId\":\"$1\",\"password\":\"$2\"}" "$API/login/signin" | field accessToken; }
+login() { curl --max-time 30 -sS -H 'Content-Type: application/json' -d "{\"userId\":\"$1\",\"password\":\"$2\"}" "$API/login/signin" | field accessToken; }
 
 JWT=$(login guest 'Admin!@12'); [ -n "$JWT" ] || fail "guest login"
 RJWT=$(login retshare "$PW" 2>/dev/null || true)
 if [ -z "$RJWT" ]; then
-  code=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+  code=$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
     -d "{\"userId\":\"retshare\",\"password\":\"$PW\",\"email\":\"retshare@example.com\"}" "$API/login/signup")
   case "$code" in
     200|201) ;;
@@ -27,20 +27,20 @@ if [ -z "$RJWT" ]; then
   esac
   RJWT=$(login retshare "$PW"); [ -n "$RJWT" ] || fail "retshare login"
 fi
-context=$(curl -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
+context=$(curl --max-time 30 -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
 if [ -z "$(printf '%s' "$context" | field membership.role)" ]; then
-  org=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context")
+  org=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context")
   org_id=$(printf '%s' "$org" | field organization.id); version=$(printf '%s' "$org" | field organization.version)
   [ -n "$org_id" ] || fail "guest has no organization: $org"
-  enroll=$(curl -sS -H "Authorization: Bearer $RJWT" -H 'Content-Type: application/json' -d "{\"organizationId\":$org_id}" "$API/enterprise/enrollment")
+  enroll=$(curl --max-time 30 -sS -H "Authorization: Bearer $RJWT" -H 'Content-Type: application/json' -d "{\"organizationId\":$org_id}" "$API/enterprise/enrollment")
   code=$(printf '%s' "$enroll" | field enrollmentCode); [ -n "$code" ] || fail "enrollment: ${enroll:0:200}"
-  added=$(curl -sS -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
+  added=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" -H 'Content-Type: application/json' \
     -d "{\"userId\":\"retshare\",\"team\":\"QA\",\"role\":\"editor\",\"expectedVersion\":$version,\"enrollmentCode\":\"$code\"}" "$API/enterprise/members")
   [ "$(printf '%s' "$added" | field member.role)" = editor ] || fail "add member: ${added:0:200}"
 fi
 # Whatever path ran, accept only an editor in guest's organization.
-mine=$(curl -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
-want=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field organization.id)
+mine=$(curl --max-time 30 -sS -H "Authorization: Bearer $RJWT" "$API/enterprise/context")
+want=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | field organization.id)
 [ "$(printf '%s' "$mine" | field organization.id)" = "$want" ] || fail "retshare belongs to another organization: ${mine:0:200}"
 [ "$(printf '%s' "$mine" | field membership.role)" = editor ] || fail "retshare is not an editor: ${mine:0:200}"
 printf '%s' "$mine" | field membership.userId
