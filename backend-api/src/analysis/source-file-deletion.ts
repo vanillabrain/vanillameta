@@ -87,6 +87,15 @@ export type DeletionImportProof =
     }
   | {
       version: 1;
+      /** What a removal leaves when it stops between the manifest and the folder. Nothing is in it. */
+      state: 'empty';
+      sourceId: number | null;
+      filenameDigest: string;
+      rootIdentity: FileIdentity;
+      directoryIdentity: FileIdentity;
+    }
+  | {
+      version: 1;
       state: 'missing';
       sourceId: number | null;
       filenameDigest: string;
@@ -105,6 +114,8 @@ export async function inspectDeletionImport(
     allowUnregistered?: boolean;
     proof?: DeletionImportProof;
     allowMissing?: boolean;
+    /** For a caller that keeps no proof between tries: accept a folder with nothing in it. */
+    allowEmpty?: boolean;
     /** Cleanup only: recover the marker-unlinked/rmdir crash window with a captured identity. */
     allowEmptyWithoutManifest?: boolean;
   } = {},
@@ -169,13 +180,23 @@ export async function inspectDeletionImport(
     const current = await checkDirectory(directory);
     if (current.dev !== directoryStat.dev || current.ino !== directoryStat.ino) throw new Error();
     await checkDirectory(root);
+    if (!options.proof && options.allowEmpty && (await fs.readdir(directory)).length === 0)
+      return {
+        version: 1,
+        state: 'empty',
+        sourceId: sourceId ?? null,
+        filenameDigest: createHash('sha256').update(resolved).digest('hex'),
+        rootIdentity: canonical.rootIdentity,
+        directoryIdentity: identity(current),
+      };
     const handle = await fs
       .open(path.join(directory, 'import.json'), constants.O_RDONLY | constants.O_NOFOLLOW)
       .catch(async error => {
         if (
           error.code === 'ENOENT' &&
           options.allowEmptyWithoutManifest &&
-          options.proof?.state === 'owned' &&
+          options.proof &&
+          options.proof.state !== 'missing' &&
           sameIdentity(options.proof.directoryIdentity, identity(current)) &&
           (await fs.readdir(directory)).length === 0
         )
@@ -263,7 +284,10 @@ export async function removeDeletionImport(
     const removeChild = async (entry: string): Promise<void> => {
       const stat = await fs.lstat(entry, { bigint: true });
       if (stat.isSymbolicLink() || (await fs.realpath(entry)) !== entry) throw new Error();
-      if (entry === canonical.filename && !sameIdentity(checked.fileIdentity, identity(stat)))
+      if (
+        entry === canonical.filename &&
+        (checked.state !== 'owned' || !sameIdentity(checked.fileIdentity, identity(stat)))
+      )
         throw new Error();
       if (stat.isDirectory()) {
         for (const name of (await fs.readdir(entry)).sort())

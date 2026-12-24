@@ -19,6 +19,7 @@ import { aiNotConfigured, isAiRefusal } from '../ai/ai-caller';
 import { aiEnabled, aiStatusNow } from '../ai/providers/ai-resolve';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
+import { User } from '../user/entities/user.entity';
 import { CommerceRun } from './entities/commerce-run.entity';
 import { CommerceSource } from './entities/commerce-source.entity';
 
@@ -342,6 +343,24 @@ export class CommerceService {
     }
   }
 
+  /**
+   * Deleting a project and deleting an account both hold this lock while they check and remove rows, so
+   * an import that takes it too writes either before they check or after they are done.
+   */
+  private withOwnerLocked<T>(ownerId: number, run: (manager: EntityManager) => Promise<T>) {
+    return sourceWriteTransaction(this.sources.manager, async manager => {
+      const owner = await manager.findOne(User, {
+        where: { id: ownerId },
+        select: { id: true },
+        ...(manager.connection.options.type !== 'sqlite'
+          ? { lock: { mode: 'pessimistic_write' as const } }
+          : {}),
+      });
+      if (!owner) throw new ForbiddenException('Current actor required.');
+      return run(manager);
+    });
+  }
+
   private async importBundleOwned(
     ownerId: number,
     sourceId: number,
@@ -358,9 +377,14 @@ export class CommerceService {
     }
     const inputDigest = await this.digestBundle(files, sampleType);
     const expectedVersion = Number(source.currentVersion || 0);
-    const run = await this.runs.save(
-      this.runs.create({ ownerId, sourceId, status: 'running', inputDigest, expectedVersion }),
-    );
+    const run = await this.withOwnerLocked(ownerId, async manager => {
+      // Deleted since it was read above, it must not get a new run.
+      if (!(await manager.existsBy(CommerceSource, { id: sourceId, ownerId })))
+        throw new NotFoundException('프로젝트를 찾을 수 없습니다.');
+      return manager.save(
+        this.runs.create({ ownerId, sourceId, status: 'running', inputDigest, expectedVersion }),
+      );
+    });
     // Files of this import that no project uses.
     let unused: string | undefined;
     try {
@@ -451,22 +475,26 @@ export class CommerceService {
         );
       }
       const nextVersion = expectedVersion + 1;
-      // An update that fails may still have been stored, so its files stay.
-      unused = undefined;
-      const publication = await this.sources.update(
-        { id: sourceId, ownerId, currentVersion: expectedVersion },
-        {
-          publishedFilename: result.filename,
-          publishedDigest: inputDigest,
-          currentVersion: nextVersion,
-          summaryJson: JSON.stringify({
-            rows: result.rows,
-            summary: result.summary,
-            sampleType: result.sampleType,
-          }),
-          status: 'ready',
-        },
-      );
+      const publication = await this.withOwnerLocked(ownerId, async manager => {
+        const updated = await manager.update(
+          CommerceSource,
+          { id: sourceId, ownerId, currentVersion: expectedVersion },
+          {
+            publishedFilename: result.filename,
+            publishedDigest: inputDigest,
+            currentVersion: nextVersion,
+            summaryJson: JSON.stringify({
+              rows: result.rows,
+              summary: result.summary,
+              sampleType: result.sampleType,
+            }),
+            status: 'ready',
+          },
+        );
+        // A commit that fails may still have been stored, so its files stay.
+        unused = undefined;
+        return updated;
+      });
       if (publication.affected !== 1) {
         unused = result.filename;
         await this.runs.update(run.id, {
@@ -588,9 +616,9 @@ export class CommerceService {
 
   /**
    * Removes a project with its runs and stored files. The files go first and outside the lock, because
-   * the file worker may be busy with an import. If they cannot be removed the project stays, and if the
-   * rows then stay, deleting again accepts that the files are gone. A Studio source made from the project
-   * has its own copy.
+   * the file worker may be busy with an import. If they cannot be removed the project stays, and deleting
+   * again goes on from what is left, also when that is an empty folder or nothing. A Studio source made
+   * from the project has its own copy.
    */
   async removeProject(ownerId: number, id: number, epoch: number) {
     const lockProject = async (manager: EntityManager) => {
@@ -629,6 +657,7 @@ export class CommerceService {
     const proof = await this.duckdb.validateDeletionImport(filename, sourceId, {
       allowUnregistered: true,
       allowMissing: true,
+      allowEmpty: true,
     });
     await this.duckdb.removeOwnedImport(filename, sourceId, proof);
   }

@@ -454,6 +454,28 @@ describe('source file deletion using isolated temporary fixtures', () => {
     await absent(filename);
     await service.removeOwnedImport(filename, sourceId, proof);
   });
+  it('removes an empty directory for a caller without proof only while nothing is in it', async () => {
+    const filename = await imported(false);
+    const directory = path.dirname(filename);
+    const allow = { allowUnregistered: true, allowMissing: true, allowEmpty: true };
+    expect((await service.validateDeletionImport(filename, sourceId, allow)).state).toBe('owned');
+    await fs.rm(manifestPath(filename));
+    await expect(service.validateDeletionImport(filename, sourceId, allow)).rejects.toThrow(denial);
+    for (const name of await fs.readdir(directory))
+      await fs.rm(path.join(directory, name), { recursive: true });
+
+    const proof = await service.validateDeletionImport(filename, sourceId, allow);
+    expect(proof.state).toBe('empty');
+    const late = path.join(directory, 'late.txt');
+    await fs.writeFile(late, 'not ours');
+    await expect(service.removeOwnedImport(filename, sourceId, proof)).rejects.toThrow(denial);
+    await fs.access(late);
+
+    await fs.rm(late);
+    await service.removeOwnedImport(filename, sourceId, proof);
+    await absent(filename);
+    await service.removeOwnedImport(filename, sourceId, proof);
+  });
   it('denies a replacement empty directory after the marker-unlinked interruption', async () => {
     const filename = await imported();
     const directory = path.dirname(filename);

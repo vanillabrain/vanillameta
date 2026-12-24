@@ -3,7 +3,10 @@ import * as os from 'os';
 import * as path from 'path';
 import { DataSource } from 'typeorm';
 import { DuckDBService } from '../analysis/duckdb.service';
+import * as accountRows from '../user/account-rows';
 import { User } from '../user/entities/user.entity';
+import { UserService } from '../user/user.service';
+import { hashPassword } from '../utils/password.util';
 import { CommerceService } from './commerce.service';
 import { CommerceRun } from './entities/commerce-run.entity';
 import { CommerceSource } from './entities/commerce-source.entity';
@@ -24,14 +27,14 @@ describe('deleting a sales project with its real files', () => {
       type: 'sqlite',
       database: ':memory:',
       synchronize: true,
-      entities: [User, CommerceSource, CommerceRun],
+      entities: [__dirname + '/../**/*.entity.ts', __dirname + '/../**/*.entities.ts'],
     }).initialize();
     for (const id of [7, 8])
       await db.getRepository(User).insert({
         id,
         userId: `user-${id}`,
         email: `user-${id}@example.invalid`,
-        password: 'synthetic',
+        password: hashPassword('synthetic'),
       });
     duckdb = new DuckDBService();
     service = new CommerceService(
@@ -157,5 +160,87 @@ describe('deleting a sales project with its real files', () => {
     fs.rmSync(files, { recursive: true });
     await service.removeProject(7, id, 0);
     expect(await db.getRepository(CommerceSource).countBy({ id })).toBe(0);
+  });
+
+  // Root ignores the permission that stops the removal here.
+  (process.getuid?.() === 0 ? it.skip : it)(
+    'finishes after a try that removed everything but the empty folder',
+    async () => {
+      const id = await sample();
+      const files = await folder(id);
+      fs.chmodSync(root, 0o500);
+      try {
+        await expect(service.removeProject(7, id, 0)).rejects.toMatchObject({ status: 503 });
+      } finally {
+        fs.chmodSync(root, 0o700);
+      }
+      expect(fs.readdirSync(files)).toEqual([]);
+      expect(await db.getRepository(CommerceSource).countBy({ id })).toBe(1);
+
+      await service.removeProject(7, id, 0);
+      expect(fs.existsSync(files)).toBe(false);
+      expect(await db.getRepository(CommerceSource).countBy({ id })).toBe(0);
+    },
+  );
+
+  it('does not remove a folder without a manifest that holds anything', async () => {
+    const id = await sample();
+    const files = await folder(id);
+    fs.rmSync(path.join(files, 'import.json'));
+    await expect(service.removeProject(7, id, 0)).rejects.toMatchObject({ status: 503 });
+    expect(fs.existsSync(path.join(files, 'data.duckdb'))).toBe(true);
+  });
+
+  it('records no import that starts while the project is being deleted', async () => {
+    const id = await sample();
+    const digest = service['digestBundle'].bind(service);
+    jest.spyOn(service as any, 'digestBundle').mockImplementationOnce(async (...args) => {
+      const result = await digest(...args);
+      await service.removeProject(7, id, 0);
+      return result;
+    });
+    await expect(service.importBundle(7, id, bundle(20))).rejects.toMatchObject({ status: 404 });
+    expect(await db.getRepository(CommerceRun).count()).toBe(0);
+    expect(folders()).toBe(0);
+  });
+
+  it('leaves no files when the database refuses to publish an import', async () => {
+    const { id } = (await service.createSource(7, '첫 프로젝트')).data;
+    await db.query(
+      `CREATE TRIGGER refuse_publication BEFORE UPDATE OF "publishedFilename" ON commerce_source
+       BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    await expect(service.importBundle(7, id, bundle(20))).rejects.toThrow('refused');
+    expect(folders()).toBe(0);
+  });
+
+  it('leaves no files when a first import ends while the account is being deleted', async () => {
+    const { id } = (await service.createSource(7, '첫 프로젝트')).data;
+    const users = new UserService(db.getRepository(User), {} as never, {} as never);
+    let counted: () => void;
+    const holdingsCounted = new Promise<void>(resolve => (counted = resolve));
+    const deleteRows = accountRows.deleteAccountRows;
+    jest.spyOn(accountRows, 'deleteAccountRows').mockImplementationOnce(async (manager, user) => {
+      counted();
+      // Long enough for the import to publish, if nothing holds it back.
+      for (let tries = 0; tries < 20; tries++) {
+        if (await manager.countBy(CommerceSource, { id, status: 'ready' })) break;
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      await deleteRows(manager, user);
+    });
+    let closing: Promise<string>;
+    const run = duckdb.importCommerce.bind(duckdb);
+    jest.spyOn(duckdb, 'importCommerce').mockImplementationOnce(async input => {
+      const result = await run(input);
+      closing = users.deleteUser('user-7', 'synthetic');
+      await holdingsCounted;
+      return result;
+    });
+    await expect(service.importBundle(7, id, bundle(20))).rejects.toMatchObject({ status: 403 });
+    expect(await closing).toBe('success');
+    expect(folders()).toBe(0);
+    expect(await db.getRepository(CommerceSource).count()).toBe(0);
+    expect(await db.getRepository(CommerceRun).count()).toBe(0);
   });
 });

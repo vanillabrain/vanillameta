@@ -138,11 +138,17 @@ describe('opt-in import error help', () => {
         .mockResolvedValueOnce({ filename: 'new', validation: { valid: true } }),
       removeImport: jest.fn(),
     };
+    const manager: any = {
+      connection: { options: { type: 'postgres' } },
+      transaction: (_isolation, run) => run(manager),
+      findOne: jest.fn().mockResolvedValue({ id: 7 }),
+      existsBy: jest.fn().mockResolvedValue(true),
+      save: jest.fn(async value => ({ ...value, id: 1 })),
+    };
     service = new CommerceService(
-      { findOne: jest.fn().mockResolvedValue(source) } as any,
+      { findOne: jest.fn().mockResolvedValue(source), manager } as any,
       {
         create: jest.fn(value => value),
-        save: jest.fn(async value => ({ ...value, id: 1 })),
         update: jest.fn(),
         findOne: jest.fn().mockResolvedValue({ status: 'rejected' }),
       } as any,
