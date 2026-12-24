@@ -55,7 +55,7 @@ it('shows the text as written when the document takes too long to parse', async 
   // The parser never answers.
   vi.spyOn(MarkdownWorker.prototype, 'postMessage').mockImplementation(() => undefined);
   const stopped = vi.spyOn(MarkdownWorker.prototype, 'terminate');
-  render(<ArtifactBody artifact={{ kind: 'document', content: { markdown: '**a_**a_' } }} />);
+  render(<ArtifactBody artifact={{ kind: 'document', content: { markdown: '**a_**a_' } }} reader="member" />);
 
   await act(async () => void (await vi.advanceTimersByTimeAsync(19_000)));
   expect(screen.getByRole('status')).toBeTruthy();
@@ -75,7 +75,7 @@ it.each([
   vi.spyOn(MarkdownWorker.prototype, 'postMessage').mockImplementationOnce(function (this: Worker, text: string) {
     answerFirst = () => postMessage.call(this, text);
   });
-  const body = (markdown: string) => <ArtifactBody artifact={{ kind: 'document', content: { markdown } }} />;
+  const body = (markdown: string) => <ArtifactBody artifact={{ kind: 'document', content: { markdown } }} reader="member" />;
   const { rerender } = render(body(first));
   rerender(body('second'));
   await screen.findByText('second', { selector: 'p' });

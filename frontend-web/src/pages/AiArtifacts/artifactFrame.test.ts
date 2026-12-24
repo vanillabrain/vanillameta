@@ -1,21 +1,49 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
+import { expect, it, vi } from 'vitest';
 
 const file = readFileSync('public/artifact-frame.html', 'utf8');
+const CHROMIUM_152 = [{ brand: 'Chromium', version: '152' }];
 
-/** Loads the real page and posts one artifact to it. skills/verify-vanillameta-mcp checks the isolation in browsers. */
-function run(artifact: unknown, { trustedTypes = true, fromParent = true } = {}) {
+type Options = {
+  trustedTypes?: boolean;
+  fromParent?: boolean;
+  brands?: { brand: string; version: string }[] | null;
+  /** 'refused' makes the probe fail the way the header does; 'connected' lets it through. */
+  probe?: 'refused' | 'connected' | 'network';
+};
+
+/** Loads the real page, gives it one message, and waits for its answer. skills/verify-vanillameta-mcp checks the isolation in browsers. */
+async function run(
+  message: unknown,
+  { trustedTypes = true, fromParent = true, brands = CHROMIUM_152, probe = 'refused' }: Options = {},
+) {
+  const probes: boolean[] = [];
   const { window } = new JSDOM(file, {
     runScripts: 'dangerously',
     virtualConsole: new VirtualConsole(),
     beforeParse: view => {
       if (trustedTypes) Object.assign(view, { trustedTypes: {} });
+      if (brands) Object.defineProperty(view.navigator, 'userAgentData', { value: { brands }, configurable: true });
+      Object.assign(view, {
+        fetch: () => {
+          // Recorded while the page is still being read: a policy that is already there would stop the probe.
+          probes.push(view.document.querySelector('meta[http-equiv="Content-Security-Policy"]') === null);
+          if (probe === 'connected') return Promise.resolve({ type: 'opaque' });
+          return Promise.reject(new TypeError(probe === 'refused' ? 'Refused' : 'Failed to fetch'));
+        },
+      });
     },
   });
+  const posted: unknown[] = [];
+  Object.assign(window, { postMessage: (data: unknown) => void posted.push(data) });
   const source = fromParent ? window.parent : null;
-  window.dispatchEvent(new window.MessageEvent('message', { data: { artifact }, source }));
-  return window.document.querySelector('iframe');
+  window.dispatchEvent(new window.MessageEvent('message', { data: message, source }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  return { frame: window.document.querySelector('iframe'), posted, probes };
 }
+const member = (html: string, options?: Options) => run({ artifact: html }, options);
+const publicly = (html: string, options?: Options) => run({ publicArtifact: html }, options);
 
 it('allows no outside request, eval or form submission', () => {
   const policy = new JSDOM(file).window.document.querySelector('meta[http-equiv="Content-Security-Policy"]');
@@ -24,58 +52,107 @@ it('allows no outside request, eval or form submission', () => {
   );
 });
 
+it('starts the probe before the policy is in the page', async () => {
+  const { probes } = await publicly('<p>x</p>');
+  expect(probes).toEqual([true]);
+});
+
 it.each([
   ['a fragment', '<h1>Hi</h1>', ''],
   ['a full page', '<!DOCTYPE html><html><head></head><body>Hi</body></html>', '<!DOCTYPE html>'],
   // Either of these before the doctype would let content load ahead of a rule placed after it.
   ['a page behind a non-breaking space', '\u00a0<!doctype html><p>Hi</p>', ''],
   ['a page behind an empty comment', '<!--><img src=x>--><!doctype html>', ''],
-])('puts the rules before the content of %s', (_name, html, doctype) => {
-  const source = run(html)?.srcdoc ?? '';
+])('puts the rules before the content of %s', async (_name, html, doctype) => {
+  const source = (await member(html)).frame?.srcdoc ?? '';
   expect(source.startsWith(`${doctype}<base href="about:srcdoc">`)).toBe(true);
   expect(source.endsWith(`</script>${html.slice(doctype.length)}`)).toBe(true);
   expect(source).toContain("require-trusted-types-for 'script'; trusted-types default");
 });
 
-it('never lets the frame into the app, open windows or download', () => {
-  expect(run('<p>x</p>')?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+it('never lets the frame into the app, open windows or download', async () => {
+  expect((await member('<p>x</p>')).frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
 });
 
-it('runs no scripts in a browser that cannot hold them back', () => {
-  expect(run('<p>x</p>', { trustedTypes: false })?.getAttribute('sandbox')).toBe('');
+it('runs no scripts for a member in a browser without Trusted Types, and says so', async () => {
+  const { frame, posted } = await member('<p>x</p>', { trustedTypes: false });
+  expect(frame?.getAttribute('sandbox')).toBe('');
+  expect(posted).toEqual([{ scriptsOff: true }]);
 });
 
-it('starts no frame and no link from the markup', () => {
+it('runs a member page whatever the probe would say', async () => {
+  const { frame, posted } = await member('<p>x</p>', { probe: 'connected', brands: null });
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+  expect(posted).toEqual([]);
+});
+
+it('runs a link page in Chromium 152 when the probe is refused, and says nothing', async () => {
+  const { frame, posted } = await publicly('<p>x</p>');
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+  expect(frame?.srcdoc).toContain('<p>x</p>');
+  expect(posted).toEqual([]);
+});
+
+it('runs no scripts in a link page when the probe connects', async () => {
+  const { frame, posted } = await publicly('<p>x</p>', { probe: 'connected' });
+  expect(frame?.getAttribute('sandbox')).toBe('');
+  expect(posted).toEqual([{ scriptsOff: true }]);
+});
+
+it('runs no scripts in a link page in Chromium 151, even when a network error looks like a refusal', async () => {
+  const { frame, posted, probes } = await publicly('<p>x</p>', {
+    brands: [{ brand: 'Chromium', version: '151' }],
+    probe: 'network',
+  });
+  expect(frame?.getAttribute('sandbox')).toBe('');
+  expect(posted).toEqual([{ scriptsOff: true }]);
+  expect(probes).toEqual([]);
+});
+
+it('runs no scripts in a link page when the browser gives no brands', async () => {
+  const { frame, posted } = await publicly('<p>x</p>', { brands: null });
+  expect(frame?.getAttribute('sandbox')).toBe('');
+  expect(posted).toEqual([{ scriptsOff: true }]);
+});
+
+it('runs no scripts in a link page without Trusted Types, even when the probe is refused', async () => {
+  const { frame, posted } = await publicly('<p>x</p>', { trustedTypes: false });
+  expect(frame?.getAttribute('sandbox')).toBe('');
+  expect(posted).toEqual([{ scriptsOff: true }]);
+});
+
+it('starts no frame and no link from the markup', async () => {
   const page = new DOMParser().parseFromString(
-    run('<IFRAME srcdoc="x"></IFRAME><link rel="preconnect" href="https://example.com">')?.srcdoc ?? '',
+    (await member('<IFRAME srcdoc="x"></IFRAME><link rel="preconnect" href="https://example.com">')).frame?.srcdoc ?? '',
     'text/html',
   );
   expect(page.querySelector('iframe, link')).toBeNull();
 });
 
-it('keeps the page where it is when the markup has a refused tag', () => {
+it('keeps the page where it is when the markup has a refused tag', async () => {
   const html =
     '<!doctype html><html><head><title>T</title><link rel="stylesheet" href="https://example.com/a.css"><meta name="x">' +
     '</head><body><iframe src="https://example.com"></iframe><p>Hi</p></body></html>';
-  const page = new DOMParser().parseFromString(run(html)?.srcdoc ?? '', 'text/html');
+  const page = new DOMParser().parseFromString((await member(html)).frame?.srcdoc ?? '', 'text/html');
   expect(page.querySelector('head > meta[name="x"]')).not.toBeNull();
   expect(page.querySelector('body > p')?.textContent).toBe('Hi');
 });
 
-it('leaves a comparison in a script alone', () => {
+it('leaves a comparison in a script alone', async () => {
   const script = '<script>for (let i=0;i<links.length;i++) if (i<iframes) go(i)</script>';
-  expect(run(script)?.srcdoc.endsWith(script)).toBe(true);
+  expect((await member(script)).frame?.srcdoc.endsWith(script)).toBe(true);
 });
 
-it('keeps links to a section of the page inside the page', () => {
+it('keeps links to a section of the page inside the page', async () => {
   const page = new DOMParser().parseFromString(
-    run('<!doctype html><base href="https://example.com/"><a href="#costs">Costs</a>')?.srcdoc ?? '',
+    (await member('<!doctype html><base href="https://example.com/"><a href="#costs">Costs</a>')).frame?.srcdoc ?? '',
     'text/html',
   );
   expect(page.querySelector('a')?.href).toBe('about:srcdoc#costs');
 });
 
-it('takes a page only from the app around it', () => {
-  expect(run('<p>x</p>', { fromParent: false })).toBeNull();
-  expect(run(1)).toBeNull();
+it('takes a page only from the app around it', async () => {
+  expect((await run({ artifact: '<p>x</p>' }, { fromParent: false })).frame).toBeNull();
+  expect((await run({ publicArtifact: '<p>x</p>' }, { fromParent: false })).frame).toBeNull();
+  expect((await run(1)).frame).toBeNull();
 });

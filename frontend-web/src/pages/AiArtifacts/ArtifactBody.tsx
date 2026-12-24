@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
@@ -15,20 +15,45 @@ const sheetSchema = z.object({
   rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
 });
 
+type Reader = 'member' | 'public';
+
 /** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
-function HtmlBody({ content }: { content: Record<string, unknown> }) {
-  const { t } = useTranslation();
+function HtmlBody({ content, reader }: { content: Record<string, unknown>; reader: Reader }) {
   const { html } = htmlSchema.parse(content);
+  return <HtmlFrame key={html} html={html} reader={reader} />;
+}
+
+function HtmlFrame({ html, reader }: { html: string; reader: Reader }) {
+  const { t } = useTranslation();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [scriptsOff, setScriptsOff] = useState(false);
+  useEffect(() => {
+    // Only the window of this frame may say that its scripts are off.
+    const listen = (event: MessageEvent) => {
+      if (event.source === frame.current?.contentWindow && event.data?.scriptsOff === true) setScriptsOff(true);
+    };
+    window.addEventListener('message', listen);
+    return () => window.removeEventListener('message', listen);
+  }, []);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {!('trustedTypes' in window) && <p className="text-sm text-muted-foreground">{t('aiArtifact.scriptsOff')}</p>}
+      {scriptsOff && (
+        <p className="text-sm text-muted-foreground">
+          {t(reader === 'public' ? 'aiArtifact.public.scriptsOff' : 'aiArtifact.scriptsOff')}
+        </p>
+      )}
       <iframe
-        key={html}
+        ref={frame}
         title="artifact"
         src={`${import.meta.env.BASE_URL}artifact-frame.html`}
         sandbox="allow-scripts allow-forms"
         referrerPolicy="no-referrer"
-        onLoad={event => event.currentTarget.contentWindow?.postMessage({ artifact: html }, '*')}
+        onLoad={event =>
+          event.currentTarget.contentWindow?.postMessage(
+            reader === 'public' ? { publicArtifact: html } : { artifact: html },
+            '*',
+          )
+        }
         className="h-[var(--artifact-height)] w-full rounded-xl border border-border bg-white"
       />
     </div>
@@ -142,15 +167,21 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content'> }) {
-  if (artifact.kind === 'html') return <HtmlBody content={artifact.content} />;
+function Content({ artifact, reader }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content'>; reader: Reader }) {
+  if (artifact.kind === 'html') return <HtmlBody content={artifact.content} reader={reader} />;
   if (artifact.kind === 'document') return <DocumentBody content={artifact.content} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
   return <ChartBody content={artifact.content} />;
 }
 
 /** Content that cannot be drawn (quotes nested a thousand deep, say) must not take the page and its buttons down. */
-export default function ArtifactBody({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content'> }) {
+export default function ArtifactBody({
+  artifact,
+  reader,
+}: {
+  artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
+  reader: Reader;
+}) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
   return (
@@ -163,7 +194,7 @@ export default function ArtifactBody({ artifact }: { artifact: Pick<AiArtifactDe
         </div>
       }
     >
-      <Content artifact={artifact} />
+      <Content artifact={artifact} reader={reader} />
     </ChartErrorBoundary>
   );
 }

@@ -229,7 +229,8 @@ class EventTracker {
       sessionId: this.sessionId,
       userId: this.userId || undefined,
       correlationId: this.generateUUID(),
-      url: window.location.href,
+      // The part after '#' can hold the token of a public link.
+      url: window.location.href.split('#')[0],
       userAgent: navigator.userAgent,
       screenResolution: `${window.screen.width}x${window.screen.height}`,
       viewportSize: `${window.innerWidth}x${window.innerHeight}`,

@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { aiArtifactService, AiArtifactPeer } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { PUBLIC_LINK_PATH } from './publicLink';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
+const DAY = 24 * 60 * 60 * 1000;
 
 /** The owner's list of recipients. Sharing more needs a sharing grade; revoking never does. */
 export default function SharePanel({ id, canShare, scope }: { id: string; canShare: boolean; scope: string | null }) {
@@ -14,6 +17,10 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [period, setPeriod] = useState('30');
+  const [made, setMade] = useState('');
+  const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
+  const periodId = useId();
   const shares = useQuery({
     queryKey: ['ai-artifact', scope, id, 'shares'],
     queryFn: ({ signal }) => aiArtifactService.shares(id, signal),
@@ -49,7 +56,23 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
         nextCursor: page.nextCursor,
       }));
     });
-  const shared = new Set(shares.data?.filter(item => item.status === 'active').map(item => item.recipientId));
+  const createLink = () =>
+    change(async () => {
+      const expiresAt = period === 'forever' ? null : new Date(Date.now() + Number(period) * DAY).toISOString();
+      const link = await aiArtifactService.createLink(id, expiresAt);
+      setMade(`${window.location.origin}${PUBLIC_LINK_PATH}#${link.token}`);
+      setCopied(null);
+    });
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(made);
+      setCopied('done');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  const link = shares.data?.link;
+  const shared = new Set(shares.data?.items.filter(item => item.status === 'active').map(item => item.recipientId));
   return (
     <section aria-label={t('aiArtifact.share.title')} className="flex flex-col gap-3">
       <h2 className="pr-10 text-base leading-8 font-semibold">{t('aiArtifact.share.title')}</h2>
@@ -59,9 +82,9 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
           {t('aiArtifact.share.failed')}
         </p>
       )}
-      {shares.data?.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
+      {shares.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
       <ul className="flex flex-col gap-2">
-        {shares.data?.map(item => (
+        {shares.data?.items.map(item => (
           <li key={item.recipientId} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <span className="min-w-0 flex-1 break-words">
               {item.userId}
@@ -144,6 +167,81 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       ) : (
         <p className="text-sm text-muted-foreground">{t('aiArtifact.share.notAllowed')}</p>
       )}
+      <div className="flex flex-col gap-3 border-t border-border pt-4">
+        <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>
+        <p className="text-sm text-muted-foreground">{t('aiArtifact.link.hint')}</p>
+        {link && (
+          <p className="text-sm">
+            {t(`aiArtifact.link.${link.status}`)}
+            {link.status === 'active' &&
+              ` · ${
+                link.expiresAt
+                  ? t('aiArtifact.link.until', { date: new Date(link.expiresAt).toLocaleDateString() })
+                  : t('aiArtifact.link.forever')
+              }`}
+          </p>
+        )}
+        {link?.status === 'suspended' && (
+          <p className="text-sm text-muted-foreground">{t('aiArtifact.link.suspendedHint')}</p>
+        )}
+        {made && (
+          <div className="flex flex-col gap-2">
+            <p role="status" className="text-sm font-medium">
+              {t('aiArtifact.link.once')}
+            </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <Input
+                readOnly
+                className="min-w-0 flex-1"
+                aria-label={t('aiArtifact.link.title')}
+                value={made}
+                onFocus={event => event.target.select()}
+              />
+              <Button type="button" variant="outline" onClick={() => void copy()}>
+                {t('aiArtifact.link.copy')}
+              </Button>
+            </div>
+            {copied && (
+              <p role="status" className="text-sm">
+                {t(copied === 'done' ? 'aiArtifact.link.copied' : 'aiArtifact.link.copyFailed')}
+              </p>
+            )}
+          </div>
+        )}
+        {canShare && (
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor={periodId} className="text-sm">
+              {t('aiArtifact.link.period')}
+            </label>
+            <NativeSelect id={periodId} value={period} disabled={busy} onChange={event => setPeriod(event.target.value)}>
+              <NativeSelectOption value="7">{t('aiArtifact.link.days', { count: 7 })}</NativeSelectOption>
+              <NativeSelectOption value="30">{t('aiArtifact.link.days', { count: 30 })}</NativeSelectOption>
+              <NativeSelectOption value="90">{t('aiArtifact.link.days', { count: 90 })}</NativeSelectOption>
+              <NativeSelectOption value="forever">{t('aiArtifact.link.forever')}</NativeSelectOption>
+            </NativeSelect>
+            <Button type="button" variant={link ? 'outline' : 'default'} disabled={busy} onClick={() => void createLink()}>
+              {link ? t('aiArtifact.link.replace') : t('aiArtifact.link.create')}
+            </Button>
+          </div>
+        )}
+        {canShare && link && <p className="text-sm text-muted-foreground">{t('aiArtifact.link.replaceHint')}</p>}
+        {link && (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={busy}
+            onClick={() =>
+              void change(async () => {
+                await aiArtifactService.revokeLink(id);
+                setMade('');
+              })
+            }
+          >
+            {t('aiArtifact.link.revoke')}
+          </Button>
+        )}
+      </div>
     </section>
   );
 }

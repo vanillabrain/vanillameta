@@ -17,6 +17,8 @@ vi.mock('@/api/aiArtifactService', () => ({
     peers: vi.fn(),
     share: vi.fn(),
     revoke: vi.fn(),
+    createLink: vi.fn(),
+    revokeLink: vi.fn(),
     remove: vi.fn(),
     versions: vi.fn(),
     version: vi.fn(),
@@ -64,7 +66,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
 beforeEach(() => {
   vi.resetAllMocks();
   session.scope = 'session-a';
-  vi.mocked(aiArtifactService.shares).mockResolvedValue([]);
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: null });
   vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 1, threads: [] });
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
@@ -173,7 +175,10 @@ it('shows a recipient who shared it and offers no sharing or deletion', async ()
 
 it('lets the owner find a teammate, share, and revoke', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  vi.mocked(aiArtifactService.shares).mockResolvedValueOnce([]).mockResolvedValueOnce([mate]).mockResolvedValue([]);
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [], link: null })
+    .mockResolvedValueOnce({ items: [mate], link: null })
+    .mockResolvedValue({ items: [], link: null });
   vi.mocked(aiArtifactService.peers).mockResolvedValue({
     items: [{ id: 5, userId: 'mate', team: 'sales' }],
     nextCursor: null,
@@ -196,13 +201,119 @@ it('lets the owner find a teammate, share, and revoke', async () => {
 
 it('keeps revocation available to an owner who may no longer share', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false });
-  vi.mocked(aiArtifactService.shares).mockResolvedValue([{ ...mate, status: 'suspended' }]);
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [{ ...mate, status: 'suspended' }], link: null });
   show('/ai-artifacts/' + id);
   await openPanel('aiArtifact.share.title');
 
   await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
   expect(screen.getByText('aiArtifact.share.suspended')).toBeTruthy();
   expect(screen.queryByLabelText('aiArtifact.share.search')).toBeNull();
+});
+
+const link = (status: 'active' | 'expired' | 'suspended', expiresAt: string | null = null) => ({
+  status,
+  expiresAt,
+  createdAt: '2026-12-01T00:00:00.000Z',
+});
+const openShares = async () => {
+  await openPanel('aiArtifact.share.title');
+  return screen.findByRole('region', { name: 'aiArtifact.share.title' });
+};
+
+it('makes a link, shows its address once, and is gone when the panel opens again', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [], link: null })
+    .mockResolvedValue({ items: [], link: link('active', '2027-01-30T00:00:00.000Z') });
+  vi.mocked(aiArtifactService.createLink).mockResolvedValue({ token: 'tok-1', expiresAt: null });
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  show('/ai-artifacts/' + id);
+  const panel = await openShares();
+
+  click('aiArtifact.link.create');
+  const address = (await within(panel).findByRole('textbox', {
+    name: 'aiArtifact.link.title',
+  })) as HTMLInputElement;
+  expect(address.value).toMatch(/\/share\/ai-artifacts#tok-1$/);
+  expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, expect.any(String));
+  fireEvent.click(within(panel).getByRole('button', { name: 'aiArtifact.link.copy' }));
+  await screen.findByText('aiArtifact.link.copied');
+  expect(writeText).toHaveBeenCalledWith(address.value);
+
+  click('aiArtifact.closePanel');
+  await openShares();
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.link.title' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.replace' })).toBeTruthy();
+  Reflect.deleteProperty(navigator, 'clipboard');
+});
+
+it('makes a link that never ends when no end is chosen', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.createLink).mockResolvedValue({ token: 'tok-2', expiresAt: null });
+  show('/ai-artifacts/' + id);
+  const panel = await openShares();
+
+  fireEvent.change(within(panel).getByLabelText('aiArtifact.link.period'), { target: { value: 'forever' } });
+  click('aiArtifact.link.create');
+
+  await waitFor(() => expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, null));
+});
+
+it('sends a link that ends in 30 days by default', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.createLink).mockResolvedValue({ token: 'tok-3', expiresAt: null });
+  show('/ai-artifacts/' + id);
+  await openShares();
+
+  click('aiArtifact.link.create');
+
+  await waitFor(() => expect(aiArtifactService.createLink).toHaveBeenCalled());
+  const [, expiresAt] = vi.mocked(aiArtifactService.createLink).mock.calls[0];
+  expect(Math.abs(Date.parse(expiresAt as string) - (Date.now() + 30 * 24 * 60 * 60 * 1000))).toBeLessThan(60_000);
+});
+
+it('shows an expired link and a stopped one, and offers a new link for either', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('expired') });
+  const { unmount } = show('/ai-artifacts/' + id);
+  await openShares();
+  expect(await screen.findByText('aiArtifact.link.expired')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.replace' })).toBeTruthy();
+  unmount();
+
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('suspended') });
+  show('/ai-artifacts/' + id);
+  await openShares();
+  expect(await screen.findByText('aiArtifact.link.suspended')).toBeTruthy();
+  expect(screen.getByText('aiArtifact.link.suspendedHint')).toBeTruthy();
+});
+
+it('revokes the link and drops its line', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [], link: link('active') })
+    .mockResolvedValue({ items: [], link: null });
+  vi.mocked(aiArtifactService.revokeLink).mockResolvedValue(undefined);
+  show('/ai-artifacts/' + id);
+  await openShares();
+
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.link.revoke' }));
+
+  await waitFor(() => expect(aiArtifactService.revokeLink).toHaveBeenCalledWith(id));
+  await screen.findByRole('button', { name: 'aiArtifact.link.create' });
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.revoke' })).toBeNull();
+});
+
+it('lets an owner who may not create a link revoke it, and offers no new one', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active') });
+  show('/ai-artifacts/' + id);
+  await openShares();
+
+  expect(await screen.findByRole('button', { name: 'aiArtifact.link.revoke' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.create' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.replace' })).toBeNull();
 });
 
 it('offers no deletion to an owner whose role no longer allows it', async () => {
@@ -296,18 +407,18 @@ it('runs an HTML page in a frame that is cut off from the app', async () => {
   expect(givenToFrame()).toBe('<p>x</p>');
 });
 
-it('says so when the browser cannot run the scripts of an HTML page', async () => {
+it('says so only when the frame of this page reports that its scripts cannot run', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
-  const { unmount } = show('/ai-artifacts/' + id);
-  await screen.findByTitle('artifact');
-  expect(screen.getByText('aiArtifact.scriptsOff')).toBeTruthy();
-  unmount();
-
-  vi.stubGlobal('trustedTypes', {});
   show('/ai-artifacts/' + id);
-  await screen.findByTitle('artifact');
+  const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
   expect(screen.queryByText('aiArtifact.scriptsOff')).toBeNull();
-  vi.unstubAllGlobals();
+
+  // Another window cannot say it for the frame.
+  window.dispatchEvent(new MessageEvent('message', { data: { scriptsOff: true }, source: window }));
+  expect(screen.queryByText('aiArtifact.scriptsOff')).toBeNull();
+
+  window.dispatchEvent(new MessageEvent('message', { data: { scriptsOff: true }, source: frame.contentWindow }));
+  expect(await screen.findByText('aiArtifact.scriptsOff')).toBeTruthy();
 });
 
 const history = {

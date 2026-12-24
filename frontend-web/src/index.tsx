@@ -17,13 +17,14 @@ import '@/i18n';
 import './index.css';
 import { initializeEventTracking } from '@/utils/eventTracking';
 import reportWebVitals from './reportWebVitals';
+import { onPublicLink } from '@/pages/AiArtifacts/publicLink';
 
 initializeEventTracking();
 reportWebVitals(() => undefined);
 
 const queryClient = new QueryClient();
 
-if (import.meta.env.REACT_APP_SENTRY_DSN) {
+if (import.meta.env.REACT_APP_SENTRY_DSN && !onPublicLink()) {
   void import('@sentry/react').then(Sentry => {
     Sentry.init({
       dsn: import.meta.env.REACT_APP_SENTRY_DSN,

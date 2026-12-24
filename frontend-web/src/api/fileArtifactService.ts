@@ -34,7 +34,8 @@ export type FileKind = FileArtifactSummary['kind'];
 const root = '/artifacts/files';
 const filePath = (id: string) => `${root}/${uuid.parse(id)}`;
 const sharedPath = (token: string) => `/artifacts/shared/${encodeURIComponent(z.string().min(1).max(256).parse(token))}`;
-const anonymous = create({ baseURL: import.meta.env.REACT_APP_API_URL, withCredentials: false });
+/** Sends no session: the public reads of shared artifacts use it. */
+export const anonymous = create({ baseURL: import.meta.env.REACT_APP_API_URL, withCredentials: false });
 
 export function fileUploadError(file: File, kind?: FileKind): 'invalidFile' | 'tooLarge' | null {
   const extension = file.name.split('.').pop()?.toLowerCase();
