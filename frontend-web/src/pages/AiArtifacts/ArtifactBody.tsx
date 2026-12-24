@@ -17,6 +17,18 @@ const sheetSchema = z.object({
 
 type Reader = 'member' | 'public';
 
+const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
+
+/**
+ * Whether the server sends the header that keeps the frame from connecting. The frame cannot read its own headers,
+ * nor tell a request that the browser refused from one that got lost.
+ */
+const allowlisted = () =>
+  fetch(FRAME, { method: 'HEAD', cache: 'no-store' }).then(
+    response => response.headers.get('Connection-Allowlist') === '()',
+    () => false,
+  );
+
 /** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
 function HtmlBody({ content, reader }: { content: Record<string, unknown>; reader: Reader }) {
   const { html } = htmlSchema.parse(content);
@@ -44,15 +56,16 @@ function HtmlFrame({ html, reader }: { html: string; reader: Reader }) {
       <iframe
         ref={frame}
         title="artifact"
-        src={`${import.meta.env.BASE_URL}artifact-frame.html`}
+        src={FRAME}
         sandbox="allow-scripts allow-forms"
         referrerPolicy="no-referrer"
-        onLoad={event =>
-          event.currentTarget.contentWindow?.postMessage(
-            reader === 'public' ? { publicArtifact: html } : { artifact: html },
+        onLoad={async event => {
+          const page = event.currentTarget.contentWindow;
+          page?.postMessage(
+            reader === 'public' ? { publicArtifact: html, allowlisted: await allowlisted() } : { artifact: html },
             '*',
-          )
-        }
+          );
+        }}
         className="h-[var(--artifact-height)] w-full rounded-xl border border-border bg-white"
       />
     </div>

@@ -40,7 +40,7 @@ async function run(
   return { frame: window.document.querySelector('iframe'), posted, probes };
 }
 const member = (html: string, options?: Options) => run({ artifact: html }, options);
-const publicly = (html: string, options?: Options) => run({ publicArtifact: html }, options);
+const publicly = (html: string, options?: Options) => run({ publicArtifact: html, allowlisted: true }, options);
 
 it('allows no outside request, eval or form submission', () => {
   const policy = new JSDOM(file).window.document.querySelector('meta[http-equiv="Content-Security-Policy"]');
@@ -89,6 +89,15 @@ it('runs a link page in Chromium 152 when the probe is refused, and says nothing
   expect(frame?.srcdoc).toContain('<p>x</p>');
   expect(posted).toEqual([]);
 });
+
+it.each([false, undefined, 'yes'])(
+  'runs no scripts in a link page when the app did not see the header (%s), even when the probe fails',
+  async allowlisted => {
+    const { frame, posted } = await run({ publicArtifact: '<p>x</p>', allowlisted }, { probe: 'network' });
+    expect(frame?.getAttribute('sandbox')).toBe('');
+    expect(posted).toEqual([{ scriptsOff: true }]);
+  },
+);
 
 it('runs no scripts in a link page when the probe connects', async () => {
   const { frame, posted } = await publicly('<p>x</p>', { probe: 'connected' });
@@ -150,6 +159,6 @@ it('keeps links to a section of the page inside the page', async () => {
 
 it('takes a page only from the app around it', async () => {
   expect((await run({ artifact: '<p>x</p>' }, { fromParent: false })).frame).toBeNull();
-  expect((await run({ publicArtifact: '<p>x</p>' }, { fromParent: false })).frame).toBeNull();
+  expect((await run({ publicArtifact: '<p>x</p>', allowlisted: true }, { fromParent: false })).frame).toBeNull();
   expect((await run(1)).frame).toBeNull();
 });

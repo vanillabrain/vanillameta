@@ -100,13 +100,34 @@ it('reads the new artifact when the address changes its hash', async () => {
   await waitFor(() => expect(anonymousGet.mock.calls[1][1].headers).toEqual({ 'X-Artifact-Link-Token': 'second' }));
 });
 
+it.each([
+  ['the header', () => Promise.resolve(new Response(null, { headers: { 'Connection-Allowlist': '()' } })), true],
+  ['no header', () => Promise.resolve(new Response(null)), false],
+  [
+    'a header that allows a host',
+    () => Promise.resolve(new Response(null, { headers: { 'Connection-Allowlist': '("*")' } })),
+    false,
+  ],
+  ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), false],
+])('tells the frame whether the server holds it back: %s', async (_name, answer, allowlisted) => {
+  const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(answer);
+  anonymousGet.mockResolvedValue({ data: page });
+  renderAt('/share/ai-artifacts#tok-1');
+  const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
+  const post = vi.spyOn(frame.contentWindow as Window, 'postMessage').mockReturnValue(undefined);
+  fireEvent.load(frame);
+  await waitFor(() => expect(post).toHaveBeenCalledWith({ publicArtifact: '<p>public copy</p>', allowlisted }, '*'));
+  expect(asked.mock.calls[0][0]).toBe(frame.getAttribute('src'));
+  asked.mockRestore();
+});
+
 it('runs the frame of the page as a link page and shows the scripts notice only from that frame', async () => {
   anonymousGet.mockResolvedValue({ data: page });
   renderAt('/share/ai-artifacts#tok-1');
   const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
   const post = vi.spyOn(frame.contentWindow as Window, 'postMessage').mockReturnValue(undefined);
   fireEvent.load(frame);
-  expect(post).toHaveBeenCalledWith({ publicArtifact: '<p>public copy</p>' }, '*');
+  await waitFor(() => expect(post).toHaveBeenCalled());
 
   window.dispatchEvent(new MessageEvent('message', { data: { scriptsOff: true }, source: window }));
   expect(screen.queryByText('aiArtifact.public.scriptsOff')).toBeNull();

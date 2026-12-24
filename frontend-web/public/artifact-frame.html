@@ -11,8 +11,9 @@
     connections a browser opens for a link. It shares its window with the code it holds back, so it is a hindrance and
     not a boundary. Do not count on it against a page that was written to get past it.
 
-  A link opened without sign-in posts { publicArtifact } and runs scripts only when the probe below is refused, which
-  only Chromium 152+ with the header can do. Anything else runs with an empty sandbox and answers { scriptsOff: true }.
+  A link opened without sign-in posts { publicArtifact, allowlisted } and runs scripts only when the app has read the
+  header (allowlisted) and the probe below is refused, so the browser applies it. A failed probe alone may be a lost
+  request. Anything else runs with an empty sandbox and answers { scriptsOff: true }.
   A member's page (posted as { artifact }) runs wherever Trusted Types exists, as before.
 -->
 <html lang="en">
@@ -302,7 +303,7 @@
         const member = typeof event.data?.artifact === 'string';
         const html = member ? event.data.artifact : event.data?.publicArtifact;
         if (typeof html !== 'string') return;
-        const runs = !!window.trustedTypes && (member || (await refusal));
+        const runs = !!window.trustedTypes && (member || (event.data.allowlisted === true && (await refusal)));
         const frame = document.createElement('iframe');
         frame.title = 'content';
         frame.setAttribute('sandbox', runs ? 'allow-scripts allow-forms' : '');
