@@ -1,7 +1,7 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import Commerce from './index';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), postForm: vi.fn(), put: vi.fn(), del: vi.fn() }));
@@ -41,7 +41,9 @@ afterEach(() => {
 const open = async (path = '/commerce/7') => {
   render(
     <MemoryRouter initialEntries={[path]}>
+      <Link to="/data">데이터로 이동</Link>
       <Routes>
+        <Route path="/data" element={<p>데이터 화면</p>} />
         <Route path="/commerce" element={<Commerce />} />
         <Route path="/commerce/:projectId" element={<Commerce />} />
       </Routes>
@@ -120,6 +122,18 @@ it('only drops the deleted project from the list when another one is open by the
   await waitFor(() => expect(screen.queryByRole('option', { name: '12월 정산' })).toBeNull());
   expect((screen.getByLabelText('프로젝트') as HTMLSelectElement).value).toBe('8');
   expect(screen.queryByText(/찾을 수 없거나/)).toBeNull();
+});
+
+it('does not pull a person back who left the page during the deletion', async () => {
+  await open();
+  let finish: () => void = () => undefined;
+  api.del.mockImplementationOnce(() => new Promise<void>(resolve => (finish = resolve)));
+  await confirm();
+  await screen.findByText('삭제하는 중…');
+  fireEvent.click(screen.getByText('데이터로 이동'));
+  await screen.findByText('데이터 화면');
+  await act(async () => finish());
+  expect(screen.getByText('데이터 화면')).toBeTruthy();
 });
 
 it('has no delete button before a project is opened', async () => {

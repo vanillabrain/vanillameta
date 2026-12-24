@@ -259,6 +259,7 @@ function Commerce() {
     () => () => {
       uploadRequest.current += 1;
       studioRequest.current += 1;
+      studioProject.current = '';
     },
     [],
   );
