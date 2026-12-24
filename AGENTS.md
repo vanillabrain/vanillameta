@@ -283,3 +283,21 @@
 - **Studio Pivot 후속2026-10-19:** [Ego34 증빙](docs/testing/studio-pivot.md#2026-10-19-실제-후속-결과--ego34)의 SP06 목록 GET 통신 실패·키보드 명시 재조회/초안 보존·자산 쓰기0/390px 넘침0을 확인했다. 신규 Pivot은 d40454b0 커밋/21220bba 최신 원격 보존 병합까지 drumcap으로 push했으므로 전날 미커밋 표기는 역사 기록이다. 원격 영향 BE50 PASS/6 MySQL SKIP·FE24/type/root build PASS이며 기존 전체 반복0이다. native select 방향키 선택은 자동화 미검증·VoiceOver BLOCKED/실기기·운영·전체 수용Open을 유지한다.
 
 - **Studio Pivot 만료 후속:** [SP07/Ego35](docs/testing/studio-pivot.md#2026-10-19-sp-07-실제-결과--ego35)은 API로 실제 만료를 설정한 게시26의 자동410/집계 제거·reload 차단·소유본200/지표42개 보존을 확인했다. Enter 재조회 포커스 손실은 aria busy/중복 실행 거절로 수정해 실제390px 버튼 포커스 유지·넘침0과 관련11/type/lint/FE build를 확인했다. 초기 native 날짜 fill의 요청 반영은 미확인으로 남기며 전체 UI 날짜 설정/실기기/운영/전체수용을 승격하지 않는다. 테스트 링크는 만료 판정 후 중지했고 모델/VoiceOver 상태는 그대로다.
+
+## 되풀이된 실수와 막는 장치
+
+두 번 이상 일어난 실수만 적는다. 같은 지적을 다시 받으면 고치면서 여기에 규칙과 장치를 함께 넣는다. 장치 없는 규칙이 다시 어겨지면 문장을 고치지 말고 장치를 만든다. 실수가 더는 불가능해지면 줄을 지운다.
+
+| 규칙 | 막는 장치 | 로컬 명령 |
+|---|---|---|
+| 다른 계정이 로그인하면 이전 계정의 화면·입력·캐시가 남지 않는다. 페이지마다 따로 처리하지 않는다. | `frontend-web/src/router/AccountBoundary.tsx`가 `ProtectedRoute` 안의 모든 화면을 새로 그린다 | `npx vitest run src/router` |
+| raw 쿼리 결과의 이름은 `.addSelect(식, '이름')`으로 준다. | `backend-api/.eslintrc.js`의 `no-restricted-syntax`. 별칭 없는 배열 select, `as` 없이 쓴 별칭, 변수에 담은 쿼리, `having` 안의 별칭은 잡지 못한다 | `npx eslint src --ext .ts` |
+| 모듈은 자신이 쓰는 provider를 모두 갖춘다. | `backend-api/scripts/boot-check.cjs`가 빌드한 앱을 임시 PostgreSQL DB를 만들어 띄운다 | `npm run check:boot` |
+| 사람을 가리키는 열이 있는 새 테이블은 계정 삭제 때 지운다. | `backend-api/src/user/account-deletion-coverage.spec.ts` | `npm test -- account-deletion-coverage` |
+| 검증 스크립트의 `curl`에는 `--max-time`이 있고, 개인 컴퓨터 경로가 없다. | `scripts/check-verify-scripts.mjs` | `npm run check:repo` |
+| 앱이 쓰지 않는 백엔드 파일을 남기지 않는다. | `scripts/check-unreached-backend.cjs` | `npm run check:repo` |
+| 커밋 전에 CI와 같은 ESLint를 통과한다. | pre-commit의 `scripts/lint-staged-eslint.mjs`. `npx husky`로 훅을 설치한 체크아웃에서만 돌고, 아니면 CI의 Lint가 막는다 | `git commit` |
+
+예외는 그 줄에 이유, 만료일, 승인한 사람을 적는다. 검증 스크립트는 `# check-ok: 이유, until YYYY-MM-DD, approved by 이름`, ESLint는 `// eslint-disable-next-line no-restricted-syntax -- 이유, until YYYY-MM-DD, approved by 이름`이다. 에이전트가 스스로 승인하지 않는다.
+
+장치가 없는 판단 사항: 검증 스크립트는 실패하거나 빈 응답을 받았을 때 `PASS`로 끝나지 않아야 한다. 새 검사를 만들면 일부러 고장 낸 대상에서 실패하는지 먼저 확인한다.
