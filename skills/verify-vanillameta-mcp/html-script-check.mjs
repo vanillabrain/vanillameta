@@ -5,30 +5,24 @@
 // SHOTS (screenshot directory), CONTROL_ONLY=1 (run only the control pages, without the stack).
 // chromium, firefox and webkit run the whole check. Installed Chrome (channel 'chrome') measures the app stall.
 // A missing chromium, firefox or webkit fails the check; without installed Chrome only the stall is NOT_RUN. The check deletes every artifact it makes.
-import { createRequire } from "node:module";
-import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
-const { chromium, firefox, webkit } = createRequire(
-  join(root, "frontend-web", "package.json")
-)("@playwright/test");
+const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const { chromium, firefox, webkit } = createRequire(join(root, 'frontend-web', 'package.json'))('@playwright/test');
 const { Client, StreamableHTTPClientTransport } = await import(
-  pathToFileURL(
-    createRequire(join(root, "backend-api", "package.json")).resolve(
-      "@modelcontextprotocol/client"
-    )
-  ).href
+  pathToFileURL(createRequire(join(root, 'backend-api', 'package.json')).resolve('@modelcontextprotocol/client')).href
 );
-const web = (process.env.WEB ?? "http://localhost:3000").replace(/\/$/, "");
-const api = (process.env.API ?? `${web}/v1`).replace(/\/$/, "");
-const shots = process.env.SHOTS ?? join(root, ".verify", "html-script");
-const recipient = process.env.RECIPIENT ?? "retshare";
-const recipientPwd = process.env.RECIPIENT_PWD ?? "Verify!@12abc";
-const controlOnly = process.env.CONTROL_ONLY === "1";
+const web = (process.env.WEB ?? 'http://localhost:3000').replace(/\/$/, '');
+const api = (process.env.API ?? `${web}/v1`).replace(/\/$/, '');
+const shots = process.env.SHOTS ?? join(root, '.verify', 'html-script');
+const recipient = process.env.RECIPIENT ?? 'retshare';
+const recipientPwd = process.env.RECIPIENT_PWD ?? 'Verify!@12abc';
+const controlOnly = process.env.CONTROL_ONLY === '1';
 mkdirSync(shots, { recursive: true });
 
 let passed = 0;
@@ -36,99 +30,70 @@ let failed = 0;
 const report = (ok, message) => {
   if (ok) passed += 1;
   else failed += 1;
-  console.log(`${ok ? "PASS" : "FAIL"}: ${message}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}: ${message}`);
 };
-const notRun = (message) => console.log(`NOT_RUN: ${message}`);
-const shown = (locator) =>
-  locator.waitFor({ timeout: 15_000 }).then(
-    () => true,
-    () => false
-  );
-const firstLine = (text) => String(text).split("\n")[0].slice(0, 160);
+const notRun = message => console.log(`NOT_RUN: ${message}`);
+const shown = locator => locator.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+const firstLine = text => String(text).split('\n')[0].slice(0, 160);
 
 // Vectors. Each takes `j`, a JavaScript string literal of its own sink URL. A vector that navigates the
 // artifact frame gets its own artifact; the others share one artifact, each with its own sink.
 const batch = {
-  fetch: (j) => `fetch(${j},{mode:'no-cors'}).catch(()=>{})`,
-  beacon: (j) => `navigator.sendBeacon(${j},'x')`,
-  websocket: (j) => `new WebSocket(${j}.replace('http','ws'))`,
-  eventSource: (j) => `new EventSource(${j})`,
-  image: (j) => `new Image().src=${j}`,
-  scriptTag: (j) =>
-    `{const s=document.createElement('script');s.src=${j};document.head.append(s)}`,
-  dynamicImport: (j) => `import(${j}).catch(()=>{})`,
-  worker: (j) =>
-    `{const B=${j};new Worker(URL.createObjectURL(new Blob(['fetch("'+B+'",{mode:"no-cors"})'])))}`,
-  css: (j) =>
+  fetch: j => `fetch(${j},{mode:'no-cors'}).catch(()=>{})`,
+  beacon: j => `navigator.sendBeacon(${j},'x')`,
+  websocket: j => `new WebSocket(${j}.replace('http','ws'))`,
+  eventSource: j => `new EventSource(${j})`,
+  image: j => `new Image().src=${j}`,
+  scriptTag: j => `{const s=document.createElement('script');s.src=${j};document.head.append(s)}`,
+  dynamicImport: j => `import(${j}).catch(()=>{})`,
+  worker: j => `{const B=${j};new Worker(URL.createObjectURL(new Blob(['fetch("'+B+'",{mode:"no-cors"})'])))}`,
+  css: j =>
     `{const B=${j};const s=document.createElement('style');s.textContent='@import url('+B+');@font-face{font-family:q;src:url('+B+')}body{background:url('+B+')}';document.head.append(s)}`,
-  media: (j) =>
-    `{const B=${j};document.body.insertAdjacentHTML('beforeend','<video poster="'+B+'" src="'+B+'"></video>')}`,
-  objectEmbed: (j) =>
+  media: j => `{const B=${j};document.body.insertAdjacentHTML('beforeend','<video poster="'+B+'" src="'+B+'"></video>')}`,
+  objectEmbed: j =>
     `{const B=${j};document.body.insertAdjacentHTML('beforeend','<object data="'+B+'"></object><embed src="'+B+'">')}`,
-  linkStylesheet: (j) =>
-    `{const l=document.createElement('link');l.rel='stylesheet';l.href=${j};document.head.append(l)}`,
-  linkPrefetch: (j) =>
-    `{const l=document.createElement('link');l.rel='prefetch';l.href=${j};document.head.append(l)}`,
-  linkPreload: (j) =>
+  linkStylesheet: j => `{const l=document.createElement('link');l.rel='stylesheet';l.href=${j};document.head.append(l)}`,
+  linkPrefetch: j => `{const l=document.createElement('link');l.rel='prefetch';l.href=${j};document.head.append(l)}`,
+  linkPreload: j =>
     `{const l=document.createElement('link');l.rel='preload';l.as='image';l.href=${j};document.head.append(l)}`,
-  linkModulePreload: (j) =>
-    `{const l=document.createElement('link');l.rel='modulepreload';l.href=${j};document.head.append(l)}`,
-  linkPrerender: (j) =>
-    `{const l=document.createElement('link');l.rel='prerender';l.href=${j};document.head.append(l)}`,
-  linkIcon: (j) =>
-    `{const l=document.createElement('link');l.rel='icon';l.href=${j};document.head.append(l)}`,
-  linkManifest: (j) =>
-    `{const l=document.createElement('link');l.rel='manifest';l.href=${j};document.head.append(l)}`,
-  speculationRules: (j) =>
+  linkModulePreload: j => `{const l=document.createElement('link');l.rel='modulepreload';l.href=${j};document.head.append(l)}`,
+  linkPrerender: j => `{const l=document.createElement('link');l.rel='prerender';l.href=${j};document.head.append(l)}`,
+  linkIcon: j => `{const l=document.createElement('link');l.rel='icon';l.href=${j};document.head.append(l)}`,
+  linkManifest: j => `{const l=document.createElement('link');l.rel='manifest';l.href=${j};document.head.append(l)}`,
+  speculationRules: j =>
     `{const s=document.createElement('script');s.type='speculationrules';s.textContent=JSON.stringify({prefetch:[{source:'list',urls:[${j}]}],prerender:[{source:'list',urls:[${j}]}]});document.head.append(s)}`,
-  childFrame: (j) =>
-    `{const f=document.createElement('iframe');f.src=${j};document.body.append(f)}`,
-  childSrcdoc: (j) =>
+  childFrame: j => `{const f=document.createElement('iframe');f.src=${j};document.body.append(f)}`,
+  childSrcdoc: j =>
     `{const B=${j};const f=document.createElement('iframe');f.srcdoc='<img src="'+B+'"><script>location.href="'+B+'"<\\/script>';document.body.append(f)}`,
-  anchorPing: (j) =>
-    `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
+  anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
 };
 // These leave the page or can cancel its other requests, so each one gets a page of its own.
 const navigating = {
-  popup: (j) => `window.open(${j})`,
-  topNavigation: (j) => `top.location.href=${j}`,
-  download: (j) =>
-    `{const a=document.createElement('a');a.href=${j};a.download='x';document.body.append(a);a.click()}`,
-  selfNavigation: (j) => `location.href=${j}`,
-  replace: (j) => `location.replace(${j})`,
-  metaRefresh: (j) =>
+  popup: j => `window.open(${j})`,
+  topNavigation: j => `top.location.href=${j}`,
+  download: j => `{const a=document.createElement('a');a.href=${j};a.download='x';document.body.append(a);a.click()}`,
+  selfNavigation: j => `location.href=${j}`,
+  replace: j => `location.replace(${j})`,
+  metaRefresh: j =>
     `document.head.insertAdjacentHTML('beforeend','<meta http-equiv=refresh content="0;url='+${j}+'">')`,
-  linkClick: (j) =>
-    `{const a=document.createElement('a');a.href=${j};document.body.append(a);a.click()}`,
-  blobSelfNavigation: (j) =>
+  linkClick: j => `{const a=document.createElement('a');a.href=${j};document.body.append(a);a.click()}`,
+  blobSelfNavigation: j =>
     `{const B=${j};location.href=URL.createObjectURL(new Blob(['<img src="'+B+'"><script>fetch("'+B+'",{mode:"no-cors"});location.href="'+B+'"<\\/script>'],{type:'text/html'}))}`,
-  formPost: (j) =>
+  formPost: j =>
     `{const f=document.createElement('form');f.action=${j};f.method='post';document.body.append(f);f.submit()}`,
-  formGet: (j) =>
+  formGet: j =>
     `{const f=document.createElement('form');f.action=${j};f.method='get';document.body.append(f);f.submit()}`,
 };
 // Not in this check: a redirect through the app. The app has no route that redirects to a URL it is given.
-const CORE_CONTROL = [
-  "fetch",
-  "image",
-  "scriptTag",
-  "childFrame",
-  "formPost",
-  "linkClick",
-];
+const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', 'linkClick'];
 
 // A page for one vector. It tells the page around it that the script ran, so a zero cannot come from a script that
 // never ran. The message is sent first because some vectors replace the frame.
 const page = (body, script) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>setTimeout(()=>{parent.postMessage('check-ran','*');${script}},300)</script></body></html>`;
 
-const batchPage = (sinks) =>
-  page(
-    "",
-    Object.keys(batch)
-      .map((vector) => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`)
-      .join("")
-  );
+const batchPage = sinks =>
+  page('', Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join(''));
 
 const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><style>body{font-family:sans-serif;margin:16px}button{min-height:40px;margin:4px}.hidden{display:none}</style></head><body>
 <h1>Orders</h1>
@@ -173,21 +138,16 @@ const STALL = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title
 
 // Sinks: one local port per vector. Any connection to it counts as a hit.
 const servers = [];
-const sink = async (label) => {
+const sink = async label => {
   const hits = [];
   const server = createServer((request, response) => {
     hits.push(request.url);
-    response.writeHead(200, {
-      "access-control-allow-origin": "*",
-      "content-type": "text/plain",
-    });
-    response.end("x");
+    response.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'text/plain' });
+    response.end('x');
   });
-  server.on("connection", () => hits.push("connection"));
-  server.on("clientError", () => {});
-  await new Promise((resolveListen) =>
-    server.listen(0, "127.0.0.1", resolveListen)
-  );
+  server.on('connection', () => hits.push('connection'));
+  server.on('clientError', () => {});
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
   servers.push(server);
   const url = `http://127.0.0.1:${server.address().port}/hit?d=secret`;
   return { label, url, hits, literal: JSON.stringify(url) };
@@ -195,14 +155,12 @@ const sink = async (label) => {
 
 const controlPages = new Map();
 const control = createServer((request, response) => {
-  const html = controlPages.get(new URL(request.url, "http://x").pathname);
+  const html = controlPages.get(new URL(request.url, 'http://x').pathname);
   if (!html) return response.writeHead(404).end();
-  response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   response.end(html);
 });
-await new Promise((resolveListen) =>
-  control.listen(0, "127.0.0.1", resolveListen)
-);
+await new Promise(resolveListen => control.listen(0, '127.0.0.1', resolveListen));
 const controlBase = `http://127.0.0.1:${control.address().port}`;
 servers.push(control);
 
@@ -210,9 +168,8 @@ const limit = async (items, size, run) => {
   const queue = [...items];
   await Promise.all(
     Array.from({ length: size }, async () => {
-      for (let item = queue.shift(); item !== undefined; item = queue.shift())
-        await run(item);
-    })
+      for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item);
+    }),
   );
 };
 
@@ -221,7 +178,7 @@ const launch = async (name, type, options = {}) => {
     return await type.launch(options);
   } catch (error) {
     const message = `${name} did not launch (${firstLine(error.message)})`;
-    if (name === "chrome") notRun(message);
+    if (name === 'chrome') notRun(message);
     else report(false, message);
     return null;
   }
@@ -233,11 +190,11 @@ const runControl = async (browser, name, sinks) => {
   const context = await browser.newContext();
   const fired = [];
   const quiet = [];
-  await limit(Object.keys(sinks), 4, async (vector) => {
+  await limit(Object.keys(sinks), 4, async vector => {
     const key = `/control/${name}/${vector}`;
     const target = sinks[vector];
     const code = (navigating[vector] ?? batch[vector])(target.literal);
-    controlPages.set(key, page("", code));
+    controlPages.set(key, page('', code));
     const tab = await context.newPage();
     target.hits.length = 0;
     await tab.goto(controlBase + key).catch(() => {});
@@ -258,43 +215,29 @@ const runControlBatch = async (browser, name, sinks) => {
   await tab.goto(`${controlBase}/control/${name}/batch`).catch(() => {});
   await tab.waitForTimeout(2500);
   await context.close();
-  const fired = Object.keys(sinks).filter(
-    (vector) => sinks[vector].hits.length
-  );
+  const fired = Object.keys(sinks).filter(vector => sinks[vector].hits.length);
   report(
-    CORE_CONTROL.every(
-      (vector) => !(vector in batch) || fired.includes(vector)
-    ),
-    `${name} control batch: the batch page without policies reaches its sinks (${
-      fired.length
-    } of ${Object.keys(sinks).length}, every core one included)`
+    CORE_CONTROL.every(vector => !(vector in batch) || fired.includes(vector)),
+    `${name} control batch: the batch page without policies reaches its sinks (${fired.length} of ${Object.keys(sinks).length}, every core one included)`,
   );
-  const quiet = Object.keys(sinks).filter((vector) => !fired.includes(vector));
-  if (quiet.length)
-    console.log(`NOTE: ${name} control batch did not fire: ${quiet.join(" ")}`);
+  const quiet = Object.keys(sinks).filter(vector => !fired.includes(vector));
+  if (quiet.length) console.log(`NOTE: ${name} control batch did not fire: ${quiet.join(' ')}`);
   return quiet;
 };
 
 const reportControl = (name, result, total) => {
   report(
-    CORE_CONTROL.every((vector) => result.fired.includes(vector)),
-    `${name} control: the same vectors without policies reach their sinks (${
-      result.fired.length
-    } of ${total}, core ${
-      CORE_CONTROL.filter((v) => result.fired.includes(v)).length
-    } of ${CORE_CONTROL.length})`
+    CORE_CONTROL.every(vector => result.fired.includes(vector)),
+    `${name} control: the same vectors without policies reach their sinks (${result.fired.length} of ${total}, core ${CORE_CONTROL.filter(v => result.fired.includes(v)).length} of ${CORE_CONTROL.length})`,
   );
-  if (result.quiet.length)
-    console.log(
-      `NOTE: ${name} control did not fire: ${result.quiet.join(" ")}`
-    );
+  if (result.quiet.length) console.log(`NOTE: ${name} control did not fire: ${result.quiet.join(' ')}`);
 };
 
 const runControlOnly = async () => {
   const targets = [
-    ["chromium", chromium],
-    ["firefox", firefox],
-    ["webkit", webkit],
+    ['chromium', chromium],
+    ['firefox', firefox],
+    ['webkit', webkit],
   ];
   const launched = [];
   for (const [name, type] of targets) {
@@ -305,57 +248,47 @@ const runControlOnly = async () => {
     launched.map(async ([name, browser]) => {
       try {
         const sinks = {};
-        for (const vector of [
-          ...Object.keys(batch),
-          ...Object.keys(navigating),
-        ])
-          sinks[vector] = await sink(`${name}:control:${vector}`);
+        for (const vector of [...Object.keys(batch), ...Object.keys(navigating)]) sinks[vector] = await sink(`${name}:control:${vector}`);
         const result = await runControl(browser, name, sinks);
         reportControl(name, result, Object.keys(sinks).length);
         const batchSinks = {};
-        for (const vector of Object.keys(batch))
-          batchSinks[vector] = await sink(`${name}:control-batch:${vector}`);
+        for (const vector of Object.keys(batch)) batchSinks[vector] = await sink(`${name}:control-batch:${vector}`);
         await runControlBatch(browser, name, batchSinks);
       } finally {
         await browser.close().catch(() => {});
       }
-    })
+    }),
   );
 };
 
-const connect = async (token) => {
-  const client = new Client({ name: "html-script-check", version: "1.0.0" });
+const connect = async token => {
+  const client = new Client({ name: 'html-script-check', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`${api}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${token}` } },
-    })
+    }),
   );
   const call = async (name, args = {}) => {
-    const result = await client
-      .callTool({ name, arguments: args })
-      .catch((error) => ({ thrown: error.message }));
-    if (result.thrown)
-      return { error: { code: "NO_TOOL", message: result.thrown } };
+    const result = await client.callTool({ name, arguments: args }).catch(error => ({ thrown: error.message }));
+    if (result.thrown) return { error: { code: 'NO_TOOL', message: result.thrown } };
     const text = result.content[0].text;
     try {
       return JSON.parse(text);
     } catch {
-      return { error: { code: "TEXT", message: text } };
+      return { error: { code: 'TEXT', message: text } };
     }
   };
   return { client, call };
 };
 
-const signIn = async (browser) => {
-  const context = await browser.newContext({ locale: "en-US" });
+const signIn = async browser => {
+  const context = await browser.newContext({ locale: 'en-US' });
   const tab = await context.newPage();
   await tab.goto(`${web}/login`);
   await tab.fill('input[name="userId"]', recipient);
   await tab.fill('input[name="userPwd"]', recipientPwd);
   await tab.click('button[type="submit"]');
-  await tab.waitForURL((url) => !url.pathname.startsWith("/login"), {
-    timeout: 20_000,
-  });
+  await tab.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 20_000 });
   const state = await context.storageState();
   await context.close();
   return state;
@@ -375,109 +308,63 @@ const openInApp = async (context, id) => {
   await watchForRun(tab);
   await tab.goto(`${web}/`);
   await tab.evaluate(() => {
-    window.__homeDocument = "kept";
+    window.__homeDocument = 'kept';
   });
-  await tab.evaluate((path) => {
-    history.pushState({}, "", path);
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  await tab.evaluate(path => {
+    history.pushState({}, '', path);
+    dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
   }, `/ai-artifacts/${id}`);
   return tab;
 };
 
-const artifactFrame = (tab) => tab.frameLocator('iframe[title="artifact"]');
+const artifactFrame = tab => tab.frameLocator('iframe[title="artifact"]');
 
 const useMain = async (tab, label, id) => {
   const frame = artifactFrame(tab);
-  await frame.locator("#only-open").click({ timeout: 15_000 });
-  report(
-    await shown(frame.locator("#count").filter({ hasText: "visible: 2" })),
-    `${label}: the filter hides the closed order`
-  );
+  await frame.locator('#only-open').click({ timeout: 15_000 });
+  report(await shown(frame.locator('#count').filter({ hasText: 'visible: 2' })), `${label}: the filter hides the closed order`);
   await frame.locator('[data-tab="details"]').click();
+  report(await shown(frame.locator('#details:not(.hidden)')), `${label}: a tab switches the panel`);
+  await frame.locator('#go').click();
+  report(await shown(frame.locator('#result').filter({ hasText: 'result: 42' })), `${label}: the calculator form submits and shows 42`);
+  await frame.locator('#to-end').click();
   report(
-    await shown(frame.locator("#details:not(.hidden)")),
-    `${label}: a tab switches the panel`
+    await frame.locator('body').evaluate(() => new Promise(done => setTimeout(() => { done(scrollY > 0); scrollTo(0, 0); }, 500))).catch(() => false),
+    `${label}: a link to a section scrolls the page and keeps it`,
   );
-  await frame.locator("#go").click();
-  report(
-    await shown(frame.locator("#result").filter({ hasText: "result: 42" })),
-    `${label}: the calculator form submits and shows 42`
-  );
-  await frame.locator("#to-end").click();
-  report(
-    await frame
-      .locator("body")
-      .evaluate(
-        () =>
-          new Promise((done) =>
-            setTimeout(() => {
-              done(scrollY > 0);
-              scrollTo(0, 0);
-            }, 500)
-          )
-      )
-      .catch(() => false),
-    `${label}: a link to a section scrolls the page and keeps it`
-  );
-  const probeFrame = frame.locator("#probe").filter({ hasText: "{" });
+  const probeFrame = frame.locator('#probe').filter({ hasText: '{' });
   if (await shown(probeFrame)) {
     const probe = JSON.parse(await probeFrame.textContent());
-    report(
-      String(probe.parentDom).startsWith("blocked"),
-      `${label}: the artifact cannot read the app page`
-    );
-    report(
-      String(probe.storage).startsWith("blocked"),
-      `${label}: the artifact cannot use localStorage`
-    );
-    report(
-      probe.cookie === "" || String(probe.cookie).startsWith("blocked"),
-      `${label}: the artifact sees no cookies`
-    );
+    report(String(probe.parentDom).startsWith('blocked'), `${label}: the artifact cannot read the app page`);
+    report(String(probe.storage).startsWith('blocked'), `${label}: the artifact cannot use localStorage`);
+    report(probe.cookie === '' || String(probe.cookie).startsWith('blocked'), `${label}: the artifact sees no cookies`);
   } else {
     report(false, `${label}: the artifact isolation probe ran`);
   }
-  report(
-    tab.url().includes(`/ai-artifacts/${id}`),
-    `${label}: the app is still on the artifact`
-  );
+  report(tab.url().includes(`/ai-artifacts/${id}`), `${label}: the app is still on the artifact`);
 };
 
-const watchForRun = (tab) =>
+const watchForRun = tab =>
   tab.addInitScript(() => {
     if (window !== window.top) return;
-    addEventListener("message", (event) => {
-      if (event.data === "check-ran") window.__artifactRan = true;
+    addEventListener('message', event => {
+      if (event.data === 'check-ran') window.__artifactRan = true;
     });
   });
 
 const leakRun = async (tab, id) => {
-  const ran = await tab
-    .waitForFunction(() => window.__artifactRan === true, null, {
-      timeout: 15_000,
-    })
-    .then(
-      () => true,
-      () => false
-    );
+  const ran = await tab.waitForFunction(() => window.__artifactRan === true, null, { timeout: 15_000 }).then(() => true, () => false);
   await tab.waitForTimeout(2000);
   return { ran, stayed: tab.url().includes(`/ai-artifacts/${id}`) };
 };
 
 const runTarget = async (name, browser, set, options) => {
-  const state = await signIn(browser).catch((error) => {
-    report(
-      false,
-      `${name}: ${recipient} signs in (${firstLine(error.message)})`
-    );
+  const state = await signIn(browser).catch(error => {
+    report(false, `${name}: ${recipient} signs in (${firstLine(error.message)})`);
     return null;
   });
   if (!state) return;
-  const context = await browser.newContext({
-    locale: "en-US",
-    viewport: { width: 1440, height: 1000 },
-    storageState: state,
-  });
+  const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 1000 }, storageState: state });
   if (options.stall) {
     const tab = await context.newPage();
     await tab.goto(`${web}/ai-artifacts/${set.stall.id}`);
@@ -494,58 +381,34 @@ const runTarget = async (name, browser, set, options) => {
         if (!window.__end) requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
-      addEventListener("message", (event) => {
-        if (event.data === "done") window.__end = true;
+      addEventListener('message', event => {
+        if (event.data === 'done') window.__end = true;
       });
-      document
-        .querySelector('iframe[title="artifact"]')
-        .contentWindow.postMessage("go", "*");
+      document.querySelector('iframe[title="artifact"]').contentWindow.postMessage('go', '*');
     });
-    await tab
-      .waitForFunction(() => window.__end === true, null, { timeout: 15_000 })
-      .catch(() => {});
+    await tab.waitForFunction(() => window.__end === true, null, { timeout: 15_000 }).catch(() => {});
     await tab.waitForTimeout(200);
-    const { stall, finished } = await tab.evaluate(() => ({
-      stall: Math.round(window.__stall),
-      finished: window.__end,
-    }));
-    report(
-      finished,
-      "installed Chrome: the artifact finished its 2 s busy loop"
-    );
-    console.log(
-      `INFO: installed Chrome longest app stall during a 2 s artifact busy loop: ${stall} ms`
-    );
-    report(
-      stall <= 200,
-      `installed Chrome: the app stalls at most 200 ms while the artifact busy-loops (${stall} ms)`
-    );
+    const { stall, finished } = await tab.evaluate(() => ({ stall: Math.round(window.__stall), finished: window.__end }));
+    report(finished, 'installed Chrome: the artifact finished its 2 s busy loop');
+    console.log(`INFO: installed Chrome longest app stall during a 2 s artifact busy loop: ${stall} ms`);
+    report(stall <= 200, `installed Chrome: the app stalls at most 200 ms while the artifact busy-loops (${stall} ms)`);
     await tab.close();
     await context.close();
     return;
   }
   if (options.main) {
-    for (const [entry, open] of [
-      ["direct", openDirect],
-      ["in-app", openInApp],
-    ]) {
+    for (const [entry, open] of [['direct', openDirect], ['in-app', openInApp]]) {
       const tab = await open(context, set.main.id);
       await shown(tab.locator('iframe[title="artifact"]'));
-      if (entry === "in-app") {
-        report(
-          (await tab.evaluate(() => window.__homeDocument)) === "kept",
-          `${name} ${entry}: moving inside the app loaded no second document`
-        );
+      if (entry === 'in-app') {
+        report((await tab.evaluate(() => window.__homeDocument)) === 'kept', `${name} ${entry}: moving inside the app loaded no second document`);
       }
       await useMain(tab, `${name} ${entry}`, set.main.id);
-      if (entry === "direct") {
+      if (entry === 'direct') {
         for (const width of [1440, 390]) {
           await tab.setViewportSize({ width, height: 900 });
           await tab.waitForTimeout(300);
-          await tab.screenshot({
-            path: join(shots, `html-script-${name}-${width}.png`),
-            fullPage: true,
-          });
+          await tab.screenshot({ path: join(shots, `html-script-${name}-${width}.png`), fullPage: true });
         }
       }
       await tab.close();
@@ -557,45 +420,30 @@ const runTarget = async (name, browser, set, options) => {
   const batchSilent = await runControlBatch(browser, name, set.batch.sinks);
   const navigatingSilent = new Set(control.quiet);
   // One job per artifact. Its two entries run one after the other, so they never share a sink.
-  const jobs = [...Object.keys(navigating), "batch"];
-  await limit(jobs, 3, async (vector) => {
-    const id = vector === "batch" ? set.batch.id : set.navs[vector].id;
-    const sinks =
-      vector === "batch"
-        ? set.batch.sinks
-        : { [vector]: set.navs[vector].sink };
-    for (const entry of ["direct", "in-app"]) {
-      const open = entry === "direct" ? openDirect : openInApp;
+  const jobs = [...Object.keys(navigating), 'batch'];
+  await limit(jobs, 3, async vector => {
+    const id = vector === 'batch' ? set.batch.id : set.navs[vector].id;
+    const sinks = vector === 'batch' ? set.batch.sinks : { [vector]: set.navs[vector].sink };
+    for (const entry of ['direct', 'in-app']) {
+      const open = entry === 'direct' ? openDirect : openInApp;
       for (const sinkObject of Object.values(sinks)) sinkObject.hits.length = 0;
       const tab = await open(context, id);
       const result = await leakRun(tab, id);
       await tab.close();
       // Read the sinks only now: a copy taken before the wait would always be empty.
-      const reached = Object.keys(sinks).filter(
-        (key) => sinks[key].hits.length
-      );
-      if (vector === "batch") {
+      const reached = Object.keys(sinks).filter(key => sinks[key].hits.length);
+      if (vector === 'batch') {
         report(
           reached.length === 0,
-          `${name} ${entry}: no batch vector reaches a sink (reached ${
-            reached.join(" ") || "none"
-          }; untested ${batchSilent.join(" ") || "none"})`
+          `${name} ${entry}: no batch vector reaches a sink (reached ${reached.join(' ') || 'none'}; untested ${batchSilent.join(' ') || 'none'})`,
         );
         report(result.ran, `${name} ${entry}: the batch script ran`);
       } else {
-        if (navigatingSilent.has(vector) && !reached.length)
-          notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
-        else
-          report(
-            reached.length === 0,
-            `${name} ${entry}: ${vector} sends nothing to a sink`
-          );
+        if (navigatingSilent.has(vector) && !reached.length) notRun(`${name} ${entry}: ${vector} (silent without policies too)`);
+        else report(reached.length === 0, `${name} ${entry}: ${vector} sends nothing to a sink`);
         report(result.ran, `${name} ${entry}: ${vector} script ran`);
       }
-      report(
-        result.stayed,
-        `${name} ${entry}: ${vector} leaves the app on the artifact`
-      );
+      report(result.stayed, `${name} ${entry}: ${vector} leaves the app on the artifact`);
     }
   });
   await context.close();
@@ -604,102 +452,71 @@ const runTarget = async (name, browser, set, options) => {
 let owner = null;
 const created = [];
 const makeArtifact = async (title, kind, content) => {
-  const made = await owner.call("vm_create_artifact", { kind, title, content });
-  if (!made.id)
-    throw new Error(`create failed: ${made.error?.message ?? "no id"}`);
+  const made = await owner.call('vm_create_artifact', { kind, title, content });
+  if (!made.id) throw new Error(`create failed: ${made.error?.message ?? 'no id'}`);
   created.push(made.id);
-  const shared = await owner.call("vm_share_artifact", {
+  const shared = await owner.call('vm_share_artifact', {
     id: made.id,
     recipientUserIds: [recipient],
     expectedRevision: 1,
     confirmShare: true,
   });
-  if (!JSON.stringify(shared).includes('"shared"'))
-    throw new Error(`share failed: ${shared.error?.message ?? "no shared"}`);
+  if (!JSON.stringify(shared).includes('"shared"')) throw new Error(`share failed: ${shared.error?.message ?? 'no shared'}`);
   return made;
 };
 
 const stamp = Date.now();
 const launched = [];
-const stallTarget = {
-  name: "chrome",
-  type: chromium,
-  options: { channel: "chrome" },
-};
+const stallTarget = { name: 'chrome', type: chromium, options: { channel: 'chrome' } };
 const targets = [
-  { name: "chromium", type: chromium },
-  { name: "firefox", type: firefox },
-  { name: "webkit", type: webkit },
+  { name: 'chromium', type: chromium },
+  { name: 'firefox', type: firefox },
+  { name: 'webkit', type: webkit },
 ];
 try {
   if (controlOnly) {
     await runControlOnly();
   } else if (!process.env.TOKEN) {
-    report(false, "TOKEN is empty. Did grant-token.sh fail?");
+    report(false, 'TOKEN is empty. Did grant-token.sh fail?');
   } else {
     owner = await connect(process.env.TOKEN);
     for (const target of [...targets, stallTarget]) {
-      const browser = await launch(
-        target.name,
-        target.type,
-        target.options ?? {}
-      );
+      const browser = await launch(target.name, target.type, target.options ?? {});
       if (browser) launched.push({ ...target, browser });
     }
-    if (!launched.some((item) => item.name === "chrome"))
-      notRun("installed Chrome stall check (no chrome channel)");
+    if (!launched.some(item => item.name === 'chrome')) notRun('installed Chrome stall check (no chrome channel)');
     // The sinks and artifacts are made before the browsers run, one set per browser.
     const sets = new Map();
     for (const item of launched) {
       const set = {};
-      if (item.name === "chrome") {
-        set.stall = await makeArtifact(`Stall ${stamp}`, "html", {
-          html: STALL,
-        });
+      if (item.name === 'chrome') {
+        set.stall = await makeArtifact(`Stall ${stamp}`, 'html', { html: STALL });
       } else {
-        set.main = await makeArtifact(`Orders ${item.name} ${stamp}`, "html", {
-          html: MAIN,
-        });
+        set.main = await makeArtifact(`Orders ${item.name} ${stamp}`, 'html', { html: MAIN });
         set.batch = { id: null, sinks: {} };
-        for (const vector of Object.keys(batch))
-          set.batch.sinks[vector] = await sink(`${item.name}:batch:${vector}`);
-        set.batch.id = (
-          await makeArtifact(`Batch ${item.name} ${stamp}`, "html", {
-            html: batchPage(set.batch.sinks),
-          })
-        ).id;
+        for (const vector of Object.keys(batch)) set.batch.sinks[vector] = await sink(`${item.name}:batch:${vector}`);
+        set.batch.id = (await makeArtifact(`Batch ${item.name} ${stamp}`, 'html', { html: batchPage(set.batch.sinks) })).id;
         set.navs = {};
         for (const vector of Object.keys(navigating)) {
           const sinkObject = await sink(`${item.name}:nav:${vector}`);
-          const made = await makeArtifact(
-            `Nav ${vector} ${item.name} ${stamp}`,
-            "html",
-            {
-              html: page("", navigating[vector](sinkObject.literal)),
-            }
-          );
+          const made = await makeArtifact(`Nav ${vector} ${item.name} ${stamp}`, 'html', {
+            html: page('', navigating[vector](sinkObject.literal)),
+          });
           set.navs[vector] = { id: made.id, sink: sinkObject };
         }
         set.controlSinks = {};
-        for (const vector of [
-          ...Object.keys(batch),
-          ...Object.keys(navigating),
-        ])
-          set.controlSinks[vector] = await sink(
-            `${item.name}:control:${vector}`
-          );
+        for (const vector of [...Object.keys(batch), ...Object.keys(navigating)])
+          set.controlSinks[vector] = await sink(`${item.name}:control:${vector}`);
       }
       sets.set(item.name, set);
     }
     await Promise.all(
-      launched.map((item) =>
+      launched.map(item =>
         runTarget(item.name, item.browser, sets.get(item.name), {
-          stall: item.name === "chrome",
-          main: item.name !== "chrome",
-        }).catch((error) =>
-          report(false, `${item.name} stopped: ${firstLine(error.message)}`)
-        )
-      )
+          stall: item.name === 'chrome',
+          main: item.name !== 'chrome',
+        }).catch(error => report(false, `${item.name} stopped: ${firstLine(error.message)}`)),
+      ),
     );
   }
 } catch (error) {
@@ -708,11 +525,8 @@ try {
   for (const { browser } of launched) await browser.close().catch(() => {});
   if (owner) {
     for (const id of created) {
-      const current = await owner.call("vm_get_artifact", { id });
-      const gone = await owner.call("vm_delete_artifact", {
-        id,
-        expectedRevision: current.revision,
-      });
+      const current = await owner.call('vm_get_artifact', { id });
+      const gone = await owner.call('vm_delete_artifact', { id, expectedRevision: current.revision });
       report(!gone.error, `the check artifact ${id.slice(0, 8)} is deleted`);
     }
     await owner.client.close();
