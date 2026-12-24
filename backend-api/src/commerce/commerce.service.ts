@@ -475,10 +475,8 @@ export class CommerceService {
         );
       }
       const nextVersion = expectedVersion + 1;
-      const publication = await this.withOwnerLocked(ownerId, manager => {
-        // An update that fails may still have been stored, so its files stay.
-        unused = undefined;
-        return manager.update(
+      const publication = await this.withOwnerLocked(ownerId, async manager => {
+        const updated = await manager.update(
           CommerceSource,
           { id: sourceId, ownerId, currentVersion: expectedVersion },
           {
@@ -493,6 +491,9 @@ export class CommerceService {
             status: 'ready',
           },
         );
+        // A commit that fails may still have been stored, so its files stay.
+        unused = undefined;
+        return updated;
       });
       if (publication.affected !== 1) {
         unused = result.filename;

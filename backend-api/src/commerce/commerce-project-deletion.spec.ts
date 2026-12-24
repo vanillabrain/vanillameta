@@ -204,6 +204,16 @@ describe('deleting a sales project with its real files', () => {
     expect(folders()).toBe(0);
   });
 
+  it('leaves no files when the database refuses to publish an import', async () => {
+    const { id } = (await service.createSource(7, '첫 프로젝트')).data;
+    await db.query(
+      `CREATE TRIGGER refuse_publication BEFORE UPDATE OF "publishedFilename" ON commerce_source
+       BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+    );
+    await expect(service.importBundle(7, id, bundle(20))).rejects.toThrow('refused');
+    expect(folders()).toBe(0);
+  });
+
   it('leaves no files when a first import ends while the account is being deleted', async () => {
     const { id } = (await service.createSource(7, '첫 프로젝트')).data;
     const users = new UserService(db.getRepository(User), {} as never, {} as never);
