@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import Seo from '@/seo/Seo';
 import ArtifactBody from './ArtifactBody';
 
@@ -24,7 +25,7 @@ export default function PublicArtifact() {
   // A link that was revoked while the page was open leaves its last answer in the query.
   const artifact = gone ? undefined : query.data;
   return (
-    <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-12">
+    <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-10">
       {gone && <p role="alert">{t('aiArtifact.public.gone')}</p>}
       {!gone && query.isError && (
         <div className="flex flex-col items-start gap-3">
@@ -38,7 +39,7 @@ export default function PublicArtifact() {
       {artifact && (
         <>
           <Seo title={artifact.title} />
-          <header className="flex flex-col gap-2">
+          <header className={cn('flex flex-col gap-2', artifact.kind === 'document' && 'mx-auto w-full max-w-[840px]')}>
             <h1 className="break-words text-2xl font-semibold">{artifact.title}</h1>
             {artifact.kind === 'html' && <p className="text-sm text-muted-foreground">{t('aiArtifact.public.madeBy')}</p>}
           </header>
