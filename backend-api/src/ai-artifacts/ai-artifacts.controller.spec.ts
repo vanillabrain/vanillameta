@@ -1,11 +1,11 @@
-import { ExecutionContext, INestApplication } from '@nestjs/common';
+import { ExecutionContext, INestApplication, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactCommentsController } from './ai-artifact-comments.controller';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
-import { AiArtifactsController } from './ai-artifacts.controller';
+import { AiArtifactLinkController, AiArtifactsController } from './ai-artifacts.controller';
 import { AiArtifactsService } from './ai-artifacts.service';
 
 describe('AI artifact routes', () => {
@@ -27,6 +27,10 @@ describe('AI artifact routes', () => {
     revoke: jest.fn(),
     versions: jest.fn(),
     version: jest.fn(),
+    createLink: jest.fn(),
+    revokeLink: jest.fn(),
+    adminLinks: jest.fn(),
+    readLink: jest.fn(),
   };
 
   const comments = {
@@ -36,9 +40,11 @@ describe('AI artifact routes', () => {
     setThreadStatus: jest.fn(),
   };
 
+  let signedIn = true;
+
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [AiArtifactsController, AiArtifactCommentsController],
+      controllers: [AiArtifactsController, AiArtifactLinkController, AiArtifactCommentsController],
       providers: [
         { provide: AiArtifactsService, useValue: artifacts },
         { provide: AiArtifactSharingService, useValue: sharing },
@@ -49,7 +55,7 @@ describe('AI artifact routes', () => {
       .useValue({
         canActivate: (context: ExecutionContext) => {
           context.switchToHttp().getRequest().user = { accessKeyData: { id: 4, authVersion: 2 } };
-          return true;
+          return signedIn;
         },
       })
       .compile();
@@ -57,18 +63,61 @@ describe('AI artifact routes', () => {
     await app.init();
   });
   afterAll(() => app.close());
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    signedIn = true;
+  });
 
   const http = () => request(app.getHttpServer());
 
   it('does not read the fixed paths as artifact ids', async () => {
     await http().get('/ai-artifacts/shared').expect(200);
     await http().get('/ai-artifacts/admin/shares?offset=100').expect(200);
+    await http().get('/ai-artifacts/admin/links?offset=100').expect(200);
 
     expect(sharing.shared).toHaveBeenCalledWith(4);
     expect(sharing.adminShares).toHaveBeenCalledWith(4, '100');
+    expect(sharing.adminLinks).toHaveBeenCalledWith(4, '100');
     expect(sharing.view).not.toHaveBeenCalled();
     expect(sharing.shares).not.toHaveBeenCalled();
+  });
+
+  it('makes and revokes the public link for the signed-in owner with the session it signed in with', async () => {
+    await http().post('/ai-artifacts/a1/link').send({ expiresAt: null }).expect(201);
+    await http().delete('/ai-artifacts/a1/link').expect(200);
+
+    expect(sharing.createLink).toHaveBeenCalledWith(4, 2, 'a1', { expiresAt: null });
+    expect(sharing.revokeLink).toHaveBeenCalledWith(4, 'a1');
+  });
+
+  it('reads the link without a signed-in account, from the header only', async () => {
+    signedIn = false;
+    sharing.readLink.mockResolvedValueOnce({
+      kind: 'document',
+      title: 'Plan',
+      content: { markdown: 'x' },
+    });
+
+    const read = await http()
+      .get('/ai-artifact-link?token=in-the-url')
+      .set('X-Artifact-Link-Token', 'the-token')
+      .expect(200);
+
+    expect(read.body).toEqual({ kind: 'document', title: 'Plan', content: { markdown: 'x' } });
+    expect(read.headers['cache-control']).toBe('no-store');
+    expect(sharing.readLink).toHaveBeenCalledWith('the-token');
+  });
+
+  it('answers one 404 for every link failure, and the signed-in link routes still need an account', async () => {
+    signedIn = false;
+    sharing.readLink.mockRejectedValueOnce(new NotFoundException());
+
+    await http().get('/ai-artifact-link').expect(404);
+    await http().post('/ai-artifacts/a1/link').send({ expiresAt: null }).expect(403);
+    await http().get('/ai-artifacts/admin/links').expect(403);
+    expect(sharing.readLink).toHaveBeenCalledWith(undefined);
+    expect(sharing.createLink).not.toHaveBeenCalled();
+    expect(sharing.adminLinks).not.toHaveBeenCalled();
   });
 
   it('passes the signed-in account and the path to the sharing service', async () => {

@@ -1,8 +1,15 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { User } from '../user/entities/user.entity';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -41,6 +48,7 @@ describe('AI artifact sharing', () => {
         User,
         EnterpriseMembership,
         AiArtifact,
+        AiArtifactLink,
         AiArtifactShare,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
@@ -365,5 +373,212 @@ describe('AI artifact sharing', () => {
 
     await expect(sharing.versions(owner, artifactId)).rejects.toBeInstanceOf(NotFoundException);
     await expect(sharing.version(owner, artifactId, '1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('public link', () => {
+    const TOKEN = /^[A-Za-z0-9_-]{43}$/;
+    const DAY = 86_400_000;
+    const later = (ms = DAY) => new Date(Date.now() + ms).toISOString();
+    const make = (actor = owner, expiresAt: string | null = later(), version = 0) =>
+      sharing.createLink(actor, version, artifactId, { expiresAt });
+    const links = () => db.getRepository(AiArtifactLink);
+    const setLink = (patch: Partial<AiArtifactLink>) =>
+      links().update({ artifactId }, patch as never);
+    const closed = (token: string) =>
+      expect(sharing.readLink(token)).rejects.toBeInstanceOf(NotFoundException);
+
+    it('opens for anyone holding the token, with only kind, title and content, and shows the edits at once', async () => {
+      const { token } = await make();
+      expect(token).toMatch(TOKEN);
+
+      expect(await sharing.readLink(token)).toStrictEqual({
+        kind: 'document',
+        title: 'Plan',
+        content: { markdown: '# Plan' },
+      });
+      await revise(1, '# two', 'Plan two');
+      expect(await sharing.readLink(token)).toStrictEqual({
+        kind: 'document',
+        title: 'Plan two',
+        content: { markdown: '# two' },
+      });
+    });
+
+    it('stores only the SHA-256 of the token, so the token is nowhere in the database', async () => {
+      const { token } = await make();
+      const [row] = await links().find();
+
+      expect(row.tokenHash).toBe(createHash('sha256').update(token).digest('hex'));
+      expect(JSON.stringify(await links().find())).not.toContain(token);
+      expect(JSON.stringify(await db.getRepository(AiArtifact).find())).not.toContain(token);
+    });
+
+    it('lets an editor make the link and refuses a contributor and a viewer with 403', async () => {
+      for (const role of ['contributor', 'viewer']) {
+        await setMember(owner, { role: role as any });
+        await expect(make()).rejects.toThrow(ForbiddenException);
+      }
+      expect(await links().count()).toBe(0);
+    });
+
+    it('answers 404 to another member, a stranger and an administrator of another organization', async () => {
+      for (const actor of [mate, peer, admin, loner, otherAdmin, outsider])
+        await expect(make(actor)).rejects.toBeInstanceOf(NotFoundException);
+      expect(await links().count()).toBe(0);
+    });
+
+    it('refuses a missing, malformed or past date with 400', async () => {
+      const past = new Date(Date.now() - DAY).toISOString();
+      for (const body of [
+        undefined,
+        {},
+        { expiresAt: undefined },
+        { expiresAt: 'soon' },
+        { expiresAt: 12 },
+        { expiresAt: '2099-13-40T00:00:00Z' },
+        { expiresAt: past },
+      ])
+        await expect(sharing.createLink(owner, 0, artifactId, body)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      expect(await links().count()).toBe(0);
+    });
+
+    it('takes no end date when the date is null', async () => {
+      const { token, expiresAt } = await make(owner, null);
+
+      expect(expiresAt).toBeNull();
+      await expect(sharing.readLink(token)).resolves.toMatchObject({ title: 'Plan' });
+    });
+
+    it('stores a date written with +09:00 in UTC', async () => {
+      const local = '2099-01-02T09:00:00+09:00';
+      await expect(make(owner, local)).resolves.toMatchObject({
+        expiresAt: '2099-01-02T00:00:00.000Z',
+      });
+      expect((await links().findOneByOrFail({ artifactId })).expiresAt).toBe(
+        '2099-01-02T00:00:00.000Z',
+      );
+    });
+
+    it('stores the authVersion of the request, and needs an active owner with that same version', async () => {
+      await setUser(owner, { authVersion: 3 });
+      await expect(make(owner, later(), 2)).rejects.toBeInstanceOf(UnauthorizedException);
+      await make(owner, later(), 3);
+      expect((await links().findOneByOrFail({ artifactId })).ownerAuthVersion).toBe(3);
+
+      await setUser(owner, { active: false });
+      await expect(make(owner, later(), 3)).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('replaces an earlier link at once and keeps one row per artifact', async () => {
+      const first = (await make()).token;
+      const second = (await make()).token;
+
+      expect(first).not.toBe(second);
+      await closed(first);
+      expect(await sharing.readLink(second)).toMatchObject({ title: 'Plan' });
+      expect(await links().count()).toBe(1);
+    });
+
+    it('stops at once after the owner revokes, and revoking again is not an error', async () => {
+      const { token } = await make();
+
+      await expect(sharing.revokeLink(owner, artifactId)).resolves.toEqual({ revoked: true });
+      await closed(token);
+      await expect(sharing.revokeLink(owner, artifactId)).resolves.toEqual({ revoked: true });
+    });
+
+    it('lets an administrator of the same organization revoke, and refuses the others with 404', async () => {
+      const { token } = await make();
+      for (const actor of [mate, peer, otherAdmin, loner, outsider])
+        await expect(sharing.revokeLink(actor, artifactId)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      await expect(sharing.readLink(token)).resolves.toMatchObject({ title: 'Plan' });
+
+      await expect(sharing.revokeLink(admin, artifactId)).resolves.toEqual({ revoked: true });
+      await closed(token);
+    });
+
+    it('stops when the artifact is deleted, and the row goes with it', async () => {
+      const { token } = await make();
+      await artifacts.delete({ actorId: owner }, { id: artifactId, expectedRevision: 1 });
+
+      await closed(token);
+      expect(await links().count()).toBe(0);
+    });
+
+    it('stops after the expiry, and shows the link as expired', async () => {
+      const { token } = await make(owner, later(DAY));
+      await setLink({ expiresAt: new Date(Date.now() - 1000).toISOString() });
+
+      await closed(token);
+      expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ status: 'expired' });
+    });
+
+    it('stops when the owner is deactivated and stays stopped after reactivation', async () => {
+      const { token } = await make();
+      // What the enterprise change of activity writes: the active flag and the next session epoch.
+      await setUser(owner, { active: false, authVersion: 1 });
+      await closed(token);
+      expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ status: 'suspended' });
+
+      await setUser(owner, { active: true, authVersion: 2 });
+      await closed(token);
+    });
+
+    it('stops when the owner moves to another organization and stays stopped when they come back', async () => {
+      const { token } = await make();
+      // What a transfer writes: the organization and role change, and the next session epoch.
+      await setMember(owner, { organizationId: OTHER_ORG, role: 'member' as any });
+      await setUser(owner, { authVersion: 1 });
+      await closed(token);
+
+      await setMember(owner, { organizationId: ORG, role: 'editor' as any });
+      await closed(token);
+    });
+
+    it('stops while the grade of the owner may not publish', async () => {
+      const { token } = await make();
+      await setMember(owner, { role: 'viewer' as any });
+
+      await closed(token);
+      expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ status: 'suspended' });
+    });
+
+    it('refuses a token of the wrong shape, or none, with the same 404', async () => {
+      await make();
+      for (const token of [undefined, '', 'short', 'a'.repeat(44), `${'a'.repeat(42)}!`, 7])
+        await closed(token as string);
+    });
+
+    it('lists the link state for the owner and for administrators of the organization', async () => {
+      const { expiresAt } = await make();
+      expect((await sharing.shares(owner, artifactId)).link).toEqual({
+        status: 'active',
+        expiresAt,
+        createdAt: expect.any(String),
+      });
+
+      await expect(sharing.adminLinks(admin)).resolves.toMatchObject({
+        items: [
+          {
+            artifactId,
+            title: 'Plan',
+            ownerName: 'owner',
+            expiresAt,
+            status: 'active',
+          },
+        ],
+        nextOffset: null,
+      });
+      await expect(sharing.adminLinks(otherAdmin)).resolves.toMatchObject({ items: [] });
+      await expect(sharing.adminLinks(mate)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('shows no link to the owner when there is none', async () => {
+      await expect(sharing.shares(owner, artifactId)).resolves.toMatchObject({ link: null });
+    });
   });
 });

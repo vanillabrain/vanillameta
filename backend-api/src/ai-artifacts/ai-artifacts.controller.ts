@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
+  Headers,
   Param,
   Post,
   Put,
@@ -14,7 +16,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
 
-type AiArtifactRequest = { user: { accessKeyData: { id: number } } };
+type AiArtifactRequest = { user: { accessKeyData: { id: number; authVersion?: number } } };
 
 function actorOf(request: AiArtifactRequest): AiArtifactActor {
   return { actorId: request.user.accessKeyData.id };
@@ -42,6 +44,11 @@ export class AiArtifactsController {
   @Get('admin/shares')
   adminShares(@Req() req: AiArtifactRequest, @Query('offset') offset?: string) {
     return this.sharing.adminShares(actorOf(req).actorId, offset);
+  }
+
+  @Get('admin/links')
+  adminLinks(@Req() req: AiArtifactRequest, @Query('offset') offset?: string) {
+    return this.sharing.adminLinks(actorOf(req).actorId, offset);
   }
 
   @Get(':id')
@@ -127,6 +134,21 @@ export class AiArtifactsController {
     return this.sharing.revoke(actorOf(req).actorId, id, recipientId);
   }
 
+  @Post(':id/link')
+  createLink(@Req() req: AiArtifactRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.sharing.createLink(
+      actorOf(req).actorId,
+      req.user.accessKeyData.authVersion ?? 0,
+      id,
+      body,
+    );
+  }
+
+  @Delete(':id/link')
+  revokeLink(@Req() req: AiArtifactRequest, @Param('id') id: string) {
+    return this.sharing.revokeLink(actorOf(req).actorId, id);
+  }
+
   @Delete(':id')
   remove(
     @Req() req: AiArtifactRequest,
@@ -134,5 +156,17 @@ export class AiArtifactsController {
     @Query('revision') revision?: string,
   ) {
     return this.artifacts.delete(actorOf(req), { id, expectedRevision: Number(revision) });
+  }
+}
+
+/** The public link read. No account: the token in the header is the only credential. */
+@Controller('ai-artifact-link')
+export class AiArtifactLinkController {
+  constructor(private readonly sharing: AiArtifactSharingService) {}
+
+  @Get()
+  @Header('Cache-Control', 'no-store')
+  read(@Headers('x-artifact-link-token') token?: string) {
+    return this.sharing.readLink(token);
   }
 }
