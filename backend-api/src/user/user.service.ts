@@ -21,7 +21,7 @@ import { AuthService } from '../auth/auth.service.js';
 import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { sourceWriteTransaction } from '../database/source-write-lock';
-import { assertNoHoldings } from './account-holdings';
+import { assertNoHoldings, countHoldings } from './account-holdings';
 import { deleteAccountRows, lockAccountGrants } from './account-rows';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity.js';
@@ -86,6 +86,17 @@ export class UserService {
         throw new ConflictException('이미 사용 중인 이메일입니다.');
       throw error;
     }
+  }
+
+  /** What has to be cleared before deleteUser accepts. A preview: deleteUser decides again. */
+  async deletionBlockers(id: number) {
+    return serializeMetadataWork(this.userRepository.manager.connection, async () => {
+      const { manager } = this.userRepository;
+      return {
+        inOrganization: (await manager.countBy(EnterpriseMembership, { userId: id })) > 0,
+        holdings: await countHoldings(manager, id),
+      };
+    });
   }
 
   async deleteUser(userId: string, password: string) {

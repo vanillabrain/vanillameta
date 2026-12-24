@@ -24,10 +24,9 @@ export const AuthProvider = ({ children }) => {
       authService
         .getUserInfo()
         .then(response => {
-          console.log('getUserInfo response:', response);
-          if (response.status === 200 && asked === latest.current) {
-            setUserState({ userId: response.data.userId, userEmail: response.data.email });
-          }
+          // The server answers { data: account, message }.
+          const account = response.data?.data;
+          if (account && asked === latest.current) setUserState({ userId: account.userId, userEmail: account.email });
           return resolve(response);
         })
         .catch(error => {

@@ -36,7 +36,7 @@ function NaivePage() {
 
 const answer = () => {
   const { id } = JSON.parse(atob(localStorage.getItem('accessToken')?.split('.')[1] ?? '')).accessKeyData;
-  return Promise.resolve({ status: 200, data: { userId: `person ${id}`, email: `${id}@example.com` } }) as never;
+  return Promise.resolve({ status: 200, data: { data: { userId: `person ${id}`, email: `${id}@example.com` } } }) as never;
 };
 const who = () => screen.getByTestId('who').textContent;
 let client: QueryClient;
@@ -133,7 +133,7 @@ it('shows who is signed in now, not who was, even when the previous answer comes
   expect(who()).toBe('nobody');
   await signIn(token(8));
   await screen.findByText('person 8');
-  await act(async () => late({ status: 200, data: { userId: 'person 7', email: '' } }));
+  await act(async () => late({ status: 200, data: { data: { userId: 'person 7', email: '' } } }));
 
   expect(who()).toBe('person 8');
 });

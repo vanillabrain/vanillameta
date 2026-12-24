@@ -1,4 +1,5 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,12 @@ import Logout from '@/components/user/Logout';
 const ProfileViewButton = () => {
   const { t } = useTranslation();
   const { userState } = useContext(AuthContext);
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [pathname]);
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           type="button"
@@ -51,6 +55,10 @@ const ProfileViewButton = () => {
               <ProfileModify />
               <span className="hidden h-[10px] w-px bg-[#cccfd8] sm:block" />
               <OrganizationMenuLink className="underline hover:underline" />
+              <span className="hidden h-[10px] w-px bg-[#cccfd8] sm:block" />
+              <Link to="/account/delete" className="px-2 whitespace-nowrap underline">
+                {t('deleteAccount.menu')}
+              </Link>
             </div>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Enterprise from './index';
@@ -48,7 +49,7 @@ const GRADES = ['admin', 'editor', 'contributor', 'viewer'];
 it('offers the four grades, and no legacy member, when adding someone', async () => {
   serveContext(adminContext());
   api.get.mockResolvedValueOnce(raw(page([])));
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   const addRole = (await screen.findAllByLabelText(/^역할$/))[0] as HTMLSelectElement;
   expect(optionsOf(addRole)).toEqual(GRADES);
@@ -58,7 +59,7 @@ it('offers the four grades, and no legacy member, when adding someone', async ()
 it('keeps the legacy member choice only for a member who still holds it', async () => {
   serveContext(adminContext());
   api.get.mockResolvedValueOnce(raw(page([member(4, 'member'), member(5, 'viewer')])));
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   fireEvent.click(await screen.findByRole('button', { name: `로그인 ID ${loginId(4)} 변경` }));
   const legacyRow = screen
@@ -71,7 +72,7 @@ it('keeps the legacy member choice only for a member who still holds it', async 
 it('shows only the four grades when editing a member who already has one', async () => {
   serveContext(adminContext());
   api.get.mockResolvedValueOnce(raw(page([member(5, 'viewer')])));
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   fireEvent.click(await screen.findByRole('button', { name: `로그인 ID ${loginId(5)} 변경` }));
   const row = screen
@@ -90,21 +91,21 @@ it.each([
 ] as const)('labels the %s role in the staff list', async (role, label) => {
   serveContext(adminContext());
   api.get.mockResolvedValueOnce(raw(page([member(9, role)])));
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   expect(await screen.findByText(`역할 ${label}`)).toBeTruthy();
 });
 
 it('shows the grade of the signed-in account', async () => {
   serveContext({ ...adminContext(), membership: { userId: 42, role: 'viewer', team: 'platform' } });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   expect(await screen.findByText('viewer (열람자)')).toBeTruthy();
 });
 
 it('keeps the open-mode creation form and wording when the server sends no mode', async () => {
   serveContext({ organization: null, membership: null });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   await screen.findByLabelText(/^새 조직 이름/);
   expect(screen.getByText(/본인이 조직을 만들면 그 조직의 admin이 됩니다/)).toBeTruthy();
@@ -112,7 +113,7 @@ it('keeps the open-mode creation form and wording when the server sends no mode'
 
 it('lets the designated administrator create the one organization in the managed mode', async () => {
   serveContext({ organization: null, membership: null, mode: 'managed', canCreateOrganization: true });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   await screen.findByLabelText(/^새 조직 이름/);
   expect(screen.getByText(/지정된 관리자 계정만, 한 번만 만들 수 있습니다/)).toBeTruthy();
@@ -121,7 +122,7 @@ it('lets the designated administrator create the one organization in the managed
 
 it('tells any other account in the managed mode to wait to be added, without a way to create one', async () => {
   serveContext({ organization: null, membership: null, mode: 'managed', canCreateOrganization: false });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   await screen.findByText(/아직 조직에 연결되지 않았습니다/);
   expect(screen.queryByLabelText(/^새 조직 이름/)).toBeNull();
@@ -138,7 +139,7 @@ it('fills in the organization number for an account that is waiting to be added,
     canCreateOrganization: false,
     joinOrganizationId: 7,
   });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   // The form is drawn before the context answers; the number arrives with it.
   const field = (await screen.findByLabelText(/^참여할 조직 번호/)) as HTMLInputElement;
@@ -149,7 +150,7 @@ it('fills in the organization number for an account that is waiting to be added,
 
 it('leaves the organization number empty when the server names none', async () => {
   serveContext({ organization: null, membership: null, mode: 'managed', canCreateOrganization: false });
-  render(<Enterprise />);
+  render(<Enterprise />, { wrapper: MemoryRouter });
 
   await screen.findByText(/아직 조직에 연결되지 않았습니다/);
   const field = screen.getByLabelText(/^참여할 조직 번호/) as HTMLInputElement;

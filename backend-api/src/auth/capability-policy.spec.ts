@@ -72,6 +72,7 @@ describe('capability policy', () => {
     it.each([
       ['its own context', 'EnterpriseController', 'context', 'GET'],
       ['its own profile', 'UserController', 'findOne', 'GET'],
+      ['what stops its deletion', 'UserController', 'deletionBlockers', 'GET'],
       ['a public Studio publication', 'StudioPublicationController', 'read', 'GET'],
       ['deleting its own account', 'UserController', 'deleteUser', 'DELETE'],
       ['signing in', 'LoginController', 'logIn', 'POST'],

@@ -7,6 +7,7 @@ import Groups from './Groups';
 import AiArtifactShares from './AiArtifactShares';
 import ReceivedDashboards from './ReceivedDashboards';
 import Notifications from './Notifications';
+import { Link } from 'react-router-dom';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -537,7 +538,11 @@ export default function Enterprise() {
       {membership === null && !mayCreate && (
         <Notice severity="info" role="status" className="mt-4">
           아직 조직에 연결되지 않았습니다. 이 설치에서는 조직 admin이 내 계정을 직원으로 추가해야 서비스를 사용할 수
-          있습니다. 아래에서 연결 코드를 발급해 admin에게 전달해 주세요.
+          있습니다. 아래에서 연결 코드를 발급해 admin에게 전달해 주세요. 더 이상 쓰지 않는 계정이면{' '}
+          <Link to="/account/delete" className="underline">
+            남은 자료를 정리하고 계정을 삭제
+          </Link>
+          할 수 있습니다.
         </Notice>
       )}
 

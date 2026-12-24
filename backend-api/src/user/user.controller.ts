@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Post,
   Body,
   Patch,
@@ -88,6 +89,21 @@ export class UserController {
   updateUsername(@Req() req, @Body() updateUserDto: UpdateUserDto) {
     const { userId } = req.user.accessKeyData;
     return this.userService.updateUserInfo(userId, updateUserDto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('deletion-blockers')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({
+    summary: '계정 삭제를 막는 것 조회',
+    description:
+      '계정을 삭제하기 전에 정리해야 할 조직 소속과 자료 종류별 개수를 돌려줍니다. 비어 있으면 삭제할 수 있습니다.',
+  })
+  @ApiBearerAuth('AccessToken')
+  @ApiOkResponse({ description: '조직 소속 여부와 남은 자료 개수' })
+  @ApiUnauthorizedResponse({ description: '인증 실패' })
+  deletionBlockers(@Req() req) {
+    return this.userService.deletionBlockers(req.user.accessKeyData.id);
   }
 
   @UseGuards(JwtAuthGuard)

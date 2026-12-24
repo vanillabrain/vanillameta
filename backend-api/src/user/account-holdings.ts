@@ -73,19 +73,24 @@ export const ACCOUNT_HOLDING_ENTITIES = [
   StudioPublication,
 ];
 
+export async function countHoldings(manager: EntityManager, userId: number) {
+  const holdings: Record<string, number> = {};
+  for (const [name, { count }] of Object.entries(HOLDINGS)) {
+    const found = await count(manager, userId);
+    if (found) holdings[name] = found;
+  }
+  return holdings;
+}
+
 /**
  * Runs with the user row locked. Creating a dashboard, source or report takes that lock first, so none
  * appears after the count. The sample installers and a new sales project do not take it.
  */
 export async function assertNoHoldings(manager: EntityManager, userId: number) {
-  const holdings: Record<string, number> = {};
-  const left: string[] = [];
-  for (const [name, { label, count }] of Object.entries(HOLDINGS)) {
-    const found = await count(manager, userId);
-    if (!found) continue;
-    holdings[name] = found;
-    left.push(`${label} ${found}개`);
-  }
+  const holdings = await countHoldings(manager, userId);
+  const left = Object.entries(holdings).map(
+    ([name, found]) => `${HOLDINGS[name].label} ${found}개`,
+  );
   if (left.length)
     throw new ConflictException({
       code: 'ACCOUNT_HAS_HOLDINGS',
