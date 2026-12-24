@@ -22,7 +22,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     if (status >= 500 && process.env.SENTRY_DSN) {
-      void import('@sentry/nestjs').then(Sentry => Sentry.captureException(exception));
+      void import('@sentry/nestjs').then(Sentry =>
+        Sentry.captureException(exception, { tags: { correlationId } }),
+      );
     }
     // let msg = '';
     if (typeof err !== 'string' && err.error === 'Bad Request') {

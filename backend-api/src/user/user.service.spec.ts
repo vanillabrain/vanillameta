@@ -25,6 +25,7 @@ import {
   ArtifactCommentThread,
   REPORT_COMMENT_ENTITIES,
 } from '../reports/report-comment.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -99,6 +100,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         UserMapping,
         EnterpriseMembership,
         AiArtifact,
+        AiArtifactLink,
         AiArtifactShare,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
@@ -115,6 +117,28 @@ describe('UserService.deleteUser and AI artifacts', () => {
     );
   });
   afterEach(() => db.destroy());
+
+  it('removes the public links of the deleted account artifacts, and no other link', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    const link = (artifactId: string) => ({
+      artifactId,
+      tokenHash: artifactId.padEnd(64, '0'),
+      ownerAuthVersion: 0,
+      expiresAt: null,
+      createdAt: now,
+    });
+    await db.getRepository(AiArtifactLink).save([link('own-live'), link('other-live')]);
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    expect(await db.getRepository(AiArtifactLink).find()).toEqual([
+      expect.objectContaining({ artifactId: 'other-live' }),
+    ]);
+  });
 
   it('removes every row the deleted account owned, including soft-deleted ones, and no other row', async () => {
     const leaving = await addUser('leaving');

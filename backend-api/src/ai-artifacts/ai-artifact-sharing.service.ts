@@ -4,8 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { createHash, randomBytes } from 'node:crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
@@ -14,7 +16,8 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
-import { MEMBER_ROLES, openShares } from './ai-artifact-access';
+import { MEMBER_ROLES, openLinks, openShares } from './ai-artifact-access';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
@@ -44,7 +47,31 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 }
 
 export type ShareStatus = 'active' | 'suspended';
+export type LinkStatus = 'active' | 'expired' | 'suspended';
 type ShareOutcome = 'shared' | 'already' | 'renewed';
+
+const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+const hashLinkToken = (token: string) => createHash('sha256').update(token).digest('hex');
+
+function linkExpiry(body: unknown): string | null {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || !('expiresAt' in body))
+    throw new BadRequestException('expiresAt is required');
+  const { expiresAt } = body;
+  if (expiresAt === null) return null;
+  if (
+    typeof expiresAt !== 'string' ||
+    !/^\d{4}-\d\d-\d\dT/.test(expiresAt) ||
+    !Number.isFinite(Date.parse(expiresAt)) ||
+    Date.parse(expiresAt) <= Date.now()
+  )
+    throw new BadRequestException('Expiry must be a future ISO timestamp');
+  return new Date(expiresAt).toISOString();
+}
+
+function linkStatus(expiresAt: string | null, open: boolean): LinkStatus {
+  if (expiresAt !== null && expiresAt <= new Date().toISOString()) return 'expired';
+  return open ? 'active' : 'suspended';
+}
 
 /**
  * Who besides the owner may open an AI artifact. `AiArtifactsService` stays owner-only (MCP uses
@@ -111,18 +138,37 @@ export class AiArtifactSharingService {
     return row;
   }
 
-  private async mayShare(manager: EntityManager, artifact: AiArtifact): Promise<boolean> {
+  private async mayUse(
+    manager: EntityManager,
+    artifact: AiArtifact,
+    capability: 'share' | 'publish',
+  ): Promise<boolean> {
     const member = await manager.findOneBy(EnterpriseMembership, { userId: artifact.ownerId });
     return (
       !!member &&
       member.organizationId === artifact.organizationId &&
-      roleAllows(member.role, 'share')
+      roleAllows(member.role, capability)
     );
   }
 
   private async assertMayShare(manager: EntityManager, artifact: AiArtifact) {
-    if (!(await this.mayShare(manager, artifact)))
+    if (!(await this.mayUse(manager, artifact, 'share')))
       throw new ForbiddenException('이 산출물을 공유할 수 있는 조직 등급이 아닙니다.');
+  }
+
+  private async assertOwnerOrOrgAdmin(
+    manager: EntityManager,
+    actorId: number,
+    artifact: AiArtifact,
+  ) {
+    if (artifact.ownerId === actorId) return;
+    const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
+    if (
+      !member ||
+      member.organizationId !== artifact.organizationId ||
+      normalizeRole(member.role) !== 'admin'
+    )
+      throw new NotFoundException();
   }
 
   /** `organizationId` narrows the list to the organization an MCP connection was approved for. */
@@ -175,7 +221,7 @@ export class AiArtifactSharingService {
       content: row.content,
       ownership: owned ? ('owned' as const) : ('received' as const),
       ownerName: owner?.userId ?? '',
-      canShare: owned && (await this.mayShare(manager, row)),
+      canShare: owned && (await this.mayUse(manager, row, 'share')),
       canDelete: owned && (await this.mayDelete(manager, actorId)),
     };
   }
@@ -228,6 +274,15 @@ export class AiArtifactSharingService {
     return { id: row.id, title: row.title, revision: row.revision };
   }
 
+  private async openLinkIds(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
+    if (!artifactIds.length) return new Set();
+    const rows = await openLinks(manager)
+      .andWhere('l.artifactId IN (:...artifactIds)', { artifactIds })
+      .select('l.artifactId', 'artifactId')
+      .getRawMany<{ artifactId: string }>();
+    return new Set(rows.map(row => row.artifactId));
+  }
+
   async shares(actorId: number, rawId: string) {
     const manager = this.manager;
     const artifact = await this.owned(manager, actorId, rawId);
@@ -247,6 +302,8 @@ export class AiArtifactSharingService {
       .orderBy('s.recipientId', 'ASC')
       .getRawMany<{ recipientId: number; userId: string | null; team: string | null }>();
     const open = await this.openKeys(manager, [artifact.id]);
+    const link = await manager.findOneBy(AiArtifactLink, { artifactId: artifact.id });
+    const openLink = await this.openLinkIds(manager, [artifact.id]);
     return {
       items: rows.map(row => ({
         recipientId: row.recipientId,
@@ -256,6 +313,115 @@ export class AiArtifactSharingService {
           ? 'active'
           : 'suspended') as ShareStatus,
       })),
+      link: link
+        ? {
+            status: linkStatus(link.expiresAt, openLink.has(artifact.id)),
+            expiresAt: link.expiresAt,
+            createdAt: link.createdAt,
+          }
+        : null,
+    };
+  }
+
+  async createLink(actorId: number, authVersion: number, rawId: string, body: unknown) {
+    const expiresAt = linkExpiry(body);
+    return metadataTransaction(this.manager, async manager => {
+      const artifact = await this.owned(manager, actorId, rawId, true);
+      // Waits for a change of grade under way, which would not see the row this adds.
+      if (manager.connection.options.type !== 'sqlite')
+        await manager.findOne(EnterpriseMembership, {
+          where: { userId: actorId },
+          lock: { mode: 'pessimistic_read' },
+        });
+      if (!(await this.mayUse(manager, artifact, 'publish')))
+        throw new ForbiddenException('이 산출물을 게시할 수 있는 조직 등급이 아닙니다.');
+      const owner = await manager.findOneBy(User, { id: actorId, active: true, authVersion });
+      if (!owner) throw new UnauthorizedException();
+      const token = randomBytes(32).toString('base64url');
+      await manager.delete(AiArtifactLink, { artifactId: artifact.id });
+      await manager.insert(AiArtifactLink, {
+        artifactId: artifact.id,
+        tokenHash: hashLinkToken(token),
+        ownerAuthVersion: authVersion,
+        expiresAt,
+        createdAt: new Date().toISOString(),
+      });
+      return { token, expiresAt };
+    });
+  }
+
+  async revokeLink(actorId: number, rawId: string) {
+    return metadataTransaction(this.manager, async manager => {
+      const artifact = await this.live(manager, rawId, true);
+      await this.assertOwnerOrOrgAdmin(manager, actorId, artifact);
+      await manager.delete(AiArtifactLink, { artifactId: artifact.id });
+      return { revoked: true };
+    });
+  }
+
+  async readLink(rawToken: unknown) {
+    if (typeof rawToken !== 'string' || !LINK_TOKEN.test(rawToken)) throw new NotFoundException();
+    const manager = this.manager;
+    const open = openLinks(manager)
+      .andWhere('l.tokenHash = :tokenHash AND l.artifactId = x.id', {
+        tokenHash: hashLinkToken(rawToken),
+      })
+      .select('l.artifactId');
+    const row = await manager
+      .createQueryBuilder(AiArtifact, 'x')
+      .where(`EXISTS (${open.getQuery()})`)
+      .setParameters(open.getParameters())
+      .getOne();
+    if (!row) throw new NotFoundException();
+    return { kind: row.kind, title: row.title, content: row.content };
+  }
+
+  async adminLinks(actorId: number, rawOffset?: unknown) {
+    const offset = parse(offsetSchema, rawOffset);
+    const manager = this.manager;
+    const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
+    if (!member || normalizeRole(member.role) !== 'admin')
+      throw new ForbiddenException('조직 관리자만 볼 수 있습니다.');
+    const rows = await manager
+      .createQueryBuilder(AiArtifactLink, 'l')
+      .innerJoin(
+        AiArtifact,
+        'a',
+        'a.id = l.artifactId AND a.deletedAt IS NULL AND a.organizationId = :organizationId',
+        { organizationId: member.organizationId },
+      )
+      .leftJoin(User, 'o', 'o.id = a.ownerId')
+      .select('l.artifactId', 'artifactId')
+      .addSelect('a.title', 'title')
+      .addSelect('o.userId', 'ownerName')
+      .addSelect('l.createdAt', 'createdAt')
+      .addSelect('l.expiresAt', 'expiresAt')
+      .orderBy('l.createdAt', 'DESC')
+      .addOrderBy('l.artifactId', 'ASC')
+      .offset(offset)
+      .limit(ADMIN_PAGE + 1)
+      .getRawMany<{
+        artifactId: string;
+        title: string;
+        ownerName: string | null;
+        createdAt: string;
+        expiresAt: string | null;
+      }>();
+    const page = rows.slice(0, ADMIN_PAGE);
+    const open = await this.openLinkIds(
+      manager,
+      page.map(row => row.artifactId),
+    );
+    return {
+      items: page.map(row => ({
+        artifactId: row.artifactId,
+        title: row.title,
+        ownerName: row.ownerName ?? '',
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        status: linkStatus(row.expiresAt, open.has(row.artifactId)),
+      })),
+      nextOffset: rows.length > ADMIN_PAGE ? offset + ADMIN_PAGE : null,
     };
   }
 
@@ -383,15 +549,7 @@ export class AiArtifactSharingService {
     );
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.live(manager, rawId, true);
-      if (artifact.ownerId !== actorId) {
-        const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
-        if (
-          !member ||
-          member.organizationId !== artifact.organizationId ||
-          normalizeRole(member.role) !== 'admin'
-        )
-          throw new NotFoundException();
-      }
+      await this.assertOwnerOrOrgAdmin(manager, actorId, artifact);
       await manager.delete(AiArtifactShare, { artifactId: artifact.id, recipientId });
       return { recipientId, revoked: true };
     });

@@ -16,6 +16,7 @@ import {
 } from '../reports/report-comment.entity';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -77,6 +78,7 @@ describe('AI artifact comments', () => {
         User,
         EnterpriseMembership,
         AiArtifact,
+        AiArtifactLink,
         AiArtifactShare,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,

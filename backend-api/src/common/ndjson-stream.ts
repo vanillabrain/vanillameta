@@ -201,7 +201,7 @@ export function serveRun<T>(
         // What the exception filter does for a 5xx on the JSON path, which a stream never reaches.
         if (status >= 500 && process.env.SENTRY_DSN)
           void import('@sentry/nestjs')
-            .then(sentry => sentry.captureException(error))
+            .then(sentry => sentry.captureException(error, { tags: { correlationId } }))
             .catch(() => undefined);
       }
     } finally {

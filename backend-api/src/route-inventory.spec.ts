@@ -36,6 +36,8 @@ const ANONYMOUS_ROUTES: Record<string, string> = {
     'public Studio publication read; StudioPublicationGuard lets it through without an Authorization header',
   'GET /artifacts/shared/:token':
     'file artifact share link capability: 43-char token, sha256 match, active share (ArtifactsService.shared)',
+  'GET /ai-artifact-link':
+    'AI artifact public link: 43-char token in a header, sha256 match, owner and grade checked (AiArtifactSharingService.readLink)',
   'GET /artifacts/shared/:token/content':
     'same share link capability as GET /artifacts/shared/:token',
   'ALL /mcp':

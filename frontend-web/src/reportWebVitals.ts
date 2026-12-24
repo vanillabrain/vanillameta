@@ -44,7 +44,7 @@ const sendToAnalytics = async (metrics: PerformanceData[]) => {
         },
         body: JSON.stringify({
           metrics,
-          url: window.location.href,
+          url: window.location.href.split('#')[0],
           userAgent: navigator.userAgent,
           timestamp: new Date().toISOString(),
         }),

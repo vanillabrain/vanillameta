@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 import { AiArtifactCommentService } from '../ai-artifacts/ai-artifact-comment.service';
 import { ArtifactCommentThread, REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
@@ -159,6 +160,7 @@ describe('AI artifacts shared through MCP', () => {
         User,
         EnterpriseMembership,
         AiArtifact,
+        AiArtifactLink,
         AiArtifactShare,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
@@ -554,6 +556,7 @@ describe('AI artifacts shared through MCP', () => {
       id: artifactId,
       revision: 1,
       recipients: [{ userId: 'mate', team: 'mate-team', status: 'active' }],
+      publicLink: null,
       moreCandidates: false,
     });
     expect(listed.json.candidates).toEqual([
@@ -561,5 +564,21 @@ describe('AI artifacts shared through MCP', () => {
       { userId: 'peer', team: 'peer-team' },
     ]);
     expect(listed.text).not.toMatch(/recipientId|@example/);
+  });
+
+  it('tells the owner whether anyone with the link can open the artifact, without the token', async () => {
+    const { token } = await sharing.createLink(owner, 0, artifactId, { expiresAt: null });
+
+    const listed = await (
+      await sharer()
+    ).call('vm_list_artifact_shares', { id: artifactId, query: '' });
+
+    expect(listed.json.publicLink).toEqual({ status: 'active', expiresAt: null });
+    expect(listed.text).not.toContain(token);
+    await sharing.revokeLink(owner, artifactId);
+    const revoked = await (
+      await sharer()
+    ).call('vm_list_artifact_shares', { id: artifactId, query: '' });
+    expect(revoked.json.publicLink).toBeNull();
   });
 });

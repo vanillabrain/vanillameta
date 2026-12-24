@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
@@ -15,7 +16,13 @@ describe('AI artifacts', () => {
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
-      entities: [AiArtifact, AiArtifactShare, AiArtifactVersion, ...REPORT_COMMENT_ENTITIES],
+      entities: [
+        AiArtifact,
+        AiArtifactLink,
+        AiArtifactShare,
+        AiArtifactVersion,
+        ...REPORT_COMMENT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     service = new AiArtifactsService(db.getRepository(AiArtifact));

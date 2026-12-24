@@ -2,6 +2,8 @@ import { createHash } from 'crypto';
 import { DataSource, Repository } from 'typeorm';
 import { RefreshToken } from '../auth/entities/refresh_token.entity';
 import { User } from '../user/entities/user.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import { EnterpriseEnrollment } from './entities/enterprise-enrollment.entity';
@@ -106,6 +108,8 @@ describe('EnterpriseService organization and membership lifecycle', () => {
         EnterpriseMembership,
         EnterpriseAuditEvent,
         EnterpriseEnrollment,
+        AiArtifact,
+        AiArtifactLink,
       ],
     }).initialize();
     service = new EnterpriseService(db);
@@ -833,6 +837,46 @@ describe('EnterpriseService organization and membership lifecycle', () => {
       team: 'ops',
       role: 'admin',
     });
+  });
+
+  it('removes the public links of a person whose grade loses publish, and they stay closed when the grade returns', async () => {
+    await service.create(1, { name: 'Acme' });
+    await invite(1, 2, 'member', 1);
+    const now = new Date().toISOString();
+    const artifact = (id: string, ownerId: number): AiArtifact => ({
+      id,
+      ownerId,
+      organizationId: 1,
+      kind: 'document',
+      title: id,
+      content: { markdown: '# x' },
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    });
+    const link = (artifactId: string) => ({
+      artifactId,
+      tokenHash: artifactId.padEnd(64, '0'),
+      ownerAuthVersion: 0,
+      expiresAt: null,
+      createdAt: now,
+    });
+    await db.getRepository(AiArtifact).save([artifact('mine', 2), artifact('admins', 1)]);
+    await db.getRepository(AiArtifactLink).save([link('mine'), link('admins')]);
+    const linked = async () =>
+      (await db.getRepository(AiArtifactLink).find({ order: { artifactId: 'ASC' } })).map(
+        row => row.artifactId,
+      );
+
+    await service.update(1, 2, { team: '', role: 'admin', active: true, expectedVersion: 2 });
+    expect(await linked()).toEqual(['admins', 'mine']);
+
+    await service.update(1, 2, { team: '', role: 'viewer', active: true, expectedVersion: 3 });
+    expect(await linked()).toEqual(['admins']);
+
+    await service.update(1, 2, { team: '', role: 'editor', active: true, expectedVersion: 4 });
+    expect(await linked()).toEqual(['admins']);
   });
 
   it('stores only actor, action, resource and version in the audit trail', async () => {

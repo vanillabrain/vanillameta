@@ -5,6 +5,7 @@ import { ProtectedRoute } from '@/router/ProtectedRoute';
 import Layout from '@/layouts/Layout';
 import { RouteTracker } from './RouteTracker';
 import PublicLayout from '@/layouts/PublicLayout';
+import { PUBLIC_LINK_PATH } from '@/pages/AiArtifacts/publicLink';
 
 // 라우트별 코드 스플리팅: 페이지는 lazy chunk로 분리되어 초기 번들 축소
 const Dashboard = React.lazy(() => import('@/pages/Dashboard'));
@@ -14,6 +15,7 @@ const AiArtifactView = React.lazy(() => import('@/pages/AiArtifacts/AiArtifactVi
 const NewArtifact = React.lazy(() => import('@/pages/AiArtifacts/NewArtifact'));
 const FileArtifactDetail = React.lazy(() => import('@/pages/Artifacts/FileArtifactDetail'));
 const SharedFileArtifact = React.lazy(() => import('@/pages/Artifacts/SharedFileArtifact'));
+const PublicArtifact = React.lazy(() => import('@/pages/AiArtifacts/PublicArtifact'));
 const Documents = React.lazy(() => import('@/pages/Documents'));
 const DocumentDetail = React.lazy(() => import('@/pages/Documents/DocumentDetail'));
 const GoogleDocumentCallback = React.lazy(() => import('@/pages/Documents/GoogleCallback'));
@@ -202,6 +204,7 @@ function Router() {
           }
         />
         <Route path="/artifacts/shared/:token" element={<SharedFileArtifact />} />
+        <Route path={PUBLIC_LINK_PATH} element={<PublicArtifact />} />
         <Route path="/published/:token/remix" element={<StudioRemix />} />
         <Route path="/published/:token" element={<PublishedRoute />} />
         <Route path="/login" element={<Login />} />

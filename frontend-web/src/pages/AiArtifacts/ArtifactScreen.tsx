@@ -153,10 +153,10 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
               <VersionOutcome history={history} />
               {history.viewing === null ? (
-                <ArtifactBody artifact={artifact} />
+                <ArtifactBody artifact={artifact} reader="member" />
               ) : (
                 <EarlierVersion history={history} canRestore={canWrite}>
-                  {version => <ArtifactBody key={version.revision} artifact={version} />}
+                  {version => <ArtifactBody key={version.revision} artifact={version} reader="member" />}
                 </EarlierVersion>
               )}
             </div>
@@ -188,9 +188,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <div hidden={panel !== 'versions'}>
               <VersionList history={history} />
             </div>
-            <div hidden={panel !== 'share'}>
-              <SharePanel id={id} canShare={artifact.canShare} scope={scope} />
-            </div>
+            {panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
           </>
         )}
         <div hidden={panel !== 'comments'}>

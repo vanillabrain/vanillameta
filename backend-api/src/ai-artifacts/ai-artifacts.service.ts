@@ -14,6 +14,7 @@ import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
+import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
@@ -276,6 +277,7 @@ export class AiArtifactsService {
       throw new ConflictException('revision mismatch');
     }
     await manager.delete(AiArtifactShare, { artifactId: id });
+    await manager.delete(AiArtifactLink, { artifactId: id });
     await manager.delete(AiArtifactVersion, { artifactId: id });
     await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
