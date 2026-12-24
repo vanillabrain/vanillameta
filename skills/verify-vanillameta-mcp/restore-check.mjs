@@ -82,7 +82,7 @@ const open = async (userId, password, id) => {
   return page;
 };
 const html = words => `<!doctype html><title>t</title><p>${words}</p>`;
-const frame = (page, words) => page.frameLocator('iframe[title="artifact"]').getByText(words, { exact: true });
+const frame = (page, words) => page.frameLocator('iframe[title="artifact"]').frameLocator('iframe').getByText(words, { exact: true });
 
 try {
   report(!narrow.names.includes('vm_restore_artifact'), 'a connection without artifacts:restore has no restore tool');

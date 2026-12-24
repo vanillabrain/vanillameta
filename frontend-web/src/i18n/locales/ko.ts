@@ -1,6 +1,7 @@
 export default {
   aiArtifact: {
     cannotDraw: '이 내용은 화면에 그릴 수 없습니다.',
+    scriptsOff: '이 브라우저에서는 페이지의 버튼과 입력이 동작하지 않습니다. 브라우저를 업데이트하세요.',
     back: '아티팩트 목록',
     loading: '아티팩트를 불러오는 중…',
     error: '아티팩트를 열 수 없습니다. 삭제되었거나 접근 권한이 없습니다.',

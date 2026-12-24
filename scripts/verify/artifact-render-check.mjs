@@ -47,7 +47,7 @@ try {
     report(heading === item.title, `${label}: 제목 "${heading}"`);
 
     if (item.kind === 'html') {
-      const text = await page.frameLocator('iframe[title="artifact"]').locator('body').innerText({ timeout: 10_000 });
+      const text = await page.frameLocator('iframe[title="artifact"]').frameLocator('iframe').locator('body').innerText({ timeout: 10_000 });
       report(text.includes(item.needle), `${label}: iframe 안에 "${item.needle}"`);
     } else if (item.kind === 'document') {
       await page.locator('article [role="status"]').waitFor({ state: 'detached', timeout: 25_000 }).catch(() => {});

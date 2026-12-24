@@ -1,0 +1,294 @@
+<!doctype html>
+<!--
+  Runs one HTML artifact away from the app, and away from every server as far as the browser allows. The app loads this
+  page in a sandboxed iframe and posts { artifact: html } to it. The page runs the HTML in a second frame.
+
+  Two layers, because no browser has one that is enough:
+  - Chrome and Edge 152+: the server sends this page with "Connection-Allowlist: ()", and the frame inside inherits
+    it. Only a header can carry that rule, which is why this is a page and not a srcdoc. Without the header, Chrome
+    still looks up and connects to the host of a navigation that the policy below refuses.
+  - Firefox and Safari ignore the header. guard() takes away what the policy does not cover: WebRTC, <link> and the
+    connections a browser opens for a link. It shares its window with the code it holds back, so it is a hindrance and
+    not a boundary. Do not count on it against a page that was written to get past it.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Artifact</title>
+    <!-- The frame inside inherits this policy. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'"
+    />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      /**
+       * Runs before the artifact's own scripts, in their window. Those scripts can replace any built-in later, so
+       * guard keeps its own references and calls them only through apply.
+       */
+      function guard() {
+        // A function that is not strict can be reached through the caller of a getter that the page defines.
+        'use strict';
+        const { apply, defineProperty, deleteProperty } = Reflect;
+        const { exec } = RegExp.prototype;
+        const { addEventListener, dispatchEvent } = EventTarget.prototype;
+        const { composedPath, initEvent, preventDefault } = Event.prototype;
+        const { attachShadow, getAttribute, insertAdjacentHTML } = Element.prototype;
+        const { click } = HTMLElement.prototype;
+        const { define } = CustomElementRegistry.prototype;
+        const { Event: PlainEvent, MouseEvent, setTimeout } = window;
+        const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+        const typeOf = getter(Event, 'type');
+        const bubblesOf = getter(Event, 'bubbles');
+        const parentsOf = [
+          getter(Element, 'assignedSlot'),
+          getter(Text, 'assignedSlot'),
+          getter(Node, 'parentNode'),
+          getter(ShadowRoot, 'host'),
+        ];
+        const rootOf = getter(Document, 'documentElement');
+        const currentScript = getter(Document, 'currentScript');
+        const localName = getter(Element, 'localName');
+        const namespace = getter(Element, 'namespaceURI');
+        const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
+        const read = (get, node) => {
+          try {
+            return apply(get, node, []);
+          } catch {
+            return null; // Not that kind of node.
+          }
+        };
+
+        // WebRTC ignores the policy. Deleting it here is enough only while no other window can start: a frame with
+        // srcdoc, a blob: page or a javascript: page would each bring a new copy.
+        for (const name of Object.getOwnPropertyNames(window)) if (/rtc/i.test(name)) deleteProperty(window, name);
+        deleteProperty(window, 'XSLTProcessor');
+        URL.createObjectURL = () => 'data:,';
+
+        // Every parser has to ask the policy below. These are the ones that do. A browser may add one that does not.
+        const PARSERS = /^(?:innerHTML|outerHTML|insertAdjacentHTML|getHTML)$/;
+        for (const owner of [Document, Document.prototype, Element.prototype, ShadowRoot.prototype])
+          for (const name of Object.getOwnPropertyNames(owner))
+            if (/html/i.test(name) && !PARSERS.test(name)) deleteProperty(owner, name);
+        // Some versions of Safari ask it only for this spelling.
+        const { execCommand } = Document.prototype;
+        Document.prototype.execCommand = function (command, ui, value) {
+          const name = `${command}`;
+          return apply(execCommand, this, [matches(/^inserthtml$/i, name) ? 'insertHTML' : name, ui, value]);
+        };
+        // XML allows a prefix before the name, made of anything but these characters.
+        const FORBIDDEN = /shadowrootmode|<!entity|<(?:[^\t\n\r \/<>]*:)?(?:iframe|link|model)[\t\n\f\r \/>]/i;
+        trustedTypes.createPolicy('default', {
+          createHTML: (html, type, sink) => (matches(/srcdoc/i, sink) || matches(FORBIDDEN, html) ? null : html),
+          createScript: (code, type, sink) => (matches(/^Location/, sink) ? null : code),
+          createScriptURL: url => url,
+        });
+        // A page that calls the policy itself names no sink.
+        deleteProperty(TrustedTypePolicyFactory.prototype, 'defaultPolicy');
+        // Libraries make a policy when they load. What theirs returns is text, which goes through the one above.
+        TrustedTypePolicyFactory.prototype.createPolicy = (name, rules) => ({ name, ...rules });
+
+        // <link> looks up and connects to a host before the policy is asked, <model> without asking it, and <iframe>
+        // brings a new window. A script gets an element that shows nothing and fails to load, so the rest of it still runs.
+        const isRefused = element =>
+          matches(/^(?:iframe|link|model)$/, apply(localName, element, [])) &&
+          apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml';
+        const { createElement, createElementNS } = Document.prototype;
+        for (const original of [createElement, createElementNS])
+          Document.prototype[original.name] = function (...args) {
+            const made = apply(original, this, args);
+            if (!isRefused(made)) return made;
+            const blocked = apply(createElement, this, ['basefont']);
+            setTimeout(() => apply(dispatchEvent, blocked, [new PlainEvent('error')]), 0);
+            return blocked;
+          };
+        const { createDocument } = DOMImplementation.prototype;
+        DOMImplementation.prototype.createDocument = function (...args) {
+          const made = apply(createDocument, this, args);
+          const root = apply(rootOf, made, []);
+          if (root && isRefused(root)) throw new TypeError('An artifact cannot make this element');
+          return made;
+        };
+        // Without the options, a class cannot stand for a built-in element such as <link>.
+        CustomElementRegistry.prototype.define = function (name, constructor) {
+          return apply(define, this, [name, constructor]);
+        };
+
+        // Browsers connect to the host of a link early: Firefox when the button goes down, Safari before the sandbox
+        // refuses a new window. A listener of the page can change the link after this one has looked, so a press on a
+        // link is stopped and only a section is followed. In MathML any element can be a link.
+        const canBeLink = node =>
+          matches(/^(?:a|area)$/, read(localName, node)) ||
+          read(namespace, node) === 'http://www.w3.org/1998/Math/MathML';
+        const hrefOf = node => apply(getAttribute, node, ['href']) ?? apply(getAttribute, node, ['xlink:href']);
+        // Without an address it is left alone, or a formula in a label or a button would swallow the click.
+        const isLink = node => canBeLink(node) && hrefOf(node) !== null;
+        // The link that a person's press is for. A control in a link to a section takes the press itself.
+        const linkFor = path => {
+          let inControl = false;
+          for (let i = 0; i < path.length; i += 1) {
+            if (isLink(path[i])) return inControl && matches(/^\s*#/, hrefOf(path[i])) ? null : path[i];
+            inControl ||= matches(/^(?:button|input|label|select|summary|textarea)$/, read(localName, path[i]));
+          }
+          return null;
+        };
+
+        // Cancels what the browser would do. The page sees, and the answer tells, only what the page cancelled.
+        const hold = event => {
+          apply(preventDefault, event, []); // First, because the page can make any of the rest throw.
+          let stopped = false;
+          const stop = () => void (stopped = true);
+          defineProperty(event, 'preventDefault', { configurable: true, value: stop });
+          defineProperty(event, 'defaultPrevented', { configurable: true, get: () => stopped });
+          defineProperty(event, 'returnValue', { configurable: true, get: () => !stopped, set: go => go || stop() });
+          return () => stopped;
+        };
+
+        let moveFocus = () => undefined;
+        const press = event => {
+          moveFocus = () => undefined;
+          const path = apply(composedPath, event, []);
+          let held = linkFor(path) !== null;
+          // The path does not show a link that <use> copies.
+          for (let i = 0; i < path.length; i += 1) held ||= matches(/^use$/, read(localName, path[i]));
+          if (!held) return;
+          const isStopped = hold(event);
+          // The browser no longer moves the focus. A field reports its new value only when it loses it.
+          moveFocus = () => {
+            moveFocus = () => undefined;
+            if (isStopped()) return;
+            for (const node of path) {
+              node.focus?.({ preventScroll: true, focusVisible: false });
+              if (document.activeElement === node) return;
+            }
+            document.activeElement?.blur?.();
+          };
+        };
+
+        const wrappers = new WeakSet();
+        const follow = event => {
+          const path = apply(composedPath, event, []);
+          const link = linkFor(path);
+          if (!link) return;
+          const isStopped = hold(event);
+          if (apply(typeOf, event, []) !== 'click') return;
+          // onclick can also cancel by returning false, which leaves no trace on an event that is already cancelled.
+          const restores = [];
+          for (const node of path) {
+            const { onclick } = node;
+            if (typeof onclick !== 'function' || wrappers.has(onclick)) continue;
+            const wrapper = function (...args) {
+              const answer = apply(onclick, this, args);
+              if (answer === false) args[0]?.preventDefault?.();
+              return answer;
+            };
+            wrappers.add(wrapper);
+            node.onclick = wrapper;
+            restores.push(() => node.onclick === wrapper && (node.onclick = onclick));
+          }
+          setTimeout(() => {
+            for (const restore of restores) restore();
+            const href = hrefOf(link);
+            if (!isStopped() && matches(/^\s*#/, href)) location.href = href;
+          }, 0);
+        };
+        apply(addEventListener, window, ['mousedown', press, true]);
+        apply(addEventListener, window, ['mouseup', () => moveFocus(), true]);
+        apply(addEventListener, window, ['click', follow, true]);
+        apply(addEventListener, window, ['auxclick', follow, true]);
+        // The browser's own versions clear these listeners. Text goes where the script is, as while a page loads.
+        Document.prototype.open = function () {
+          return this;
+        };
+        for (const [name, end] of [['write', ''], ['writeln', '\n']])
+          Document.prototype[name] = function (...text) {
+            const script = apply(currentScript, this, []);
+            if (script) apply(insertAdjacentHTML, script, ['beforebegin', text.join('') + end]);
+          };
+        // The path of an event leaves out the inside of a closed shadow root.
+        Element.prototype.attachShadow = function (options) {
+          return apply(attachShadow, this, [{ ...options, mode: 'open' }]);
+        };
+        // An event that a script sends can miss the window, so it is cancelled before it starts. No person is needed for
+        // it, so everything that can still become a link counts.
+        const isForLink = target => {
+          for (let node = target; node; ) {
+            if (canBeLink(node)) return true;
+            let parent = null;
+            for (let i = 0; i < parentsOf.length && !parent; i += 1) parent = read(parentsOf[i], node);
+            node = parent;
+          }
+          return false;
+        };
+        const send = (target, event) => {
+          const type = apply(typeOf, event, []);
+          if (!matches(/^(?:mousedown|(?:aux)?click)$/, type) || !isForLink(target))
+            return apply(dispatchEvent, target, [event]);
+          apply(initEvent, event, [type, apply(bubblesOf, event, []), true]);
+          hold(event);
+          apply(dispatchEvent, target, [event]);
+          return !event.defaultPrevented;
+        };
+        EventTarget.prototype.dispatchEvent = function (event) {
+          return send(this ?? window, event);
+        };
+        HTMLElement.prototype.click = function () {
+          if (isForLink(this))
+            send(this, new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+          else apply(click, this, []);
+        };
+        document.currentScript.remove();
+      }
+
+      const head =
+        // Sections (#id) resolve against the document and not against this page.
+        '<base href="about:srcdoc">' +
+        '<meta http-equiv="x-dns-prefetch-control" content="off">' +
+        `<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types default">` +
+        // Without the guard, nothing of the page may run.
+        `<script>try{(${guard})()}catch(error){document.documentElement.remove();stop();throw error}<\/script>`;
+
+      /**
+       * Only plain HTML whitespace and a doctype may come before the head: anything else could start the body, where a
+       * policy is ignored. A tag starts only where its whole name is written out, so renaming it in the text is enough,
+       * and i<links.length in a script stays as it is.
+       *
+       * <link> becomes <basefont>, an old element that does nothing. Like <link> it is empty and allowed in the head.
+       * After any other name the browser ends the head and puts the whole page inside that element.
+       */
+      function pageOf(html) {
+        const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
+        const rest = html.slice(doctype.length);
+        const safe = rest
+          .replace(/(<\/?)link(?=[\t\n\f\r \/>])/gi, '$1basefont')
+          .replace(/(<\/?)(?=(?:iframe|model)[\t\n\f\r \/>])/gi, '$1blocked-')
+          .replace(/shadowrootmode/gi, 'data-$&');
+        return doctype + head + safe;
+      }
+
+      addEventListener('message', event => {
+        if (event.source !== parent || typeof event.data?.artifact !== 'string') return;
+        const frame = document.createElement('iframe');
+        frame.title = 'content';
+        // guard() needs Trusted Types. A browser without them shows the page and runs nothing.
+        frame.setAttribute('sandbox', window.trustedTypes ? 'allow-scripts allow-forms' : '');
+        frame.srcdoc = pageOf(event.data.artifact);
+        document.body.replaceChildren(frame);
+      });
+    </script>
+  </body>
+</html>
