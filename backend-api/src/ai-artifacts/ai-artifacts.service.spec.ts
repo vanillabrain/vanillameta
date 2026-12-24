@@ -66,6 +66,24 @@ describe('AI artifacts', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('takes a pie only as one series that adds up to something', async () => {
+    const pie = (...series: number[][]) =>
+      service.create(owner, 7, {
+        kind: 'chart',
+        title: 'Pie',
+        content: {
+          chartType: 'pie',
+          labels: ['a', 'b'],
+          series: series.map((data, index) => ({ name: `s${index}`, data })),
+        },
+      });
+
+    expect(await pie([3, 0])).toMatchObject({ kind: 'chart' });
+    await expect(pie([3, 1], [1, 1])).rejects.toBeInstanceOf(BadRequestException);
+    await expect(pie([3, -1])).rejects.toBeInstanceOf(BadRequestException);
+    await expect(pie([0, 0])).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('updates with revision control and rejects stale revisions', async () => {
     const created = await service.create(owner, 7, {
       kind: 'document',

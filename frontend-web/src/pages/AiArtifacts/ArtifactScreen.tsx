@@ -1,0 +1,208 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { History, MessageSquare, Pencil, UserPlus, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { AiArtifactDetail } from '@/api/aiArtifactService';
+import { Button } from '@/components/ui/button';
+import ArtifactBody from './ArtifactBody';
+import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
+import ArtifactToolbar from './ArtifactToolbar';
+import DeleteArtifact from './DeleteArtifact';
+import EditArtifact from './EditArtifact';
+import { draftKey, keptDraft } from './keptDrafts';
+import SharePanel from './SharePanel';
+import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
+
+type Panel = 'versions' | 'comments' | 'share';
+type Props = {
+  artifact: AiArtifactDetail;
+  scope: string | null;
+  /** Reads the artifact again and gives back what it found. */
+  onReload: () => Promise<{ data?: AiArtifactDetail; isError: boolean }>;
+  onDeleted: (stillHere: boolean) => void;
+};
+
+/** One artifact in one session. The page gives it a key of both, so nothing here outlives either. */
+export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }: Props) {
+  const { t, i18n } = useTranslation();
+  const { id, revision, canDelete: canWrite } = artifact;
+  const owned = artifact.ownership === 'owned';
+  const { linked: linkedThread, visit } = useThreadLink();
+  const keepAs = draftKey(scope, id);
+  // Unsaved text from an earlier visit opens the editor again.
+  const [editing, setEditing] = useState(() => canWrite && !!keptDraft(keepAs));
+  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : null);
+  // Each visit by a thread link opens the comments, also the same link again after they were closed.
+  // During the render, so they are already in sight when the list scrolls to the thread.
+  const [seenVisit, setSeenVisit] = useState(visit);
+  if (seenVisit !== visit) {
+    setSeenVisit(visit);
+    if (linkedThread) setPanel('comments');
+  }
+  const history = useVersionHistory({ id, revision, scope, enabled: owned, onChanged: onReload });
+  const comments = useArtifactComments(id, scope);
+  const open = comments.data?.threads.filter(thread => thread.status === 'open').length ?? 0;
+
+  const side = useRef<HTMLElement>(null);
+  const buttons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
+  const pressed = useRef(false);
+  useEffect(() => {
+    // Only after a press: a panel opened by a link leaves the focus alone.
+    if (panel && pressed.current) side.current?.focus({ preventScroll: true });
+    pressed.current = false;
+  }, [panel]);
+  const close = () => {
+    if (panel) buttons.current[panel]?.focus({ preventScroll: true });
+    setPanel(null);
+  };
+
+  useEffect(() => {
+    if (!panel) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Sending a comment disables the pressed button, which leaves the focus on the page itself.
+      const here = document.activeElement === document.body || side.current?.contains(document.activeElement);
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && here) close();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [panel]);
+
+  const button = (name: Panel, label: string, icon: React.ReactNode, text?: React.ReactNode) => (
+    <Button
+      ref={element => {
+        buttons.current[name] = element;
+      }}
+      variant={panel === name ? 'secondary' : 'ghost'}
+      size={text ? 'default' : 'icon'}
+      aria-label={label}
+      aria-expanded={panel === name}
+      title={label}
+      onClick={() => {
+        pressed.current = true;
+        setPanel(panel === name ? null : name);
+      }}
+    >
+      {icon}
+      {text}
+    </Button>
+  );
+  const commentsButton = button(
+    'comments',
+    open ? t('aiArtifact.comments.count', { count: open }) : t('aiArtifact.comments.title'),
+    <MessageSquare />,
+    open || undefined,
+  );
+
+  return (
+    <div className="flex min-w-0 flex-1 items-start">
+      <div className="flex min-w-0 flex-1 flex-col self-stretch">
+        {editing ? (
+          <EditArtifact
+            artifact={artifact}
+            keepAs={keepAs}
+            actions={commentsButton}
+            onReload={async () => (await onReload()).data}
+            onClose={() => setEditing(false)}
+          />
+        ) : (
+          <>
+            <ArtifactToolbar
+              title={
+                <>
+                  <h1 className="truncate text-base leading-6 font-semibold" title={artifact.title}>
+                    {artifact.title}
+                  </h1>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {t('aiArtifact.revision')} {revision}
+                    {' · '}
+                    {t('aiArtifact.updated', { at: new Date(artifact.updatedAt).toLocaleString(i18n?.language) })}
+                    {!owned && (
+                      <>
+                        {' · '}
+                        <span>{t('aiArtifact.sharedBy', { name: artifact.ownerName })}</span>
+                      </>
+                    )}
+                  </p>
+                </>
+              }
+            >
+              {owned && button('versions', t('aiArtifact.versions.title'), <History />)}
+              {commentsButton}
+              {owned &&
+                button(
+                  'share',
+                  t('aiArtifact.share.title'),
+                  <UserPlus />,
+                  <span className="max-sm:hidden">{t('aiArtifact.share.add')}</span>,
+                )}
+              {owned && canWrite && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} />}
+              {/* Editing, restoring and deleting need the same grade. */}
+              {canWrite && history.viewing === null && (
+                <Button
+                  disabled={history.restoring}
+                  onClick={() => {
+                    history.view(null);
+                    setPanel(current => (current === 'comments' ? current : null));
+                    setEditing(true);
+                  }}
+                >
+                  <Pencil />
+                  {t('aiArtifact.edit.action')}
+                </Button>
+              )}
+            </ArtifactToolbar>
+            <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
+              <VersionOutcome history={history} />
+              {history.viewing === null ? (
+                <ArtifactBody artifact={artifact} />
+              ) : (
+                <EarlierVersion history={history} canRestore={canWrite}>
+                  {version => <ArtifactBody key={version.revision} artifact={version} />}
+                </EarlierVersion>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+      {/* Closed panels stay in the page: a comment being typed must survive a look at the versions.
+          The negative margin is the footer's height, so its end does not push the panel under the app header. */}
+      <aside
+        ref={side}
+        hidden={!panel}
+        tabIndex={-1}
+        aria-label={t('aiArtifact.panel')}
+        className="z-30 overflow-y-auto overscroll-contain bg-background p-5 outline-none not-[[hidden]]:animate-in not-[[hidden]]:fade-in-0 max-lg:fixed max-lg:right-0 max-lg:bottom-0 max-lg:shadow-2xl max-sm:left-0 max-sm:max-h-[75dvh] max-sm:rounded-t-2xl max-sm:border-t sm:w-[380px] sm:border-l sm:max-lg:top-[7.5625rem] lg:sticky lg:top-16 lg:-mb-[50px] lg:h-[calc(100dvh-4rem)] lg:shrink-0"
+      >
+        <div className="sticky top-0 z-10 -mr-1 flex h-0 justify-end">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="bg-background"
+            aria-label={t('aiArtifact.closePanel')}
+            onClick={close}
+          >
+            <X />
+          </Button>
+        </div>
+        {owned && (
+          <>
+            <div hidden={panel !== 'versions'}>
+              <VersionList history={history} />
+            </div>
+            <div hidden={panel !== 'share'}>
+              <SharePanel id={id} canShare={artifact.canShare} scope={scope} />
+            </div>
+          </>
+        )}
+        <div hidden={panel !== 'comments'}>
+          <ArtifactComments
+            id={id}
+            revision={revision}
+            scope={scope}
+            pausedOnEarlier={history.viewing !== null && history.viewing !== revision}
+            onStale={async () => !(await onReload()).isError}
+          />
+        </div>
+      </aside>
+    </div>
+  );
+}

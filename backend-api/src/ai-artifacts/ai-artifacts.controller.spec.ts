@@ -10,7 +10,13 @@ import { AiArtifactsService } from './ai-artifacts.service';
 
 describe('AI artifact routes', () => {
   let app: INestApplication;
-  const artifacts = { list: jest.fn(), delete: jest.fn(), restore: jest.fn() };
+  const artifacts = {
+    list: jest.fn(),
+    delete: jest.fn(),
+    restore: jest.fn(),
+    createOwn: jest.fn(),
+    update: jest.fn(),
+  };
   const sharing = {
     shared: jest.fn(),
     adminShares: jest.fn(),
@@ -111,6 +117,24 @@ describe('AI artifact routes', () => {
     expect(artifacts.restore).toHaveBeenCalledWith(
       { actorId: 4 },
       { id: 'a1', revision: 2, expectedRevision: 4 },
+    );
+  });
+
+  it('creates and updates for the signed-in account, whatever owner or id the body names', async () => {
+    const made = { kind: 'document', title: 'Note', content: { markdown: '# Hi' } };
+    await http()
+      .post('/ai-artifacts')
+      .send({ ...made, ownerId: 9 })
+      .expect(201);
+    await http()
+      .put('/ai-artifacts/a1')
+      .send({ id: 'a2', expectedRevision: 3, title: 'New', content: { markdown: 'x' } })
+      .expect(200);
+
+    expect(artifacts.createOwn).toHaveBeenCalledWith({ actorId: 4 }, made);
+    expect(artifacts.update).toHaveBeenCalledWith(
+      { actorId: 4 },
+      { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' } },
     );
   });
 

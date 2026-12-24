@@ -68,6 +68,22 @@ describe('AI artifact sharing', () => {
 
   const shareWithMate = () => sharing.share(owner, artifactId, { recipientId: mate });
 
+  it('lets the owner share what they made on the screen, and an account without an organization keep it', async () => {
+    const input = { kind: 'document', title: 'Mine', content: { markdown: 'x' } };
+    const mine = await artifacts.createOwn({ actorId: owner }, input);
+    const alone = await artifacts.createOwn({ actorId: loner }, input);
+
+    await sharing.share(owner, mine.id, { recipientId: mate });
+    expect(await sharing.view(mate, mine.id)).toMatchObject({
+      title: 'Mine',
+      ownership: 'received',
+    });
+    expect(await sharing.view(loner, alone.id)).toMatchObject({
+      ownership: 'owned',
+      canShare: false,
+    });
+  });
+
   it('does not show the team a moved recipient has in another organization', async () => {
     await shareWithMate();
     await setMember(mate, { organizationId: OTHER_ORG, team: 'their-new-team' });

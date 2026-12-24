@@ -380,7 +380,7 @@ function ArtifactRow({
   const aiKind =
     row.kind === 'ai'
       ? {
-          html: 'artifact.html',
+          html: 'artifact.aiHtml',
           document: 'artifact.aiDocument',
           sheet: 'artifact.aiSheet',
           chart: 'artifact.aiChart',
@@ -441,7 +441,7 @@ function ArtifactRow({
         </span>
       </Link>
       <span className="break-words text-sm text-muted-foreground">
-        {kindLabel} · {detail}
+        {row.kind === 'ai' ? detail : `${kindLabel} · ${detail}`}
         {ownership ? ` · ${ownership}` : ''}
       </span>
       <time className="text-xs text-muted-foreground">{new Date(updatedAt).toLocaleString()}</time>
