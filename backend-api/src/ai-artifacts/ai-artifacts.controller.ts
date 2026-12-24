@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
@@ -50,6 +61,32 @@ export class AiArtifactsController {
     @Param('revision') revision: string,
   ) {
     return this.sharing.version(actorOf(req).actorId, id, revision);
+  }
+
+  @Post()
+  create(
+    @Req() req: AiArtifactRequest,
+    @Body() body: { kind?: unknown; title?: unknown; content?: unknown },
+  ) {
+    return this.artifacts.createOwn(actorOf(req), {
+      kind: body?.kind,
+      title: body?.title,
+      content: body?.content,
+    });
+  }
+
+  @Put(':id')
+  update(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Body() body: { expectedRevision?: unknown; title?: unknown; content?: unknown },
+  ) {
+    return this.artifacts.update(actorOf(req), {
+      id,
+      expectedRevision: body?.expectedRevision,
+      title: body?.title,
+      content: body?.content,
+    });
   }
 
   @Post(':id/versions/:revision/restore')

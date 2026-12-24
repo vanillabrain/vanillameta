@@ -104,6 +104,12 @@ vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh) && TOKEN=$TOKEN env -u NODE_OPTIONS WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/share-history node skills/verify-vanillameta-mcp/share-history-check.mjs
 ```
 
+- `web-edit-check.mjs` makes a document, sheet, web page and each chart type by hand in a browser, then shares, comments, replies and edits, with one AI edit in between to force a conflict. Needs `retshare` and one token:
+
+```bash
+TOKEN=$($K/grant-token.sh) WEB=$VM_WEB_URL API=$VM_API_URL SHOTS=$VM_EVIDENCE_DIR/web-edit node $K/web-edit-check.mjs
+```
+
 - `restore-check.mjs` restores earlier revisions on screen and over MCP, reads the result as the owner and as `retshare`, and compares the time with an update of the same size. Needs `retshare` and two tokens:
 
 ```sh

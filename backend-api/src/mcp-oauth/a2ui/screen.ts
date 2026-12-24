@@ -9,7 +9,7 @@ type Table = { columns: string[]; rows: string[][]; total: number };
 
 /** A chart's content, checked: every series has one finite value per label. */
 type Chart = {
-  chartType: 'bar' | 'line';
+  chartType: 'bar' | 'line' | 'area' | 'pie';
   labels: string[];
   series: { name: string; data: number[] }[];
 };
@@ -88,9 +88,12 @@ function artifactOf(value: Record<string, unknown> | null): Artifact | null {
   return typeof markdown === 'string' ? { ...base, body: { markdown } } : null;
 }
 
+const isChartType = (value: unknown): value is Chart['chartType'] =>
+  typeof value === 'string' && Object.keys(CHART_KIND).includes(value);
+
 function chartOf(content: unknown): Chart | null {
   const { chartType, labels, series } = (content ?? {}) as Record<string, unknown>;
-  if (chartType !== 'bar' && chartType !== 'line') return null;
+  if (!isChartType(chartType)) return null;
   if (!Array.isArray(labels) || labels.length === 0) return null;
   if (!labels.every(label => typeof label === 'string')) return null;
   if (!Array.isArray(series) || series.length === 0) return null;
@@ -103,7 +106,13 @@ function chartOf(content: unknown): Chart | null {
       data.every(value => typeof value === 'number' && Number.isFinite(value))
     );
   });
-  return valid ? { chartType, labels, series } : null;
+  if (!valid) return null;
+  if (chartType === 'pie') {
+    const data = series[0].data as number[];
+    if (series.length !== 1 || data.some(value => value < 0) || !data.some(value => value > 0))
+      return null;
+  }
+  return { chartType, labels, series };
 }
 
 /** The values table VanillaMeta shows under a chart: a label per row, a series per column. */
@@ -114,7 +123,12 @@ function chartTable({ labels, series }: Chart) {
   };
 }
 
-const CHART_KIND: Record<Chart['chartType'], string> = { bar: '막대 차트', line: '선 차트' };
+const CHART_KIND: Record<Chart['chartType'], string> = {
+  bar: '막대 차트',
+  line: '선 차트',
+  area: '영역 차트',
+  pie: '원형 차트',
+};
 const CHART_VALUES = 400;
 const CHART_SKIPPED = '값이 많아 차트 그림은 생략했습니다. VanillaMeta에서 열어 보세요.';
 const CHART_COLORS = [
@@ -164,7 +178,9 @@ function tick(value: number) {
  * The chart as one SVG image for the MCP Apps page. Only shapes and text: an SVG shown by <img> runs no
  * script and loads nothing, and every label is written as escaped text.
  */
-function chartSvg({ chartType, labels, series }: Chart): string {
+function chartSvg(chart: Chart): string {
+  const { chartType, labels, series } = chart;
+  if (chartType === 'pie') return pieSvg(chart);
   const width = 640;
   const height = 320;
   const left = 56;
@@ -212,8 +228,14 @@ function chartSvg({ chartType, labels, series }: Chart): string {
   });
   series.forEach((item, index) => {
     const color = CHART_COLORS[index % CHART_COLORS.length];
-    if (chartType === 'line') {
+    if (chartType === 'line' || chartType === 'area') {
       const points = item.data.map((value, at) => `${x(at)},${y(value)}`).join(' ');
+      if (chartType === 'area')
+        parts.push(
+          `<polygon points="${x(0)},${y(0)} ${points} ${x(labels.length - 1)},${y(
+            0,
+          )}" fill="${color}" fill-opacity="0.3"/>`,
+        );
       parts.push(`<polyline points="${points}" fill="none" stroke="${color}" stroke-width="2"/>`);
       // A point per value, so a one-label line still shows.
       item.data.forEach((value, at) =>
@@ -230,6 +252,49 @@ function chartSvg({ chartType, labels, series }: Chart): string {
         )}" fill="${color}"/>`,
       );
     });
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="sans-serif">${parts.join(
+    '',
+  )}</svg>`;
+}
+
+const PIE_LEGEND = 12;
+
+/** One slice per label, clockwise from the top, with a legend of the first labels and their shares. */
+function pieSvg({ labels, series }: Chart): string {
+  const width = 640;
+  const height = 320;
+  const [cx, cy, radius] = [170, 160, 130];
+  const largest = Math.max(...series[0].data);
+  // Scaled by the largest value first, so values near 1.7e308 cannot overflow the total.
+  const data = series[0].data.map(value => value / largest);
+  const total = data.reduce((sum, value) => sum + value, 0);
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const point = (share: number) => {
+    const angle = share * 2 * Math.PI;
+    return `${round(cx + radius * Math.sin(angle))} ${round(cy - radius * Math.cos(angle))}`;
+  };
+  const parts: string[] = [];
+  let before = 0;
+  data.forEach((value, index) => {
+    const share = value / total;
+    const color = CHART_COLORS[index % CHART_COLORS.length];
+    // An arc that ends where it starts draws nothing, so a whole circle is a circle.
+    if (share > 0.9999) parts.push(`<circle cx="${cx}" cy="${cy}" r="${radius}" fill="${color}"/>`);
+    else if (share > 0)
+      parts.push(
+        `<path d="M${cx} ${cy}L${point(before)}A${radius} ${radius} 0 ${
+          share > 0.5 ? 1 : 0
+        } 1 ${point(before + share)}Z" fill="${color}" stroke="#fff"/>`,
+      );
+    before += share;
+    if (index < PIE_LEGEND)
+      parts.push(
+        `<rect x="350" y="${30 + index * 22}" width="10" height="10" fill="${color}"/>`,
+        `<text x="366" y="${39 + index * 22}" font-size="12">${xml(cutText(labels[index], 24))} ${
+          Math.round(share * 1000) / 10
+        }%</text>`,
+      );
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="sans-serif">${parts.join(
     '',

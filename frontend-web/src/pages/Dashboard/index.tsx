@@ -355,6 +355,14 @@ function Dashboard() {
                     }}
                   />
                 )}
+                {hubScope === 'mine' && view === 'active' && (
+                  <Button asChild variant="outline" className="h-10">
+                    <Link to={artifactLink('/ai-artifacts/new')}>
+                      <Plus />
+                      {t('aiArtifact.new.title')}
+                    </Link>
+                  </Button>
+                )}
                 {hubScope !== 'shared' && (
                   <MenuButton
                     menuList={menuList}

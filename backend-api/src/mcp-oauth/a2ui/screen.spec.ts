@@ -463,6 +463,34 @@ describe('chart', () => {
     );
   });
 
+  it('draws a pie with one slice per value and its share, and a whole circle for a single value', () => {
+    const pie = (labels: string[], data: number[]) =>
+      svgOf(
+        surfaceOf(
+          artifactScreen(chart({ chartType: 'pie', labels, series: [{ name: 's', data }] }), {
+            chart: true,
+          }),
+        ),
+      );
+
+    const drawn = pie(['서울', '<부산>', '없음'], [3, 1, 0]);
+    expect(drawn.match(/<path /g)).toHaveLength(2);
+    expect(drawn).toContain('서울 75%');
+    expect(drawn).toContain('&lt;부산&gt; 25%');
+    // Three quarters is the long way round; it ends at nine o'clock.
+    expect(drawn).toContain('M170 160L170 30A130 130 0 1 1 40 160Z');
+    expect(pie(['서울'], [5])).toContain('<circle cx="170"');
+    expect(pie(['a', 'b'], [1.7e308, 1.7e308])).toContain('a 50%');
+  });
+
+  it('fills an area chart down to zero', () => {
+    const area = { chartType: 'area', labels: ['a', 'b'], series: [{ name: 's', data: [1, 2] }] };
+    const surface = surfaceOf(artifactScreen(chart(area), { chart: true }));
+
+    expect(surface.dataModel.kind).toBe('영역 차트');
+    expect(svgOf(surface).match(/<polygon /g)).toHaveLength(1);
+  });
+
   it('draws the page an SVG image between the chart type and the table', () => {
     const surface = surfaceOf(artifactScreen(chart(sales), { chart: true }));
     const image = surface.components.find((c: any) => c.component === 'Image');
@@ -505,7 +533,24 @@ describe('chart', () => {
   });
 
   it.each([
-    ['an unknown chart type', { ...sales, chartType: 'pie' }],
+    ['an unknown chart type', { ...sales, chartType: 'radar' }],
+    ['a type named like an object method', { ...sales, chartType: 'toString' }],
+    [
+      'a pie of two series',
+      {
+        chartType: 'pie',
+        labels: ['a'],
+        series: [
+          { name: 's', data: [1] },
+          { name: 't', data: [1] },
+        ],
+      },
+    ],
+    [
+      'a pie with a negative value',
+      { chartType: 'pie', labels: ['a', 'b'], series: [{ name: 's', data: [2, -1] }] },
+    ],
+    ['an empty pie', { chartType: 'pie', labels: ['a'], series: [{ name: 's', data: [0] }] }],
     ['no labels', { ...sales, labels: [] }],
     ['a label that is not text', { ...sales, labels: [1, 2] }],
     ['no series', { ...sales, series: [] }],

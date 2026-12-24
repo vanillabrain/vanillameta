@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { z } from 'zod';
 import { metadataTransaction } from '../common/metadata-work';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
@@ -42,14 +43,22 @@ const chartSeries = z
   .strict();
 const chartContent = z
   .object({
-    chartType: z.enum(['bar', 'line']),
+    chartType: z.enum(['bar', 'line', 'area', 'pie']),
     labels: z.array(z.string().max(200)).min(1).max(1_000),
     series: z.array(chartSeries).min(1).max(8),
   })
   .strict()
   .refine(value => value.series.every(series => series.data.length === value.labels.length), {
     message: 'each series must have one value per label',
-  });
+  })
+  .refine(
+    value =>
+      value.chartType !== 'pie' ||
+      (value.series.length === 1 &&
+        value.series[0].data.every(item => item >= 0) &&
+        value.series[0].data.some(item => item > 0)),
+    { message: 'a pie chart needs exactly one series, with no negative value and a total above 0' },
+  );
 
 export const aiArtifactContentSchemas: Record<AiArtifactKind, z.ZodTypeAny> = {
   html: htmlContent,
@@ -101,7 +110,7 @@ export class AiArtifactsService {
 
   async create(
     actor: AiArtifactActor,
-    organizationId: number,
+    organizationId: number | null,
     input: { kind: unknown; title: unknown; content: unknown },
     manager?: EntityManager,
   ) {
@@ -123,6 +132,17 @@ export class AiArtifactsService {
     };
     await this.repo(manager).insert(row);
     return this.summary(row);
+  }
+
+  /** Made on the screen: it belongs to the organization the account is in now, if any. */
+  async createOwn(
+    actor: AiArtifactActor,
+    input: { kind: unknown; title: unknown; content: unknown },
+  ) {
+    const member = await this.repository.manager.findOneBy(EnterpriseMembership, {
+      userId: actor.actorId,
+    });
+    return this.create(actor, member?.organizationId ?? null, input);
   }
 
   async list(actor: AiArtifactActor) {
