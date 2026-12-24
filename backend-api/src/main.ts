@@ -59,8 +59,10 @@ async function bootstrap() {
       dsn: process.env.SENTRY_DSN,
       environment: process.env.NODE_ENV || 'development',
       tracesSampleRate: Number(process.env.SENTRY_TRACES_SAMPLE_RATE || 0),
-      // The headers hold session tokens and the tokens of public links.
-      integrations: [Sentry.requestDataIntegration({ include: { headers: false } })],
+      // Headers and cookies hold session tokens and the tokens of public links, and a sign-in body the password.
+      integrations: [
+        Sentry.requestDataIntegration({ include: { headers: false, cookies: false, data: false } }),
+      ],
     });
   }
 
