@@ -108,9 +108,19 @@ it.each([
     () => Promise.resolve(new Response(null, { headers: { 'Connection-Allowlist': '("*")' } })),
     false,
   ],
-  ['no answer', () => Promise.reject(new TypeError('Failed to fetch')), false],
+  ['a lost request', () => Promise.reject(new TypeError('Failed to fetch')), false],
+  [
+    'no answer in time',
+    (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_answer, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('late', 'TimeoutError')));
+      }),
+    false,
+  ],
 ])('tells the frame whether the server holds it back: %s', async (_name, answer, allowlisted) => {
   const asked = vi.spyOn(globalThis, 'fetch').mockImplementation(answer);
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const limit = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => timeout(50));
   anonymousGet.mockResolvedValue({ data: page });
   renderAt('/share/ai-artifacts#tok-1');
   const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
@@ -119,6 +129,7 @@ it.each([
   await waitFor(() => expect(post).toHaveBeenCalledWith({ publicArtifact: '<p>public copy</p>', allowlisted }, '*'));
   expect(asked.mock.calls[0][0]).toBe(frame.getAttribute('src'));
   asked.mockRestore();
+  limit.mockRestore();
 });
 
 it('runs the frame of the page as a link page and shows the scripts notice only from that frame', async () => {

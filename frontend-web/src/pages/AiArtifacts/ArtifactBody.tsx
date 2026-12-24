@@ -21,10 +21,11 @@ const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
 /**
  * Whether the server sends the header that keeps the frame from connecting. The frame cannot read its own headers,
- * nor tell a request that the browser refused from one that got lost.
+ * nor tell a request that the browser refused from one that got lost. HEAD, because the service worker answers a GET
+ * with the copy it stored. The page waits for the answer, so a lost one ends after 5 seconds.
  */
 const allowlisted = () =>
-  fetch(FRAME, { method: 'HEAD', cache: 'no-store' }).then(
+  fetch(FRAME, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout?.(5000) }).then(
     response => response.headers.get('Connection-Allowlist') === '()',
     () => false,
   );
