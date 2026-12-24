@@ -20,6 +20,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { AuthService } from '../auth/auth.service.js';
 import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { deleteAccountRows, lockAccountGrants } from './account-rows';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity.js';
 import { hashPassword, verifyPassword } from '../utils/password.util';
@@ -90,6 +91,7 @@ export class UserService {
     let result: 'Unauthorized' | 'success';
     try {
       result = await metadataTransaction(this.userRepository.manager, async manager => {
+        await lockAccountGrants(manager, userId);
         const current = await this.lockedAccount(manager, userId, password);
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
@@ -114,6 +116,7 @@ export class UserService {
           await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
+        await deleteAccountRows(manager, current);
         await manager.delete(User, current.id);
         return 'success';
       });

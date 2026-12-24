@@ -10,6 +10,7 @@ import type { AuthService } from '../auth/auth.service';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { ACCOUNT_ROW_ENTITIES } from '../user/account-rows';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { UserService } from '../user/user.service';
 import { User } from '../user/entities/user.entity';
@@ -27,7 +28,7 @@ import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
 
 // Opt-in against a throwaway PostgreSQL, same switches as migrate-prod.postgres.spec.ts.
-// VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- ai-artifact-sharing.postgres
+// METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- ai-artifact-sharing.postgres
 const enabled = Boolean(process.env.VM_MIGRATE_PROD_POSTGRES_PORT);
 const suite = enabled ? describe : describe.skip;
 const ORG = 7;
@@ -100,6 +101,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
+        ...ACCOUNT_ROW_ENTITIES,
       ],
       synchronize: true,
     }).initialize();

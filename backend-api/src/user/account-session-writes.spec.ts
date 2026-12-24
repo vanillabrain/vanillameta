@@ -1,3 +1,4 @@
+import { ACCOUNT_ROW_ENTITIES } from './account-rows';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from '../auth/auth.service';
@@ -40,6 +41,7 @@ const metadataSource = () =>
       AiArtifactVersion,
       ...REPORT_COMMENT_ENTITIES,
       ...ARTIFACT_ENTITIES,
+      ...ACCOUNT_ROW_ENTITIES,
     ],
   });
 

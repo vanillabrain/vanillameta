@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, EntityMetadata } from 'typeorm';
+import { ColumnMetadata } from 'typeorm/metadata/ColumnMetadata';
 import { hashPassword } from '../utils/password.util';
 import { User } from './entities/user.entity';
 import { UserService } from './user.service';
@@ -20,16 +21,13 @@ const ENTITY_FILE = /\.(entity|entities)\.ts$/;
 const UNDECIDED = [
   'ai_settings',
   'ai_usage_ledger',
-  'analysis_creation_receipt',
   'analytics_collected_events',
   'artifact_comment',
-  'artifact_comment_receipt',
   'artifact_comment_thread',
   'artifact_suggestion',
   'batch_jobs',
   'bi_condition_report',
   'bi_organization',
-  'bi_organization_member',
   'bi_policy_audit',
   'client_analytics_events',
   'commerce_run',
@@ -39,38 +37,25 @@ const UNDECIDED = [
   'dashboard_publication',
   'dashboard_revision',
   'database',
-  'document_share',
   'document_summary',
   'enterprise_audit_event',
   'enterprise_bundle_handover',
-  'enterprise_classification_request',
-  'enterprise_dashboard_delivery',
   'enterprise_delivery_receipt',
-  'enterprise_enrollment',
-  'enterprise_group_delivery',
-  'enterprise_group_grant',
-  'enterprise_group_member',
-  'enterprise_group_request',
   'enterprise_handover_proposal',
   'enterprise_handover_transfer',
   'enterprise_notification_audience',
   'enterprise_notification_state',
-  'enterprise_resource_grant',
   'enterprise_source_handover',
   'enterprise_staff_departure',
   'enterprise_staff_transfer',
   'event_sessions',
-  'explore_view',
   'export_job',
   'file_refresh',
   'invite_redemption',
   'job_metrics',
   'login_history',
-  'mcp_oauth_grant',
   'metric_delete_receipt',
   'performance_metrics',
-  'personal_library_state',
-  'personal_view',
   'private_report',
   'private_report_delivery',
   'private_report_delivery_receipt',
@@ -81,22 +66,64 @@ const UNDECIDED = [
   'source_catalog_entry',
   'source_condition_entry',
   'source_delete_receipt',
-  'source_model_receipt',
   'studio_execution',
   'studio_publication',
-  'studio_publication_request',
-  'studio_remix_request',
   'studio_run',
   'user_mapping',
-  'user_quota',
 ];
 
 /** Rows kept on purpose after the account is gone. Give the reason and who decided. */
 const KEPT: Record<string, string> = {};
 
+/** Columns that name the leaver in a row that belongs to somebody else. */
+const OTHERS_ROW: Record<string, string[]> = {
+  // The recipient's notice. It goes when the recipient or the commented artifact does.
+  artifact_comment_notification: ['actorId'],
+};
+
+const LEAVER = 7;
+const STAYER = 8;
+let serial = 0;
+/** Any value the column accepts, different every time so unique indexes hold. */
+function filler(column: ColumnMetadata) {
+  serial += 1;
+  if (column.propertyName === 'artifactKind') return 'ai_artifact';
+  if (column.type === 'boolean' || column.type === Boolean) return false;
+  if (/date|time/.test(String(column.type)) || column.type === Date) return new Date();
+  if (/json/.test(String(column.type))) return {};
+  if (/int|decimal|float|real|double|numeric/.test(String(column.type)) || column.type === Number)
+    return 1000 + serial;
+  return String(serial).padStart(8, '0');
+}
+
 describe('account deletion covers every table that names a person', () => {
   let db: DataSource;
+  /** Tables cleared by a column that names the person. */
   const removed = new Set<string>();
+  const people = (meta: EntityMetadata) =>
+    meta.columns.filter(
+      column =>
+        // user.userId is the login name.
+        meta.target !== User &&
+        PERSON.test(column.propertyName) &&
+        !meta.foreignKeys.some(key => key.columns.includes(column)),
+    );
+  /** One row per person column naming the leaver there and the stayer elsewhere, and one of the stayer. */
+  const seed = async () => {
+    for (const meta of db.entityMetadatas) {
+      if (!people(meta).length || UNDECIDED.includes(meta.tableName)) continue;
+      for (const named of [...people(meta), null]) {
+        const row = {};
+        for (const column of meta.columns)
+          if (!column.isGenerated)
+            column.setEntityValue(
+              row,
+              people(meta).includes(column) ? (column === named ? LEAVER : STAYER) : filler(column),
+            );
+        await db.getRepository(meta.target).insert(row);
+      }
+    }
+  };
 
   beforeAll(async () => {
     // analytics-event.entity.ts picks a column type SQLite has only for this value.
@@ -108,16 +135,19 @@ describe('account deletion covers every table that names a person', () => {
       synchronize: true,
     }).initialize();
     await db.getRepository(User).insert({
-      id: 7,
+      id: LEAVER,
       userId: 'leaver',
       email: 'leaver@example.com',
       password: hashPassword('Leaver!1'),
     } as never);
+    await seed();
     const original = EntityManager.prototype.delete;
     const spy = jest
       .spyOn(EntityManager.prototype, 'delete')
       .mockImplementation(function (this: EntityManager, target, criteria) {
-        removed.add(this.connection.getMetadata(target).tableName);
+        // Rows that go with something the person owned do not count: others' rows go that way too.
+        if (Object.keys(criteria).some(key => PERSON.test(key)))
+          removed.add(this.connection.getMetadata(target).tableName);
         return original.call(this, target, criteria);
       });
     const service = new UserService(db.getRepository(User), {} as never, {} as never);
@@ -127,15 +157,7 @@ describe('account deletion covers every table that names a person', () => {
   afterAll(() => db?.destroy());
 
   const naming = () =>
-    db.entityMetadatas
-      .filter(meta =>
-        meta.columns.some(
-          column =>
-            PERSON.test(column.propertyName) &&
-            !meta.foreignKeys.some(key => key.columns.includes(column)),
-        ),
-      )
-      .map(meta => meta.tableName);
+    db.entityMetadatas.filter(meta => people(meta).length).map(meta => meta.tableName);
 
   it('looks at every entity the app declares', () => {
     const files = (folder: string): string[] =>
@@ -149,10 +171,32 @@ describe('account deletion covers every table that names a person', () => {
     expect(db.entityMetadatas.length).toBeGreaterThanOrEqual(declared.length);
   });
 
-  it('removes the person and the tables known to need it', () => {
+  it('removes the person and the tables known to need it', async () => {
+    expect(await db.getRepository(User).count()).toBe(0);
     expect([...removed]).toEqual(
-      expect.arrayContaining(['user', 'ai_artifact', 'ai_artifact_share', 'artifact_file']),
+      expect.arrayContaining(['ai_artifact', 'ai_artifact_share', 'artifact_file']),
     );
+  });
+
+  it('removes the rows of the leaver by every column that names a person, and nobody else', async () => {
+    const left: string[] = [];
+    const lost: string[] = [];
+    for (const meta of db.entityMetadatas) {
+      if (!removed.has(meta.tableName) || !people(meta).length) continue;
+      const repository = db.getRepository(meta.target);
+      for (const { propertyName } of people(meta))
+        if (
+          !OTHERS_ROW[meta.tableName]?.includes(propertyName) &&
+          (await repository.countBy({ [propertyName]: LEAVER }))
+        )
+          left.push(`${meta.tableName}.${propertyName}`);
+      for (const column of OTHERS_ROW[meta.tableName] ?? [])
+        if (!(await repository.countBy({ [column]: LEAVER })))
+          lost.push(`${meta.tableName}.${column}`);
+      const stayer = Object.fromEntries(people(meta).map(column => [column.propertyName, STAYER]));
+      if ((await repository.countBy(stayer)) !== 1) lost.push(meta.tableName);
+    }
+    expect({ left, lost }).toEqual({ left: [], lost: [] });
   });
 
   it('leaves no table undecided except the ones from before this check', () => {

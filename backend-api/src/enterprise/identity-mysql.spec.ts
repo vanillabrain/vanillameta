@@ -1,3 +1,4 @@
+import { ACCOUNT_ROW_ENTITIES } from '../user/account-rows';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
@@ -67,6 +68,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
+        ...ACCOUNT_ROW_ENTITIES,
       ],
       extra: { connectionLimit: 8 },
     }).initialize();
