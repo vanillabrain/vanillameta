@@ -54,3 +54,32 @@ export function metadataTransaction<T>(
     typeof first === 'function' ? target.transaction(first) : target.transaction(first, second),
   );
 }
+
+/**
+ * All of SQLite shares one connection, so a transaction that fails also undoes what others wrote
+ * meanwhile, after they reported success. Here every write waits its turn, also one that does not
+ * ask for it.
+ */
+export function serializeWrites(db: DataSource) {
+  if (db.options.type !== 'sqlite') return;
+  type Run = (...args: unknown[]) => Promise<unknown>;
+  const waiting =
+    (run: Run): Run =>
+    (...args) =>
+      serializeMetadataWork(db, () => run(...args));
+
+  // These open a transaction by themselves and hold their turn until it ends.
+  const manager = db.manager as unknown as Record<string, Run>;
+  for (const name of ['transaction', 'save', 'remove', 'softRemove', 'recover'])
+    manager[name] = waiting(manager[name].bind(manager));
+
+  // insert(), update(), delete(), query builders and query() open none and send one statement. The
+  // SQLite driver hands this same runner to everyone.
+  const runner = db.createQueryRunner() as unknown as Record<string, Run>;
+  const query: Run = runner.query.bind(runner);
+  const write = waiting(query);
+  runner.query = (sql, ...rest) =>
+    /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(String(sql))
+      ? write(sql, ...rest)
+      : query(sql, ...rest);
+}
