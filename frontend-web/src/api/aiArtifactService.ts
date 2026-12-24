@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
+import { anonymous } from './fileArtifactService';
 
 const summarySchema = z.object({
   id: z.string().uuid(),
@@ -38,6 +39,22 @@ const adminShareSchema = z.object({
   createdAt: z.string(),
   status: statusSchema,
 });
+const linkStatusSchema = z.enum(['active', 'expired', 'suspended']);
+const linkSchema = z.object({ status: linkStatusSchema, expiresAt: z.string().nullable(), createdAt: z.string() });
+const adminLinkSchema = z.object({
+  artifactId: z.string().uuid(),
+  title: z.string(),
+  ownerName: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string().nullable(),
+  status: linkStatusSchema,
+});
+const createdLinkSchema = z.object({ token: z.string().min(1).max(256), expiresAt: z.string().nullable() });
+const publicArtifactSchema = z.object({
+  kind: summarySchema.shape.kind,
+  title: z.string().max(200),
+  content: z.record(z.unknown()),
+});
 
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
@@ -46,6 +63,9 @@ export type AiArtifactVersion = z.infer<typeof versionSchema>;
 export type AiArtifactShare = z.infer<typeof shareSchema>;
 export type AiArtifactPeer = z.infer<typeof peerSchema>;
 export type AiArtifactAdminShare = z.infer<typeof adminShareSchema>;
+export type AiArtifactLink = z.infer<typeof linkSchema>;
+export type AiArtifactAdminLink = z.infer<typeof adminLinkSchema>;
+export type AiArtifactPublic = z.infer<typeof publicArtifactSchema>;
 
 const root = '/ai-artifacts';
 const artifactPath = (id: string) => `${root}/${z.string().uuid().parse(id)}`;
@@ -89,9 +109,29 @@ export const aiArtifactService = {
     const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}/restore`;
     await post(path, { expectedRevision }, once);
   },
-  async shares(id: string, signal?: AbortSignal): Promise<AiArtifactShare[]> {
+  async shares(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
-    return z.object({ items: z.array(shareSchema) }).parse(response.data).items;
+    return z.object({ items: z.array(shareSchema), link: linkSchema.nullable() }).parse(response.data);
+  },
+  /** Replaces an earlier link. The token is returned once, and only the screen that asked for it has it. */
+  async createLink(id: string, expiresAt: string | null) {
+    const response = await post(`${artifactPath(id)}/link`, { expiresAt }, once);
+    return createdLinkSchema.parse(response.data);
+  },
+  async revokeLink(id: string): Promise<void> {
+    await del(`${artifactPath(id)}/link`, once);
+  },
+  async adminLinks(offset: number) {
+    const response = await get(`${root}/admin/links`, { offset });
+    return z.object({ items: z.array(adminLinkSchema), nextOffset: z.number().int().nullable() }).parse(response.data);
+  },
+  /** Sends the token in a header, never in the address, and no session: the page is for people who have no account. */
+  async publicArtifact(token: string, signal?: AbortSignal): Promise<AiArtifactPublic> {
+    const response = await anonymous.get('/ai-artifact-link', {
+      headers: { 'X-Artifact-Link-Token': z.string().min(1).max(256).parse(token) },
+      signal,
+    });
+    return publicArtifactSchema.parse(response.data);
   },
   async peers(id: string, q: string, afterId: number) {
     const response = await get(`${artifactPath(id)}/peers`, { q, afterId });

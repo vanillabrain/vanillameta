@@ -104,6 +104,18 @@ describe('EventTracker', () => {
     });
   });
 
+  it('주소의 # 뒤에 있는 공개 링크 토큰을 보내지 않아야 함', async () => {
+    window.history.replaceState({}, '', '/share/ai-artifacts#secret-token');
+    eventTracker.setPrivacySettings({ consentGiven: true });
+    eventTracker.track(EventAction.DASHBOARD_CREATED, EventCategory.DASHBOARD, { dashboardId: 'test-123' });
+    await (eventTracker as any).flush();
+    window.history.replaceState({}, '', '/');
+
+    const sent = JSON.stringify(vi.mocked(apiHelper.post).mock.calls);
+    expect(sent).toContain('/share/ai-artifacts');
+    expect(sent).not.toContain('secret-token');
+  });
+
   describe('프라이버시 설정', () => {
     it('동의가 없으면 이벤트를 추적하지 않아야 함', () => {
       eventTracker.setPrivacySettings({ consentGiven: false });

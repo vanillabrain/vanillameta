@@ -1,6 +1,7 @@
 import React from 'react';
 import { connectSocket } from '@/helpers/socket';
 import Router from './router';
+import { onPublicLink } from '@/pages/AiArtifacts/publicLink';
 import Seo from '@/seo/Seo';
 import { initializeGA } from '@/utils/analytics';
 import { ChartProvider } from '@/contexts/ChartContext';
@@ -10,7 +11,7 @@ import { setupIdlePreloading, setupPreloadObserver } from '@/utils/preloadCompon
 function App() {
   React.useEffect(() => {
     connectSocket();
-    if (import.meta.env.PROD && import.meta.env.REACT_APP_GA_MEASUREMENT_ID) {
+    if (import.meta.env.PROD && import.meta.env.REACT_APP_GA_MEASUREMENT_ID && !onPublicLink()) {
       initializeGA(import.meta.env.REACT_APP_GA_MEASUREMENT_ID);
     }
     setupIdlePreloading();

@@ -100,7 +100,7 @@ export default function ArtifactEditor({
   const preview = useMemo(() => {
     const outcome = kind === 'sheet' ? null : contentOf(latest);
     return outcome?.content ? (
-      <ArtifactBody artifact={{ kind, content: outcome.content }} />
+      <ArtifactBody artifact={{ kind, content: outcome.content }} reader="member" />
     ) : (
       <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
         {outcome?.problem && t(`aiArtifact.edit.${outcome.problem.key}`, outcome.problem)}
