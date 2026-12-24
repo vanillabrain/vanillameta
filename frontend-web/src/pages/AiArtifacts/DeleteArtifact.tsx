@@ -28,6 +28,7 @@ export default function DeleteArtifact({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<'failed' | 'unconfirmed' | null>(null);
   const mounted = useRef(true);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -51,6 +52,7 @@ export default function DeleteArtifact({
       <AlertDialog>
         <AlertDialogTrigger asChild>
           <Button
+            ref={button}
             type="button"
             variant="ghost"
             size="icon"
@@ -78,7 +80,15 @@ export default function DeleteArtifact({
           className="absolute top-full right-0 z-10 mt-2 w-64 rounded-lg border border-border bg-background p-3 text-destructive shadow-md"
         >
           {t(`aiArtifact.delete.${failure}`)}
-          <Button variant="ghost" size="sm" className="mt-1 -ml-2 flex" onClick={() => setFailure(null)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-1 -ml-2 flex"
+            onClick={() => {
+              button.current?.focus();
+              setFailure(null);
+            }}
+          >
             {t('aiArtifact.delete.dismiss')}
           </Button>
         </p>

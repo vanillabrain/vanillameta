@@ -49,6 +49,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
           <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
           <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
           <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread}>go to the linked thread</Link>
+          <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread + '#footnote'}>go to a footnote</Link>
           <Routes>
             <Route path="/elsewhere" element={<p>another screen</p>} />
             <Route path="/ai-artifacts/new" element={<NewArtifact />} />
@@ -236,6 +237,9 @@ it('stays on the artifact and says so when deletion fails', async () => {
   click('aiArtifact.delete.confirm');
 
   await screen.findByText('aiArtifact.delete.failed');
+  click('aiArtifact.delete.dismiss');
+  expect(screen.queryByText('aiArtifact.delete.failed')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'aiArtifact.delete.action' }));
   expect(screen.getByRole('heading', { name: 'Alpha briefing' })).toBeTruthy();
 });
 
@@ -391,6 +395,10 @@ it('opens the comments again when the same thread link is followed after they we
   fireEvent.click(screen.getByText('go to the linked thread'));
 
   expect(await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
+
+  click('aiArtifact.closePanel');
+  fireEvent.click(screen.getByText('go to a footnote'));
+  expect(screen.queryByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeNull();
 });
 
 it('says there are no earlier revisions yet', async () => {

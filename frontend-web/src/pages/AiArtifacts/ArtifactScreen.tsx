@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useSearchParams } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import ArtifactBody from './ArtifactBody';
-import ArtifactComments, { useArtifactComments } from './ArtifactComments';
+import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
 import ArtifactToolbar from './ArtifactToolbar';
 import DeleteArtifact from './DeleteArtifact';
 import EditArtifact from './EditArtifact';
@@ -27,14 +26,13 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const { t, i18n } = useTranslation();
   const { id, revision, canDelete: canWrite } = artifact;
   const owned = artifact.ownership === 'owned';
-  const linkedThread = useSearchParams()[0].get('thread');
+  const { linked: linkedThread, visit } = useThreadLink();
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again.
   const [editing, setEditing] = useState(() => canWrite && !!keptDraft(keepAs));
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : null);
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
-  const visit = useLocation().key;
   const [seenVisit, setSeenVisit] = useState(visit);
   if (seenVisit !== visit) {
     setSeenVisit(visit);

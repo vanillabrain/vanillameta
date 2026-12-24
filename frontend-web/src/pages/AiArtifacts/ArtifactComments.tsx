@@ -29,6 +29,16 @@ export const useArtifactComments = (id: string, scope: string | null) =>
     refetchOnWindowFocus: true,
   });
 
+/** The thread in the address, and a value that is new each time someone follows a link, also the same link again. */
+export function useThreadLink() {
+  const linked = useSearchParams()[0].get('thread');
+  const { key, hash } = useLocation();
+  const [visit, setVisit] = useState(key);
+  // A footnote inside a document only changes the hash.
+  if (!hash && visit !== key) setVisit(key);
+  return { linked, visit };
+}
+
 /** One conversation for the owner and everyone the artifact is shared with. */
 export default function ArtifactComments({
   id,
@@ -48,15 +58,14 @@ export default function ArtifactComments({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const linked = useSearchParams()[0].get('thread');
-  const visit = useLocation().key;
-  const [picked, setPicked] = useState<{ linked: string | null; id: string } | null>(null);
+  const { linked, visit } = useThreadLink();
+  const [picked, setPicked] = useState<{ visit: string; id: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const queryKey = ['ai-artifact', scope, id, 'comments'];
   const query = useArtifactComments(id, scope);
   const threads = query.data?.threads;
-  const active = picked && picked.linked === linked ? picked.id : linked;
+  const active = picked?.visit === visit ? picked.id : linked;
   const hasLinked = !!threads?.some(thread => thread.id === linked);
   // A notification link opens the screen with ?thread=; the ref runs once the list has that thread, and on each visit.
   const showLinked = useCallback(
@@ -96,7 +105,7 @@ export default function ArtifactComments({
               : [...list.threads, thread],
           },
       );
-      setPicked({ linked, id: thread.id });
+      setPicked({ visit, id: thread.id });
       return true;
     } catch (cause) {
       const { status, code } = commentFailure(cause);
@@ -159,7 +168,7 @@ export default function ArtifactComments({
                     resolved={resolved}
                     active={active === thread.id}
                     busy={busy}
-                    onSelect={() => setPicked({ linked, id: thread.id })}
+                    onSelect={() => setPicked({ visit, id: thread.id })}
                     onToggleStatus={
                       thread.canManage
                         ? () =>
