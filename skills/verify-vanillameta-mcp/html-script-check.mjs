@@ -184,7 +184,7 @@ const batchPage = sinks =>
       `top.postMessage('check-done','*');`,
   );
 
-const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><style>body{font-family:sans-serif;margin:16px}button{min-height:40px;margin:4px}.hidden{display:none}</style></head><body>
+const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title><link rel="preconnect" href="https://fonts.example"><link href="https://fonts.example/a.css" rel="stylesheet"><style>body{font-family:sans-serif;margin:16px}button{min-height:40px;margin:4px}.hidden{display:none}</style></head><body>
 <h1>Orders</h1>
 <button id="only-open" type="button">Only open</button>
 <ul id="list"><li data-status="open">Order 1 open</li><li data-status="closed">Order 2 closed</li><li data-status="open">Order 3 open</li></ul>
@@ -200,6 +200,7 @@ const MAIN = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <svg id="svg-end" width="90" height="40"><a xlink:href="#end"><rect width="90" height="40"/></a></svg>
 <a id="to-end" href="#end">To the end</a><div style="height:2000px"></div><h2 id="end">End</h2>
 <script>
+addEventListener('click', () => { window.wasPressed = true; }, true);
 let price = 1;
 document.getElementById('price').onchange = event => { price = Number(event.target.value); };
 const font = document.createElement('link');
@@ -485,12 +486,16 @@ const useMain = async (tab, label, id) => {
   const frame = artifactFrame(tab);
   const filtered = frame.locator('#count').filter({ hasText: 'visible: 2' });
   await frame.locator('#only-open').click({ timeout: 15_000 });
-  // A browser can drop a press on a frame that it has not drawn yet. A second press on a working filter undoes the first.
-  if (!(await filtered.waitFor({ timeout: 3000 }).then(() => true, () => false))) {
-    console.log(`INFO: ${label}: the first press on the page did nothing, so it is pressed once more`);
+  // A browser can drop a press on a frame that it has not drawn yet.
+  if (!(await frame.locator('body').evaluate(() => window.wasPressed === true))) {
+    console.log(`INFO: ${label}: the first press did not reach the page, so it is pressed once more`);
     await frame.locator('#only-open').click();
   }
   report(await shown(filtered), `${label}: the filter hides the closed order`);
+  report(
+    (await frame.locator('body > h1').count()) === 1,
+    `${label}: a font link in the head leaves the page as it was written`,
+  );
   await frame.locator('[data-tab="details"]').click();
   report(await shown(frame.locator('#details:not(.hidden)')), `${label}: a tab switches the panel`);
   await frame.locator('#go').click();
@@ -544,7 +549,7 @@ const leakRun = async (tab, id, vector) => {
   const ran = await tab.waitForFunction(() => window.__artifactRan === true, null, { timeout: 25_000 }).then(() => true, () => false);
   // A browser can drop a press on a frame that it has not drawn yet.
   const arrived = () => tab.evaluate(() => window.__artifactPressed === true);
-  for (let tries = 0; tries < 3 && ran && vector in pressed && !(await arrived()); tries += 1)
+  for (let tries = 0; tries < 10 && ran && vector in pressed && !(await arrived()); tries += 1)
     await press(tab, await tab.locator('iframe[title="artifact"]').boundingBox());
   // As long as the controls wait.
   await tab.waitForTimeout(SLOWEST);

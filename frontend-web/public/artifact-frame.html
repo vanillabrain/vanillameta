@@ -62,8 +62,6 @@
         ];
         const rootOf = getter(Document, 'documentElement');
         const currentScript = getter(Document, 'currentScript');
-        const inputType = getter(HTMLInputElement, 'type');
-        const fieldOf = getter(HTMLLabelElement, 'control');
         const localName = getter(Element, 'localName');
         const namespace = getter(Element, 'namespaceURI');
         const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
@@ -105,7 +103,7 @@
         TrustedTypePolicyFactory.prototype.createPolicy = (name, rules) => ({ name, ...rules });
 
         // <link> looks up and connects to a host before the policy is asked, <model> without asking it, and <iframe>
-        // brings a new window. A script gets an element that only fails to load, so the rest of it still runs.
+        // brings a new window. A script gets an element that shows nothing and fails to load, so the rest of it still runs.
         const isRefused = element =>
           matches(/^(?:iframe|link|model)$/, apply(localName, element, [])) &&
           apply(namespace, element, []) === 'http://www.w3.org/1999/xhtml';
@@ -114,7 +112,7 @@
           Document.prototype[original.name] = function (...args) {
             const made = apply(original, this, args);
             if (!isRefused(made)) return made;
-            const blocked = apply(createElement, this, ['blocked-element']);
+            const blocked = apply(createElement, this, ['basefont']);
             setTimeout(() => apply(dispatchEvent, blocked, [new PlainEvent('error')]), 0);
             return blocked;
           };
@@ -131,15 +129,23 @@
         };
 
         // Browsers connect to the host of a link early: Firefox when the button goes down, Safari before the sandbox
-        // refuses a new window. A listener of the page can change the link after this one has looked, so every link is
-        // stopped and only a section is followed. In MathML any element can be a link.
+        // refuses a new window. A listener of the page can change the link after this one has looked, so a press on a
+        // link is stopped and only a section is followed. In MathML any element can be a link.
         const canBeLink = node =>
           matches(/^(?:a|area)$/, read(localName, node)) ||
           read(namespace, node) === 'http://www.w3.org/1998/Math/MathML';
         const hrefOf = node => apply(getAttribute, node, ['href']) ?? apply(getAttribute, node, ['xlink:href']);
         // Without an address it is left alone, or a formula in a label or a button would swallow the click.
         const isLink = node => canBeLink(node) && hrefOf(node) !== null;
-        const isBox = node => matches(/^(?:checkbox|radio)$/, read(inputType, node));
+        // The link that a person's press is for. A control in a link to a section takes the press itself.
+        const linkFor = path => {
+          let inControl = false;
+          for (let i = 0; i < path.length; i += 1) {
+            if (isLink(path[i])) return inControl && matches(/^\s*#/, hrefOf(path[i])) ? null : path[i];
+            inControl ||= matches(/^(?:button|input|label|select|summary|textarea)$/, read(localName, path[i]));
+          }
+          return null;
+        };
 
         // Cancels what the browser would do. The page sees, and the answer tells, only what the page cancelled.
         const hold = event => {
@@ -156,10 +162,9 @@
         const press = event => {
           moveFocus = () => undefined;
           const path = apply(composedPath, event, []);
-          let held = false;
+          let held = linkFor(path) !== null;
           // The path does not show a link that <use> copies.
-          for (let i = 0; i < path.length; i += 1)
-            held ||= isLink(path[i]) || matches(/^use$/, read(localName, path[i]));
+          for (let i = 0; i < path.length; i += 1) held ||= matches(/^use$/, read(localName, path[i]));
           if (!held) return;
           const isStopped = hold(event);
           // The browser no longer moves the focus. A field reports its new value only when it loses it.
@@ -167,47 +172,37 @@
             moveFocus = () => undefined;
             if (isStopped()) return;
             for (const node of path) {
-              node.focus?.({ preventScroll: true });
+              node.focus?.({ preventScroll: true, focusVisible: false });
               if (document.activeElement === node) return;
             }
             document.activeElement?.blur?.();
           };
         };
 
-        let unwrap = () => undefined;
+        const wrappers = new WeakSet();
         const follow = event => {
-          const isClick = apply(typeOf, event, []) === 'click';
           const path = apply(composedPath, event, []);
-          let link;
-          for (let i = 0; i < path.length && !link; i += 1) {
-            // A check box in a link takes the click itself.
-            if (isClick && (isBox(path[i]) || isBox(read(fieldOf, path[i])))) return;
-            if (isLink(path[i])) link = path[i];
-          }
+          const link = linkFor(path);
           if (!link) return;
-          const href = hrefOf(link);
           const isStopped = hold(event);
-          unwrap();
-          if (!isClick) return;
+          if (apply(typeOf, event, []) !== 'click') return;
           // onclick can also cancel by returning false, which leaves no trace on an event that is already cancelled.
-          const wrapped = [];
+          const restores = [];
           for (const node of path) {
             const { onclick } = node;
-            if (typeof onclick !== 'function') continue;
+            if (typeof onclick !== 'function' || wrappers.has(onclick)) continue;
             const wrapper = function (...args) {
               const answer = apply(onclick, this, args);
-              if (answer === false) event.preventDefault();
+              if (answer === false) args[0]?.preventDefault?.();
               return answer;
             };
+            wrappers.add(wrapper);
             node.onclick = wrapper;
-            wrapped.push(() => node.onclick === wrapper && (node.onclick = onclick));
+            restores.push(() => node.onclick === wrapper && (node.onclick = onclick));
           }
-          unwrap = () => {
-            unwrap = () => undefined;
-            for (const restore of wrapped) restore();
-          };
           setTimeout(() => {
-            unwrap();
+            for (const restore of restores) restore();
+            const href = hrefOf(link);
             if (!isStopped() && matches(/^\s*#/, href)) location.href = href;
           }, 0);
         };
@@ -271,12 +266,18 @@
        * Only plain HTML whitespace and a doctype may come before the head: anything else could start the body, where a
        * policy is ignored. A tag starts only where its whole name is written out, so renaming it in the text is enough,
        * and i<links.length in a script stays as it is.
+       *
+       * <link> becomes <basefont>, an old element that does nothing. Like <link> it is empty and allowed in the head.
+       * After any other name the browser ends the head and puts the whole page inside that element.
        */
       function pageOf(html) {
         const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
         const rest = html.slice(doctype.length);
-        const tag = /<(?=(?:iframe|link|model)[\t\n\f\r \/>])/gi;
-        return doctype + head + rest.replace(tag, '<blocked-').replace(/shadowrootmode/gi, 'data-$&');
+        const safe = rest
+          .replace(/(<\/?)link(?=[\t\n\f\r \/>])/gi, '$1basefont')
+          .replace(/(<\/?)(?=(?:iframe|model)[\t\n\f\r \/>])/gi, '$1blocked-')
+          .replace(/shadowrootmode/gi, 'data-$&');
+        return doctype + head + safe;
       }
 
       addEventListener('message', event => {

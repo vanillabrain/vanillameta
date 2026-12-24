@@ -53,6 +53,15 @@ it('starts no frame and no link from the markup', () => {
   expect(page.querySelector('iframe, link')).toBeNull();
 });
 
+it('keeps the page where it is when the markup has a refused tag', () => {
+  const html =
+    '<!doctype html><html><head><title>T</title><link rel="stylesheet" href="https://example.com/a.css"><meta name="x">' +
+    '</head><body><iframe src="https://example.com"></iframe><p>Hi</p></body></html>';
+  const page = new DOMParser().parseFromString(run(html)?.srcdoc ?? '', 'text/html');
+  expect(page.querySelector('head > meta[name="x"]')).not.toBeNull();
+  expect(page.querySelector('body > p')?.textContent).toBe('Hi');
+});
+
 it('leaves a comparison in a script alone', () => {
   const script = '<script>for (let i=0;i<links.length;i++) if (i<iframes) go(i)</script>';
   expect(run(script)?.srcdoc.endsWith(script)).toBe(true);
