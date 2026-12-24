@@ -1,3 +1,4 @@
+import { ACCOUNT_HOLDING_ENTITIES } from './account-holdings';
 import { ACCOUNT_ROW_ENTITIES } from './account-rows';
 import { DataSource } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -42,6 +43,7 @@ const metadataSource = () =>
       ...REPORT_COMMENT_ENTITIES,
       ...ARTIFACT_ENTITIES,
       ...ACCOUNT_ROW_ENTITIES,
+      ...ACCOUNT_HOLDING_ENTITIES,
     ],
   });
 

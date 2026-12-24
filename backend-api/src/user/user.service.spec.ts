@@ -5,6 +5,7 @@ import {
   McpOAuthRefresh,
   McpOAuthToken,
 } from '../mcp-oauth/mcp-oauth.entities';
+import { ACCOUNT_HOLDING_ENTITIES } from './account-holdings';
 import { ACCOUNT_ROW_ENTITIES } from './account-rows';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { mkdtemp, readdir, rm } from 'fs/promises';
@@ -103,6 +104,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       synchronize: true,
     }).initialize();
@@ -406,6 +408,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       synchronize: true,
     }).initialize();

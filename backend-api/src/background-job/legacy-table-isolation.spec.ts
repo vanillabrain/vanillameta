@@ -16,10 +16,9 @@ import { QueryJobProcessor } from './processors/query-job.processor';
 import { AnalyticsService } from '../analytics/analytics.service';
 import { EventsService } from '../events/events.service';
 
-// SQLite does not accept timestamp. Only this engine-specific column spelling is adapted;
-// table names, fields, relations, NOT NULL constraints and all repository writes stay real.
+// The entity spells these columns for SQLite in tests; the MySQL check below needs the served spelling.
 const timestampColumns = getMetadataArgsStorage().columns.filter(
-  c => c.target === CollectedEvent && c.options.type === 'timestamp',
+  c => c.target === CollectedEvent && c.options.type === 'datetime',
 );
 const entities = [
   BackgroundJob,
@@ -38,12 +37,6 @@ const entities = [
 describe('legacy globally discovered entities use isolated persistence tables', () => {
   let db: DataSource;
   const logger: any = { log: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
-  beforeAll(() => {
-    for (const column of timestampColumns) column.options.type = 'datetime';
-  });
-  afterAll(() => {
-    for (const column of timestampColumns) column.options.type = 'timestamp';
-  });
   beforeEach(async () => {
     db = await new DataSource({
       type: 'sqlite',
@@ -179,7 +172,7 @@ describe('legacy globally discovered entities use isolated persistence tables', 
       }).toEqual(before[table]);
   });
   it('matches actual MySQL entity temporal precision, generated defaults and update behavior without connecting', async () => {
-    // The SQLite test adaptation must not change the independent MySQL metadata oracle.
+    expect(timestampColumns).toHaveLength(2);
     for (const column of timestampColumns) column.options.type = 'timestamp';
     try {
       const mysql = new DataSource({

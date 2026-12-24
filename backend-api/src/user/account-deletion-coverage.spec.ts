@@ -17,77 +17,89 @@ const PERSON =
 /** Entity files are found by name; the first test below fails when one is named otherwise. */
 const ENTITY_FILE = /\.(entity|entities)\.ts$/;
 
-/** Tables from before this check. Nobody has decided whether deleteUser should clear them: do not add here. */
-const UNDECIDED = [
-  'ai_settings',
-  'ai_usage_ledger',
-  'analytics_collected_events',
-  'artifact_comment',
-  'artifact_comment_thread',
-  'artifact_suggestion',
-  'batch_jobs',
-  'bi_condition_report',
-  'bi_organization',
-  'bi_policy_audit',
-  'client_analytics_events',
-  'commerce_run',
-  'commerce_source',
-  'dashboard_delete_receipt',
-  'dashboard_lifecycle_receipt',
-  'dashboard_publication',
-  'dashboard_revision',
-  'database',
-  'document_summary',
-  'enterprise_audit_event',
-  'enterprise_bundle_handover',
-  'enterprise_delivery_receipt',
-  'enterprise_handover_proposal',
-  'enterprise_handover_transfer',
-  'enterprise_notification_audience',
-  'enterprise_notification_state',
-  'enterprise_source_handover',
-  'enterprise_staff_departure',
-  'enterprise_staff_transfer',
-  'event_sessions',
-  'export_job',
-  'file_refresh',
-  'invite_redemption',
-  'job_metrics',
-  'login_history',
-  'metric_delete_receipt',
-  'performance_metrics',
-  'private_report',
-  'private_report_delivery',
-  'private_report_delivery_receipt',
-  'private_report_request',
-  'private_report_revision',
-  'queue_jobs',
-  'slow_query_logs',
-  'source_catalog_entry',
-  'source_condition_entry',
-  'source_delete_receipt',
-  'studio_execution',
-  'studio_publication',
-  'studio_run',
-  'user_mapping',
-];
+/** Rows that stop the deletion until the person removes them (account-holdings.ts). */
+const BLOCKING = ['commerce_source', 'database', 'private_report'];
 
-/** Rows kept on purpose after the account is gone. Give the reason and who decided. */
-const KEPT: Record<string, string> = {};
+/** Rows kept on purpose after the account is gone, and why. Decided with the owner on 2026-12-24. */
+const KEPT: Record<string, string> = {
+  // Records of who did what.
+  bi_policy_audit: 'audit',
+  enterprise_audit_event: 'audit',
+  enterprise_notification_audience: 'audit: whom an event was about',
+  enterprise_staff_departure: 'approval record',
+  enterprise_staff_transfer: 'approval record',
+  enterprise_handover_proposal: 'approval record of both people',
+  enterprise_handover_transfer: 'approval record of both people',
+  enterprise_source_handover: 'approval record of both people',
+  enterprise_bundle_handover: 'approval record of both people',
+  dashboard_delete_receipt: 'record of a deletion',
+  dashboard_lifecycle_receipt: 'record of an archive or restore',
+  metric_delete_receipt: 'record of a deletion',
+  source_delete_receipt: 'record of a deletion, and the plan for files still to be removed',
+  login_history: 'sign-in record',
+  invite_redemption: 'sign-up record',
+  ai_usage_ledger: 'AI usage and cost',
+  ai_settings: 'who last changed the server AI settings',
+
+  // Content and history that other people still read.
+  artifact_comment: 'shown as written by a person who left',
+  artifact_comment_thread: 'shown as written by a person who left',
+  artifact_suggestion: 'shown as written by a person who left',
+  bi_organization: 'its groups and members belong to other people too',
+  dashboard_revision: 'history of a dashboard that may have a new owner',
+  source_catalog_entry: 'history of a source that may have a new owner',
+  source_condition_entry: 'history of a source that may have a new owner',
+  dashboard_publication: 'a live link blocks the deletion; an ended one is history',
+  studio_publication: 'a live link blocks the deletion; an ended one is history',
+
+  // Rows that cannot be there once the deletion is allowed: each needs a report of the same owner.
+  private_report_revision: 'needs a private_report',
+  private_report_request: 'needs a private_report',
+  private_report_delivery_receipt: 'needs a private_report',
+
+  file_refresh: 'the file cleanup finds what to remove by these rows',
+
+  // Operation logs. Only slow_query_logs is written with a person today.
+  client_analytics_events: 'operation log',
+  event_sessions: 'operation log',
+  job_metrics: 'operation log',
+  performance_metrics: 'operation log',
+  queue_jobs: 'operation log',
+  slow_query_logs: 'operation log',
+};
+
+/** Foreign keys to the user. The database refuses the deletion while such a row exists. */
+const USER_KEYS = [
+  'background_jobs',
+  'document_authorization',
+  'document_connection',
+  // Checked before anything is removed: a member leaves the organization first.
+  'enterprise_membership',
+];
 
 /** Columns that name the leaver in a row that belongs to somebody else. */
 const OTHERS_ROW: Record<string, string[]> = {
   // The recipient's notice. It goes when the recipient or the commented artifact does.
   artifact_comment_notification: ['actorId'],
+  // The requester's file. It expires on its own.
+  export_job: ['sourceOwnerId'],
+  // Cannot be there once the deletion is allowed: it needs a report of the same owner.
+  private_report_delivery: ['ownerId'],
 };
+
+/** Tables that hold the login name instead of the id. */
+const BY_LOGIN = ['analytics_collected_events', 'batch_jobs'];
 
 const LEAVER = 7;
 const STAYER = 8;
+const person = (meta: EntityMetadata, id: number) =>
+  BY_LOGIN.includes(meta.tableName) ? (id === LEAVER ? 'leaver' : 'stayer') : id;
 let serial = 0;
 /** Any value the column accepts, different every time so unique indexes hold. */
 function filler(column: ColumnMetadata) {
   serial += 1;
   if (column.propertyName === 'artifactKind') return 'ai_artifact';
+  if (column.propertyName === 'visibility') return 'private';
   if (column.type === 'boolean' || column.type === Boolean) return false;
   if (/date|time/.test(String(column.type)) || column.type === Date) return new Date();
   if (/json/.test(String(column.type))) return {};
@@ -108,17 +120,23 @@ describe('account deletion covers every table that names a person', () => {
         PERSON.test(column.propertyName) &&
         !meta.foreignKeys.some(key => key.columns.includes(column)),
     );
-  /** One row per person column naming the leaver there and the stayer elsewhere, and one of the stayer. */
+  /** One row per person column naming the leaver there and others elsewhere, and one of the stayer. */
   const seed = async () => {
     for (const meta of db.entityMetadatas) {
-      if (!people(meta).length || UNDECIDED.includes(meta.tableName)) continue;
+      if (!people(meta).length || BLOCKING.includes(meta.tableName)) continue;
       for (const named of [...people(meta), null]) {
         const row = {};
         for (const column of meta.columns)
           if (!column.isGenerated)
             column.setEntityValue(
               row,
-              people(meta).includes(column) ? (column === named ? LEAVER : STAYER) : filler(column),
+              people(meta).includes(column)
+                ? column === named
+                  ? person(meta, LEAVER)
+                  : named
+                  ? 1000 + (serial += 1)
+                  : person(meta, STAYER)
+                : filler(column),
             );
         await db.getRepository(meta.target).insert(row);
       }
@@ -126,8 +144,6 @@ describe('account deletion covers every table that names a person', () => {
   };
 
   beforeAll(async () => {
-    // analytics-event.entity.ts picks a column type SQLite has only for this value.
-    process.env.NODE_ENV = 'local';
     db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
@@ -140,7 +156,10 @@ describe('account deletion covers every table that names a person', () => {
       email: 'leaver@example.com',
       password: hashPassword('Leaver!1'),
     } as never);
+    // The rows only have to name people; the reports and documents they point at do not exist.
+    await db.query('PRAGMA foreign_keys = OFF');
     await seed();
+    await db.query('PRAGMA foreign_keys = ON');
     const original = EntityManager.prototype.delete;
     const spy = jest
       .spyOn(EntityManager.prototype, 'delete')
@@ -187,30 +206,51 @@ describe('account deletion covers every table that names a person', () => {
       for (const { propertyName } of people(meta))
         if (
           !OTHERS_ROW[meta.tableName]?.includes(propertyName) &&
-          (await repository.countBy({ [propertyName]: LEAVER }))
+          (await repository.countBy({ [propertyName]: person(meta, LEAVER) }))
         )
           left.push(`${meta.tableName}.${propertyName}`);
       for (const column of OTHERS_ROW[meta.tableName] ?? [])
-        if (!(await repository.countBy({ [column]: LEAVER })))
+        if (!(await repository.countBy({ [column]: person(meta, LEAVER) })))
           lost.push(`${meta.tableName}.${column}`);
-      const stayer = Object.fromEntries(people(meta).map(column => [column.propertyName, STAYER]));
+      const stayer = Object.fromEntries(
+        people(meta).map(column => [column.propertyName, person(meta, STAYER)]),
+      );
       if ((await repository.countBy(stayer)) !== 1) lost.push(meta.tableName);
     }
     expect({ left, lost }).toEqual({ left: [], lost: [] });
   });
 
-  it('leaves no table undecided except the ones from before this check', () => {
-    const open = naming().filter(
-      table => !removed.has(table) && !(table in KEPT) && !UNDECIDED.includes(table),
-    );
-    // Delete the rows in UserService.deleteUser (user.service.ts), in its transaction.
-    expect(open).toEqual([]);
+  it('keeps every row it says it keeps', async () => {
+    const lost: string[] = [];
+    for (const meta of db.entityMetadatas.filter(({ tableName }) => tableName in KEPT))
+      for (const { propertyName } of people(meta))
+        if (
+          !(await db.getRepository(meta.target).countBy({ [propertyName]: person(meta, LEAVER) }))
+        )
+          lost.push(`${meta.tableName}.${propertyName}`);
+    expect(lost).toEqual([]);
+  });
+
+  it('has a decision for every table that names a person', () => {
+    // Remove the rows in account-rows.ts, block the deletion in account-holdings.ts, or say in KEPT why they stay.
+    expect(
+      naming().filter(
+        table => !removed.has(table) && !(table in KEPT) && !BLOCKING.includes(table),
+      ),
+    ).toEqual([]);
+  });
+
+  it('knows every foreign key to the user', () => {
+    const keys = db.entityMetadatas
+      .filter(meta => meta.foreignKeys.some(key => key.referencedEntityMetadata.target === User))
+      .map(meta => meta.tableName);
+    expect(keys.sort()).toEqual(USER_KEYS);
   });
 
   it('keeps no entry that is no longer needed', () => {
     const names = naming();
     expect(
-      [...UNDECIDED, ...Object.keys(KEPT)].filter(
+      [...BLOCKING, ...Object.keys(KEPT)].filter(
         table => removed.has(table) || !names.includes(table),
       ),
     ).toEqual([]);

@@ -20,6 +20,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { AuthService } from '../auth/auth.service.js';
 import { EntityManager, In, QueryFailedError, Repository } from 'typeorm';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { sourceWriteTransaction } from '../database/source-write-lock';
+import { assertNoHoldings } from './account-holdings';
 import { deleteAccountRows, lockAccountGrants } from './account-rows';
 import { User } from './entities/user.entity';
 import { UserMapping } from './entities/user-mapping.entity.js';
@@ -90,12 +92,14 @@ export class UserService {
     let artifactFiles: string[] = [];
     let result: 'Unauthorized' | 'success';
     try {
-      result = await metadataTransaction(this.userRepository.manager, async manager => {
+      // READ COMMITTED: MySQL would otherwise count the holdings as they were before the wait for the lock.
+      result = await sourceWriteTransaction(this.userRepository.manager, async manager => {
         await lockAccountGrants(manager, userId);
         const current = await this.lockedAccount(manager, userId, password);
         if (!current) return 'Unauthorized';
         if (await manager.findOneBy(EnterpriseMembership, { userId: current.id }))
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
+        await assertNoHoldings(manager, current.id);
         // ai_artifact, its shares, earlier revisions and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
         await manager.delete(ArtifactCommentNotification, {
