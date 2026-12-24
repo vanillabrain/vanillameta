@@ -6,8 +6,9 @@ import { LoadingContext } from '@/contexts/LoadingContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getToken, removeToken } from '@/helpers/authHelper';
 import { useAlert } from 'react-alert';
+import { AccountBoundary } from './AccountBoundary';
 
-export const ProtectedRoute = ({ children }) => {
+const SignedIn = ({ children }) => {
   const { t } = useTranslation();
   const { getUserState } = useContext(AuthContext);
   const { showLoading, hideLoading } = useContext(LoadingContext);
@@ -48,4 +49,12 @@ export const ProtectedRoute = ({ children }) => {
   if (token) {
     return children;
   }
+  return null;
 };
+
+/** The boundary is outside, so another account also asks again who is signed in. */
+export const ProtectedRoute = ({ children }) => (
+  <AccountBoundary>
+    <SignedIn>{children}</SignedIn>
+  </AccountBoundary>
+);
