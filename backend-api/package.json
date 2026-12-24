@@ -50,6 +50,7 @@
     "migration:mysql-to-postgres": "node scripts/migrate-mysql-to-postgres.cjs",
     "migration:generate": "node --require ./scripts/typescript-api-compat.cjs -r ts-node/register -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:generate -d src/data-source.ts",
     "test:legacy": "jest --config jest.config.js",
+    "check:boot": "node scripts/boot-check.cjs",
     "typecheck": "tsc --noEmit",
     "test:toolchain": "node --test scripts/typescript-api-compat.test.cjs",
     "start:prod:oracle-thick": "cross-env NODE_ENV=prod node --require ./scripts/oracle-thick.cjs dist/src/main"

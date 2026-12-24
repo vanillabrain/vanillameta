@@ -90,6 +90,14 @@ jobs:
           VM_MIGRATE_PROD_POSTGRES_USER: postgres
           VM_MIGRATE_PROD_POSTGRES_PASSWORD: postgres
           VM_MIGRATE_PROD_POSTGRES_DB: postgres
+      - name: The app starts with every provider resolved
+        run: npm run check:boot
+        env:
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          DB_NAME: postgres
 
   frontend:
     runs-on: ubuntu-latest
