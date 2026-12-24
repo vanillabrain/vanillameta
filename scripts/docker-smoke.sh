@@ -61,7 +61,10 @@ pass "웹 /healthz 200"
 [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$BASE/v1/health")" = 200 ] || fail "웹 경유 /v1/health"
 pass "웹 경유 /v1/health 200 (nginx 프록시)"
 
-curl -s --max-time 10 -D "$HEADERS" -o "$BODY" "$BASE/artifact-frame.html"
+# nginx 는 파일이 없어 404 를 줄 때도 이 헤더를 붙이므로 본문까지 본다.
+CODE=$(curl -s --max-time 10 -D "$HEADERS" -o "$BODY" -w '%{http_code}' "$BASE/artifact-frame.html")
+[ "$CODE" = 200 ] || fail "/artifact-frame.html 응답 $CODE (기대 200)"
+grep -q '<title>Artifact</title>' "$BODY" || fail "/artifact-frame.html 이 격리 페이지가 아님"
 grep -qi '^connection-allowlist: ()' "$HEADERS" || fail "/artifact-frame.html 에 Connection-Allowlist 헤더 없음"
 pass "/artifact-frame.html 은 외부 연결을 막는 헤더와 함께 온다"
 
