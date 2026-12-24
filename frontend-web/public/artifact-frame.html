@@ -1,0 +1,191 @@
+<!doctype html>
+<!--
+  Runs one HTML artifact so that it can reach neither the app nor any server. The app loads this page in a
+  sandboxed iframe and posts { artifact: html } to it. The page runs the HTML in a second frame.
+
+  Two layers, because no browser has one that is enough:
+  - Chrome and Edge 152+: the server sends this page with "Connection-Allowlist: ()", and the frame inside inherits
+    it. Only a header can carry that rule, which is why this is a page and not a srcdoc. Without the header, Chrome
+    still looks up and connects to the host of a navigation that the policy below refuses.
+  - Firefox and Safari ignore the header. guard() takes away what the policy does not cover: WebRTC, link hints
+    and links to a new window.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Artifact</title>
+    <!-- The frame inside inherits this policy. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'"
+    />
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      /**
+       * Runs before the artifact's own scripts, in their window. Those scripts can replace any built-in later, so
+       * guard keeps its own references and calls them only through apply.
+       */
+      function guard() {
+        const { apply, defineProperty } = Reflect;
+        const { exec } = RegExp.prototype;
+        const { addEventListener, dispatchEvent } = EventTarget.prototype;
+        const { composedPath, preventDefault } = Event.prototype;
+        const { attachShadow, getAttribute } = Element.prototype;
+        const { getRootNode } = Node.prototype;
+        const { click } = HTMLElement.prototype;
+        const { define } = CustomElementRegistry.prototype;
+        const { setTimeout, String } = window;
+        const getter = (type, name) => Object.getOwnPropertyDescriptor(type.prototype, name).get;
+        const typeOf = getter(Event, 'type');
+        const parentOf = getter(Node, 'parentNode');
+        const anchorHref = getter(HTMLAnchorElement, 'href');
+        const areaHref = getter(HTMLAreaElement, 'href');
+        const matches = (pattern, text) => apply(exec, pattern, [text]) !== null;
+        const refuse = () => {
+          throw new TypeError('An artifact cannot do this');
+        };
+
+        // WebRTC ignores the policy. Deleting it here is enough only while no other window can start: a frame with
+        // srcdoc, a blob: page or a javascript: page would each bring a new copy.
+        for (const name of Object.getOwnPropertyNames(window)) if (/rtc/i.test(name)) delete window[name];
+        delete window.XSLTProcessor;
+        delete URL.createObjectURL;
+        const FORBIDDEN = /srcdoc|shadowrootmode|<!entity|<(?:[^\s<>/]*:)?link/i;
+        trustedTypes.createPolicy('default', {
+          createHTML: (html, type, sink) => {
+            if (matches(/srcdoc/i, sink) || matches(FORBIDDEN, html)) return null;
+            // Two writes can each look harmless and make one tag together.
+            if (matches(/^Document write/, sink) && matches(/</, html)) return null;
+            return html;
+          },
+          createScript: (code, type, sink) => (matches(/^Location/, sink) ? null : code),
+          createScriptURL: url => url,
+        });
+
+        // <link> looks up and connects to a host before the policy is asked.
+        const refuseLink = (owner, name, at) => {
+          const original = owner[name];
+          owner[name] = function (...args) {
+            if (args.length > at) args[at] = args[at] === null ? null : String(args[at]);
+            if (matches(/^(?:.*:)?link$/i, args[at])) refuse();
+            return apply(original, this, args);
+          };
+        };
+        refuseLink(Document.prototype, 'createElement', 0);
+        refuseLink(Document.prototype, 'createElementNS', 1);
+        refuseLink(DOMImplementation.prototype, 'createDocument', 1);
+        // Without the options, a class cannot stand for a built-in element such as <link>.
+        CustomElementRegistry.prototype.define = function (name, constructor) {
+          return apply(define, this, [name, constructor]);
+        };
+
+        // Safari connects to the host of a target="_blank" link before the sandbox refuses the window. A listener of the
+        // page can change the link after this one has looked, so every link is stopped and only a section is followed.
+        const linkHref = node => {
+          try {
+            return apply(anchorHref, node, []);
+          } catch {
+            try {
+              return apply(areaHref, node, []);
+            } catch {
+              return undefined;
+            }
+          }
+        };
+        const follow = event => {
+          const path = apply(composedPath, event, []);
+          let link;
+          for (let i = 0; i < path.length && !link; i += 1) if (linkHref(path[i]) !== undefined) link = path[i];
+          if (!link) return;
+          const href = linkHref(link);
+          let stopped = matches(/return\s+false/, apply(getAttribute, link, ['onclick']) ?? '');
+          apply(preventDefault, event, []);
+          defineProperty(event, 'preventDefault', { value: () => void (stopped = true) });
+          defineProperty(event, 'defaultPrevented', { get: () => stopped });
+          setTimeout(() => {
+            if (!stopped && matches(/^about:srcdoc#/, href)) location.href = href;
+          }, 0);
+        };
+        const listen = () => {
+          apply(addEventListener, window, ['click', follow, true]);
+          apply(addEventListener, window, ['auxclick', follow, true]);
+        };
+        listen();
+        // These clear the window's listeners.
+        for (const name of ['open', 'write', 'writeln']) {
+          const original = Document.prototype[name];
+          Document.prototype[name] = function (...args) {
+            try {
+              return apply(original, this, args);
+            } finally {
+              listen();
+            }
+          };
+        }
+        // The path of an event leaves out the inside of a closed shadow root.
+        Element.prototype.attachShadow = function (options) {
+          return apply(attachShadow, this, [{ ...options, mode: 'open' }]);
+        };
+        // An event on a node outside the page never passes the window. A lone node that is not a link may be clicked.
+        const passes = target => {
+          let top;
+          try {
+            top = apply(getRootNode, target, [{ composed: true }]);
+          } catch {
+            return true;
+          }
+          return top === document || (apply(parentOf, target, []) === null && linkHref(target) === undefined);
+        };
+        HTMLElement.prototype.click = function () {
+          if (passes(this)) apply(click, this, []);
+        };
+        EventTarget.prototype.dispatchEvent = function (event) {
+          if (matches(/click$/, apply(typeOf, event, [])) && !passes(this)) return true;
+          return apply(dispatchEvent, this, [event]);
+        };
+        document.currentScript.remove();
+      }
+
+      const head =
+        // Sections (#id) resolve against the document and not against this page.
+        '<base href="about:srcdoc">' +
+        '<meta http-equiv="x-dns-prefetch-control" content="off">' +
+        `<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types default">` +
+        `<script>(${guard})()<\/script>`;
+
+      /**
+       * Only plain HTML whitespace and a doctype may come before the head: anything else could start the body, where a
+       * policy is ignored. A tag starts only where its name is written out, so renaming it in the text is enough.
+       */
+      function pageOf(html) {
+        const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
+        const rest = html.slice(doctype.length);
+        return doctype + head + rest.replace(/<(?=iframe|link)/gi, '<blocked-').replace(/shadowrootmode/gi, 'data-$&');
+      }
+
+      addEventListener('message', event => {
+        if (event.source !== parent || typeof event.data?.artifact !== 'string') return;
+        const frame = document.createElement('iframe');
+        frame.title = 'content';
+        // guard() needs Trusted Types. A browser without them shows the page and runs nothing.
+        frame.setAttribute('sandbox', window.trustedTypes ? 'allow-scripts allow-forms' : '');
+        frame.srcdoc = pageOf(event.data.artifact);
+        document.body.replaceChildren(frame);
+      });
+    </script>
+  </body>
+</html>

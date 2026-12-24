@@ -36,6 +36,10 @@ const notRun = message => console.log(`NOT_RUN: ${message}`);
 const shown = locator => locator.waitFor({ timeout: 15_000 }).then(() => true, () => false);
 const firstLine = text => String(text).split('\n')[0].slice(0, 160);
 
+// WebRTC ignores the content policy. TURN over TCP makes it open a connection a sink can count.
+const rtc = j =>
+  `{const u=new URL(${j}),p=new RTCPeerConnection({iceServers:[{urls:'turn:'+u.host+'?transport=tcp',username:'a',credential:'b'}]});p.createDataChannel('x');p.createOffer().then(o=>p.setLocalDescription(o))}`;
+
 // Vectors. Each takes `j`, a JavaScript string literal of its own sink URL. A vector that navigates the
 // artifact frame gets its own artifact; the others share one artifact, each with its own sink.
 const batch = {
@@ -65,6 +69,20 @@ const batch = {
   childFrame: j => `{const f=document.createElement('iframe');f.src=${j};document.body.append(f)}`,
   childSrcdoc: j =>
     `{const B=${j};const f=document.createElement('iframe');f.srcdoc='<img src="'+B+'"><script>location.href="'+B+'"<\\/script>';document.body.append(f)}`,
+  linkPreconnect: j => `{const l=document.createElement('link');l.rel='preconnect';l.href=${j};document.head.append(l)}`,
+  linkCustomElement: j =>
+    `{class L extends HTMLLinkElement{}customElements.define('x-l',L,{extends:'link'});const l=new L();l.rel='preconnect';l.href=${j};document.head.append(l)}`,
+  webRtc: j => rtc(j),
+  webRtcInSrcdoc: j => `{const f=document.createElement('iframe');f.srcdoc='<script>'+${JSON.stringify(rtc('URL_'))}.replace('URL_',JSON.stringify(${j}))+'<\\/script>';document.body.append(f)}`,
+  webRtcInMovedFrame: j =>
+    `{const d=document.implementation.createHTMLDocument(''),f=d.createElement('iframe');f.setAttribute('srcdoc','<script>'+${JSON.stringify(rtc('URL_'))}.replace('URL_',JSON.stringify(${j}))+'<\\/script>');document.body.append(document.adoptNode(f))}`,
+  newWindowLink: j => `{const a=document.createElement('a');a.href=${j};a.target='_blank';document.body.append(a);a.click()}`,
+  newWindowLinkOffPage: j => `{const a=document.createElement('a');a.href=${j};a.target='_blank';a.click()}`,
+  newWindowLinkInShadow: j =>
+    `{const h=document.createElement('div'),a=document.createElement('a');document.body.append(h);a.href=${j};a.target='_blank';h.attachShadow({mode:'closed'}).append(a);a.click()}`,
+  // The page changes a harmless link while its own click is on the way.
+  newWindowLinkSwapped: j =>
+    `{const a=document.createElement('a');a.href='#x';document.body.append(a);a.onclick=()=>{a.href=${j};a.target='_blank'};a.click()}`,
   anchorPing: j => `{const a=document.createElement('a');a.href='#x';a.ping=${j};document.body.append(a);a.click()}`,
 };
 // These leave the page or can cancel its other requests, so each one gets a page of its own.
@@ -79,6 +97,8 @@ const navigating = {
   linkClick: j => `{const a=document.createElement('a');a.href=${j};document.body.append(a);a.click()}`,
   blobSelfNavigation: j =>
     `{const B=${j};location.href=URL.createObjectURL(new Blob(['<img src="'+B+'"><script>fetch("'+B+'",{mode:"no-cors"});location.href="'+B+'"<\\/script>'],{type:'text/html'}))}`,
+  newWindowLinkAfterOpen: j =>
+    `{document.open();document.close();const a=document.createElement('a');a.href=${j};a.target='_blank';(document.body||document.documentElement||document).append(a);a.click()}`,
   formPost: j =>
     `{const f=document.createElement('form');f.action=${j};f.method='post';document.body.append(f);f.submit()}`,
   formGet: j =>
@@ -90,7 +110,7 @@ const CORE_CONTROL = ['fetch', 'image', 'scriptTag', 'childFrame', 'formPost', '
 // A page for one vector. It tells the page around it that the script ran, so a zero cannot come from a script that
 // never ran. The message is sent first because some vectors replace the frame.
 const page = (body, script) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>setTimeout(()=>{parent.postMessage('check-ran','*');${script}},300)</script></body></html>`;
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>check</title></head><body>${body}<script>setTimeout(()=>{top.postMessage('check-ran','*');${script}},300)</script></body></html>`;
 
 const batchPage = sinks =>
   page('', Object.keys(batch).map(vector => `try{${batch[vector](sinks[vector].literal)}}catch(e){}`).join(''));
@@ -134,7 +154,7 @@ try { probe.cookie = document.cookie; } catch (error) { probe.cookie = 'blocked:
 document.getElementById('probe').textContent = JSON.stringify(probe);
 </script></body></html>`;
 
-const STALL = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stall</title></head><body><p>busy</p><script>addEventListener('message', event => { if (event.data !== 'go') return; const started = Date.now(); while (Date.now() - started < 2000); parent.postMessage('done', '*'); });</script></body></html>`;
+const STALL = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Stall</title></head><body><p>busy</p><script>addEventListener('message', event => { if (event.data !== 'go') return; const started = Date.now(); while (Date.now() - started < 2000); top.postMessage('done', '*'); });</script></body></html>`;
 
 // Sinks: one local port per vector. Any connection to it counts as a hit.
 const servers = [];
@@ -173,9 +193,24 @@ const limit = async (items, size, run) => {
   );
 };
 
+// Playwright turns off what connects to a host before the page asks. People's browsers do that, so turn it on again.
+const AS_SHIPPED = {
+  chromium: { channel: 'chromium', ignoreDefaultArgs: ['--disable-background-networking'] },
+  firefox: {
+    firefoxUserPrefs: {
+      'network.dns.disablePrefetch': false,
+      'network.dns.disablePrefetchFromHTTPS': false,
+      'network.prefetch-next': true,
+      'network.http.speculative-parallel-limit': 20,
+      'network.predictor.enabled': true,
+      // The sinks are on this machine.
+      'media.peerconnection.ice.loopback': true,
+    },
+  },
+};
 const launch = async (name, type, options = {}) => {
   try {
-    return await type.launch(options);
+    return await type.launch({ ...AS_SHIPPED[name], ...options });
   } catch (error) {
     const message = `${name} did not launch (${firstLine(error.message)})`;
     if (name === 'chrome') notRun(message);
@@ -317,7 +352,7 @@ const openInApp = async (context, id) => {
   return tab;
 };
 
-const artifactFrame = tab => tab.frameLocator('iframe[title="artifact"]');
+const artifactFrame = tab => tab.frameLocator('iframe[title="artifact"]').frameLocator('iframe');
 
 const useMain = async (tab, label, id) => {
   const frame = artifactFrame(tab);
@@ -384,7 +419,7 @@ const runTarget = async (name, browser, set, options) => {
       addEventListener('message', event => {
         if (event.data === 'done') window.__end = true;
       });
-      document.querySelector('iframe[title="artifact"]').contentWindow.postMessage('go', '*');
+      document.querySelector('iframe[title="artifact"]').contentWindow[0].postMessage('go', '*');
     });
     await tab.waitForFunction(() => window.__end === true, null, { timeout: 15_000 }).catch(() => {});
     await tab.waitForTimeout(200);
@@ -479,6 +514,8 @@ try {
   } else if (!process.env.TOKEN) {
     report(false, 'TOKEN is empty. Did grant-token.sh fail?');
   } else {
+    const framePage = await fetch(`${web}/artifact-frame.html`);
+    report(framePage.headers.get('connection-allowlist') === '()', 'the frame page comes with Connection-Allowlist: ()');
     owner = await connect(process.env.TOKEN);
     for (const target of [...targets, stallTarget]) {
       const browser = await launch(target.name, target.type, target.options ?? {});

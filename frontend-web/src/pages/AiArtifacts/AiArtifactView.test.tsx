@@ -276,48 +276,38 @@ it('leaves the user where they went when the delete finishes later, and still dr
   expect(client.getQueryData(listKey)).toBeUndefined();
 });
 
-it.each([
-  ['a fragment', '<h1>Hi</h1>', ''],
-  ['a full page', '<!DOCTYPE html><html><head></head><body>Hi</body></html>', '<!DOCTYPE html>'],
-  // Either of these before the doctype would let content load ahead of a policy placed after it.
-  ['a page behind a non-breaking space', '\u00a0<!doctype html><p>Hi</p>', ''],
-  ['a page behind an empty comment', '<!--><img src=x>--><!doctype html>', ''],
-])('renders HTML from %s behind a policy that allows no outside request', async (_name, html, doctype) => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html } });
-  show('/ai-artifacts/' + id);
+// What the page gives the isolated frame once that frame has loaded.
+const givenToFrame = () => {
+  const frame = screen.getByTitle('artifact') as HTMLIFrameElement;
+  const post = vi.spyOn(frame.contentWindow as Window, 'postMessage').mockReturnValue(undefined);
+  fireEvent.load(frame);
+  const [message] = post.mock.lastCall as unknown as [{ artifact: string }];
+  post.mockRestore();
+  return message.artifact;
+};
 
-  const frame = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
-  const source = frame.getAttribute('srcdoc') ?? '';
-  expect(source.startsWith(`${doctype}<meta http-equiv="Content-Security-Policy" content="default-src 'none';`)).toBe(true);
-  expect(source.endsWith(html.slice(doctype.length))).toBe(true);
-  const tokens = (frame.getAttribute('sandbox') ?? '').split(' ');
-  expect(tokens).toContain('allow-scripts');
-  for (const forbidden of ['allow-same-origin', 'allow-popups', 'allow-top-navigation', 'allow-modals', 'allow-downloads']) {
-    expect(tokens).not.toContain(forbidden);
-  }
-});
-
-it('puts the script, form and outside-request rules in the policy', async () => {
+it('runs an HTML page in a frame that is cut off from the app', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
   show('/ai-artifacts/' + id);
 
-  const source = (await screen.findByTitle('artifact')).getAttribute('srcdoc') ?? '';
-  expect(source).toContain(
-    `content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'"`,
-  );
+  const frame = await screen.findByTitle('artifact');
+  expect(frame.getAttribute('src')).toBe('/artifact-frame.html');
+  expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-forms');
+  expect(givenToFrame()).toBe('<p>x</p>');
 });
 
-it('keeps links to a section of the page inside the page', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({
-    ...briefing,
-    kind: 'html',
-    content: { html: '<!doctype html><base href="https://example.com/"><a href="#costs">Costs</a>' },
-  });
-  show('/ai-artifacts/' + id);
+it('says so when the browser cannot run the scripts of an HTML page', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
+  const { unmount } = show('/ai-artifacts/' + id);
+  await screen.findByTitle('artifact');
+  expect(screen.getByText('aiArtifact.scriptsOff')).toBeTruthy();
+  unmount();
 
-  const source = (await screen.findByTitle('artifact')).getAttribute('srcdoc') ?? '';
-  const page = new DOMParser().parseFromString(source, 'text/html');
-  expect(page.querySelector('a')?.href).toBe('about:srcdoc#costs');
+  vi.stubGlobal('trustedTypes', {});
+  show('/ai-artifacts/' + id);
+  await screen.findByTitle('artifact');
+  expect(screen.queryByText('aiArtifact.scriptsOff')).toBeNull();
+  vi.unstubAllGlobals();
 });
 
 const history = {
@@ -430,7 +420,7 @@ it('offers no history to someone the artifact was shared with', async () => {
   expect(aiArtifactService.versions).not.toHaveBeenCalled();
 });
 
-it('keeps the outside-request policy on an earlier HTML revision', async () => {
+it('runs an earlier HTML revision in the same kind of frame', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
     ...briefing,
     kind: 'html',
@@ -446,10 +436,7 @@ it('keeps the outside-request policy on an earlier HTML revision', async () => {
 
   await openFirstDraft();
 
-  await waitFor(() => expect(screen.getByTitle('artifact').getAttribute('srcdoc')).toContain('example.com'));
-  expect(screen.getByTitle('artifact').getAttribute('srcdoc')).toMatch(
-    /^<meta http-equiv="Content-Security-Policy" content="default-src 'none';/,
-  );
+  await waitFor(() => expect(givenToFrame()).toContain('example.com'));
 });
 
 it('says so when a revision cannot be opened and still offers the latest', async () => {
@@ -844,7 +831,7 @@ it('runs an edited page only when asked', async () => {
   show('/ai-artifacts/' + id);
   await startEditing();
   type('aiArtifact.edit.html', '<p>new</p>');
-  const page = () => screen.getByTitle('artifact').getAttribute('srcdoc');
+  const page = givenToFrame;
   expect(page()).toContain('<p>old</p>');
   click('aiArtifact.edit.runPreview');
   await waitFor(() => expect(page()).toContain('<p>new</p>'));

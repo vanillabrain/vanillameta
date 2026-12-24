@@ -61,6 +61,10 @@ pass "웹 /healthz 200"
 [ "$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "$BASE/v1/health")" = 200 ] || fail "웹 경유 /v1/health"
 pass "웹 경유 /v1/health 200 (nginx 프록시)"
 
+curl -s --max-time 10 -D "$HEADERS" -o "$BODY" "$BASE/artifact-frame.html"
+grep -qi '^connection-allowlist: ()' "$HEADERS" || fail "/artifact-frame.html 에 Connection-Allowlist 헤더 없음"
+pass "/artifact-frame.html 은 외부 연결을 막는 헤더와 함께 온다"
+
 CODE=$(curl -s --max-time 10 -D "$HEADERS" -o "$BODY" -w '%{http_code}' \
   -H 'Content-Type: application/json' \
   -d '{"userId":"guest","password":"Admin!@12"}' "$BASE/v1/login/signin")

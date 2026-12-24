@@ -1,6 +1,7 @@
 export default {
   aiArtifact: {
     cannotDraw: 'This content cannot be drawn.',
+    scriptsOff: 'Buttons and inputs on this page do not work in this browser. Update your browser to use them.',
     back: 'Artifacts',
     loading: 'Loading artifact…',
     error: 'This artifact cannot be opened. It was deleted or you do not have access.',
