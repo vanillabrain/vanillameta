@@ -126,6 +126,18 @@ BACKUP_PASSPHRASE_FILE=... ./restore-drill.sh /var/backups/vanillameta/vanillame
 - 기본값으로 덤프와 복사 동안 api 컨테이너만 멈춘다(compose 서비스 단위 `stop`은 의존하는 web·caddy까지 멈출 수 있어 컨테이너를 직접 다룬다)(DuckDB는 단일 쓰기 프로세스라 쓰는 중에 복사하면 깨질 수 있다). 중지 시간은 덤프와 복사 시간이며, API에 SIGTERM 핸들러가 없어 **그 시점에 처리 중인 요청·업로드·DuckDB 작업이 끊긴다**(아래 알려진 한계). `BACKUP_QUIESCE=false`로 끌 수 있지만 그러면 복원 훈련으로만 신뢰한다. 배포·업데이트와 겹치지 않게 한다(`flock`으로 백업끼리는 겹치지 않는다).
 - 복원 훈련은 운영 스택을 건드리지 않고 임시 PostgreSQL 17에 덤프를 올린 뒤 모든 `.duckdb` 파일을 읽기 전용으로 열어 **모든 테이블의 모든 컬럼을 해시한다**(`count(*)`는 메타데이터로 답해 찢어진 블록을 못 잡는다). 출시 전에 한 번, 이후 정기적으로 실행한다.
 
+## 남은 매출·환불 파일 정리
+
+2026년 12월 이전 버전에서 매출·환불 데이터를 다시 가져온 적이 있으면 이전 고객 파일이 `uploads` 볼륨에 남아 있을 수 있다. 프로젝트를 지워도 이 파일은 남으므로 업데이트한 뒤 한 번 정리한다.
+
+```bash
+C="docker compose --env-file .env.prod -f docker-compose.prod.yml"
+$C exec api node dist/src/commerce/commerce-files-cli.js              # 목록만 보여 준다. 아무것도 지우지 않는다
+$C exec api node dist/src/commerce/commerce-files-cli.js --delete 3   # 마지막 줄의 unused 값을 그대로 적는다
+```
+
+지운 파일은 되돌릴 수 없으니 먼저 백업한다. 매출·환불 가져오기로 생겼고, 어떤 프로젝트나 소스도 쓰지 않고, 하루가 지난 폴더만 대상이다. 개수가 목록과 다르면 아무것도 지우지 않는다. `inUse`가 0인데 쓰는 프로젝트가 있다면 다른 DB에 연결된 것이니 멈춘다.
+
 ## 키 보관 (복구 가능성의 전제)
 
 복원에는 **`.env.prod`(특히 `CONFIG_SECRET_KEY`: 저장된 소스 비밀번호를 복호화한다)와 백업 암호**가 모두 필요하다. 둘 다 이 VM에만 있으면 VM을 잃을 때 외부 백업을 풀 수 없다. 두 값을 **VM 밖에, 백업 버킷과도 분리된 곳**(예: 팀 비밀 관리자)에 보관하고, 복원 훈련을 그 사본만으로 한 번 해 본다.
@@ -138,4 +150,4 @@ BACKUP_PASSPHRASE_FILE=... ./restore-drill.sh /var/backups/vanillameta/vanillame
 
 ## 아직 이 디렉터리가 하지 않는 것
 
-고아 `uploads/*` 정리, 다중 인스턴스, 메트릭 대시보드, 실제 GitHub에서 워크플로를 한 번도 실행하지 않았다는 점(증빙 문서 참고).
+매출·환불 외의 고아 `uploads/*` 정리, 다중 인스턴스, 메트릭 대시보드, 실제 GitHub에서 워크플로를 한 번도 실행하지 않았다는 점(증빙 문서 참고).
