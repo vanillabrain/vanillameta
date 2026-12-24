@@ -14,7 +14,7 @@ describe('organizationRequiredRedirect', () => {
   });
 
   it('reads the code at the top level of the body as well', () => {
-    expect(organizationRequiredRedirect(403, { code: 'ORGANIZATION_REQUIRED' }, '/reports')).toBe('/organization');
+    expect(organizationRequiredRedirect(403, { code: 'ORGANIZATION_REQUIRED' }, '/data')).toBe('/organization');
   });
 
   it('does not send anyone away from the organization page, so it cannot loop', () => {

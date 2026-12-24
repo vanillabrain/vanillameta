@@ -17,6 +17,13 @@ export const ORGANIZATION_OPTIONAL_HANDLERS: ReadonlySet<string> = new Set([
   'EnterpriseController.create',
   'UserController.findOne',
   'StudioPublicationController.read',
+  // A person who left still owns these, nobody else can reach them, and they stop the deletion of the
+  // account. Only their names and deleting them are open. Reading them is not.
+  'ReportsController.list',
+  'ReportsController.unavailable',
+  'ReportsController.remove',
+  'CommerceController.projects',
+  'CommerceController.remove',
 ]);
 
 /** Whole controllers that do not need an enterprise organization: governance runs its own. */

@@ -70,6 +70,64 @@ describe('deleting a sales project with its real files', () => {
     await expect(service.removeProject(7, mine, 0)).rejects.toMatchObject({ status: 404 });
   });
 
+  /** Folders under the upload root that still hold imported data. */
+  const folders = () =>
+    fs.readdirSync(root).filter(name => fs.existsSync(path.join(root, name, 'data.duckdb'))).length;
+  const bundle = (amount: number) => {
+    const text = {
+      orders: `order_id,customer_id,ordered_at,order_status,currency,subtotal,tax_amount,shipping_amount,order_total\nK1,C1,2025-01-01T00:00:00Z,completed,USD,${amount},0,0,${amount}\n`,
+      payments: `payment_id,order_id,paid_at,payment_status,amount\nP1,K1,2025-01-01T01:00:00Z,succeeded,${amount}\n`,
+      refunds:
+        'refund_id,payment_id,order_id,refunded_at,refund_reason,amount\nR1,P1,K1,2025-01-03T00:00:00Z,return,1\n',
+    };
+    const into = fs.mkdtempSync(path.join(root, 'incoming-'));
+    return Object.fromEntries(
+      Object.entries(text).map(([name, content]) => {
+        const file = path.join(into, name + '.csv');
+        fs.writeFileSync(file, content);
+        return [name, [{ path: file, originalname: name + '.csv', size: content.length }]];
+      }),
+    );
+  };
+
+  it('keeps one set of files per project when it is imported again', async () => {
+    const id = await sample();
+    const first = await folder(id);
+    await service.importBundle(7, id, bundle(20));
+    expect(await folder(id)).not.toBe(first);
+    expect(fs.existsSync(first)).toBe(false);
+    expect(folders()).toBe(1);
+
+    await service.removeProject(7, id, 0);
+    expect(folders()).toBe(0);
+  });
+
+  it('leaves no files when the project is deleted while an import runs', async () => {
+    const id = await sample();
+    const run = duckdb.importCommerce.bind(duckdb);
+    jest.spyOn(duckdb, 'importCommerce').mockImplementationOnce(async input => {
+      const result = await run(input);
+      await service.removeProject(7, id, 0);
+      return result;
+    });
+    await expect(service.importBundle(7, id, bundle(20))).rejects.toMatchObject({ status: 404 });
+    expect(folders()).toBe(0);
+    expect(await db.getRepository(CommerceSource).count()).toBe(0);
+    expect(await db.getRepository(CommerceRun).count()).toBe(0);
+  });
+
+  it('keeps a version that was imported while the project was being deleted', async () => {
+    const id = await sample();
+    const remove = duckdb.removeOwnedImport.bind(duckdb);
+    jest.spyOn(duckdb, 'removeOwnedImport').mockImplementationOnce(async (...args) => {
+      await service.importBundle(7, id, bundle(20));
+      await remove(...args);
+    });
+    await expect(service.removeProject(7, id, 0)).rejects.toMatchObject({ status: 409 });
+    expect(fs.existsSync(await folder(id))).toBe(true);
+    expect(folders()).toBe(1);
+  });
+
   it('refuses another person and an ended session', async () => {
     const id = await sample();
     await expect(service.removeProject(8, id, 0)).rejects.toMatchObject({ status: 404 });

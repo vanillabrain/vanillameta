@@ -22,9 +22,11 @@ export default function Reports() {
     setFailure('');
     try {
       await reportApi.remove(id);
-    } catch {
+    } catch (error) {
+      const { response, message } = error as { response?: { status: number }; message?: string };
       // The answer can be lost after the report is gone, so the reloaded list decides.
-      setFailure('삭제됐는지 확인하지 못했습니다. 목록에 보고서가 남아 있으면 다시 삭제해 주세요.');
+      if (!response) setFailure('삭제됐는지 확인하지 못했습니다. 목록에 보고서가 남아 있으면 다시 삭제해 주세요.');
+      else if (response.status !== 404) setFailure(`보고서를 삭제하지 못했습니다. ${message ?? ''}`);
     } finally {
       setBusy(false);
       reload();

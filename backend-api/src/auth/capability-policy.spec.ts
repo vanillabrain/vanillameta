@@ -158,4 +158,18 @@ describe('capability policy', () => {
   it('lists optional handlers as Controller.handler keys', () => {
     for (const key of ORGANIZATION_OPTIONAL_HANDLERS) expect(key).toMatch(/^\w+\.\w+$/);
   });
+
+  it('lets a person who left delete their own reports and projects, but not read them', () => {
+    const left = (controller: string, handler: string, method: string) =>
+      ask(controller, handler, method, undefined, { managed: true })?.code;
+    expect(left('ReportsController', 'unavailable', 'GET')).toBeUndefined();
+    expect(left('ReportsController', 'remove', 'DELETE')).toBeUndefined();
+    expect(left('CommerceController', 'projects', 'GET')).toBeUndefined();
+    expect(left('CommerceController', 'remove', 'DELETE')).toBeUndefined();
+    expect(left('ReportsController', 'get', 'GET')).toBe('ORGANIZATION_REQUIRED');
+    expect(left('CommerceController', 'report', 'GET')).toBe('ORGANIZATION_REQUIRED');
+    // Inside an organization the grade still decides.
+    expect(ask('ReportsController', 'remove', 'DELETE', 'viewer')?.code).toBe('ROLE_FORBIDDEN');
+    expect(ask('CommerceController', 'remove', 'DELETE', 'contributor')).toBeUndefined();
+  });
 });

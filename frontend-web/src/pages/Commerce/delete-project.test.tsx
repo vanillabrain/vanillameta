@@ -59,7 +59,7 @@ it('deletes the open project and returns to the list without it', async () => {
   await open();
   await confirm();
   await waitFor(() => expect(screen.queryByText('12월 정산')).toBeNull());
-  expect(api.del).toHaveBeenCalledWith('/commerce/7');
+  expect(api.del.mock.calls[0][0]).toBe('/commerce/7');
   expect(screen.getByText('내 프로젝트')).toBeTruthy();
   expect(screen.getByRole('button', { name: '11월 정산' })).toBeTruthy();
 });
@@ -70,6 +70,26 @@ it('keeps the project on screen and shows the reason when it could not be delete
   await confirm();
   expect(await screen.findByText('파일을 지우지 못했습니다.')).toBeTruthy();
   expect(screen.getAllByText('12월 정산').length).toBeGreaterThan(0);
+});
+
+it('treats a project that was already gone as deleted', async () => {
+  await open();
+  api.del.mockImplementationOnce(async () => {
+    projects = projects.filter(project => project.id !== 7);
+    throw { response: { status: 404 } };
+  });
+  await confirm();
+  await waitFor(() => expect(screen.queryByText('12월 정산')).toBeNull());
+  expect(screen.getByText('내 프로젝트')).toBeTruthy();
+});
+
+it('says so when the answer is lost, and drops the reason when another project is opened', async () => {
+  await open();
+  api.del.mockRejectedValueOnce(new Error('timeout'));
+  await confirm();
+  expect(await screen.findByText(/삭제됐는지 확인하지 못했습니다/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('프로젝트'), { target: { value: '8' } });
+  await waitFor(() => expect(screen.queryByText(/삭제됐는지 확인하지 못했습니다/)).toBeNull());
 });
 
 it('has no delete button before a project is opened', async () => {

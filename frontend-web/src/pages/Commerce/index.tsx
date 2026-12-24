@@ -252,6 +252,7 @@ function Commerce() {
     if (studioProject.current === nextProject) return;
     studioProject.current = nextProject;
     setStudioError('');
+    setDeleteError('');
     abandonStudioRequest();
   }, [routeProjectId, abandonStudioRequest]);
   useEffect(
@@ -462,12 +463,19 @@ function Commerce() {
     setDeleteBusy(true);
     setDeleteError('');
     try {
-      await del(`/commerce/${encodeURIComponent(id)}`);
+      await del(`/commerce/${encodeURIComponent(id)}`, { timeout: 180000 }).catch(error => {
+        // Already gone, for example deleted in another tab.
+        if (error?.response?.status !== 404) throw error;
+      });
       setReport(null);
       setPresentation({});
       navigate('/commerce', { replace: true });
     } catch (error) {
-      setDeleteError(String(errorText(error)));
+      if ((error as { response?: unknown }).response) setDeleteError(String(errorText(error)));
+      else {
+        setDeleteError('삭제됐는지 확인하지 못했습니다. 프로젝트 목록에 남아 있으면 다시 삭제해 주세요.');
+        void loadProjects();
+      }
     } finally {
       setDeleteBusy(false);
     }

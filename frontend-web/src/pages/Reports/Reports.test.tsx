@@ -76,3 +76,22 @@ it('says so when the deletion is not confirmed, and shows what is left', async (
   expect((await screen.findByRole('alert')).textContent).toContain('삭제됐는지 확인하지 못했습니다');
   expect(await screen.findByText('12월 매출')).toBeTruthy();
 });
+
+it('gives the reason when the server refuses, and stays quiet when the report was already gone', async () => {
+  await open();
+  const remove = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: '12월 매출 삭제' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '삭제' }));
+  };
+  api.del.mockRejectedValueOnce({ response: { status: 403 }, message: '현재 등급으로는 이 작업을 할 수 없습니다.' });
+  await remove();
+  expect((await screen.findByRole('alert')).textContent).toContain('현재 등급으로는');
+
+  api.del.mockImplementationOnce(async () => {
+    stored = [];
+    throw { response: { status: 404 } };
+  });
+  await remove();
+  await screen.findByText(/아직 저장된 보고서가 없습니다/);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
