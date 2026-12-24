@@ -87,9 +87,22 @@ export class AnalyticsEvent {
   @Column({ type: 'varchar', length: 50, nullable: true })
   device?: string;
 
-  @CreateDateColumn({ type: process.env.NODE_ENV === 'local' ? 'datetime' : 'timestamp' })
+  @CreateDateColumn({
+    type:
+      process.env.METADATA_DB_TYPE === 'postgres' ||
+      (process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'local')
+        ? 'timestamp'
+        : 'datetime',
+  })
   createdAt: Date;
 
-  @Column({ type: process.env.NODE_ENV === 'local' ? 'datetime' : 'timestamp', nullable: true })
+  @Column({
+    type:
+      process.env.METADATA_DB_TYPE === 'postgres' ||
+      (process.env.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'local')
+        ? 'timestamp'
+        : 'datetime',
+    nullable: true,
+  })
   eventTimestamp?: Date;
 }

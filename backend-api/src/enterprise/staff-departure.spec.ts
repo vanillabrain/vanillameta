@@ -381,7 +381,7 @@ describe('UC051 explicit self request and other-admin organization departure', (
       expiresAt: new Date(Date.now() + 900000),
     });
   };
-  it('atomically leaves, revokes all historical relations, preserves account/assets and refresh history, exact replay writes zero', async () => {
+  it('atomically leaves, revokes all historical relations, preserves account/assets, removes the sign-in token, exact replay writes zero', async () => {
     await relations();
     const auth = new AuthService(jwt, db.getRepository(User), db.getRepository(RefreshToken));
     const refresh = await auth.generateRefreshToken(await db.manager.findOneBy(User, { id: 2 }));
@@ -404,7 +404,7 @@ describe('UC051 explicit self request and other-admin organization departure', (
       jwtId: null,
     });
     expect(await db.manager.findOneBy(Database, { id: 90 })).toEqual(asset);
-    expect(await db.manager.count(RefreshToken)).toBe(1);
+    expect(await db.manager.count(RefreshToken)).toBe(0);
     await expect(auth.verifyRefreshToken(refresh)).rejects.toMatchObject({ status: 401 });
     for (const grant of await db.manager.find(EnterpriseResourceGrant))
       expect(grant).toMatchObject({ read: false, edit: false, publish: false, export: false });

@@ -383,12 +383,9 @@ export class SlowQueryMonitorService {
   private async getMostFrequentQueries(startDate: Date, limit: number): Promise<any[]> {
     const result = await this.slowQueryLogRepository
       .createQueryBuilder('sql')
-      .select([
-        'sql.queryHash',
-        'sql.query',
-        'COUNT(*) as count',
-        'AVG(sql.executionTime) as avgExecutionTime',
-      ])
+      .select(['sql.queryHash', 'COUNT(*) as count'])
+      .addSelect('MIN(sql.query)', 'query')
+      .addSelect('AVG(sql.executionTime)', 'avgExecutionTime')
       .where('sql.detectedAt >= :startDate', { startDate })
       .groupBy('sql.queryHash')
       .orderBy('count', 'DESC')
@@ -397,7 +394,7 @@ export class SlowQueryMonitorService {
 
     return result.map(row => ({
       queryHash: row.sql_queryHash,
-      query: row.sql_query.substring(0, 100) + '...',
+      query: row.query.substring(0, 100) + '...',
       count: parseInt(row.count),
       avgExecutionTime: parseFloat(row.avgExecutionTime),
     }));
@@ -409,12 +406,8 @@ export class SlowQueryMonitorService {
   private async getPerformanceByDatabase(startDate: Date): Promise<any[]> {
     const result = await this.slowQueryLogRepository
       .createQueryBuilder('sql')
-      .select([
-        'sql.databaseId',
-        'sql.databaseEngine',
-        'COUNT(*) as count',
-        'AVG(sql.executionTime) as avgExecutionTime',
-      ])
+      .select(['sql.databaseId', 'sql.databaseEngine', 'COUNT(*) as count'])
+      .addSelect('AVG(sql.executionTime)', 'avgExecutionTime')
       .where('sql.detectedAt >= :startDate', { startDate })
       .andWhere('sql.databaseId IS NOT NULL')
       .groupBy('sql.databaseId, sql.databaseEngine')
@@ -469,11 +462,8 @@ export class SlowQueryMonitorService {
         : 'DATE_SUB(NOW(), INTERVAL 24 HOUR)';
     const result = await this.slowQueryLogRepository
       .createQueryBuilder('sql')
-      .select([
-        `${hour} as hour`,
-        'COUNT(*) as count',
-        'AVG(sql.executionTime) as avgExecutionTime',
-      ])
+      .select([`${hour} as hour`, 'COUNT(*) as count'])
+      .addSelect('AVG(sql.executionTime)', 'avgExecutionTime')
       .where(`sql.detectedAt >= ${since}`)
       .groupBy('hour')
       .orderBy('hour', 'ASC')

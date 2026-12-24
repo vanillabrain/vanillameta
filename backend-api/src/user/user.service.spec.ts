@@ -1,3 +1,12 @@
+import { RefreshToken } from '../auth/entites/refresh_token.entity';
+import {
+  McpOAuthCode,
+  McpOAuthGrant,
+  McpOAuthRefresh,
+  McpOAuthToken,
+} from '../mcp-oauth/mcp-oauth.entities';
+import { ACCOUNT_HOLDING_ENTITIES } from './account-holdings';
+import { ACCOUNT_ROW_ENTITIES } from './account-rows';
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { mkdtemp, readdir, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -94,6 +103,8 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
+        ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       synchronize: true,
     }).initialize();
@@ -121,6 +132,59 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(await remaining()).toEqual(['other-live']);
     expect(await db.getRepository(User).findOneBy({ id: leaving })).toBeNull();
     expect(await db.getRepository(User).findOneBy({ id: staying })).not.toBeNull();
+  });
+
+  it('removes the sign-in token and the connected AI clients with their tokens', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    const later = new Date(Date.now() + 60_000);
+    for (const [name, actorId] of [
+      ['leaving', leaving],
+      ['staying', staying],
+    ] as const) {
+      const { id } = await db.getRepository(RefreshToken).save({ refreshToken: name });
+      await db.getRepository(User).update(actorId, { jwtId: id });
+      const common = { clientId: 'c', resource: 'r', expiresAt: later };
+      await db.getRepository(McpOAuthGrant).insert({
+        ...common,
+        id: name,
+        actorId,
+        authVersion: 0,
+        organizationId: 1,
+        clientName: 'c',
+        configFingerprint: 'f',
+        scopes: [],
+        createdAt: now,
+      });
+      await db.getRepository(McpOAuthCode).insert({
+        codeHash: name,
+        grantId: name,
+        redirectUri: 'u',
+        codeChallenge: 'x',
+        codeChallengeMethod: 'S256',
+        expiresAt: later,
+      });
+      await db
+        .getRepository(McpOAuthToken)
+        .insert({ tokenHash: name, grantId: name, resource: 'r', expiresAt: later });
+      await db.getRepository(McpOAuthRefresh).insert({
+        ...common,
+        tokenHash: name,
+        grantId: name,
+        accessHash: name,
+        rotation: 0,
+        issuedAt: now,
+      });
+    }
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    const names = async (entity: new () => object, key: string) =>
+      (await db.getRepository(entity).find()).map(row => row[key]);
+    expect(await names(RefreshToken, 'refreshToken')).toEqual(['staying']);
+    expect(await names(McpOAuthGrant, 'id')).toEqual(['staying']);
+    for (const entity of [McpOAuthCode, McpOAuthToken, McpOAuthRefresh])
+      expect(await names(entity, 'grantId')).toEqual(['staying']);
   });
 
   it('removes an account that owns more artifacts than one statement can name', async () => {
@@ -343,6 +407,8 @@ describe('UserService.deleteUser and file artifacts', () => {
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
+        ...ACCOUNT_ROW_ENTITIES,
+        ...ACCOUNT_HOLDING_ENTITIES,
       ],
       synchronize: true,
     }).initialize();

@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Read the table at the end of `AGENTS.md` first: mistakes that have repeated in this repository, and the check that stops each one.
+
 ## Project Overview
 
 **VanillaMeta** is an enterprise Business Intelligence (BI) web application for data exploration and visualization. It provides a no-code interface for creating 50+ chart types, building dashboards, managing database connections, and executing SQL queries. Supports 10+ SQL databases including PostgreSQL, MySQL, MariaDB, SQLServer, SQLite, Oracle, Redshift, BigQuery, Snowflake, and CockroachDB.

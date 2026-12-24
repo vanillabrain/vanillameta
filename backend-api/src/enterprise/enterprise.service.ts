@@ -9,6 +9,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { DataSource, EntityManager, MoreThan, QueryFailedError } from 'typeorm';
+import { removeSignInToken } from '../auth/sign-in-token';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
@@ -357,12 +358,14 @@ export class EnterpriseService {
         { userId: targetId, organizationId: organization.id },
         { team, role },
       );
-      if (user.active !== input.active)
+      if (user.active !== input.active) {
+        await removeSignInToken(manager, targetId);
         await manager.update(
           User,
           { id: targetId },
           { active: input.active, authVersion: (user.authVersion ?? 0) + 1, jwtId: null },
         );
+      }
       await this.audit(
         manager,
         organization.id,

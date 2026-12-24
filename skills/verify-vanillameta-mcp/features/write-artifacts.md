@@ -14,7 +14,7 @@ On a kept stack, approve a new connection and call the tools directly. `grant-to
 ```sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 TOKEN=$(skills/verify-vanillameta-mcp/grant-token.sh)
-mcp() { curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+mcp() { curl --max-time 30 -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$VM_API_URL/mcp"; }
 text() { python3 -c 'import sys,json;d=json.load(sys.stdin);print(d["result"]["content"][0]["text"])'; }
 mcp tools/call '{"name":"vm_create_artifact","arguments":{"kind":"document","title":"Maint Note","content":{"markdown":"# Maint Note\n\nrevision one"}}}' | text
@@ -23,12 +23,12 @@ mcp tools/call '{"name":"vm_create_artifact","arguments":{"kind":"document","tit
 The create answer holds `id`, `kind`, `title`, `revision` 1, `updatedAt` and `url`. Then, with that `id`:
 
 ```sh
-JWT=$(curl -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
+JWT=$(curl --max-time 30 -s -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])')
 mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"content":{"markdown":"# Maint Note\n\nrevision two"}}}' | text   # "revision":2
-curl -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                                                                # stored markdown "revision two", revision 2
+curl --max-time 30 -s -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                                                                # stored markdown "revision two", revision 2
 mcp tools/call '{"name":"vm_update_artifact","arguments":{"id":"<id>","expectedRevision":1,"title":"stale"}}' | text                                   # isError, revision mismatch
 mcp tools/call '{"name":"vm_delete_artifact","arguments":{"id":"<id>","expectedRevision":2}}' | text                                                   # "deleted":true
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                               # 404
+curl --max-time 30 -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $JWT" "$VM_API_URL/ai-artifacts/<id>"                                               # 404
 ```
 
 The `GET /ai-artifacts/<id>` read uses the person's login token, not the MCP token. The owner and the people it is shared with can read it (`sharing.md`). It answers the stored markdown and revision 2 before the delete, and 404 after it.

@@ -466,7 +466,11 @@ describe('UserService.deleteUser organization departure guard', () => {
   let service: UserService;
 
   beforeEach(() => {
+    const nothingLeft: any = { getCount: async () => 0 };
+    for (const step of ['innerJoin', 'where', 'andWhere']) nothingLeft[step] = () => nothingLeft;
     const manager: any = {
+      countBy: jest.fn().mockResolvedValue(0),
+      createQueryBuilder: () => nothingLeft,
       find: jest.fn().mockResolvedValue([]),
       findOneBy: jest.fn(),
       findOne: jest.fn().mockResolvedValue({
@@ -477,7 +481,7 @@ describe('UserService.deleteUser organization departure guard', () => {
       }),
       connection: { options: { type: 'mysql' } },
     };
-    manager.transaction = async run => run(manager);
+    manager.transaction = async (_isolation, run) => run(manager);
     manager.delete = (_entity, id) => users.delete(id);
     users = { manager, delete: jest.fn().mockResolvedValue({ affected: 1 }) };
     service = new UserService(

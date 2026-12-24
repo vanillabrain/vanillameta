@@ -62,7 +62,7 @@ trap cleanup EXIT
 wait_http() {
   local url=$1 expected=$2
   for _ in $(seq 1 120); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' "$url" || true)
+    code=$(curl --max-time 5 -s -o /dev/null -w '%{http_code}' "$url" || true)
     [ "$code" = "$expected" ] && return 0
     sleep 2
   done
@@ -106,31 +106,31 @@ wait_http "$API/health" 200 && pass "backend /v1/health 200" || fail "backend /v
 wait_http "$WEB/" 200 && pass "web 200" || fail "web"
 
 echo "== 2. MCP 메타데이터 =="
-META=$(curl -s "${API%/v1}/.well-known/oauth-protected-resource/v1/mcp")
+META=$(curl --max-time 30 -s "${API%/v1}/.well-known/oauth-protected-resource/v1/mcp")
 echo "$META" >"$EVIDENCE/metadata.json"
 echo "$META" | grep -q 'artifacts:write' && pass "metadata 에 artifacts 스코프" || fail "metadata 스코프"
-UNAUTH=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$API/mcp" -H 'Content-Type: application/json' -d '{}')
+UNAUTH=$(curl --max-time 30 -s -o /dev/null -w '%{http_code}' -X POST "$API/mcp" -H 'Content-Type: application/json' -d '{}')
 [ "$UNAUTH" = 401 ] && pass "무인증 /v1/mcp 401" || fail "무인증 /v1/mcp ($UNAUTH)"
 
 echo "== 3. OAuth (로그인 → 승인 → 토큰) =="
-LOGIN=$(curl -sS -c "$JAR" -H 'Content-Type: application/json' \
+LOGIN=$(curl --max-time 30 -sS -c "$JAR" -H 'Content-Type: application/json' \
   -d '{"userId":"guest","password":"Admin!@12"}' "$API/login/signin")
 JWT=$(echo "$LOGIN" | json 'd["accessToken"]')
 [ -n "$JWT" ] && pass "guest 로그인" || { fail "guest 로그인"; exit 1; }
 
 # MCP 승인은 조직 소속을 요구한다. 기본(관리형) 설치는 기동할 때 guest 를 관리자로 한 조직을 만들어 두므로
 # 먼저 소속을 확인하고, 소속이 없을 때(BOOTSTRAP_ADMIN_USER_ID= 로 연 설치)만 조직을 만든다.
-MEMBER=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | json '"yes" if d.get("membership") else ""')
+MEMBER=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | json '"yes" if d.get("membership") else ""')
 if [ -n "$MEMBER" ]; then
   pass "이미 조직에 소속"
 else
-  ORG_CODE=$(curl -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H "Authorization: Bearer $JWT" \
+  ORG_CODE=$(curl --max-time 30 -sS -o /dev/null -w '%{http_code}' -b "$JAR" -H "Authorization: Bearer $JWT" \
     -H 'Content-Type: application/json' -d '{"name":"Verification"}' "$API/enterprise/organizations")
   case "$ORG_CODE" in
     200|201) pass "검증용 조직 생성(guest=admin)" ;;
     409)
       # 확인과 생성 사이에 다른 준비가 소속을 만들었을 수 있다. 다시 읽어 소속이 있을 때만 진행한다.
-      MEMBER=$(curl -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | json '"yes" if d.get("membership") else ""')
+      MEMBER=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/enterprise/context" | json '"yes" if d.get("membership") else ""')
       [ -n "$MEMBER" ] && pass "이미 조직에 소속(동시 준비)" || { fail "조직 준비 (409, 소속 없음)"; exit 1; } ;;
     *) fail "조직 준비 ($ORG_CODE)"; exit 1 ;;
   esac
@@ -145,7 +145,7 @@ PY
 )
 REDIRECT='http://localhost:53683/callback'
 AUTH_URL="$API/mcp-oauth/authorize?response_type=code&client_id=claude-code&redirect_uri=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$REDIRECT")&code_challenge=$CHALLENGE&code_challenge_method=S256&state=$STATE&scope=artifacts%3Aread%20artifacts%3Awrite&resource=$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$API/mcp")"
-curl -sS -c "$JAR" -b "$JAR" -D "$EVIDENCE/authorize.headers" -o /dev/null "$AUTH_URL"
+curl --max-time 30 -sS -c "$JAR" -b "$JAR" -D "$EVIDENCE/authorize.headers" -o /dev/null "$AUTH_URL"
 LOCATION=$(python3 - "$EVIDENCE/authorize.headers" <<'PY'
 import sys
 for line in open(sys.argv[1]):
@@ -156,21 +156,21 @@ PY
 TICKET=${LOCATION##*/}
 [ -n "$TICKET" ] && pass "authorize → 승인 티켓" || { fail "authorize"; exit 1; }
 
-REVIEW=$(curl -sS -b "$JAR" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" \
+REVIEW=$(curl --max-time 30 -sS -b "$JAR" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" \
   "$API/ai-connections/requests/$TICKET")
 REVIEW_TOKEN=$(echo "$REVIEW" | json 'd["reviewToken"]')
 printf '%s' "$REVIEW" >"$EVIDENCE/consent-review.json"
 [ -n "$REVIEW_TOKEN" ] && pass "승인 화면 요청 조회" || { fail "승인 요청 조회"; exit 1; }
 SCOPES=$(echo "$REVIEW" | json '",".join(d["requestedScopes"])')
 
-DECISION=$(curl -sS -b "$JAR" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" \
+DECISION=$(curl --max-time 30 -sS -b "$JAR" -H "Authorization: Bearer $JWT" -H "Origin: $WEB" \
   -H 'Content-Type: application/json' \
   -d "{\"decision\":\"approve\",\"reviewToken\":\"$REVIEW_TOKEN\",\"scopes\":[$(echo "$SCOPES" | sed 's/[^,]*/"&"/g')]}" \
   "$API/ai-connections/requests/$TICKET/decision")
 CODE=$(echo "$DECISION" | python3 -c 'import sys,json,urllib.parse as u;d=json.load(sys.stdin);print(u.parse_qs(u.urlparse(d["redirectUrl"]).query)["code"][0])')
 [ -n "$CODE" ] && pass "연결 승인 → 인가 코드" || { fail "승인"; exit 1; }
 
-TOKEN_JSON=$(curl -sS -H "Host: $API_HOST" \
+TOKEN_JSON=$(curl --max-time 30 -sS -H "Host: $API_HOST" \
   --data-urlencode 'grant_type=authorization_code' \
   --data-urlencode "code=$CODE" \
   --data-urlencode "redirect_uri=$REDIRECT" \
@@ -183,7 +183,7 @@ TOKEN=$(echo "$TOKEN_JSON" | json 'd["access_token"]')
 
 echo "== 4. MCP 도구 호출 =="
 mcp() {
-  curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  curl --max-time 30 -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
     -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$2}" "$API/mcp"
 }
@@ -214,7 +214,7 @@ UPDATED=$(call vm_update_artifact "{\"id\":\"$DOC_ID\",\"expectedRevision\":1,\"
 echo "$UPDATED" | grep -q '"revision":2' && pass "수정(document revision 2)" || fail "수정"
 DELETED=$(call vm_delete_artifact "{\"id\":\"$EXTRA_ID\",\"expectedRevision\":1}" | payload_of)
 echo "$DELETED" | grep -q '"deleted":true' && pass "삭제" || fail "삭제"
-GONE=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$EXTRA_ID")
+GONE=$(curl --max-time 30 -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$EXTRA_ID")
 [ "$GONE" = 404 ] && pass "삭제 뒤 읽기 404" || fail "삭제 뒤 읽기 ($GONE)"
 STALE=$(call vm_update_artifact "{\"id\":\"$DOC_ID\",\"expectedRevision\":1,\"title\":\"stale\"}")
 echo "$STALE" | grep -qi 'revision mismatch' && pass "낡은 revision 거절" || fail "낡은 revision 거절"
@@ -222,11 +222,11 @@ echo "$STALE" | grep -qi 'revision mismatch' && pass "낡은 revision 거절" ||
 echo "== 5. 사람이 읽는 URL과 내용 =="
 for pair in "web:$HTML_ID:Hello Web" "document:$DOC_ID:Revenue grew 15%" "sheet:$SHEET_ID:Seoul" "chart:$CHART_ID:Jan"; do
   name=${pair%%:*}; rest=${pair#*:}; id=${rest%%:*}; needle=${rest#*:}
-  body=$(curl -sS -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id")
+  body=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id")
   echo "$body" >"$EVIDENCE/read-$name.json"
   echo "$body" | grep -q "$needle" && pass "읽기 $name ($needle)" || fail "읽기 $name"
 done
-curl -sS -o /dev/null -w '%{http_code}' "$WEB/ai-artifacts/$HTML_ID" | grep -qx 200 \
+curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$WEB/ai-artifacts/$HTML_ID" | grep -qx 200 \
   && pass "화면 URL $WEB/ai-artifacts/<id> 200" || fail "화면 URL"
 
 echo "== 5b. 실제 브라우저 렌더 =="
@@ -237,9 +237,9 @@ compose up -d --force-recreate >/dev/null 2>&1
 wait_http "$API/health" 200 || fail "재기동 health"
 for pair in "web:$HTML_ID:Hello Web" "document:$DOC_ID:Revenue grew 15%" "sheet:$SHEET_ID:Seoul" "chart:$CHART_ID:Jan"; do
   name=${pair%%:*}; rest=${pair#*:}; id=${rest%%:*}; needle=${rest#*:}
-  body=$(curl -sS -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id")
+  body=$(curl --max-time 30 -sS -H "Authorization: Bearer $JWT" "$API/ai-artifacts/$id")
   echo "$body" | grep -q "$needle" && pass "재기동 뒤 $name 유지" || fail "재기동 뒤 $name"
-  curl -sS -o /dev/null -w '%{http_code}' "$WEB/ai-artifacts/$id" | grep -qx 200 \
+  curl --max-time 30 -sS -o /dev/null -w '%{http_code}' "$WEB/ai-artifacts/$id" | grep -qx 200 \
     && pass "재기동 뒤 $name URL 200" || fail "재기동 뒤 $name URL"
 done
 
@@ -270,7 +270,7 @@ REVOKED=$(psql_run -c "SELECT COUNT(*) FROM mcp_oauth_grant WHERE revoked = true
 echo "$RACE" | grep -q '"isError":true' && echo "$RACE" | grep -q 'cannot authorize this write' \
   && pass "해제 중인 연결의 쓰기가 권한 오류로 거절됨" || fail "해제 중인 연결의 쓰기가 권한 오류로 거절되지 않음"
 [ "$AFTER" = "$BEFORE" ] && pass "해제된 연결로 행이 생기지 않음($BEFORE → $AFTER)" || fail "해제된 연결로 행이 생김($BEFORE → $AFTER)"
-LATER=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+LATER=$(curl --max-time 30 -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' "$API/mcp")
 [ "$LATER" = 401 ] && pass "해제 뒤 토큰이 401 로 거절됨" || fail "해제 뒤 토큰이 거절되지 않음($LATER)"

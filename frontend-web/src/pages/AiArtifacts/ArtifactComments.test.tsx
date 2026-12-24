@@ -86,6 +86,17 @@ it('says who sees the comments and shows every thread with its author', async ()
   expect(screen.getAllByText('aiArtifact.comments.older')).toHaveLength(1);
 });
 
+it('keeps the comment of a person who deleted the account and says so', async () => {
+  const gone = { kind: 'user', userId: null, clientName: null };
+  const [comment] = thread(1).comments;
+  api.get.mockResolvedValue({
+    data: { revision: 3, threads: [thread(1, { author: gone, comments: [{ ...comment, author: gone }] })] },
+  });
+  show();
+  expect(await screen.findByText('본문 1')).toBeTruthy();
+  expect(screen.getByText('탈퇴한 사용자')).toBeTruthy();
+});
+
 it('sends a comment on the revision on screen and adds it to the list', async () => {
   api.post.mockResolvedValue({
     data: { replayed: false, operation: 'artifact.thread.create', resultId: uuid(102), thread: thread(2) },

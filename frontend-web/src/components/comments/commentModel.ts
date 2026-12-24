@@ -11,7 +11,7 @@ export type CommentEntry = z.infer<typeof commentSchema>;
 
 export function authorLabel(author: CommentAuthor): string {
   if (author.kind === 'ai') return `Claude · ${author.clientName ?? '연결된 클라이언트'}`;
-  return author.userId ?? '알 수 없는 사용자';
+  return author.userId ?? '탈퇴한 사용자';
 }
 
 const messages = z.union([z.string(), z.array(z.string())]);

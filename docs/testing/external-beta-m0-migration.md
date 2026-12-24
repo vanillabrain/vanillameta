@@ -42,7 +42,7 @@
 
 - `package.json` engines는 Node 24.x이지만 이 장비에는 22.23.1(`~/.local/bin`), 20, 26.12.1(Homebrew)만 있다. **Node 22에서는 `typescript-api-compat.cjs` 훅이 `nest build`에 적용되지 않아** `tsBinary.getParsedCommandLineOfConfigFile is not a function`으로 실패하고, `ts-node`도 TS7과 맞지 않는다. 위 결과는 Node 26.12.1에서 얻었다. Node 24에서의 재현은 미실행이다.
 - `npm ci`는 `@nestjsplus/knex@1.0.0`의 peer(`@nestjs/common@^6`)와 설치된 `@nestjs/common@10` 충돌(ERESOLVE)로 실패하며 `--legacy-peer-deps`가 필요하다. 이 변경과 무관한 기존 상태이고, 이미지 빌드 단계에서 처리해야 한다.
-- `jest`는 `jest.config.js`와 `package.json`의 `jest` 키가 함께 있어 `npx jest`만으로는 실행되지 않는다. `npm test`처럼 `--config package.json`을 쓴다.
+- `jest` 설정은 `package.json`의 `jest` 키 하나다(2026-12-24에 `jest.config.js`를 지웠다). `npm test`와 `npx jest`가 같은 설정을 쓴다.
 
 ## 한계 (통과로 보고하지 않는 항목)
 

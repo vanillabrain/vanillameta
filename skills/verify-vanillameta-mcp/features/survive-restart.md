@@ -15,14 +15,14 @@ Restart on a kept stack and compare the list, every artifact body and every vers
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
 snapshot() {
   local jwt list ids id
-  jwt=$(curl -sf -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])') || { echo "sign-in failed" >&2; return 1; }
-  list=$(curl -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts") || { echo "list request failed" >&2; return 1; }
+  jwt=$(curl --max-time 30 -sf -H 'Content-Type: application/json' -d '{"userId":"guest","password":"Admin!@12"}' "$VM_API_URL/login/signin" | python3 -c 'import sys,json;print(json.load(sys.stdin)["accessToken"])') || { echo "sign-in failed" >&2; return 1; }
+  list=$(curl --max-time 30 -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts") || { echo "list request failed" >&2; return 1; }
   ids=$(printf '%s' "$list" | python3 -c 'import sys,json;print("\n".join(i["id"] for i in json.load(sys.stdin)["items"]))') || { echo "list parse failed" >&2; return 1; }
   [ -n "$ids" ] || { echo "no artifact to compare, create one first" >&2; return 1; }
   printf '%s\n' "$list"
   while IFS= read -r id; do
-    curl -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts/$id" || { echo "read of $id failed" >&2; return 1; }; echo
-    curl -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts/$id/versions" || { echo "versions of $id failed" >&2; return 1; }; echo
+    curl --max-time 30 -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts/$id" || { echo "read of $id failed" >&2; return 1; }; echo
+    curl --max-time 30 -sf -H "Authorization: Bearer $jwt" "$VM_API_URL/ai-artifacts/$id/versions" || { echo "versions of $id failed" >&2; return 1; }; echo
   done <<< "$ids"
 }
 snapshot > "$VM_EVIDENCE_DIR/before-restart.txt" \

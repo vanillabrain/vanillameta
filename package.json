@@ -19,6 +19,7 @@
     "lint": "npm run lint:api && npm run lint:web",
     "lint:api": "npm --prefix backend-api run lint",
     "lint:web": "npm --prefix frontend-web run lint",
+    "check:repo": "node scripts/check-verify-scripts.mjs && node scripts/check-unreached-backend.cjs",
     "test": "npm run test:api -- --runInBand && npm run test:web",
     "test:api": "npm --prefix backend-api run test --",
     "test:web": "npm --prefix frontend-web run test",
@@ -39,8 +40,8 @@
     "turbo": "^2.1.0"
   },
   "lint-staged": {
-    "backend-api/**/*.ts": "prettier --write",
-    "frontend-web/**/*.{ts,tsx,js,jsx}": "prettier --write",
+    "backend-api/src/**/*.ts": "node scripts/lint-staged-eslint.mjs backend-api",
+    "frontend-web/{src,e2e}/**/*.{ts,tsx}": "node scripts/lint-staged-eslint.mjs frontend-web",
     "*.{json,md,yml,yaml}": "prettier --write"
   },
   "engines": {

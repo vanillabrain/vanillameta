@@ -17,15 +17,15 @@ cd backend-api && npm run start:local        # SQLite metadata, seeds demo data
 cd frontend-web && npm run dev -- --host 127.0.0.1 --port 3000
 ```
 
-Ready when `curl -sf http://127.0.0.1:4000/v1/health` returns `{"status":"ok"}` and `curl -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
+Ready when `curl --max-time 30 -sf http://127.0.0.1:4000/v1/health` returns `{"status":"ok"}` and `curl --max-time 30 -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
 
 Teardown: stop only the processes this run started (the two dev sessions). Evidence survives.
 
 ## Doctor
 
 ```sh
-curl -sf http://127.0.0.1:4000/v1/health
-curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/
+curl --max-time 30 -sf http://127.0.0.1:4000/v1/health
+curl --max-time 30 -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/
 ```
 
 Both must succeed. A UI wedged on the login screen with a healthy API is not ready: check `/v1/documents` with a fresh token before driving.
@@ -35,9 +35,9 @@ Both must succeed. A UI wedged on the login screen with a healthy API is not rea
 API:
 
 ```sh
-TOKEN=$(curl -s -X POST http://127.0.0.1:4000/v1/login/signin -H 'content-type: application/json' \
+TOKEN=$(curl --max-time 30 -s -X POST http://127.0.0.1:4000/v1/login/signin -H 'content-type: application/json' \
   -d '{"userId":"guest","password":"Admin!@12"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["accessToken"])')
-curl -s http://127.0.0.1:4000/v1/documents/integrations -H "authorization: Bearer $TOKEN"
+curl --max-time 30 -s http://127.0.0.1:4000/v1/documents/integrations -H "authorization: Bearer $TOKEN"
 ```
 
 UI: Playwright is installed in `frontend-web`. Use `chromium.launch()`, `getByLabel(/User ID/i)`, `getByLabel(/Password/i)`, `getByRole('button', { name: /^Login$/ })`.
