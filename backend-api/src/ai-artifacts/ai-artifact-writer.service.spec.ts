@@ -145,6 +145,15 @@ describe('AI artifact writer', () => {
     expect(await rowsOf()).toHaveLength(0);
   });
 
+  it('refuses an edit whose current content cannot fit the answer, before any model call', async () => {
+    answer(answerOf('html', '큰 페이지', `<p>${'가'.repeat(70_000)}</p>`));
+    const page = await writer.create(owner, '큰 페이지');
+    const failure = await failureOf(writer.edit(owner, page.id, 1, '조금 고쳐 줘'));
+    expect(failure.getStatus()).toBe(400);
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_INPUT_TOO_LARGE' });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses an empty or oversized instruction before any model call', async () => {
     await expect(writer.create(owner, '   ')).rejects.toMatchObject({ status: 400 });
     await expect(writer.create(owner, 'x'.repeat(4001))).rejects.toMatchObject({ status: 400 });
