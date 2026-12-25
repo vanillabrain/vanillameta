@@ -709,6 +709,9 @@ export default {
       'People with the link can reuse the calculation and chart layout with their own data. The original data is never shared.',
     allowReuseLoading: 'Loading reuse setting…',
     allowReuseSaving: 'Saving reuse setting…',
+    turnOnFailed: 'Sharing was not turned on. {{reason}}',
+    turnOffFailed: 'Sharing was not turned off. The link may still open. {{reason}}',
+    tryAgain: 'Please try again.',
   },
   widgetCreate: {
     aiRecommended: 'AI recommendation: {{title}}{{reason}}',

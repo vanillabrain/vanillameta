@@ -30,6 +30,7 @@ import { dateData } from '@/utils/util';
 import { trackDashboardEvent } from '@/utils/eventTracking';
 import { cn } from '@/lib/utils';
 import { readLayouts } from '../readLayouts';
+import { errorMessage } from '../dashboardPreview';
 import DashboardAnalysis from '../Components/DashboardAnalysis';
 import DashboardDeleteDialog from '../Components/DashboardDeleteDialog';
 import { DashboardCommentsButton, DashboardCommentsPanel, useDashboardComments } from '../Comments/DashboardComments';
@@ -259,6 +260,10 @@ const DashboardView = () => {
     });
   };
 
+  // Only a refusal carries a sentence for the user. Any other failure is a technical text.
+  const showShareFailure = (key: string, error: any) =>
+    snackbar.error(t(key, { reason: error?.response?.status === 403 ? errorMessage(error) : t('share.tryAgain') }));
+
   const handleShareToggle = () => {
     const data = {
       userId: userState.userId,
@@ -280,9 +285,7 @@ const DashboardView = () => {
             trackDashboardEvent.shared(String(dashboardId), 'link');
           }
         })
-        .catch(error => {
-          console.log(error);
-        })
+        .catch(error => showShareFailure('share.turnOnFailed', error))
         .finally(() => {
           hideLoading();
         });
@@ -296,9 +299,7 @@ const DashboardView = () => {
             setShareLimitDate(null);
           }
         })
-        .catch(error => {
-          console.log(error);
-        })
+        .catch(error => showShareFailure('share.turnOffFailed', error))
         .finally(() => {
           hideLoading();
         });
