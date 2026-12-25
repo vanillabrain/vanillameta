@@ -28,7 +28,9 @@
 | Google Sheets 가져오기 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `GOOGLE_SHEETS_REDIRECT_URI` | `https://app.example.com/documents/sheets/callback` | `https://www.googleapis.com/auth/spreadsheets.readonly` |
 | Microsoft 문서 | `MS_DOCS_CLIENT_ID`, `MS_DOCS_CLIENT_SECRET`, `MS_DOCS_REDIRECT_URI` | `https://app.example.com/documents/microsoft/callback` | `Files.Read.All`, `offline_access` |
 
-Google Cloud 프로젝트에는 Google Sheets API도 활성화한다. Microsoft 문서는 텍스트와 Markdown 파일만 읽는다.
+Google Cloud 프로젝트에는 Google Sheets API도 활성화한다.
+
+Microsoft 앱은 플랫폼을 웹으로, 지원되는 계정 유형을 모든 조직(개인 계정이 필요하면 개인 계정 포함)으로 등록한다. 한 조직만 지원하는 앱은 동의 화면에서 [AADSTS50194](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes) 오류로 막힌다. 텍스트와 Markdown 파일만 읽는다.
 
 ## 사용
 

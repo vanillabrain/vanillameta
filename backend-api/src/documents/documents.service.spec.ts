@@ -15,6 +15,8 @@ import { GoogleDocsProvider, GOOGLE_DOCUMENT_MIME } from './google-docs.provider
 import { DocumentSummary } from './document-summary.entity';
 import { DocumentShare } from './document-share.entity';
 import { DocumentsService } from './documents.service';
+import { MicrosoftDocsProvider } from './microsoft-docs.provider';
+import { MicrosoftSourceService } from './microsoft-source.service';
 import { seal, unseal } from './document-crypto';
 import { AddDocumentConnections1793232000000 } from '../migrations/1793232000000-add-document-connections';
 
@@ -608,6 +610,30 @@ describe('Document persistence on real SQLite', () => {
     await expect(
       service.share(actor, documentId, { recipientId: 99, active: true }),
     ).rejects.toThrow();
+  });
+
+  it('reads back a stored Microsoft document as connected, also with an emoji where the text is split', async () => {
+    const markdown = '가'.repeat(7999) + '😀' + '끝';
+    const microsoft = new MicrosoftDocsProvider();
+    jest.spyOn(microsoft, 'exchange').mockResolvedValue({ accessToken: 'a', refreshToken: 'r' });
+    jest.spyOn(microsoft, 'item').mockResolvedValue({
+      id: 'ITEM123',
+      name: '분기 메모.md',
+      mimeType: 'text/markdown',
+      lastModifiedAt: null,
+    });
+    jest.spyOn(microsoft, 'text').mockResolvedValue(markdown);
+    await db.manager.update(User, 1, { authVersion: 3 });
+    const current = { id: 1, authVersion: 3 };
+    const { documentId } = await new MicrosoftSourceService(microsoft, db).save(current, {
+      code: 'c',
+      verifier: 'v'.repeat(43),
+      itemId: 'ITEM123',
+    });
+    expect(await service.read(current, documentId)).toMatchObject({
+      connected: true,
+      snapshot: { markdown },
+    });
   });
 
   it('lists shared documents for the recipient and drops them after revoke', async () => {

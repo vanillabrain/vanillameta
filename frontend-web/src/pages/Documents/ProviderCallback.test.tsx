@@ -20,6 +20,8 @@ vi.mock('@/router/RouteTracker', () => ({ RouteTracker: () => null }));
 vi.mock('@/layouts/Layout', () => ({ default: () => <Outlet /> }));
 
 const SHEET = 'sheet_1234567890';
+const signIn = (id: number) =>
+  localStorage.setItem('accessToken', JSON.stringify(`h.${btoa(JSON.stringify({ accessKeyData: { id } }))}.s`));
 const click = (name: string) => act(async () => userEvent.click(screen.getByRole('button', { name })));
 const field = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
 const show = (address: string) => {
@@ -52,6 +54,7 @@ async function askMicrosoft(button: string) {
 beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
+  signIn(1);
   const consent = { authorizationUrl: '#consent', state: 'state-0123456789' };
   vi.mocked(documentService.sheetsAuthorization).mockResolvedValue(consent);
   vi.mocked(documentService.microsoftAuthorization).mockResolvedValue(consent);
@@ -119,6 +122,15 @@ it('says that the document is already stored', async () => {
   show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
   expect((await screen.findByRole('alert')).textContent).toBe('이미 저장한 문서입니다. 문서 목록에서 열어 주세요.');
   expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe('ITEM123');
+});
+
+it('does not store the sheet for another account that signed in meanwhile', async () => {
+  await askSheets();
+  signIn(2);
+  show('/documents/sheets/callback?state=state-0123456789&code=one-use');
+  expect((await screen.findByRole('alert')).textContent).toBe('승인 요청을 찾지 못했습니다. 처음부터 다시 시도해 주세요.');
+  expect(field('시트 주소 또는 ID').value).toBe('');
+  expect(documentService.sheetsImport).not.toHaveBeenCalled();
 });
 
 it.each([

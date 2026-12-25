@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { documentService } from '@/api/documentService';
-import { isConsentAnswer, newVerifier, takeConsentAnswer } from './consent';
+import { isConsentAnswer, keepConsentRequest, newVerifier, takeConsentAnswer } from './consent';
 import { DocumentFrame } from './shared';
 
 type Imported = { databaseId: number; name: string; rowCount: number };
@@ -57,8 +57,7 @@ export default function SheetsImport() {
     try {
       const verifier = newVerifier();
       const { authorizationUrl, state } = await documentService.sheetsAuthorization(verifier);
-      const pending: Pending = { state, verifier, spreadsheetId, range, name: name.trim() };
-      sessionStorage.setItem(PENDING, JSON.stringify(pending));
+      keepConsentRequest<Pending>(PENDING, { state, verifier, spreadsheetId, range, name: name.trim() });
       window.location.assign(authorizationUrl);
     } catch {
       setError('Google Sheets 승인을 시작하지 못했습니다. 관리자 설정을 확인해 주세요.');

@@ -20,6 +20,6 @@ export class MicrosoftController {
   }
   @Post('save')
   save(@Req() req: unknown, @Body() body: unknown) {
-    return this.microsoft.save(documentActor(req).id, body);
+    return this.microsoft.save(documentActor(req), body);
   }
 }

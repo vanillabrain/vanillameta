@@ -48,11 +48,14 @@ describe('Microsoft document connection', () => {
     };
     const db = { manager, transaction: (work: (m: unknown) => unknown) => work(manager) };
     await expect(
-      new MicrosoftSourceService(provider() as never, db as never).save(7, {
-        code: 'c',
-        verifier: 'v'.repeat(43),
-        itemId: 'i',
-      }),
+      new MicrosoftSourceService(provider() as never, db as never).save(
+        { id: 7, authVersion: 0 },
+        {
+          code: 'c',
+          verifier: 'v'.repeat(43),
+          itemId: 'i',
+        },
+      ),
     ).rejects.toMatchObject({ status: 409 });
     expect(insert).not.toHaveBeenCalled();
   });

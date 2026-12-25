@@ -70,6 +70,6 @@ describe('Sheets and Microsoft routes', () => {
       .post('/documents/microsoft/save')
       .send({ code: 'c' });
     expect(answer.status).toBe(201);
-    expect(save).toHaveBeenCalledWith(7, { code: 'c' });
+    expect(save).toHaveBeenCalledWith({ id: 7, authVersion: 3 }, { code: 'c' });
   });
 });
