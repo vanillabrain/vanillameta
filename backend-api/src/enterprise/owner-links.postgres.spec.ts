@@ -24,6 +24,7 @@ import { StudioPublicationService } from '../dashboard-studio/studio-publication
 import { StudioService } from '../dashboard-studio/studio.service';
 import { PublicationService } from '../bi/publication.service';
 import { SourceAccessService } from '../ownership/source-access.service';
+import { ShareUrlService } from '../share-url/share-url.service';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
@@ -118,7 +119,7 @@ suite('owner public links on PostgreSQL', () => {
     database: process.env.VM_MIGRATE_PROD_POSTGRES_DB || 'postgres',
   };
   let admins: DataSource, db: DataSource, service: PublicationService, revision: string;
-  let studio: StudioPublicationService;
+  let studio: StudioPublicationService, shares: ShareUrlService;
   const now = new Date().toISOString();
 
   /** The same database, whose transactions do everything and then stay open until `commit`. */
@@ -311,6 +312,16 @@ suite('owner public links on PostgreSQL', () => {
     jest.spyOn(editor as any, 'mixedPreview').mockResolvedValue({ widgets: [] });
     studio = new StudioPublicationService(db, editor, access);
     jest.spyOn(studio as any, 'sanitize').mockReturnValue({ widgets: [] });
+    shares = new ShareUrlService(
+      db.getRepository(User),
+      db.getRepository(Dashboard),
+      db.getRepository(DashboardShare),
+      { generateUrlAccessToken: async () => 'token' } as any,
+      {
+        assertOwner: (id: number, actor: number, manager: any) =>
+          access.dashboard(id, actor, 'owner', manager),
+      } as any,
+    );
   });
   afterAll(async () => {
     await db?.destroy();
@@ -504,6 +515,63 @@ suite('owner public links on PostgreSQL', () => {
     ];
     await setOwner({});
     expect([...results, await openStudioLinks()]).toEqual([expect.any(ForbiddenException), 0, 0]);
+  });
+
+  it('refuses to share a dashboard while its owner loses the grade, and leaves the share off', async () => {
+    const share = await db.getRepository(DashboardShare).save({
+      uuid: randomUUID(),
+      shareYn: 'N',
+      shareToken: '',
+      endDate: null,
+      allowReuse: false,
+      reuseVersion: 0,
+    });
+    await db.getRepository(Dashboard).update({ id: DASHBOARD }, { shareId: share.id });
+    const answer = await publishDuring({ role: 'viewer' }, () =>
+      shares.checkShareUrlOn('account-owner', DASHBOARD, { endDate: '12/31/2099' } as any),
+    );
+    const { shareYn } = await db.getRepository(DashboardShare).findOneByOrFail({ id: share.id });
+    expect([answer, shareYn]).toEqual([expect.objectContaining({ status: 403 }), 'N']);
+  });
+
+  it('keeps the link of a person who publishes over a colleague while that colleague loses the grade', async () => {
+    await grantColleague();
+    await (
+      await publishAs(COLLEAGUE)
+    )();
+    const preview = await service.preview(DASHBOARD, OWNER, { expectedRevision: revision });
+    const { source, written, commit } = held();
+    const begin = jest
+      .spyOn(db.manager, 'transaction')
+      .mockImplementationOnce(((_level: unknown, run: (manager: any) => Promise<unknown>) =>
+        source.transaction(run)) as any);
+    const publishing = service.publish(DASHBOARD, OWNER, {
+      expectedRevision: preview.revision,
+      expectedVersion: 1,
+      ticket: preview.ticket,
+      requestId: randomUUID(),
+      expiresAt: expiry(),
+      visibility: 'link',
+    });
+    await written;
+    begin.mockRestore();
+    const changing = new EnterpriseService(db).update(ADMIN, COLLEAGUE, {
+      team: '',
+      role: 'viewer',
+      active: true,
+      expectedVersion: await version(),
+    });
+    try {
+      await Promise.race([changing, waiting()]);
+    } finally {
+      commit();
+    }
+    await Promise.all([publishing, changing]);
+    expect(await publications().findOneByOrFail({ dashboardId: DASHBOARD })).toMatchObject({
+      active: true,
+      publisherId: OWNER,
+      version: 2,
+    });
   });
 
   it('lets a publication and a change of grade race without a deadlock, and leaves no open link behind', async () => {
