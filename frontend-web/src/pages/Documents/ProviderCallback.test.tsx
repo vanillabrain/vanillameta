@@ -113,6 +113,14 @@ it('previews a Microsoft document and then asks again to save the same one', asy
   );
 });
 
+it('says that the document is already stored', async () => {
+  vi.mocked(documentService.microsoftSave).mockRejectedValue({ response: { status: 409 } });
+  await askMicrosoft('비공개로 저장');
+  show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
+  expect((await screen.findByRole('alert')).textContent).toBe('이미 저장한 문서입니다. 문서 목록에서 열어 주세요.');
+  expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe('ITEM123');
+});
+
 it.each([
   ['a refused consent', '?state=state-0123456789&error=access_denied', '승인을 받지 못했습니다. 다시 시도해 주세요.'],
   ['another request', '?state=other&code=one-use', '승인 요청을 찾지 못했습니다. 처음부터 다시 시도해 주세요.'],

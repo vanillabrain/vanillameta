@@ -36,9 +36,11 @@ export default function MicrosoftConnect() {
         ? documentService.microsoftSave(input).then(value => setSaved(value as Saved))
         : documentService.microsoftPreview(input).then(value => setDoc(value as Preview));
     call
-      .catch(() =>
+      .catch(error =>
         setError(
-          mode === 'save'
+          error?.response?.status === 409
+            ? '이미 저장한 문서입니다. 문서 목록에서 열어 주세요.'
+            : mode === 'save'
             ? '문서를 저장하지 못했습니다. 권한·조직 소속·파일 형식을 확인해 주세요.'
             : 'Microsoft 문서를 읽지 못했습니다. 권한과 파일 형식을 확인해 주세요.',
         ),

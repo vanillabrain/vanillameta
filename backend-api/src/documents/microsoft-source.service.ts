@@ -1,5 +1,9 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { DataSource } from 'typeorm';
@@ -54,6 +58,14 @@ export class MicrosoftSourceService {
     const now = new Date().toISOString();
     const sha256 = createHash('sha256').update(markdown).digest('hex');
     await this.db.transaction(async manager => {
+      if (
+        await manager.existsBy(DocumentConnection, {
+          ownerId,
+          organizationId: membership.organizationId,
+          fileId: item.id,
+        })
+      )
+        throw new ConflictException('이미 저장한 문서입니다.');
       const credentials = JSON.stringify({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
