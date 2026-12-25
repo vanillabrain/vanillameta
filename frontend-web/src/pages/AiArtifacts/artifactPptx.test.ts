@@ -90,6 +90,14 @@ it('writes a file whose parts all parse, also with characters XML cannot hold', 
   expect(xml('ppt/slides/slide2.xml').documentElement.textContent).toContain('x < y');
 });
 
+it('keeps the numbers of a list, also one that PowerPoint cannot count from', () => {
+  const page = open(pptxFile(documentOf('0. 영\n1. 일'))).xml('ppt/slides/slide1.xml');
+  const [zero, one] = Array.from(page.getElementsByTagName('a:p')).slice(1);
+  expect(zero.textContent).toBe('0. 영');
+  expect(zero.getElementsByTagName('a:buAutoNum')).toHaveLength(0);
+  expect(one.getElementsByTagName('a:buAutoNum')[0].getAttribute('startAt')).toBe('1');
+});
+
 it.each(['bar', 'line', 'area', 'pie'])('draws a %s chart with its numbers and the workbook to edit them', chartType => {
   const content = { chartType, labels: ['1월', '2월'], series: [{ name: '매출', data: [10, 20.5] }] };
   const { parts, xml } = open(pptxFile(artifactSlides({ title: '월별', content }, { category: '구분' })));

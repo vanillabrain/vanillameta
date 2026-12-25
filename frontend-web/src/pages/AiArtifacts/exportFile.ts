@@ -1,5 +1,5 @@
 /** Without the characters XML cannot hold at all: one of them makes Office call the whole file damaged. */
-const xmlText = (text: string) =>
+export const xmlText = (text: string) =>
   text
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
     .replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, letter => (letter.length === 2 ? letter : '\ufffd'));

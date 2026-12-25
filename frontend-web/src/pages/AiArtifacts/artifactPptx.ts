@@ -75,10 +75,13 @@ function runXml(run: Run, size: number, addresses: Addresses, more: { bold?: boo
 
 function lineXml(line: Line, addresses: Addresses) {
   const marked = line.kind === 'bullet' || line.kind === 'number';
+  // PowerPoint counts from 1 to 32767. Any other number is written as text.
+  const counted = line.number !== undefined && line.number >= 1 && line.number <= 32767;
+  const runs = line.kind === 'number' && !counted ? [{ text: `${line.number}. ` }, ...line.runs] : line.runs;
   const mark =
     line.kind === 'bullet'
       ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
-      : line.kind === 'number'
+      : counted
       ? `<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod" startAt="${Math.min(
           32767,
           Math.max(1, line.number ?? 1),
@@ -91,7 +94,7 @@ function lineXml(line: Line, addresses: Addresses) {
   };
   return `<a:p><a:pPr marL="${emu(INDENT * (line.level + (marked ? 1 : 0)))}" indent="${
     marked ? -emu(INDENT) : 0
-  }"><a:spcAft><a:spcPts val="${line.kind === 'code' ? 0 : GAP * 100}"/></a:spcAft>${mark}</a:pPr>${line.runs
+  }"><a:spcAft><a:spcPts val="${line.kind === 'code' ? 0 : GAP * 100}"/></a:spcAft>${mark}</a:pPr>${runs
     .map(run => runXml(run, size, addresses, more))
     .join('')}<a:endParaRPr lang="ko-KR" altLang="en-US" sz="${size * 100}"/></a:p>`;
 }

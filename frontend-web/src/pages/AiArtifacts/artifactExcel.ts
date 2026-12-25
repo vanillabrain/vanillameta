@@ -2,7 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { chartSchema } from './chartOption';
 import { Cell, Grid } from './artifactDraft';
-import { XML_HEAD, xmlEscape } from './exportFile';
+import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
 import { sheetSchema } from './sheetSchema';
 
 export const EXCEL_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -28,7 +28,8 @@ const STYLE = { plain: 0, heading: 1, wrapped: 2, longNumber: 3 };
 const isLong = (value: number) => Number.isInteger(value) && Math.abs(value) >= 1e11 && Math.abs(value) < 1e15;
 
 // Excel reads _x0041_ as "A", so text that looks like that has its first underscore written as a code.
-const escape = (text: string) => xmlEscape(text.replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_'));
+// After the characters that are dropped, or one of them inside the code would hide it.
+const escape = (text: string) => xmlEscape(xmlText(text).replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_'));
 
 const letters = (column: number): string =>
   (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));

@@ -39,9 +39,13 @@ it('writes numbers as numbers, text as text and leaves empty cells out', () => {
 });
 
 it('stays a readable file with characters XML or Excel would misread, and past column Z', () => {
-  const { cells } = open('x', { columns: Array.from({ length: 28 }, (_, i) => `c${i}`), rows: [['a\u0000b_x0041_']] });
+  const { cells } = open('x', {
+    columns: Array.from({ length: 28 }, (_, i) => `c${i}`),
+    rows: [['a\u0000b_x0041_', '_x004\u00011_']],
+  });
   expect(cells[27][0]).toBe('AB1');
   expect(cells[28][2]).toBe('ab_x005F_x0041_');
+  expect(cells[29][2]).toBe('_x005F_x0041_');
 });
 
 it('shows every digit of a long whole number', () => {

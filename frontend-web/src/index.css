@@ -178,7 +178,8 @@
     page: wide;
   }
   /* A page cannot scroll, so a cell breaks even a number before the table grows past the edge and loses columns. */
-  [data-print-wide] :is(th, td) {
+  [data-print-wide] :is(th, td),
+  [data-print-area] article table:has(th:nth-child(7)) :is(th, td) {
     max-width: none;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
