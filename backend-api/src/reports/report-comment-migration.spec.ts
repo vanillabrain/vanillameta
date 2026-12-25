@@ -4,6 +4,7 @@ import { AddArtifactComments1793560000000 } from '../migrations/postgres/1793560
 import { AddDashboardCommentAnchor1793580000000 } from '../migrations/postgres/1793580000000-add-dashboard-comment-anchor';
 import { AddArtifactCommentNotification1793590000000 } from '../migrations/postgres/1793590000000-add-artifact-comment-notification';
 import { AddCommentThreadVisibility1793600000000 } from '../migrations/postgres/1793600000000-add-comment-thread-visibility';
+import { AllowArtifactShareNotice1793670000000 } from '../migrations/postgres/1793670000000-allow-artifact-share-notice';
 import {
   REPORT_COMMENT_ENTITIES,
   ArtifactComment,
@@ -112,6 +113,7 @@ describe('artifact comment PostgreSQL migration', () => {
         new AddDashboardCommentAnchor1793580000000(),
         new AddArtifactCommentNotification1793590000000(),
         new AddCommentThreadVisibility1793600000000(),
+        new AllowArtifactShareNotice1793670000000(),
       ]) {
         await migration.up(runner);
         await migration.up(runner);
@@ -191,6 +193,7 @@ describe('artifact comment PostgreSQL migration', () => {
           new AddDashboardCommentAnchor1793580000000(),
           new AddArtifactCommentNotification1793590000000(),
           new AddCommentThreadVisibility1793600000000(),
+          new AllowArtifactShareNotice1793670000000(),
         ]) {
           await migration.up(runner);
           await migration.up(runner);
