@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { z } from 'zod';
 import { metadataTransaction } from '../common/metadata-work';
+import { sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import {
   AI_ARTIFACT_COMMENT_KIND,
@@ -208,7 +209,7 @@ export class AiArtifactsService {
   ): Promise<AiArtifactSummary> {
     // The new revision and the one it replaces are written together or not at all.
     if (!manager)
-      return metadataTransaction(this.repository.manager, transaction =>
+      return sourceWriteTransaction(this.repository.manager, transaction =>
         this.update(actor, input, transaction, scope),
       );
     const id = parse(idSchema, input.id, 'id');

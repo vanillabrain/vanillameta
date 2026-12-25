@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   UnauthorizedException,
@@ -659,6 +660,30 @@ describe('AI artifact sharing', () => {
       expect(await rowOf(peer)).toMatchObject({ permission: 'edit', createdAt: before.createdAt });
       await expect(shareAs(peer, 'view')).resolves.toMatchObject({ permission: 'view' });
       expect(await notices()).toBe(noticesBefore);
+    });
+
+    it('does not share again when only the grade of a closed share was to change', async () => {
+      const change = () =>
+        sharing.share(owner, artifactId, {
+          recipientId: peer,
+          permission: 'view',
+          onlyIfOpen: true,
+        });
+      await shareAs(peer, 'edit');
+      await expect(change()).resolves.toMatchObject({ permission: 'view' });
+
+      await sharing.revoke(owner, artifactId, String(peer));
+      const noticesBefore = await notices();
+      await expect(change()).rejects.toThrow(ConflictException);
+      await expect(rowOf(peer)).rejects.toThrow();
+      expect(await notices()).toBe(noticesBefore);
+
+      await shareAs(peer, 'edit');
+      await setUser(peer, { authVersion: 9 });
+      const suspended = await rowOf(peer);
+      await expect(change()).rejects.toThrow(ConflictException);
+      expect(await rowOf(peer)).toEqual(suspended);
+      await setUser(peer, { authVersion: 0 });
     });
 
     it('starts a new, renewed or MCP share at view', async () => {

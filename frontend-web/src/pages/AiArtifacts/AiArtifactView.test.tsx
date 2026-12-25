@@ -16,6 +16,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     shares: vi.fn(),
     peers: vi.fn(),
     share: vi.fn(),
+    changePermission: vi.fn(),
     revoke: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
@@ -1187,7 +1188,7 @@ it('changes a person between view and edit in place, without a warning while no 
   fireEvent.change(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' }), {
     target: { value: 'edit' },
   });
-  await waitFor(() => expect(aiArtifactService.share).toHaveBeenCalledWith(id, 5, 'edit'));
+  await waitFor(() => expect(aiArtifactService.changePermission).toHaveBeenCalledWith(id, 5, 'edit'));
   expect(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' })).toBeTruthy();
   expect(screen.queryByText('aiArtifact.share.editWithLink')).toBeNull();
 });

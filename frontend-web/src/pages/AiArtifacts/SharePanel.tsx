@@ -115,7 +115,7 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
               grantChoice(
                 `${item.userId} ${t('aiArtifact.share.grant')}`,
                 item.permission,
-                permission => void change(() => aiArtifactService.share(id, item.recipientId, permission)),
+                permission => void change(() => aiArtifactService.changePermission(id, item.recipientId, permission)),
                 busy || !canShare,
               )}
             {item.status === 'suspended' && (

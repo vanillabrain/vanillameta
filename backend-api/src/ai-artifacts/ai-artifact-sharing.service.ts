@@ -34,7 +34,11 @@ const idSchema = z.string().uuid();
 const accountId = z.number().int().positive().max(2_147_483_647);
 const permissionSchema = z.enum(['view', 'edit']);
 const shareSchema = z
-  .object({ recipientId: accountId, permission: permissionSchema.optional() })
+  .object({
+    recipientId: accountId,
+    permission: permissionSchema.optional(),
+    onlyIfOpen: z.boolean().default(false),
+  })
   .strict();
 const peerSchema = z
   .object({
@@ -521,9 +525,10 @@ export class AiArtifactSharingService {
 
   /**
    * `permission` is optional: an open share keeps its grade, and a new or renewed one starts at 'view'.
+   * `onlyIfOpen` changes a grade and never shares: 409 when the share was closed meanwhile.
    */
   async share(actorId: number, rawId: string, body: unknown) {
-    const { recipientId, permission } = parse(shareSchema, body);
+    const { recipientId, permission, onlyIfOpen } = parse(shareSchema, body);
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
@@ -536,6 +541,8 @@ export class AiArtifactSharingService {
       );
       if (!shared)
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
+      if (onlyIfOpen && shared.outcome !== 'already')
+        throw new ConflictException('이미 회수되었거나 중지된 공유입니다.');
       const { userId, team, permission: granted } = shared;
       return { recipientId, userId, team, permission: granted, status: 'active' as ShareStatus };
     });

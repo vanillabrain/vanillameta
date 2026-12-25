@@ -37,7 +37,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const [editing, setEditing] = useState(() => !!keptDraft(keepAs));
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
   const openAi = (useLocation().state as { aiPanel?: boolean } | null)?.aiPanel === true;
-  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi ? 'ai' : null);
+  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
@@ -215,7 +215,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
           </div>
         )}
         {owned && panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
-        {canEdit && (
+        {/* Stays while open after the right to edit is gone: it holds the request and says why it failed. */}
+        {(canEdit || panel === 'ai') && (
           <div hidden={panel !== 'ai'}>
             <ArtifactAiPanel
               id={id}

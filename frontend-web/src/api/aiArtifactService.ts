@@ -168,12 +168,12 @@ export const aiArtifactService = {
     const response = await get(`${artifactPath(id)}/peers`, { q, afterId });
     return z.object({ items: z.array(peerSchema), nextCursor: accountId.nullable() }).parse(response.data);
   },
-  /** A new share starts at view. For someone already shared and open, `permission` changes the grade only. */
-  async share(id: string, recipientId: number, permission?: AiArtifactPermission): Promise<void> {
-    const body = {
-      recipientId: accountId.parse(recipientId),
-      ...(permission ? { permission: permissionSchema.parse(permission) } : {}),
-    };
+  async share(id: string, recipientId: number, permission: AiArtifactPermission): Promise<void> {
+    await post(`${artifactPath(id)}/shares`, { recipientId: accountId.parse(recipientId), permission }, once);
+  },
+  /** Changes an open share only. Refused with 409 when it was closed meanwhile, so nobody is shared with again. */
+  async changePermission(id: string, recipientId: number, permission: AiArtifactPermission): Promise<void> {
+    const body = { recipientId: accountId.parse(recipientId), permission, onlyIfOpen: true };
     await post(`${artifactPath(id)}/shares`, body, once);
   },
   async revoke(id: string, recipientId: number): Promise<void> {

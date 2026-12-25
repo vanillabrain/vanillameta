@@ -138,3 +138,22 @@ it('lets a recipient undo by saving back the text from before the request, over 
   expect(service.restore).not.toHaveBeenCalled();
   expect(await screen.findByText('aiArtifact.ai.undone')).toBeInTheDocument();
 });
+
+it('says that the right to edit is gone instead of asking to try again', async () => {
+  service.editByAi.mockRejectedValue({ response: { status: 404, data: {} } });
+  render(
+    <ArtifactAiPanel
+      id={id}
+      revision={2}
+      scope="scope"
+      current={shown}
+      owned={false}
+      onReload={vi.fn()}
+      onBusyChange={vi.fn()}
+    />,
+  );
+  send('배경을 파랗게 해 줘');
+
+  expect(await screen.findByText('aiArtifact.ai.refused')).toBeInTheDocument();
+  expect(field().value).toBe('배경을 파랗게 해 줘');
+});

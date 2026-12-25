@@ -19,6 +19,7 @@ export default {
       example3: 'Make a table of sales by region',
       sentTo: 'What you type is sent to {{model}}.',
       notConnected: 'AI is not connected yet. An administrator can connect it in the settings.',
+      refused: 'You are not allowed to change this artifact. Nothing was saved and your text is still here.',
       failed: 'Nothing was saved. Your text is still here. Try again.',
       conflict: 'Someone else saved a change meanwhile. The latest version is loaded. Send the request again.',
       stoppedCreate: 'You stopped the request. If it was already made, it is in the list.',
