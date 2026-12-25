@@ -107,7 +107,7 @@ it('previews a Microsoft document and then asks again to save the same one', asy
     version: 1,
     title: '분기 메모.md',
   });
-  await askMicrosoft('미리보기');
+  await askMicrosoft('미리보기', NOTES);
   show('/documents/microsoft/callback?state=state-0123456789&code=first');
   await screen.findByText('매출이 늘었습니다.');
   await click('비공개로 저장');
@@ -166,6 +166,11 @@ it.each([
   ['the first page', 'https://contoso-my.sharepoint.com/my'],
   ['a short sharing link', 'https://1drv.ms/t/s!Aabc'],
   ['an address without a file', 'https://onedrive.live.com/?view=recent'],
+  ['a document library', `${DRIVE}/Documents/`],
+  [
+    'a document library in the address bar',
+    `${DRIVE}/_layouts/15/onedrive.aspx?id=${encodeURIComponent('/personal/adele_contoso_com/Documents/')}`,
+  ],
   ['another site', 'https://example.com/notes.md'],
 ])('asks for another address before the consent screen after %s', async (_, address) => {
   show('/documents/microsoft');

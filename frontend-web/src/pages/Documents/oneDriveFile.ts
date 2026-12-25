@@ -13,7 +13,7 @@ export function oneDriveFile(pasted: string): OneDriveFile | null {
     if (!url.hostname.endsWith('.sharepoint.com')) return null;
     // A file is at /personal/<account>/<library>/<name> or deeper. The viewer and sharing links are not files.
     const path = id.startsWith('/') ? id : decodeURIComponent(url.pathname);
-    if (path.startsWith('/:') || path.includes('/_layouts/') || path.split('/').length < 5) return null;
+    if (path.startsWith('/:') || path.includes('/_layouts/') || path.split('/').filter(Boolean).length < 4) return null;
     return { fileUrl: 'https://' + url.host + path.split('/').map(encodeURIComponent).join('/') };
   } catch {
     return null;

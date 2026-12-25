@@ -18,10 +18,23 @@ const consent = z.object({
   code: z.string().min(1).max(4096),
   verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
 });
+const canDecode = (address: string) => {
+  try {
+    decodeURIComponent(new URL(address).pathname);
+    return true;
+  } catch {
+    return false;
+  }
+};
 const input = z.union([
   consent.extend({ itemId: z.string().min(1).max(400) }).strict(),
-  consent.extend({ fileUrl: z.string().url().max(4096) }).strict(),
+  consent.extend({ fileUrl: z.string().url().max(4096).refine(canDecode) }).strict(),
 ]);
+function parseInput(raw: unknown) {
+  const result = input.safeParse(raw);
+  if (!result.success) throw new BadRequestException('Microsoft 문서 요청이 올바르지 않습니다.');
+  return result.data;
+}
 
 const chunks = (markdown: string) => markdown.match(/[\s\S]{1,8000}/gu) ?? [''];
 
@@ -40,7 +53,7 @@ export class MicrosoftSourceService {
   }
 
   async preview(raw: unknown) {
-    const { item, markdown } = await this.document(input.parse(raw));
+    const { item, markdown } = await this.document(parseInput(raw));
     return { ...item, markdown };
   }
 
@@ -53,7 +66,7 @@ export class MicrosoftSourceService {
 
   async save(actor: DocumentActor, raw: unknown) {
     const ownerId = actor.id;
-    const body = input.parse(raw);
+    const body = parseInput(raw);
     const membership = await this.db.manager.findOne(EnterpriseMembership, {
       where: { userId: ownerId },
     });

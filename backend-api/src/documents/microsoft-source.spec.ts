@@ -48,6 +48,17 @@ describe('Microsoft document connection', () => {
     expect(fake.item).toHaveBeenCalledWith('token', { fileUrl });
     expect(fake.text).toHaveBeenCalledWith('token', 'i');
   });
+  it('refuses an address that cannot be decoded before it uses the consent', async () => {
+    const fake = provider();
+    await expect(
+      new MicrosoftSourceService(fake as never, {} as never).preview({
+        code: 'c',
+        verifier: 'v'.repeat(43),
+        fileUrl: 'https://contoso-my.sharepoint.com/personal/adele/Documents/%E0%A4%A.txt',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(fake.exchange).not.toHaveBeenCalled();
+  });
   it('answers 409 when the account already stored the document', async () => {
     const insert = jest.fn();
     const manager = {

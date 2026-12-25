@@ -6,7 +6,7 @@ import { isConsentAnswer, keepConsentRequest, newVerifier, takeConsentAnswer } f
 import { oneDriveFile } from './oneDriveFile';
 import { DocumentFrame } from './shared';
 
-type Preview = { name: string; markdown: string; mimeType: string };
+type Preview = { id: string; name: string; markdown: string; mimeType: string };
 type Saved = { documentId: string; version: number; title: string };
 type Pending = {
   state: string;
@@ -61,7 +61,8 @@ export default function MicrosoftConnect() {
       setError('OneDrive 문서 주소나 항목 ID를 입력해 주세요.');
       return;
     }
-    const file = oneDriveFile(address.trim());
+    // After a preview, the document that was read: another file may have its address by now.
+    const file = doc ? { itemId: doc.id } : oneDriveFile(address.trim());
     if (!file) {
       setError(WRONG_ADDRESS);
       return;
