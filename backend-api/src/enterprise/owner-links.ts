@@ -28,6 +28,8 @@ interface Candidate {
   expiresAt: Date | string | null;
   /** A visitor can open it now: live, not expired, on a dashboard that is in use and not governed. */
   open: boolean;
+  /** The person whose right to publish keeps it open: a colleague may have published on the dashboard. */
+  publisherId: number;
   /** The session number of the owner when the link was made. It opens only while the account has it. */
   epoch?: number;
 }
@@ -92,7 +94,7 @@ async function publicationRows(
 ): Promise<DashboardPublication[]> {
   const rows = await manager.find(DashboardPublication, {
     where: { active: true, publisherId: ownerId },
-    select: { dashboardId: true, expiresAt: true },
+    select: { dashboardId: true, publisherId: true, expiresAt: true },
   });
   for (const part of batches(await ownedDashboardIds(manager, ownerId)))
     rows.push(
@@ -103,7 +105,7 @@ async function publicationRows(
           // A colleague's own publication keeps its link when only the grade goes.
           ...(loss === 'account' ? {} : { publisherId: IsNull() }),
         },
-        select: { dashboardId: true, expiresAt: true },
+        select: { dashboardId: true, publisherId: true, expiresAt: true },
       })),
     );
   return [...new Map(rows.map(row => [row.dashboardId, row])).values()];
@@ -128,6 +130,7 @@ const dashboardShares: LinkRule = {
         title: dashboard?.title ?? '',
         expiresAt: share.endDate,
         open: visible(dashboard) && ahead(share.endDate, now),
+        publisherId: ownerId,
       };
     });
   },
@@ -157,6 +160,7 @@ const publications: LinkRule = {
         title: dashboard?.title ?? '',
         expiresAt: row.expiresAt,
         open: visible(dashboard) && ahead(row.expiresAt, now),
+        publisherId: row.publisherId ?? ownerId,
       };
     });
   },
@@ -174,7 +178,13 @@ const studioPublications: LinkRule = {
   kind: 'studio_publication',
   closedBy: ['grade', 'account'],
   async candidates(manager, ownerId, loss, now) {
-    const select = { token: true, dashboardId: true, expiresAt: true, revokedAt: true } as const;
+    const select = {
+      token: true,
+      dashboardId: true,
+      actorId: true,
+      expiresAt: true,
+      revokedAt: true,
+    } as const;
     const rows = await manager.find(StudioPublication, {
       where: { visibility: 'link', actorId: ownerId },
       select,
@@ -202,6 +212,7 @@ const studioPublications: LinkRule = {
         title: dashboard?.title ?? '',
         expiresAt: row.expiresAt,
         open: visible(dashboard) && (!row.expiresAt || ahead(row.expiresAt, now)),
+        publisherId: row.actorId,
       };
     });
   },
@@ -231,6 +242,7 @@ const artifactFiles: LinkRule = {
       title: file.title,
       expiresAt: file.shareExpiresAt,
       open: !file.deletedAt && (!file.shareExpiresAt || ahead(file.shareExpiresAt, now)),
+      publisherId: ownerId,
       epoch: file.shareAuthVersion,
     }));
   },
@@ -263,6 +275,7 @@ const aiArtifactLinks: LinkRule = {
         title: artifact?.title ?? '',
         expiresAt: link.expiresAt,
         open: !artifact?.deletedAt && (!link.expiresAt || ahead(link.expiresAt, now)),
+        publisherId: ownerId,
         epoch: link.ownerAuthVersion,
       };
     });
@@ -299,9 +312,29 @@ export async function closeOwnerLinks(
   }
 }
 
+/** The people of the list whose account is on and whose grade may publish. */
+async function publishersAmong(manager: EntityManager, ids: number[]): Promise<Set<number>> {
+  const found = new Set<number>();
+  for (const part of batches([...new Set(ids)])) {
+    const users = await manager.find(User, {
+      where: { id: In(part) },
+      select: { id: true, active: true },
+    });
+    const memberships = new Map(
+      (await manager.find(EnterpriseMembership, { where: { userId: In(part) } })).map(row => [
+        row.userId,
+        row,
+      ]),
+    );
+    for (const user of users)
+      if (user.active !== false && mayPublish(memberships.get(user.id))) found.add(user.id);
+  }
+  return found;
+}
+
 /**
- * The links that the loss would close and that a visitor can open now. Nothing for an account that is
- * switched off or may not publish, since those links are closed already.
+ * The links that the loss would close and that a visitor can open now. An account that is switched off
+ * has none. One that may not publish has only what a colleague published on its dashboards.
  */
 export async function openOwnerLinks(
   manager: EntityManager,
@@ -312,22 +345,22 @@ export async function openOwnerLinks(
     where: { id: ownerId },
     select: { id: true, active: true, authVersion: true },
   });
-  const membership = await manager.findOneBy(EnterpriseMembership, { userId: ownerId });
-  if (!user || user.active === false || !mayPublish(membership)) return [];
+  if (!user || user.active === false) return [];
   const now = Date.now();
-  const links: OwnerLink[] = [];
-  for (const rule of OWNER_LINKS)
-    for (const { open, epoch, title, expiresAt } of await rule.candidates(
-      manager,
-      ownerId,
-      loss,
-      now,
-    ))
-      if (open && (epoch === undefined || epoch === user.authVersion))
-        links.push({
-          kind: rule.kind,
-          title,
-          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-        });
-  return links;
+  const live: Array<Candidate & { kind: LinkKind }> = [];
+  for (const { kind, candidates } of OWNER_LINKS)
+    for (const link of await candidates(manager, ownerId, loss, now))
+      if (link.open && (link.epoch === undefined || link.epoch === user.authVersion))
+        live.push({ ...link, kind });
+  const publishers = await publishersAmong(
+    manager,
+    live.map(link => link.publisherId),
+  );
+  return live
+    .filter(link => publishers.has(link.publisherId))
+    .map(({ kind, title, expiresAt }) => ({
+      kind,
+      title,
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+    }));
 }

@@ -286,12 +286,13 @@ export class StudioPublicationService {
       throw new ConflictException('게시 버전이 변경되었습니다. 다시 확인해 주세요.');
     if (!row.remixTemplate)
       throw new ConflictException('소유자가 복제 허용을 선택하여 다시 게시해야 합니다.');
-    // UC-051: a revoke of the publisher's publish grant must close reuse, not only editing.
+    // UC-051: a revoke of the publisher's publish grant must close reuse, not only editing. As in
+    // `read`, a private one is only ever copied by its owner, who needs read authority alone.
     await this.studio.assertExecutionAccess(
       row.dashboardId,
       row.sourceId,
       row.actorId,
-      'publish',
+      row.visibility === 'private' ? 'read' : 'publish',
       manager,
     );
     if (!dashboard || dashboard.assetActive === false)

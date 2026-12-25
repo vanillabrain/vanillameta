@@ -615,7 +615,7 @@ describe('T8 publication with real DuckDB aggregates and transactional metadata'
       }),
     ).toBe(0);
   });
-  it('keeps a private publication readable to an owner who is a viewer, and closes the link to them until they are an editor again', async () => {
+  it('keeps a private publication open to an owner with a lower grade, to read and to copy, and closes the link until they are an editor again', async () => {
     const access = new SourceAccessService(db, new EnterpriseResourcePolicyService(db));
     const restricted = new StudioPublicationService(
       db,
@@ -631,21 +631,46 @@ describe('T8 publication with real DuckDB aggregates and transactional metadata'
         requestId: 'viewer-link-' + linkId,
         expectedRevision: linkRevision,
         visibility: 'link',
-        allowRemix: false,
+        allowRemix: true,
       },
       7,
     );
-    const priv = await publish('viewer-private-' + id, { visibility: 'private' });
+    const priv = await publish('viewer-private-' + id, {
+      visibility: 'private',
+      allowRemix: true,
+    });
+    await db.manager.save(User, {
+      id: 7,
+      userId: 'snapshot-owner',
+      email: 'snapshot-owner@example.invalid',
+      password: 'unused',
+      active: true,
+    });
     const grade = (role: string) =>
-      db.manager.update(EnterpriseMembership, { userId: 7 }, { role: role as any });
+      db.manager.save(EnterpriseMembership, {
+        userId: 7,
+        organizationId: 1,
+        role: role as any,
+        team: '',
+      });
     try {
       await grade('viewer');
       expect((await restricted.read(priv.token, 7)).snapshot.title).toBe('Studio actual');
       await expect(restricted.read(link.token, 7)).rejects.toMatchObject({ status: 403 });
       await expect(restricted.read(link.token)).rejects.toMatchObject({ status: 403 });
 
+      await grade('contributor');
+      await expect(restricted.requireRemix(priv.token, 7)).resolves.toMatchObject({
+        visibility: 'private',
+      });
+      await expect(restricted.requireRemix(priv.token, 8)).rejects.toMatchObject({ status: 403 });
+      await expect(restricted.requireRemix(link.token, 8)).rejects.toMatchObject({ status: 403 });
+
       await grade('editor');
       await expect(restricted.read(link.token)).resolves.toMatchObject({ visibility: 'link' });
+      await expect(restricted.requireRemix(link.token, 8)).resolves.toMatchObject({
+        visibility: 'link',
+      });
     } finally {
       await grade('admin');
     }

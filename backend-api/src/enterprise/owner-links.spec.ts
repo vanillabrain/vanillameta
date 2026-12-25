@@ -309,6 +309,40 @@ describe('owner public links', () => {
       expect((await open('grade')).map(link => link.kind)).not.toContain('publication');
     });
 
+    it('lists what a colleague published before the account of a viewer is switched off, while that colleague may publish', async () => {
+      await dashboard(67, 2, { title: 'Sales' });
+      await share(67, 67);
+      await publication(67, 3);
+      await studio('of-3', 3, 67);
+      await file('file-viewer', 2);
+      await db.getRepository(EnterpriseMembership).update({ userId: 2 }, { role: 'viewer' });
+
+      expect((await open('account')).map(link => link.kind).sort()).toEqual([
+        'publication',
+        'studio_publication',
+      ]);
+      expect(await open('grade')).toEqual([]);
+
+      await db.getRepository(User).update({ id: 3 }, { active: false });
+      expect(await open('account')).toEqual([]);
+      await db.getRepository(User).update({ id: 3 }, { active: true });
+      await db.getRepository(EnterpriseMembership).update({ userId: 3 }, { role: 'viewer' });
+      expect(await open('account')).toEqual([]);
+    });
+
+    it.each([
+      ['governed by the organization', { governed: true }],
+      ['put away', { assetActive: false }],
+      ['in the trash', { delYn: 'Y' }],
+    ])('leaves out the links of a dashboard that is %s', async (_state, changes) => {
+      await dashboard(68, 2, changes as Partial<Dashboard>);
+      await share(68, 68);
+      await publication(68, 2);
+      await studio('state', 2, 68);
+
+      expect(await open('account')).toEqual([]);
+    });
+
     it('leaves out a link that does not open any more: an earlier session, or a share without an end', async () => {
       await dashboard(66, 2);
       await share(66, 66, { endDate: null });

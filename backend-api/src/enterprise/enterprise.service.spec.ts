@@ -1304,6 +1304,26 @@ describe('EnterpriseService organization and membership lifecycle', () => {
       expect(await fileHash()).not.toBeNull();
     });
 
+    it.each([
+      ['a grade that could not publish', { role: 'viewer' }, {}],
+      ['an account that was off', {}, { active: false }],
+    ])(
+      'closes a dashboard share left open under %s when the change is undone',
+      async (_state, member, account) => {
+        await service.create(1, { name: 'Acme' });
+        await invite(1, 2, 'member', 1);
+        await seedLinks();
+        // Written past the service, as before this rule: the share row stays open.
+        if (Object.keys(member).length)
+          await db.getRepository(EnterpriseMembership).update({ userId: 2 }, member as any);
+        if (Object.keys(account).length) await db.getRepository(User).update({ id: 2 }, account);
+        expect((await shareOf()).shareYn).toBe('Y');
+
+        await change(2, 'editor', true);
+        expect(await shareOf()).toMatchObject({ shareYn: 'N', shareToken: '' });
+      },
+    );
+
     it('answers an administrator of the same organization with the links a change would close, and no secret', async () => {
       await service.create(1, { name: 'Acme' });
       await service.create(3, { name: 'Beta' });
