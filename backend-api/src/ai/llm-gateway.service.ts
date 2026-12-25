@@ -31,6 +31,10 @@ export interface LlmRequest {
   caller: AiCaller;
   /** The caller's own cancellation (a closed connection, a cancel button). */
   abortSignal?: AbortSignal;
+  /** Replaces the text output default for this call; the reasoning allowance is still added. */
+  maxOutputTokens?: number;
+  /** The timeout when `AI_TIMEOUT_MS` is unset, for a call that needs longer than the default. */
+  defaultTimeoutMs?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -47,9 +51,11 @@ const positive = (raw: string | undefined, fallback: number, cap = Infinity) => 
   return Number.isSafeInteger(value) && value > 0 ? Math.min(value, cap) : fallback;
 };
 
-/** `AI_TIMEOUT_MS` (default 120 s, at most 180 s) for one model call. */
-export const llmTimeoutMs = (env: NodeJS.ProcessEnv = process.env) =>
-  positive(env.AI_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS);
+/** `AI_TIMEOUT_MS` (default 120 s, or the caller's fallback, at most 180 s) for one model call. */
+export const llmTimeoutMs = (
+  env: NodeJS.ProcessEnv = process.env,
+  fallbackMs = DEFAULT_TIMEOUT_MS,
+) => positive(env.AI_TIMEOUT_MS, Math.min(fallbackMs, MAX_TIMEOUT_MS), MAX_TIMEOUT_MS);
 
 /**
  * The only way the server asks a model anything. Every call, whatever the provider:
@@ -139,7 +145,7 @@ export class LlmGateway implements OnModuleInit {
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
     const maxOutputTokens =
-      (jsonMode ? JSON_OUTPUT_TOKENS : TEXT_OUTPUT_TOKENS) +
+      (jsonMode ? JSON_OUTPUT_TOKENS : request.maxOutputTokens ?? TEXT_OUTPUT_TOKENS) +
       (config.reasoningEffort ? REASONING_OUTPUT_TOKENS : 0);
 
     // A caller that has already given up must not take a slot.
@@ -162,7 +168,7 @@ export class LlmGateway implements OnModuleInit {
     const timer = setTimeout(() => {
       timedOut = true;
       timeout.abort();
-    }, llmTimeoutMs());
+    }, llmTimeoutMs(process.env, request.defaultTimeoutMs));
     let status: 'ok' | 'error' | 'cancelled' = 'error';
     let inputTokens = estimatedInput;
     let outputTokens = 0;
@@ -247,7 +253,11 @@ export class LlmGateway implements OnModuleInit {
     // A JSON answer comes back as the bare JSON text when it can be read as one. When it cannot, the text
     // is returned as it is: every call site already has its own answer to unparseable output (a 400, or a
     // corrective retry), and an exception here would skip it.
-    if (!jsonMode) return text;
+    if (!jsonMode) {
+      if (truncated && request.maxOutputTokens !== undefined)
+        throw new Error('LLM_OUTPUT_TRUNCATED');
+      return text;
+    }
     const normalized = normalizeJsonOrRaw(text);
     // Cut off at the output limit: another attempt with the same limit is cut off again, so say so
     // instead of handing back half a JSON value for a correction round that cannot succeed.
