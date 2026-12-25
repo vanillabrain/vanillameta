@@ -232,6 +232,46 @@ export const revokeEnrollment = (): Promise<{ revoked: boolean }> =>
 export const updateMember = (id: number, input: EnterpriseRoleInput): Promise<EnterpriseMemberWrite> =>
   patch(`/enterprise/members/${id}`, input).then(response => rawPayload(response, writeShape));
 
+/** What a change takes away: the account's `active`, or the right to publish with the grade. */
+export type MemberLinkLoss = 'grade' | 'account';
+export const MEMBER_LINK_KINDS = ['dashboard', 'publication', 'studio_publication', 'file', 'ai_artifact'] as const;
+export type MemberLinkKind = (typeof MEMBER_LINK_KINDS)[number];
+export const MAX_MEMBER_LINK_ENTRIES = 50;
+export type MemberLinkEntry = { kind: MemberLinkKind; title: string; expiresAt: string | null };
+/** `total` counts every public link the change closes; `entries` holds at most 50 of them. */
+export type MemberLinks = { organizationVersion: number; targetId: number; total: number; entries: MemberLinkEntry[] };
+
+const memberLinksShape =
+  (memberId: number) =>
+  (input: any): input is MemberLinks =>
+    !!input &&
+    typeof input === 'object' &&
+    Number.isSafeInteger(input.organizationVersion) &&
+    input.organizationVersion >= 0 &&
+    input.targetId === memberId &&
+    Number.isSafeInteger(input.total) &&
+    input.total >= 0 &&
+    Array.isArray(input.entries) &&
+    input.entries.length <= MAX_MEMBER_LINK_ENTRIES &&
+    input.entries.length <= input.total &&
+    input.entries.every(
+      (entry: any) =>
+        !!entry &&
+        (MEMBER_LINK_KINDS as readonly unknown[]).includes(entry.kind) &&
+        typeof entry.title === 'string' &&
+        (entry.expiresAt === null || (typeof entry.expiresAt === 'string' && !Number.isNaN(Date.parse(entry.expiresAt)))),
+    );
+
+/** Public links that a change of this member would close. Only the admin reads it, before saving. */
+export const fetchMemberLinks = (
+  memberId: number,
+  loss: MemberLinkLoss,
+  config: Record<string, unknown> = {},
+): Promise<MemberLinks> =>
+  get(`/enterprise/members/${memberId}/links`, { loss }, config).then(response =>
+    rawPayload<MemberLinks>(response, memberLinksShape(memberId)),
+  );
+
 const enterpriseService = {
   fetchContext,
   createOrganization,
@@ -240,6 +280,7 @@ const enterpriseService = {
   updateMember,
   createEnrollment,
   revokeEnrollment,
+  fetchMemberLinks,
 };
 
 export default enterpriseService;
