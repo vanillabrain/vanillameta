@@ -153,7 +153,7 @@ export class AiArtifactSharingService {
 
   private async assertMayShare(manager: EntityManager, artifact: AiArtifact) {
     if (!(await this.mayUse(manager, artifact, 'share')))
-      throw new ForbiddenException('이 산출물을 공유할 수 있는 조직 등급이 아닙니다.');
+      throw new ForbiddenException('이 아티팩트를 공유할 수 있는 조직 등급이 아닙니다.');
   }
 
   private async assertOwnerOrOrgAdmin(
@@ -334,7 +334,7 @@ export class AiArtifactSharingService {
           lock: { mode: 'pessimistic_read' },
         });
       if (!(await this.mayUse(manager, artifact, 'publish')))
-        throw new ForbiddenException('이 산출물을 게시할 수 있는 조직 등급이 아닙니다.');
+        throw new ForbiddenException('이 아티팩트를 게시할 수 있는 조직 등급이 아닙니다.');
       const owner = await manager.findOneBy(User, { id: actorId, active: true, authVersion });
       if (!owner) throw new UnauthorizedException();
       const token = randomBytes(32).toString('base64url');
@@ -521,7 +521,7 @@ export class AiArtifactSharingService {
       !existing &&
       (await manager.countBy(AiArtifactShare, { artifactId: artifact.id })) >= MAX_RECIPIENTS
     )
-      throw new BadRequestException(`한 산출물은 ${MAX_RECIPIENTS}명까지 공유할 수 있습니다.`);
+      throw new BadRequestException(`아티팩트 하나는 ${MAX_RECIPIENTS}명까지 공유할 수 있습니다.`);
     const { authVersion: ownerAuthVersion } = owner;
     const { authVersion: recipientAuthVersion } = recipient;
     const outcome: ShareOutcome = !existing

@@ -349,14 +349,7 @@ function Dashboard() {
             button={
               <>
                 {hubScope === 'mine' && view === 'active' && (
-                  <FileUploadDialog
-                    onSaved={() => {
-                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
-                    }}
-                  />
-                )}
-                {hubScope === 'mine' && view === 'active' && (
-                  <Button asChild variant="outline" className="h-10">
+                  <Button asChild className="h-10">
                     <Link to={artifactLink('/ai-artifacts/new')}>
                       <Plus />
                       {t('aiArtifact.new.title')}
@@ -369,7 +362,14 @@ function Dashboard() {
                     handleSelect={handleMenuSelect}
                     icon={<Plus />}
                     title={t('list.addDashboard')}
-                    className="h-10 min-w-[160px] w-auto px-4"
+                    className="h-10 min-w-[160px] w-auto border-border bg-background px-4 text-foreground hover:bg-muted"
+                  />
+                )}
+                {hubScope === 'mine' && view === 'active' && (
+                  <FileUploadDialog
+                    onSaved={() => {
+                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
+                    }}
                   />
                 )}
               </>
@@ -482,7 +482,7 @@ function Dashboard() {
             </div>
             {view === 'active' && reportLibrary.state.kind === 'error' && (
               <p role="alert" className="mb-4">
-                보고서 목록을 불러오지 못했습니다. 다른 산출물은 표시합니다. {reportLibrary.state.message}
+                보고서 목록을 불러오지 못했습니다. 다른 아티팩트는 표시합니다. {reportLibrary.state.message}
               </p>
             )}
             {view === 'active' && reportLibrary.state.kind === 'loading' && (
