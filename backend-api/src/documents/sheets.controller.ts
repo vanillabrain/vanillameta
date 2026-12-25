@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { documentActor } from './document-actor';
 import { SheetsSourceService } from './sheets-source.service';
 
 @UseGuards(JwtAuthGuard)
@@ -15,7 +16,6 @@ export class SheetsController {
 
   @Post('import')
   importSheet(@Req() req: unknown, @Body() body: unknown) {
-    const { accessKeyData } = req as { accessKeyData: { id: number } };
-    return this.sheets.importSheet(accessKeyData.id, body);
+    return this.sheets.importSheet(documentActor(req), body);
   }
 }

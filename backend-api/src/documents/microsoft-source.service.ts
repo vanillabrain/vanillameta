@@ -1,11 +1,16 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { z } from 'zod';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { DocumentChunk, DocumentConnection, DocumentVersion } from './document.entity';
+import { DocumentActor } from './document-actor';
 import { seal } from './document-crypto';
 import { MicrosoftDocsProvider } from './microsoft-docs.provider';
 
@@ -17,7 +22,7 @@ const input = z
   })
   .strict();
 
-const chunks = (markdown: string) => markdown.match(/[\s\S]{1,8000}/g) ?? [''];
+const chunks = (markdown: string) => markdown.match(/[\s\S]{1,8000}/gu) ?? [''];
 
 @Injectable()
 export class MicrosoftSourceService {
@@ -41,7 +46,8 @@ export class MicrosoftSourceService {
     return { ...item, markdown };
   }
 
-  async save(ownerId: number, raw: unknown) {
+  async save(actor: DocumentActor, raw: unknown) {
+    const ownerId = actor.id;
     const body = input.parse(raw);
     const membership = await this.db.manager.findOne(EnterpriseMembership, {
       where: { userId: ownerId },
@@ -54,6 +60,14 @@ export class MicrosoftSourceService {
     const now = new Date().toISOString();
     const sha256 = createHash('sha256').update(markdown).digest('hex');
     await this.db.transaction(async manager => {
+      if (
+        await manager.existsBy(DocumentConnection, {
+          ownerId,
+          organizationId: membership.organizationId,
+          fileId: item.id,
+        })
+      )
+        throw new ConflictException('이미 저장한 문서입니다.');
       const credentials = JSON.stringify({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,
@@ -67,7 +81,7 @@ export class MicrosoftSourceService {
         title: item.name,
         currentVersion: 1,
         generation: 1,
-        credentialEpoch: 0,
+        credentialEpoch: actor.authVersion,
         credentials: seal(
           credentials,
           JSON.stringify(['microsoft-credentials', id, ownerId, membership.organizationId, 1]),

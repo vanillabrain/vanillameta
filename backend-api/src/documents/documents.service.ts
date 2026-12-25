@@ -21,6 +21,7 @@ import {
   DocumentRefresh,
   DocumentVersion,
 } from './document.entity';
+import { DocumentActor } from './document-actor';
 import {
   DOCUMENT_MAX_BYTES,
   GoogleDocsProvider,
@@ -33,11 +34,6 @@ import { DocumentShare } from './document-share.entity';
 import { DOCUMENT_SUMMARY_AI, DocumentSummaryAi } from './document-ai';
 import { summarizeDocument } from './document-summary';
 
-export const documentActorSchema = z.object({
-  id: z.number().int().positive(),
-  authVersion: z.number().int().nonnegative().default(0),
-});
-export type DocumentActor = z.infer<typeof documentActorSchema>;
 const uuid = z.string().uuid();
 const resultSchema = z.object({
   documentId: uuid,

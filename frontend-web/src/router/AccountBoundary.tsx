@@ -1,18 +1,7 @@
 import React, { useContext, useEffect, useLayoutEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthContext } from '@/contexts/AuthContext';
-import { getToken } from '@/helpers/authHelper';
-
-/** The account id the stored token names. Decoding only decides what to forget; the server authorizes. */
-function signedInAccount(): number | null {
-  try {
-    const encoded = getToken()?.split('.')[1] ?? '';
-    const id = JSON.parse(atob(encoded.replace(/-/g, '+').replace(/_/g, '/')))?.accessKeyData?.id;
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
-  } catch {
-    return null;
-  }
-}
+import { signedInAccount } from '@/helpers/signedInAccount';
 
 /** Whose answers the query cache holds. It outlives this component: a logout and login keep the page loaded. */
 let cachedFor: number | null = null;

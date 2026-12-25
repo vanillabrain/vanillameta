@@ -19,6 +19,19 @@
 
 운영 callback은 HTTPS를 사용한다. 비운영 환경만 localhost 또는 loopback HTTP callback을 허용한다. callback URL에는 query, fragment, 사용자 정보가 없어야 한다. 프런트엔드 정적 서버는 callback 경로를 SPA 진입점으로 전달해야 한다.
 
+## Sheets 가져오기와 Microsoft 문서
+
+두 기능은 Google 문서와 따로 켠다. OAuth 클라이언트를 만들고 아래 주소와 범위를 등록한 뒤 값을 설정하고 API를 다시 시작한다. 주소 규칙은 위와 같다.
+
+| 기능 | 설정 | 리디렉션 URI | 범위 |
+|---|---|---|---|
+| Google Sheets 가져오기 | `GOOGLE_SHEETS_CLIENT_ID`, `GOOGLE_SHEETS_CLIENT_SECRET`, `GOOGLE_SHEETS_REDIRECT_URI` | `https://app.example.com/documents/sheets/callback` | `https://www.googleapis.com/auth/spreadsheets.readonly` |
+| Microsoft 문서 | `MS_DOCS_CLIENT_ID`, `MS_DOCS_CLIENT_SECRET`, `MS_DOCS_REDIRECT_URI` | `https://app.example.com/documents/microsoft/callback` | `Files.Read.All`, `offline_access` |
+
+Google Cloud 프로젝트에는 Google Sheets API도 활성화한다.
+
+Microsoft 앱은 플랫폼을 웹으로, 지원되는 계정 유형을 모든 조직(개인 계정이 필요하면 개인 계정 포함)으로 등록한다. 한 조직만 지원하는 앱은 동의 화면에서 [AADSTS50194](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes) 오류로 막힌다. 텍스트와 Markdown 파일만 읽는다.
+
 ## 사용
 
 1. VM에서 조직에 참여한 계정으로 로그인한다.
@@ -42,7 +55,7 @@ Google의 `drive.file` 권한은 선택한 파일의 편집 권한도 포함한�
 
 한 문서는 최대 2 MiB, 한 문서의 보관 버전은 최대 50개다. 사용자와 조직 조합의 문서 연결은 최대 20개, 사본 내용 합계는 최대 20 MiB다. 상한에 도달해도 기존 버전을 자동 삭제하지 않는다. 외부 이미지와 첨부파일은 보관하지 않으며 Markdown 안의 HTML은 실행하지 않는다.
 
-Google 승인과 실제 원문 내보내기는 OAuth 설정을 준비한 뒤 별도 검증해야 한다. 현재 모의 Google 응답을 이용한 검사는 실계정 연결 완료를 뜻하지 않는다. MS 문서 연결, AI 요약, 조직 공유, 원격 MCP OAuth는 별도 작업이다.
+Google 승인과 실제 원문 내보내기는 OAuth 설정을 준비한 뒤 별도 검증해야 한다. 현재 모의 응답을 이용한 검사는 실계정 연결 완료를 뜻하지 않는다. Sheets와 Microsoft도 같다.
 
 ## 근거
 

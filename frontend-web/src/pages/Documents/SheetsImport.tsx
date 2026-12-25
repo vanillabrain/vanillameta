@@ -1,59 +1,50 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { documentService } from '@/api/documentService';
+import { isConsentAnswer, keepConsentRequest, newVerifier, takeConsentAnswer } from './consent';
 import { DocumentFrame } from './shared';
+
+type Imported = { databaseId: number; name: string; rowCount: number };
+type Pending = { state: string; verifier: string; spreadsheetId: string; range: string; name: string };
 
 const PENDING = 'vm:sheets-oauth:v1';
 const idFrom = (value: string) => {
   const match = /\/spreadsheets\/d\/([A-Za-z0-9_-]{10,200})/.exec(value);
   return match ? match[1] : value.trim();
 };
-const verifier = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...Array.from(bytes)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
-};
 
 export default function SheetsImport() {
-  const [params] = useSearchParams();
-  const location = useLocation();
   const [sheet, setSheet] = useState('');
   const [range, setRange] = useState('A1:Z1000');
   const [name, setName] = useState('');
+  const [importing, setImporting] = useState(isConsentAnswer);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ databaseId: number; name: string; rowCount: number } | null>(null);
-  const code = params.get('code');
+  const [result, setResult] = useState<Imported | null>(null);
+  const answered = useRef(false);
 
-  React.useEffect(() => {
-    if (!code) return;
-    const raw = sessionStorage.getItem(PENDING);
-    const pending = raw
-      ? (JSON.parse(raw) as { state: string; verifier: string; spreadsheetId: string; range: string; name: string })
-      : null;
-    if (!pending || pending.state !== params.get('state')) {
-      setError('승인 요청을 찾지 못했습니다. 처음부터 다시 시도해 주세요.');
+  useEffect(() => {
+    if (answered.current || !isConsentAnswer()) return;
+    answered.current = true;
+    const answer = takeConsentAnswer<Pending>(PENDING, '/documents/sheets');
+    if (answer.request) {
+      setSheet(answer.request.spreadsheetId);
+      setRange(answer.request.range);
+      setName(answer.request.name);
+    }
+    if ('error' in answer) {
+      setError(answer.error);
+      setImporting(false);
       return;
     }
-    setBusy(true);
+    const { verifier, spreadsheetId, range, name } = answer.request;
     documentService
-      .sheetsImport({
-        code,
-        verifier: pending.verifier,
-        spreadsheetId: pending.spreadsheetId,
-        range: pending.range,
-        name: pending.name,
-      })
-      .then(value => {
-        sessionStorage.removeItem(PENDING);
-        setResult(value as { databaseId: number; name: string; rowCount: number });
-      })
+      .sheetsImport({ code: answer.code, verifier, spreadsheetId, range, name })
+      .then(value => setResult(value as Imported))
       .catch(() => setError('시트를 데이터소스로 등록하지 못했습니다. 권한과 범위를 확인해 주세요.'))
-      .finally(() => setBusy(false));
-  }, [code]);
+      .finally(() => setImporting(false));
+  }, []);
 
   const start = async () => {
     setError('');
@@ -64,12 +55,13 @@ export default function SheetsImport() {
     }
     setBusy(true);
     try {
-      const v = verifier();
-      const { authorizationUrl, state } = await documentService.sheetsAuthorization(v);
-      sessionStorage.setItem(PENDING, JSON.stringify({ state, verifier: v, spreadsheetId, range, name: name.trim() }));
+      const verifier = newVerifier();
+      const { authorizationUrl, state } = await documentService.sheetsAuthorization(verifier);
+      keepConsentRequest<Pending>(PENDING, { state, verifier, spreadsheetId, range, name: name.trim() });
       window.location.assign(authorizationUrl);
     } catch {
       setError('Google Sheets 승인을 시작하지 못했습니다. 관리자 설정을 확인해 주세요.');
+    } finally {
       setBusy(false);
     }
   };
@@ -89,9 +81,9 @@ export default function SheetsImport() {
             <Link to="/data/file">파일 데이터에서 열기</Link>
           </Button>
         </section>
-      ) : code ? (
+      ) : importing ? (
         <p role="status" className="mt-4">
-          {busy ? '시트를 등록하는 중입니다…' : error}
+          시트를 등록하는 중입니다…
         </p>
       ) : (
         <div className="mt-4 grid max-w-xl gap-4">
@@ -127,15 +119,10 @@ export default function SheetsImport() {
           <Button className="h-10 justify-self-start" disabled={busy} onClick={start}>
             {busy ? '이동 중…' : 'Google로 승인하고 가져오기'}
           </Button>
-          <Link className="text-sm underline" to={location.pathname.replace(/\/sheets.*/, '')}>
+          <Link className="text-sm underline" to="/documents">
             문서 목록으로
           </Link>
         </div>
-      )}
-      {error && code && (
-        <p role="alert" className="mt-2 text-sm">
-          {error}
-        </p>
       )}
     </DocumentFrame>
   );

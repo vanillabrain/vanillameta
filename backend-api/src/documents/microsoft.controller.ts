@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Header, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { documentActor } from './document-actor';
 import { MicrosoftSourceService } from './microsoft-source.service';
 
 @UseGuards(JwtAuthGuard)
@@ -19,7 +20,6 @@ export class MicrosoftController {
   }
   @Post('save')
   save(@Req() req: unknown, @Body() body: unknown) {
-    const { accessKeyData } = req as { accessKeyData: { id: number } };
-    return this.microsoft.save(accessKeyData.id, body);
+    return this.microsoft.save(documentActor(req), body);
   }
 }

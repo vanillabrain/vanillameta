@@ -14,6 +14,9 @@ const json = (body: unknown, status = 200) =>
 afterEach(() => {
   process.env = { ...env };
 });
+// RFC 7636, appendix B.
+const VERIFIER = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+const CHALLENGE = 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM';
 describe('Microsoft document connection contract', () => {
   it('fails closed without a callback configuration', () => {
     setEnv({
@@ -34,11 +37,11 @@ describe('Microsoft document connection contract', () => {
     });
     const provider = new MicrosoftDocsProvider();
     const url = new URL(
-      provider.authorizationUrl({ state: 'state-1', verifier: 'verifier-1', itemId: 'item' }),
+      provider.authorizationUrl({ state: 'state-1', verifier: VERIFIER, itemId: 'item' }),
     );
     expect(url.host).toBe('login.microsoftonline.com');
     expect(url.searchParams.get('code_challenge_method')).toBe('S256');
-    expect(url.searchParams.get('code_challenge')).toBe('verifier-1');
+    expect(url.searchParams.get('code_challenge')).toBe(CHALLENGE);
     expect(url.searchParams.get('scope')).toContain('Files.Read.All');
     let seen: URLSearchParams | null = null;
     const fetchMock = (async (_url: string, init: RequestInit) => {
@@ -89,8 +92,10 @@ describe('Google Sheets data source contract', () => {
       GOOGLE_SHEETS_REDIRECT_URI: 'https://app.example.com/documents/sheets/callback',
     });
     const provider = new GoogleSheetsProvider();
-    const url = new URL(provider.authorizationUrl({ state: 's', verifier: 'v' }));
+    const url = new URL(provider.authorizationUrl({ state: 's', verifier: VERIFIER }));
     expect(url.searchParams.get('scope')).toContain('spreadsheets.readonly');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    expect(url.searchParams.get('code_challenge')).toBe(CHALLENGE);
     let seen = '';
     const fetchMock = (async (target: string) => {
       seen = target;

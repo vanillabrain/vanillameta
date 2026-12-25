@@ -36,4 +36,27 @@ describe('Microsoft document connection', () => {
     });
     expect(JSON.stringify(result)).not.toContain('token');
   });
+  it('answers 409 when the account already stored the document', async () => {
+    const insert = jest.fn();
+    const manager = {
+      findOne: async () => ({ organizationId: 1 }),
+      existsBy: async (_: unknown, where: unknown) => {
+        expect(where).toEqual({ ownerId: 7, organizationId: 1, fileId: 'i' });
+        return true;
+      },
+      insert,
+    };
+    const db = { manager, transaction: (work: (m: unknown) => unknown) => work(manager) };
+    await expect(
+      new MicrosoftSourceService(provider() as never, db as never).save(
+        { id: 7, authVersion: 0 },
+        {
+          code: 'c',
+          verifier: 'v'.repeat(43),
+          itemId: 'i',
+        },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(insert).not.toHaveBeenCalled();
+  });
 });
