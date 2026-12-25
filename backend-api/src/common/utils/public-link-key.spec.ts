@@ -1,4 +1,4 @@
-import { withoutLinkKey } from './public-link-key';
+import { reportWithoutLinkKey, withoutLinkKey } from './public-link-key';
 
 it.each([
   ['/v1/artifacts/shared/KEY', '/v1/artifacts/shared/:key'],
@@ -12,4 +12,17 @@ it.each([
   ['/v1/bi/dashboards/3/publication', '/v1/bi/dashboards/3/publication'],
 ])('reports %s as %s', (address, reported) => {
   expect(withoutLinkKey(address)).toBe(reported);
+});
+
+it('takes the query out of a report on a public link only', () => {
+  const report = (path: string) => ({
+    transaction: `GET ${path}`,
+    request: { url: `http://host${path}?again=KEY`, query_string: 'again=KEY' },
+  });
+
+  expect(reportWithoutLinkKey(report('/v1/artifacts/shared/KEY/content'))).toEqual({
+    transaction: 'GET /v1/artifacts/shared/:key/content',
+    request: { url: 'http://host/v1/artifacts/shared/:key/content' },
+  });
+  expect(reportWithoutLinkKey(report('/v1/reports'))).toEqual(report('/v1/reports'));
 });
