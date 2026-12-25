@@ -1380,7 +1380,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
         setCreationPublication(null);
         setPublishOpen(true);
       },
-      disabled: !canPublish || saving || !!state.pendingSave || !!conflict,
+      disabled: (!canPublish && !owned) || saving || !!state.pendingSave || !!conflict,
     },
     banner,
     aiBlockSummary: state.present.blocks.map(block => block.title).join(' · ') || '아직 블록이 없습니다',
@@ -1804,6 +1804,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
         }
         open={publishOpen}
         onClose={() => setPublishOpen(false)}
+        readOnly={owned && !canPublish}
         dashboardId={creationPublication?.dashboardId ?? dashboardId}
         revision={creationPublication?.revision ?? state.serverRevision ?? ''}
         dirty={!creationPublication && state.saveState !== 'clean'}

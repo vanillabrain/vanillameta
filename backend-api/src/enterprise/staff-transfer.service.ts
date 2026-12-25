@@ -25,6 +25,8 @@ import {
 } from './entities/enterprise-group.entity';
 import { EnterpriseGroupDelivery } from './entities/enterprise-group-delivery.entity';
 import { revokeReportDeliveriesForTransfer } from '../reports/report-delivery-transfer';
+import { closeOwnerLinks } from './owner-links';
+import { mayPublish } from './role-capabilities';
 
 @Injectable()
 export class StaffTransferService {
@@ -281,7 +283,7 @@ export class StaffTransferService {
         await this.account(manager, id, epochs.get(id), id === actor);
       await this.member(manager, actor, row.sourceOrganizationId, true);
       await this.member(manager, row.acceptedBy, row.targetOrganizationId, true);
-      await this.member(manager, row.userId, row.sourceOrganizationId);
+      const previous = await this.member(manager, row.userId, row.sourceOrganizationId);
       for (const id of [row.sourceOrganizationId, row.targetOrganizationId].sort((a, b) => a - b))
         await this.organization(
           manager,
@@ -366,6 +368,8 @@ export class StaffTransferService {
         { userId: row.userId, organizationId: row.sourceOrganizationId },
         { organizationId: row.targetOrganizationId, role: 'member', team: row.team },
       );
+      // The new grade is editor, which may publish: only a previous grade that could not needs closing.
+      if (!mayPublish(previous)) await closeOwnerLinks(manager, row.userId, 'grade');
       await removeSignInToken(manager, row.userId);
       await manager.update(
         User,

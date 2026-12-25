@@ -1355,6 +1355,18 @@ it('UC051 renders a recipient read-only without edit, clone, save or publication
   expect(api.post).not.toHaveBeenCalled();
 });
 
+it('lets an owner whose grade may not publish open the dialog, without a way to publish or stop', async () => {
+  api.get.mockResolvedValue(envelope({ access: { read: true, edit: true, publish: false, export: true }, owned: true }));
+  render(<StudioEditor />);
+  await screen.findByRole('button', { name: '총매출 설정' });
+  const share = screen.getByRole('button', { name: '게시·공유' }) as HTMLButtonElement;
+  expect(share.disabled).toBe(false);
+  fireEvent.click(share);
+  expect(await screen.findByText(/현재 등급에서는 게시하거나 게시를 중지할 수 없습니다/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '게시하기' })).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
 it('UC051 keeps publish independent from edit for a recipient with explicit publication rights', async () => {
   api.get.mockResolvedValue(envelope({ access: { read: true, edit: false, publish: true, export: false }, owned: false }));
   render(<StudioEditor />);

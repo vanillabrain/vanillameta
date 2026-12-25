@@ -6,11 +6,16 @@ import { join } from 'path';
 import { DataSource, IsNull, Not } from 'typeorm';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { EnterpriseService } from '../enterprise/enterprise.service';
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
 import { AddFileLinkEpoch1793660000000 } from '../migrations/postgres/1793660000000-add-file-link-epoch';
+import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { ARTIFACT_ENTITIES, ArtifactFile } from './artifact.entity';
 import { ArtifactsService } from './artifacts.service';
@@ -97,6 +102,11 @@ suite('file artifact links on PostgreSQL', () => {
         EnterpriseAuditEvent,
         AiArtifact,
         AiArtifactLink,
+        UserMapping,
+        Dashboard,
+        DashboardShare,
+        DashboardPublication,
+        StudioPublication,
         ...ARTIFACT_ENTITIES,
       ],
       synchronize: true,

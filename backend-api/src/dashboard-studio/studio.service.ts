@@ -1261,9 +1261,9 @@ export class StudioService {
    * Publication uses persisted definitions only and computes fresh aggregates under one pinned
    * source. UC-051: an explicit publish grant authorizes publishing; ownership never moves.
    */
-  async assertPublicationOwner(id: number, actor: number) {
-    await this.owner(id, actor, 'publish');
-    const analysis = (await this.ai.analysis(id, actor, true, 'publish')).data;
+  async assertPublicationOwner(id: number, actor: number, action: ResourceAction = 'publish') {
+    await this.owner(id, actor, action);
+    const analysis = (await this.ai.analysis(id, actor, true, action)).data;
     await this.source(analysis.databaseId, actor, 'read');
   }
   async publicationSnapshot<T>(

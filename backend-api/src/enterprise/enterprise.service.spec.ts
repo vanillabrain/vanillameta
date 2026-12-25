@@ -5,6 +5,11 @@ import { User } from '../user/entities/user.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { ARTIFACT_ENTITIES, ArtifactFile } from '../artifacts/artifact.entity';
+import { Dashboard } from '../dashboard/entities/dashboard.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
+import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
+import { UserMapping } from '../user/entities/user-mapping.entity';
 import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import { EnterpriseEnrollment } from './entities/enterprise-enrollment.entity';
@@ -112,6 +117,11 @@ describe('EnterpriseService organization and membership lifecycle', () => {
         AiArtifact,
         AiArtifactLink,
         ...ARTIFACT_ENTITIES,
+        Dashboard,
+        DashboardShare,
+        DashboardPublication,
+        StudioPublication,
+        UserMapping,
       ],
     }).initialize();
     service = new EnterpriseService(db);
@@ -1201,5 +1211,153 @@ describe('EnterpriseService organization and membership lifecycle', () => {
     expect(otherList.organizationVersion).toBe(other.organization.version);
     expect(otherList.entries.map(entry => entry.id)).toEqual([23]);
     expect(otherList.nextAfterId).toBeNull();
+  });
+
+  describe('public links of a member whose grade or account changes', () => {
+    const now = new Date().toISOString();
+    const change = async (userId: number, role: string, active = true) =>
+      service.update(1, userId, {
+        team: '',
+        role,
+        active,
+        expectedVersion: await versionOf(await organizationOf(1)),
+      } as any);
+    /** One dashboard share, one file link and one AI link of account 2, all open. */
+    const seedLinks = async () => {
+      await db.getRepository(Dashboard).save({ id: 5, title: 'Sales', layout: '[]', delYn: 'N' });
+      await db.getRepository(UserMapping).save({ dashboardId: 5, userInfoId: 2 });
+      await db.getRepository(DashboardShare).save({
+        id: 5,
+        uuid: 'share-five',
+        shareYn: 'Y',
+        shareToken: 'share-token-five',
+        endDate: new Date('2099-01-01T00:00:00.000Z'),
+        allowReuse: false,
+        reuseVersion: 0,
+      });
+      await db.getRepository(Dashboard).update({ id: 5 }, { shareId: 5 });
+      await db.getRepository(ArtifactFile).save({
+        id: 'file-two',
+        ownerId: 2,
+        organizationId: 1,
+        kind: 'pdf',
+        title: 'Report',
+        headVersion: 1,
+        revision: 1,
+        updatedAt: now,
+        shareHash: 'f'.repeat(64),
+        shareAuthVersion: 0,
+      });
+      await db.getRepository(AiArtifact).save({
+        id: 'ai-two',
+        ownerId: 2,
+        organizationId: 1,
+        kind: 'document',
+        title: 'Memo',
+        content: { markdown: '# x' },
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      });
+      await db.getRepository(AiArtifactLink).save({
+        artifactId: 'ai-two',
+        tokenHash: 'a'.repeat(64),
+        ownerAuthVersion: 0,
+        expiresAt: null,
+        createdAt: now,
+      });
+    };
+    const shareOf = async () => db.getRepository(DashboardShare).findOneByOrFail({ id: 5 });
+    const fileHash = async () =>
+      (await db.getRepository(ArtifactFile).findOneByOrFail({ id: 'file-two' })).shareHash;
+    const aiLinks = async () => db.getRepository(AiArtifactLink).countBy({ artifactId: 'ai-two' });
+
+    it('keeps every public link of a legacy member closed once the grade loses publish, also after it returns', async () => {
+      await service.create(1, { name: 'Acme' });
+      await invite(1, 2, 'member', 1);
+      await seedLinks();
+      expect((await shareOf()).shareYn).toBe('Y');
+
+      await change(2, 'viewer');
+      expect(await shareOf()).toMatchObject({ shareYn: 'N', shareToken: '', reuseVersion: 1 });
+      expect(await fileHash()).toBeNull();
+      expect(await aiLinks()).toBe(0);
+
+      await change(2, 'editor');
+      await change(2, 'contributor');
+      expect((await shareOf()).shareYn).toBe('N');
+      expect(await fileHash()).toBeNull();
+      expect(await aiLinks()).toBe(0);
+    });
+
+    it('closes the dashboard share of an account that is switched off, and it stays closed when the account is active again', async () => {
+      await service.create(1, { name: 'Acme' });
+      await invite(1, 2, 'member', 1);
+      await seedLinks();
+
+      await change(2, 'editor', false);
+      expect((await shareOf()).shareYn).toBe('N');
+
+      await change(2, 'editor', true);
+      expect((await shareOf()).shareYn).toBe('N');
+      expect(await fileHash()).not.toBeNull();
+    });
+
+    it.each([
+      ['a grade that could not publish', { role: 'viewer' }, {}],
+      ['an account that was off', {}, { active: false }],
+    ])(
+      'closes a dashboard share left open under %s when the change is undone',
+      async (_state, member, account) => {
+        await service.create(1, { name: 'Acme' });
+        await invite(1, 2, 'member', 1);
+        await seedLinks();
+        // Written past the service, as before this rule: the share row stays open.
+        if (Object.keys(member).length)
+          await db.getRepository(EnterpriseMembership).update({ userId: 2 }, member as any);
+        if (Object.keys(account).length) await db.getRepository(User).update({ id: 2 }, account);
+        expect((await shareOf()).shareYn).toBe('Y');
+
+        await change(2, 'editor', true);
+        expect(await shareOf()).toMatchObject({ shareYn: 'N', shareToken: '' });
+      },
+    );
+
+    it('answers an administrator of the same organization with the links a change would close, and no secret', async () => {
+      await service.create(1, { name: 'Acme' });
+      await service.create(3, { name: 'Beta' });
+      await invite(1, 2, 'member', 1);
+      await seedLinks();
+
+      const grade = await service.links(1, 2, 'grade');
+      expect(grade).toEqual({
+        organizationVersion: await versionOf(await organizationOf(1)),
+        targetId: 2,
+        total: 3,
+        entries: expect.arrayContaining([
+          { kind: 'dashboard', title: 'Sales', expiresAt: '2099-01-01T00:00:00.000Z' },
+          { kind: 'file', title: 'Report', expiresAt: null },
+          { kind: 'ai_artifact', title: 'Memo', expiresAt: null },
+        ]),
+      });
+      const text = JSON.stringify(grade);
+      for (const secret of ['share-token-five', 'share-five', 'f'.repeat(64), 'file-two', 'ai-two'])
+        expect(text).not.toContain(secret);
+      expect((await service.links(1, 2, 'account')).total).toBe(3);
+
+      await expect(service.links(2, 2, 'grade')).rejects.toMatchObject({ status: 403 });
+      await expect(service.links(3, 2, 'grade')).rejects.toMatchObject({ status: 403 });
+      await expect(service.links(1, 2, 'delete')).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('lists nothing for a member who may not publish, because their links are closed already', async () => {
+      await service.create(1, { name: 'Acme' });
+      await invite(1, 2, 'member', 1);
+      await seedLinks();
+      await change(2, 'viewer');
+
+      expect(await service.links(1, 2, 'grade')).toMatchObject({ total: 0, entries: [] });
+    });
   });
 });

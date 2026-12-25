@@ -30,6 +30,34 @@ const localInput = (offsetDays: number) => {
   const at = new Date(Date.now() + offsetDays * 86_400_000);
   return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
+describe('an owner whose grade may not publish', () => {
+  it('shows the current publication and its link, and offers no change', async () => {
+    vi.mocked(fetchOwnerPublication).mockReset().mockResolvedValue(metadata);
+    render(<StudioPublish {...props} readOnly dirty />);
+
+    const open = (await screen.findByRole('link', { name: '게시본 열기' })) as HTMLAnchorElement;
+    expect(open.href).toContain('/published/' + metadata.token);
+    expect(screen.getByText('비공개 · 소유자만')).toBeTruthy();
+    for (const name of ['게시하기', '재게시', '게시 중지']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByText(/저장되지 않은 변경/)).toBeNull();
+  });
+  it('says that a link made earlier is closed, and offers no address', async () => {
+    vi.mocked(fetchOwnerPublication)
+      .mockReset()
+      .mockResolvedValue({ ...metadata, visibility: 'link' });
+    render(<StudioPublish {...props} readOnly />);
+    expect(await screen.findByText(/이전에 만든 공개 링크는 닫혀 있습니다/)).toBeTruthy();
+    expect(screen.queryByText('링크가 있는 모든 사람')).toBeNull();
+    expect(screen.queryByRole('link', { name: '게시본 열기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '링크 복사' })).toBeNull();
+  });
+  it('says so when there is no publication', async () => {
+    vi.mocked(fetchOwnerPublication).mockReset().mockResolvedValue(null);
+    render(<StudioPublish {...props} readOnly />);
+    expect(await screen.findByText('현재 게시본이 없습니다.')).toBeTruthy();
+  });
+});
 describe('publication expiry', () => {
   it('tells the owner a blank expiry takes the default period and that 30 days is the longest', async () => {
     render(<StudioPublish {...props} />);

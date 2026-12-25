@@ -9,6 +9,9 @@ import { SourceLifecycleService } from './source-lifecycle.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { Database } from '../database/entities/database.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
+import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { EnterpriseResourceGrant } from './entities/enterprise-resource-grant.entity';
 import { EnterpriseResourcePolicyService } from './resource-policy.service';
@@ -25,6 +28,9 @@ import { EnterpriseOrganization } from './entities/enterprise-organization.entit
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import { EnterpriseEnrollment } from './entities/enterprise-enrollment.entity';
+import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 
 describe('Enterprise protected HTTP lifecycle', () => {
   let db: DataSource;
@@ -69,6 +75,12 @@ describe('Enterprise protected HTTP lifecycle', () => {
         Database,
         Dashboard,
         UserMapping,
+        DashboardShare,
+        DashboardPublication,
+        StudioPublication,
+        AiArtifact,
+        AiArtifactLink,
+        ...ARTIFACT_ENTITIES,
       ],
     }).initialize();
     await db.getRepository(User).save(
@@ -229,5 +241,29 @@ describe('Enterprise protected HTTP lifecycle', () => {
     expect(current).toEqual({ sourceId: 7, active: true, version: 2 });
     expect(JSON.stringify(current)).not.toMatch(/connectionConfig|password|filename/);
     await call('get', uri + '/access', 1).expect(200);
+  });
+  it('answers the public links of a member to an administrator only, never cached', async () => {
+    await db.getRepository(EnterpriseMembership).clear();
+    await db.getRepository(EnterpriseOrganization).clear();
+    await call('post', '/enterprise/organizations', 1, { name: 'Synthetic organization A' }).expect(
+      201,
+    );
+    const memberships = db.getRepository(EnterpriseMembership);
+    const organizationId = (await memberships.findOneByOrFail({ userId: 1 })).organizationId;
+    await memberships.save({ userId: 2, organizationId, role: 'editor', team: '' });
+
+    const answer = await call('get', '/enterprise/members/2/links?loss=grade', 1).expect(200);
+    expect(answer.headers['cache-control']).toBe('no-store');
+    expect(answer.body).toMatchObject({ targetId: 2, total: 0, entries: [] });
+    const plain = await db.getRepository(User).findOneByOrFail({ id: 2 });
+    await call(
+      'get',
+      '/enterprise/members/2/links?loss=grade',
+      2,
+      undefined,
+      plain.authVersion,
+    ).expect(403);
+    await call('get', '/enterprise/members/2/links?loss=delete', 1).expect(400);
+    await call('get', '/enterprise/members/two/links?loss=grade', 1).expect(400);
   });
 });

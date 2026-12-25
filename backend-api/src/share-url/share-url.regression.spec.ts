@@ -15,6 +15,14 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { ShareUrlService } from './share-url.service';
 import { ShareUrlController } from './share-url.controller';
 import { AuthService } from '../auth/auth.service';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import {
+  EnterpriseGroup,
+  EnterpriseGroupGrant,
+  EnterpriseGroupMember,
+} from '../enterprise/entities/enterprise-group.entity';
+import { EnterpriseGroupDelivery } from '../enterprise/entities/enterprise-group-delivery.entity';
+import { EnterpriseDashboardDelivery } from '../enterprise/entities/enterprise-dashboard-delivery.entity';
 
 const unitUuid = '12345678-1234-4234-8234-123456789012';
 
@@ -40,6 +48,12 @@ describe('share ownership, calendar expiry and legacy token rotation regressions
         DashboardShare,
         DashboardWidget,
         EnterpriseMembership,
+        EnterpriseResourceGrant,
+        EnterpriseGroup,
+        EnterpriseGroupMember,
+        EnterpriseGroupGrant,
+        EnterpriseDashboardDelivery,
+        EnterpriseGroupDelivery,
       ],
     }).initialize();
     await db.manager.insert(User, {
@@ -117,6 +131,29 @@ describe('share ownership, calendar expiry and legacy token rotation regressions
     await shares.update(9, { shareYn: 'N', endDate: new Date(2099, 1, 1) });
     await expect(service.shareDashboardInfo(unitUuid)).rejects.toMatchObject({ status: 403 });
   });
+  it('shows the share page only while its owner may publish, by grade and by account', async () => {
+    const access = new SourceAccessService(db, new EnterpriseResourcePolicyService(db));
+    const grade = (role: string) =>
+      db.manager.update(EnterpriseMembership, { userId: 7 }, { role: role as any });
+    await db.manager.save(EnterpriseMembership, {
+      userId: 7,
+      organizationId: 1,
+      role: 'editor',
+      team: '',
+    });
+    await expect(access.sharedDashboard(17)).resolves.toBe(7);
+
+    await grade('viewer');
+    await expect(access.sharedDashboard(17)).rejects.toBeInstanceOf(ForbiddenException);
+
+    await grade('editor');
+    await db.manager.update(User, { id: 7 }, { active: false });
+    await expect(access.sharedDashboard(17)).rejects.toBeInstanceOf(ForbiddenException);
+
+    await db.manager.update(User, { id: 7 }, { active: true });
+    await expect(access.sharedDashboard(17)).resolves.toBe(7);
+  });
+
   it('allows only the inactive current owner admin to stop live sharing/reuse, without reactivating it', async () => {
     await db.manager.save(EnterpriseMembership, {
       userId: 7,

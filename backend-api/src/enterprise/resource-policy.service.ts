@@ -23,6 +23,7 @@ import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
+import { mayPublish } from './role-capabilities';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import {
   EnterpriseResourceGrant,
@@ -148,7 +149,12 @@ export class EnterpriseResourcePolicyService {
     const membership = await this.member(actor, manager);
     if (resource.active === false) this.denied();
     if (resource.ownerId === actor)
-      return { read: true, edit: true, publish: kind === 'dashboard', export: true };
+      return {
+        read: true,
+        edit: true,
+        publish: kind === 'dashboard' && mayPublish(membership),
+        export: true,
+      };
     const owner = await this.member(resource.ownerId, manager);
     if (!membership || !owner || membership.organizationId !== owner.organizationId) this.denied();
     const grant = await manager.findOneBy(EnterpriseResourceGrant, {
@@ -178,7 +184,11 @@ export class EnterpriseResourcePolicyService {
     const rights = { read: false, edit: false, publish: false, export: false };
     for (const row of [...(grant?.read === true ? [grant] : []), ...grouped])
       for (const action of actions) rights[action] ||= row[action] === true;
-    if (rights.read) return { ...rights, publish: kind === 'dashboard' && rights.publish };
+    if (rights.read)
+      return {
+        ...rights,
+        publish: kind === 'dashboard' && rights.publish && mayPublish(membership),
+      };
     const delivery =
       kind === 'dashboard' &&
       (await manager.findOneBy(EnterpriseDashboardDelivery, {

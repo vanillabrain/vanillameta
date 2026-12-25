@@ -13,6 +13,7 @@ import { sourceWriteTransaction } from '../database/source-write-lock';
 import { Database } from '../database/entities/database.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
+import { lockStaffWrite } from '../enterprise/staff-write-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -597,6 +598,8 @@ export class PublicationService {
       );
     const result = await serializedViewWrite(this.publications, () =>
       sourceWriteTransaction(this.publications.manager, async manager => {
+        // The account first, as in a change of its grade, which then writes this publication.
+        await lockStaffWrite(manager, [actor]);
         const dashboard = await lockDashboardWrite(manager, dashboardId);
         await this.access.dashboard(dashboardId, actor, 'publish', manager);
         const current = await this.find(manager, dashboardId);

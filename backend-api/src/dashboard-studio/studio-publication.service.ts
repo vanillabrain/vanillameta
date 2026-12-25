@@ -29,6 +29,13 @@ import { studioKeys } from './studio-document';
 import { PublicationMetadata, PublicationSnapshot } from './studio-publication-contract';
 import { StudioDocumentV1 } from './studio-contract';
 
+/**
+ * UC-051: a link needs the current publish authority of its publisher. A private publication is only
+ * ever used by the person who made it, who needs read authority alone.
+ */
+const rightToUse = (row: Pick<StudioPublication, 'visibility'>) =>
+  row.visibility === 'private' ? 'read' : 'publish';
+
 @Injectable()
 export class StudioPublicationService {
   constructor(
@@ -73,8 +80,9 @@ export class StudioPublicationService {
       throw new BadRequestException('게시 범위와 만료 시간을 확인해 주세요.');
     }
   }
+  /** What this person published themselves, so read authority is enough: the link checks its own right. */
   async ownerMetadata(id: number, actor: number) {
-    await this.studio.assertPublicationOwner(id, actor);
+    await this.studio.assertPublicationOwner(id, actor, 'read');
     return this.studio.serializeWrite(async () => {
       const row = await this.db.manager.findOne(StudioPublication, {
         where: { dashboardId: id, actorId: actor, revokedAt: IsNull() },
@@ -291,7 +299,7 @@ export class StudioPublicationService {
       row.dashboardId,
       row.sourceId,
       row.actorId,
-      'publish',
+      rightToUse(row),
       manager,
     );
     if (!dashboard || dashboard.assetActive === false)
@@ -316,12 +324,11 @@ export class StudioPublicationService {
         (await this.db.manager.findOne(Dashboard, { where: { id: row.dashboardId } }))?.governed
       )
         throw new ForbiddenException('로그인한 조직 보기에서 확인해 주세요.');
-      // UC-051: the anonymous read re-checks the publisher's current publish authority.
       await this.studio.assertExecutionAccess(
         row.dashboardId,
         row.sourceId,
         row.actorId,
-        'publish',
+        rightToUse(row),
       );
       const metadata: Partial<PublicationMetadata> = this.metadata(row);
       delete metadata.dashboardId;

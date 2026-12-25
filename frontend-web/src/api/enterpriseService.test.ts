@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ENTERPRISE_ROLES, EnterpriseApiError, fetchContext, fetchMembers, isEnterpriseRole } from './enterpriseService';
+import {
+  ENTERPRISE_ROLES,
+  EnterpriseApiError,
+  fetchContext,
+  fetchMemberLinks,
+  fetchMembers,
+  isEnterpriseRole,
+} from './enterpriseService';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post, patch: api.patch, del: api.del }));
@@ -76,5 +83,37 @@ describe('organization mode', () => {
   ])('refuses %s', async (_name, extra) => {
     api.get.mockResolvedValue({ data: { organization: null, membership: null, ...extra } });
     await expect(fetchContext()).rejects.toBeInstanceOf(EnterpriseApiError);
+  });
+});
+
+describe('member links', () => {
+  const links = (overrides: Record<string, unknown> = {}) => ({
+    data: {
+      organizationVersion: 3,
+      targetId: 4,
+      total: 1,
+      entries: [{ kind: 'dashboard', title: 'Sales', expiresAt: null }],
+      ...overrides,
+    },
+  });
+
+  it('reads the links of the named member for the named loss', async () => {
+    api.get.mockResolvedValue(links());
+    await expect(fetchMemberLinks(4, 'grade')).resolves.toMatchObject({ total: 1, entries: [{ kind: 'dashboard' }] });
+    expect(api.get).toHaveBeenCalledWith('/enterprise/members/4/links', { loss: 'grade' }, {});
+  });
+
+  it.each([
+    ['an answer for another member', links({ targetId: 5 })],
+    ['a count below the listed entries', links({ total: 0 })],
+    ['an unknown link kind', links({ entries: [{ kind: 'address', title: 'x', expiresAt: null }] })],
+    ['a missing title', links({ entries: [{ kind: 'file', expiresAt: null }] })],
+    [
+      'more than 50 entries',
+      links({ total: 60, entries: Array.from({ length: 51 }, () => ({ kind: 'file', title: 'x', expiresAt: null })) }),
+    ],
+  ])('refuses %s', async (_label, answer) => {
+    api.get.mockResolvedValue(answer);
+    await expect(fetchMemberLinks(4, 'account')).rejects.toBeInstanceOf(EnterpriseApiError);
   });
 });

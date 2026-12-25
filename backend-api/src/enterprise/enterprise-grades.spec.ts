@@ -1,4 +1,9 @@
 import { DataSource, Repository } from 'typeorm';
+import { Dashboard } from '../dashboard/entities/dashboard.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
+import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
+import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
@@ -46,6 +51,11 @@ describe('EnterpriseService grades', () => {
         AiArtifact,
         AiArtifactLink,
         ...ARTIFACT_ENTITIES,
+        Dashboard,
+        DashboardShare,
+        DashboardPublication,
+        StudioPublication,
+        UserMapping,
       ],
     }).initialize();
     service = new EnterpriseService(db);

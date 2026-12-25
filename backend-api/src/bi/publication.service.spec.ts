@@ -738,6 +738,48 @@ describe('UC-018 publication backend', () => {
     await publications().update({ dashboardId: DASHBOARD }, { publisherId: null, sourceId: null });
     await expect(delegated.publicResult(row.uuid)).resolves.toBeDefined();
   });
+
+  it('serves a publication only while its publisher may publish, by grade and by account', async () => {
+    await db.getRepository(User).save({
+      id: ACTOR,
+      userId: 'lifecycle-owner',
+      email: 'lifecycle-owner@example.invalid',
+      password: 'unused',
+      active: true,
+      authVersion: 0,
+    });
+    await db.getRepository(EnterpriseMembership).save({
+      userId: ACTOR,
+      organizationId: 1,
+      role: 'editor',
+      team: '',
+    });
+    const published = await service.publish(
+      DASHBOARD,
+      ACTOR,
+      await publishBody(await ownerPreview(), 0),
+    );
+    const gated = new PublicationService(
+      publications(),
+      db.getRepository(Dashboard),
+      new SourceAccessService(db, new EnterpriseResourcePolicyService(db)),
+      ai as any,
+      bi as any,
+    );
+    const uuid = published.publication.uuid;
+    const grade = (role: string) =>
+      db.getRepository(EnterpriseMembership).update({ userId: ACTOR }, { role: role as any });
+
+    await expect(gated.publicResult(uuid)).resolves.toBeDefined();
+    await grade('viewer');
+    await expect(gated.publicResult(uuid)).rejects.toBeInstanceOf(ForbiddenException);
+    await grade('member');
+    await expect(gated.publicResult(uuid)).resolves.toBeDefined();
+    await db.getRepository(User).update({ id: ACTOR }, { active: false });
+    await expect(gated.publicResult(uuid)).rejects.toBeInstanceOf(ForbiddenException);
+    await db.getRepository(User).update({ id: ACTOR }, { active: true });
+    await expect(gated.publicResult(uuid)).resolves.toBeDefined();
+  });
 });
 
 describe('publication preview tickets', () => {
