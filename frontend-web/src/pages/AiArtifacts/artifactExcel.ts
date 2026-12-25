@@ -2,6 +2,7 @@ import { strToU8, zipSync } from 'fflate';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { chartSchema } from './chartOption';
 import { Cell, Grid } from './artifactDraft';
+import { XML_HEAD, xmlEscape } from './exportFile';
 import { sheetSchema } from './sheetSchema';
 
 export const EXCEL_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -17,7 +18,6 @@ export function excelTable({ kind, content }: Pick<AiArtifactDetail, 'kind' | 'c
   };
 }
 
-const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
@@ -27,16 +27,8 @@ const STYLE = { plain: 0, heading: 1, wrapped: 2, longNumber: 3 };
 /** From 12 digits on Excel shows 1.23E+11 unless told otherwise. Past 15 digits it keeps no more of them anyway. */
 const isLong = (value: number) => Number.isInteger(value) && Math.abs(value) >= 1e11 && Math.abs(value) < 1e15;
 
-const escape = (text: string) =>
-  text
-    // Characters XML cannot hold at all: one of them makes Excel call the whole file damaged.
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
-    // Excel reads _x0041_ as "A", so text that looks like that has its first underscore written as a code.
-    .replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+// Excel reads _x0041_ as "A", so text that looks like that has its first underscore written as a code.
+const escape = (text: string) => xmlEscape(text.replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_'));
 
 const letters = (column: number): string =>
   (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
@@ -92,14 +84,5 @@ export function excelFile(title: string, { columns, rows }: Grid) {
       '',
     )}</cols><sheetData>${lines.join('')}</sheetData></worksheet>`,
   };
-  return zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(HEAD + xml)])));
+  return zipSync(Object.fromEntries(Object.entries(files).map(([name, xml]) => [name, strToU8(XML_HEAD + xml)])));
 }
-
-/** The title as a file name Windows and macOS both accept. */
-export const excelFileName = (title: string) =>
-  `${
-    title
-      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
-      .slice(0, 100)
-      .trim() || 'artifact'
-  }.xlsx`;

@@ -8,10 +8,10 @@ export const chartSchema = z.object({
 });
 
 /** Fixed order, so a series keeps its colour. Neighbours stay apart for colour-blind readers; the table backs them up. */
-const COLORS = ['#4f46e5', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#2a78d6', '#e34948'];
+export const COLORS = ['#4f46e5', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#2a78d6', '#e34948'];
 const INK = '#182230';
 const QUIET = '#667085';
-const LABELLED_BARS = 12;
+export const LABELLED_BARS = 12;
 
 export const amount = (value: unknown) => {
   const plain = String(value ?? '');

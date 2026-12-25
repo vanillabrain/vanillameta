@@ -1,6 +1,7 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, it } from 'vitest';
-import { excelFile, excelFileName, excelTable } from './artifactExcel';
+import { excelFile, excelTable } from './artifactExcel';
+import { exportFileName } from './exportFile';
 
 const open = (title: string, grid: Parameters<typeof excelFile>[1]) => {
   const files = unzipSync(excelFile(title, grid));
@@ -62,8 +63,8 @@ it('gives the sheet a name Excel accepts', () => {
 });
 
 it('names the file after the title', () => {
-  expect(excelFileName('12월: 매출/환불')).toBe('12월  매출 환불.xlsx');
-  expect(excelFileName('///')).toBe('artifact.xlsx');
+  expect(exportFileName('12월: 매출/환불', 'xlsx')).toBe('12월  매출 환불.xlsx');
+  expect(exportFileName('///', 'xlsx')).toBe('artifact.xlsx');
 });
 
 it('gives the values of a chart, and nothing for a document', () => {

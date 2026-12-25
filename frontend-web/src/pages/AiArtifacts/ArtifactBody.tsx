@@ -188,9 +188,12 @@ function Content({ artifact, reader }: { artifact: Pick<AiArtifactDetail, 'kind'
 export default function ArtifactBody({
   artifact,
   reader,
+  title,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
   reader: Reader;
+  /** Printed above the content, because the bar that shows it on the screen is not printed. */
+  title?: string;
 }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
@@ -204,7 +207,17 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} />
+      {artifact.kind === 'html' ? (
+        <Content artifact={artifact} reader={reader} />
+      ) : (
+        <div data-print-area className="flex min-w-0 flex-col">
+          {/* A document that starts with its own title needs no second one. */}
+          {title && !(typeof source === 'string' && /^\s*# /.test(source)) && (
+            <p className="hidden pb-4 text-2xl font-semibold print:block">{title}</p>
+          )}
+          <Content artifact={artifact} reader={reader} />
+        </div>
+      )}
     </ChartErrorBoundary>
   );
 }

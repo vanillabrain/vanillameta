@@ -1195,6 +1195,10 @@ it('takes the edit buttons away once an AI request is refused, and keeps the req
   expect((request as HTMLTextAreaElement).value).toBe('Shorter');
 });
 
+const openExports = async () =>
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'aiArtifact.export.title' }), { key: 'Enter' });
+const exportsOffered = () => screen.getAllByRole('menuitem').map(item => item.textContent);
+
 it('downloads a sheet as an Excel file named after it, also for someone who may only look', async () => {
   const saved: { name: string; type: string }[] = [];
   let blob: Blob | undefined;
@@ -1215,17 +1219,36 @@ it('downloads a sheet as an Excel file named after it, also for someone who may 
     canEdit: false,
   });
   show('/ai-artifacts/' + id);
-  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.exportExcel' }));
+  await openExports();
+  expect(exportsOffered()).toEqual(['aiArtifact.export.excel', 'aiArtifact.export.pdf']);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'aiArtifact.export.excel' }));
 
-  expect(saved).toEqual([{ name: 'Sales.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]);
+  await waitFor(() =>
+    expect(saved).toEqual([
+      { name: 'Sales.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    ]),
+  );
   [createObjectURL, revokeObjectURL, press].forEach(spy => spy.mockRestore());
 });
 
-it('offers no Excel file for a document', async () => {
+it('offers PowerPoint and PDF for a document, and prints it with its title', async () => {
+  const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  const { container } = show('/ai-artifacts/' + id);
+  await openExports();
+  expect(exportsOffered()).toEqual(['aiArtifact.export.pptx', 'aiArtifact.export.pdf']);
+  fireEvent.click(screen.getByRole('menuitem', { name: 'aiArtifact.export.pdf' }));
+
+  await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+  expect(container.querySelector('[data-print-area]')?.textContent).toContain('Alpha briefing');
+  print.mockRestore();
+});
+
+it('offers no file for a web page', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
   show('/ai-artifacts/' + id);
   await screen.findByRole('heading', { name: 'Alpha briefing' });
-  expect(screen.queryByRole('button', { name: 'aiArtifact.exportExcel' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.export.title' })).toBeNull();
 });
 
 it('changes a person between view and edit in place, without a warning while no link is open', async () => {

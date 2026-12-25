@@ -10,7 +10,7 @@ import ArtifactComments, { useArtifactComments, useThreadLink } from './Artifact
 import ArtifactToolbar from './ArtifactToolbar';
 import DeleteArtifact from './DeleteArtifact';
 import EditArtifact from './EditArtifact';
-import ExportExcel from './ExportExcel';
+import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
 import SharePanel from './SharePanel';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
@@ -155,7 +155,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportExcel artifact={artifact} />}
+              {history.viewing === null && <ExportArtifact artifact={artifact} />}
               {owned &&
                 button(
                   'share',
@@ -181,10 +181,12 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
               <VersionOutcome history={history} />
               {history.viewing === null ? (
-                <ArtifactBody artifact={artifact} reader="member" />
+                <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
               ) : (
                 <EarlierVersion history={history} canRestore={canRestore && !aiBusy}>
-                  {version => <ArtifactBody key={version.revision} artifact={version} reader="member" />}
+                  {version => (
+                    <ArtifactBody key={version.revision} artifact={version} reader="member" title={version.title} />
+                  )}
                 </EarlierVersion>
               )}
             </div>
