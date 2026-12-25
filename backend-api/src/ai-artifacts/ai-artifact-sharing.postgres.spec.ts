@@ -293,11 +293,14 @@ suite('AI artifact sharing on PostgreSQL', () => {
     const listed = await comments.list(id, as(mates[0]));
     expect(listed.threads[0]).toMatchObject({ status: 'resolved', artifactRevision: 1 });
     expect(listed.threads[0].comments).toHaveLength(2);
-    expect((await bell.list(as(mates[0]))).items.map(item => item.event).sort()).toEqual([
-      'comment.replied',
-      'thread.resolved',
-    ]);
-    expect(await bell.unreadCount(as(mates[0]))).toEqual({ count: 2 });
+    const { items } = await bell.list(as(mates[0]));
+    expect(
+      items
+        .filter(item => item.artifactId === id)
+        .map(item => item.event)
+        .sort(),
+    ).toEqual(['artifact.shared', 'comment.replied', 'thread.resolved']);
+    expect(await bell.unreadCount(as(mates[0]))).toEqual({ count: items.length });
 
     await artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 });
     expect(await commentRows(id)).toEqual([0, 0]);
@@ -365,7 +368,10 @@ suite('AI artifact sharing on PostgreSQL', () => {
     await blocked();
     await commit();
     expect(await attempt).toBeInstanceOf(NotFoundException);
-    expect(await commentRows(id)).toEqual([0, 0]);
+    // Only the two share notices are left, and neither person reads theirs after the revoke.
+    expect(await commentRows(id)).toEqual([0, 2]);
+    for (const mate of [mates[0], mates[1]])
+      expect((await bell.list(as(mate))).items.filter(item => item.artifactId === id)).toEqual([]);
   });
 
   it('keeps one public link per artifact when two are made at once, and the link opens on PostgreSQL', async () => {
