@@ -176,10 +176,10 @@ export default function ArtifactLibrary({
   const filtered = !!(params.get('artifactQuery') || params.get('artifactKind') || params.get('artifactSort'));
   const emptyKey = filtered
     ? 'artifact.empty'
-    : view === 'archived'
-    ? 'artifact.emptyArchived'
     : scope === 'shared'
     ? 'artifact.sharedEmpty'
+    : view === 'archived'
+    ? 'artifact.emptyArchived'
     : 'artifact.emptyNone';
   // Filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
   const showFilters =

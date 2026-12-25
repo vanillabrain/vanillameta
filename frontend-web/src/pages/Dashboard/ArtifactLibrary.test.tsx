@@ -54,7 +54,7 @@ it('combines normalized title search and type filters, preserves input order and
   expect(onDelete).toHaveBeenCalledWith(1, 'Alpha 매출');
   fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'dashboard' } });
   expect(screen.queryByTestId('artifact-row')).toBeNull();
-  expect(screen.getByText(/조건에 맞는 아티팩트이 없습니다/)).toBeTruthy();
+  expect(screen.getByText(/조건에 맞는 아티팩트가 없습니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
   expect(document.activeElement).toBe(screen.getByLabelText('아티팩트 제목 검색'));
   expect(titles()).toEqual(['Beta 매출', 'Gamma 환불', 'Alpha 매출']);
@@ -165,7 +165,7 @@ it('tells a new account to start, an empty archive, and a filter without results
       <ArtifactLibrary {...props} items={items} />
     </MemoryRouter>,
   );
-  expect(screen.getByText(/조건에 맞는 아티팩트이 없습니다/)).toBeTruthy();
+  expect(screen.getByText(/조건에 맞는 아티팩트가 없습니다/)).toBeTruthy();
 });
 
 it('keeps the filters on an empty list when a filter is already set in the URL', () => {
@@ -377,4 +377,13 @@ it('passes each dashboard card the rights the server reported for it', () => {
     ['false', 'false'],
     ['true', 'false'],
   ]);
+});
+
+it('says that nothing was shared, also when the archive was open before', () => {
+  render(
+    <MemoryRouter>
+      <ArtifactLibrary items={[]} scope="shared" view="archived" onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(/공유받은 분석·보고서·AI 아티팩트가 없습니다/)).toBeTruthy();
 });
