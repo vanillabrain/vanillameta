@@ -1,4 +1,5 @@
 import { EntityManager, In, IsNull, Not } from 'typeorm';
+import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
 import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
@@ -10,6 +11,7 @@ import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { mayPublish } from './role-capabilities';
+import { lockStaffWrite } from './staff-write-lock';
 
 /** `grade`: the person may no longer publish. `account`: the account is switched off. */
 export type LinkLoss = 'grade' | 'account';
@@ -294,6 +296,22 @@ const OWNER_LINKS: readonly LinkRule[] = [
   artifactFiles,
   aiArtifactLinks,
 ];
+
+/**
+ * Locks what a publication depends on: the accounts of its publisher and of the dashboard owner, then
+ * the dashboard. A change of either account comes first and is seen here, or waits and closes the link.
+ */
+export async function lockPublicationWrite(
+  manager: EntityManager,
+  dashboardId: number,
+  publisherId: number,
+): Promise<Dashboard> {
+  // Read without a lock. If the dashboard changes hands meanwhile, a grant of the earlier owner no
+  // longer counts, so the check of the right that follows refuses anybody but the new owner.
+  const mapping = await manager.findOne(UserMapping, { where: { dashboardId } });
+  await lockStaffWrite(manager, mapping ? [publisherId, mapping.userInfoId] : [publisherId]);
+  return lockDashboardWrite(manager, dashboardId);
+}
 
 /**
  * Closes the public links of the owner that the loss takes. Writes link rows only and takes no dashboard
