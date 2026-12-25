@@ -10,6 +10,7 @@ import { useProtectedReport } from '../Reports/useProtectedReport';
 import { reportSharingApi, ReportLibraryItem } from '../Reports/reportSharingApi';
 import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
+import CreateByAi from '@/pages/AiArtifacts/CreateByAi';
 import { Button } from '@/components/ui/button';
 import { AnalysisChoice, analysisModeGroupClassName } from '@/components/analysis/AnalysisUi';
 import { MenuButton } from '@/components/button/AddIconButton';
@@ -394,6 +395,7 @@ function Dashboard() {
               <span className="text-xs text-muted-foreground">{t('artifact.organizationHint')}</span>
             </nav>
             <div>
+              {hubScope === 'mine' && view === 'active' && <CreateByAi quietWhenOff />}
               <ArtifactLibrary
                 scopeControl={
                   <div role="group" aria-label={t('artifact.scopeLabel')} className={analysisModeGroupClassName}>

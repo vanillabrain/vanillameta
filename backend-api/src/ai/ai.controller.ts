@@ -5,7 +5,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { AiDashboardService } from './ai-dashboard.service';
 import { AiService } from './ai.service';
-import { callerOf, requestEpoch as epoch } from './ai-caller';
+import { callerOf, cancellable, requestEpoch as epoch } from './ai-caller';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { RecommendChartDto } from './dto/recommend-chart.dto';
 import { aiStatusNow } from './providers/ai-resolve';
@@ -19,24 +19,6 @@ export class AiController {
     private readonly aiService: AiService,
     private readonly dashboards: AiDashboardService,
   ) {}
-
-  private async cancellable(req, res, run: (signal?: AbortSignal) => Promise<any>) {
-    if (!res) return run();
-    const controller = new AbortController();
-    const aborted = () => controller.abort();
-    const closed = () => {
-      if (!res.writableFinished) controller.abort();
-    };
-    req.once('aborted', aborted);
-    res.once('close', closed);
-    if (req.aborted) controller.abort();
-    try {
-      return await run(controller.signal);
-    } finally {
-      req.off('aborted', aborted);
-      res.off('close', closed);
-    }
-  }
 
   /** Whether the AI works and which model it asks, so screens say what is really called. No secrets. */
   @Get('status')
@@ -73,7 +55,7 @@ export class AiController {
   @UserThrottle('ai')
   @Post('dashboard-draft')
   dashboardDraft(@Body() body: any, @Req() req, @Res({ passthrough: true }) res?) {
-    return this.cancellable(req, res, signal =>
+    return cancellable(req, res, signal =>
       signal
         ? this.dashboards.generate(body, req.user.accessKeyData.id, signal, epoch(req))
         : this.dashboards.generate(body, req.user.accessKeyData.id, undefined, epoch(req)),
@@ -83,7 +65,7 @@ export class AiController {
   @UserThrottle('ai')
   @Post('dashboard-assistant')
   dashboardAssistant(@Body() body: any, @Req() req, @Res({ passthrough: true }) res?) {
-    return this.cancellable(req, res, signal =>
+    return cancellable(req, res, signal =>
       signal
         ? this.dashboards.assistant(body, req.user.accessKeyData.id, signal, epoch(req))
         : this.dashboards.assistant(body, req.user.accessKeyData.id, undefined, epoch(req)),

@@ -166,6 +166,19 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     expect(generate.mock.calls[0][0].maxOutputTokens).toBe(4096 + 12288);
   });
 
+  it('takes a caller’s output limit for a text answer, with the reasoning allowance on top', async () => {
+    process.env.AI_REASONING_EFFORT = 'high';
+    answer('ok');
+    await ask({ maxOutputTokens: 16_000 });
+    expect(generate.mock.calls[0][0].maxOutputTokens).toBe(16_000 + 12288);
+  });
+
+  it('says so when a text answer with the caller’s limit is cut off, and keeps the tokens', async () => {
+    generate.mockResolvedValue({ text: 'half a sent', finishReason: 'length', usage: {} });
+    await expect(ask({ maxOutputTokens: 16_000 })).rejects.toThrow('LLM_OUTPUT_TRUNCATED');
+    expect((await rows())[0]).toMatchObject({ status: 'ok' });
+  });
+
   it.each([
     [{ userId: 1, epoch: undefined }],
     [{ userId: undefined, epoch: 0 }],
@@ -291,6 +304,12 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     expect(llmTimeoutMs({ AI_TIMEOUT_MS: '999999' } as any)).toBe(180_000);
     expect(llmTimeoutMs({ AI_TIMEOUT_MS: '5000' } as any)).toBe(5000);
     expect(llmTimeoutMs({ AI_TIMEOUT_MS: 'nope' } as any)).toBe(120_000);
+  });
+
+  it('uses the caller’s fallback only while AI_TIMEOUT_MS is unset, never above 180 s', () => {
+    expect(llmTimeoutMs({}, 180_000)).toBe(180_000);
+    expect(llmTimeoutMs({ AI_TIMEOUT_MS: '5000' } as any, 180_000)).toBe(5000);
+    expect(llmTimeoutMs({}, 900_000)).toBe(180_000);
   });
 
   it('returns JSON from a fenced answer, and the text as it is when it is not JSON (the call site decides), with the tokens kept', async () => {

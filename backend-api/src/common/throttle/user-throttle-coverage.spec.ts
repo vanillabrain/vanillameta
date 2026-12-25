@@ -4,6 +4,7 @@ jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AiController } from '../../ai/ai.controller';
+import { AiArtifactsController } from '../../ai-artifacts/ai-artifacts.controller';
 import { BiController } from '../../bi/bi.controller';
 import { FileSchemaImpactController } from '../../bi/file-schema-impact.controller';
 import { GovernanceController } from '../../bi/governance.controller';
@@ -31,6 +32,8 @@ const THROTTLED: [string, any, string, Preset][] = [
   ['ai dashboard-draft', AiController, 'dashboardDraft', 'ai'],
   ['ai dashboard-assistant', AiController, 'dashboardAssistant', 'ai'],
   ['ai text-to-sql', AiController, 'textToSql', 'ai'],
+  ['artifact create by ai', AiArtifactsController, 'createByAi', 'ai'],
+  ['artifact edit by ai', AiArtifactsController, 'editByAi', 'ai'],
   ['ai recommend-chart', AiController, 'recommendChart', 'ai'],
   ['ai dashboard-insight', AiController, 'dashboardInsight', 'ai'],
   ['studio proposals', StudioCreationController, 'propose', 'ai'],
@@ -88,6 +91,7 @@ const LEFT_ALONE: [string, any, string][] = [
 
 const CONTROLLERS = [
   AiController,
+  AiArtifactsController,
   BiController,
   CommerceController,
   DatabaseController,

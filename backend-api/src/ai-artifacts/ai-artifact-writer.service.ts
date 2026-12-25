@@ -1,0 +1,166 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource, EntityManager } from 'typeorm';
+import { z } from 'zod';
+import { aiNotConfigured } from '../ai/ai-caller';
+import { LlmGateway } from '../ai/llm-gateway.service';
+import { estimateTokens } from '../ai/llm-json';
+import { aiEnabled } from '../ai/providers/ai-resolve';
+import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
+import { ParsedArtifactAnswer, artifactBody, parseArtifactAnswer } from './ai-artifact-answer';
+import {
+  CREATE_ARTIFACT_SYSTEM,
+  EDIT_ARTIFACT_SYSTEM,
+  createArtifactPrompt,
+  editArtifactPrompt,
+} from './ai-artifact-prompts';
+import {
+  AiArtifactSummary,
+  AiArtifactsService,
+  aiArtifactContentSchemas,
+} from './ai-artifacts.service';
+
+export type AiArtifactWriteActor = { actorId: number; epoch: number };
+
+/** The output limit of one answer: a whole page, document or table comes back in it. */
+export const ARTIFACT_OUTPUT_TOKENS = 16_000;
+/** A full page takes longer than the default model timeout. */
+const ARTIFACT_TIMEOUT_MS = 180_000;
+
+const instructionSchema = z.string().trim().min(1).max(4000);
+const revisionSchema = z.number().int().positive();
+
+function instructionOf(value: unknown): string {
+  const result = instructionSchema.safeParse(value);
+  if (!result.success)
+    throw new BadRequestException('instruction: 1 to 4000 characters are needed');
+  return result.data;
+}
+
+function revisionOf(value: unknown): number {
+  const result = revisionSchema.safeParse(value);
+  if (!result.success)
+    throw new BadRequestException('expectedRevision: a positive integer is needed');
+  return result.data;
+}
+
+const invalidAnswer = () =>
+  new BadGatewayException({
+    error: 'AI_ANSWER_INVALID',
+    message: 'AI 답변이 형식에 맞지 않아 저장하지 않았습니다. 다시 시도해 주세요.',
+  });
+
+/**
+ * Asks the model for one new revision of an artifact and saves it only when the answer is a valid
+ * artifact. Nothing is kept between requests: the current content is sent again on every edit.
+ */
+@Injectable()
+export class AiArtifactWriterService {
+  constructor(
+    private readonly artifacts: AiArtifactsService,
+    private readonly gateway: LlmGateway,
+    @InjectDataSource() private readonly db: DataSource,
+  ) {}
+
+  async create(
+    actor: AiArtifactWriteActor,
+    instruction: unknown,
+    signal?: AbortSignal,
+  ): Promise<AiArtifactSummary> {
+    const text = instructionOf(instruction);
+    this.assertConfigured();
+    const answer = await this.ask(
+      actor,
+      'artifact-create',
+      CREATE_ARTIFACT_SYSTEM,
+      createArtifactPrompt(text),
+      signal,
+    );
+    return this.commit(actor, signal, manager =>
+      this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager),
+    );
+  }
+
+  async edit(
+    actor: AiArtifactWriteActor,
+    id: string,
+    expectedRevision: unknown,
+    instruction: unknown,
+    signal?: AbortSignal,
+  ): Promise<AiArtifactSummary> {
+    const text = instructionOf(instruction);
+    const revision = revisionOf(expectedRevision);
+    this.assertConfigured();
+    const current = await this.artifacts.get({ actorId: actor.actorId }, id);
+    if (current.revision !== revision) throw new ConflictException('revision mismatch');
+    // The answer repeats the whole artifact, so one that cannot fit the output is refused before the call.
+    if (estimateTokens(artifactBody(current.kind, current.content)) > ARTIFACT_OUTPUT_TOKENS)
+      throw new BadRequestException({
+        error: 'AI_INPUT_TOO_LARGE',
+        message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
+      });
+    const answer = await this.ask(
+      actor,
+      'artifact-edit',
+      EDIT_ARTIFACT_SYSTEM,
+      editArtifactPrompt(text, current),
+      signal,
+    );
+    if (answer.kind !== current.kind) throw invalidAnswer();
+    return this.commit(actor, signal, manager =>
+      this.artifacts.update(
+        { actorId: actor.actorId },
+        {
+          id: current.id,
+          expectedRevision: revision,
+          title: answer.title,
+          content: answer.content,
+        },
+        manager,
+      ),
+    );
+  }
+
+  private assertConfigured() {
+    if (!aiEnabled()) throw aiNotConfigured();
+  }
+
+  private async ask(
+    actor: AiArtifactWriteActor,
+    feature: string,
+    system: string,
+    prompt: string,
+    signal?: AbortSignal,
+  ): Promise<ParsedArtifactAnswer> {
+    const raw = await this.gateway.generate({
+      system,
+      prompt,
+      caller: { userId: actor.actorId, epoch: actor.epoch, feature },
+      abortSignal: signal,
+      maxOutputTokens: ARTIFACT_OUTPUT_TOKENS,
+      defaultTimeoutMs: ARTIFACT_TIMEOUT_MS,
+    });
+    const answer = parseArtifactAnswer(raw);
+    if (!answer || !aiArtifactContentSchemas[answer.kind].safeParse(answer.content).success)
+      throw invalidAnswer();
+    return answer;
+  }
+
+  /** The actor is checked and the write runs in one transaction, so a lock taken later sees the change. */
+  private commit<T>(
+    actor: AiArtifactWriteActor,
+    signal: AbortSignal | undefined,
+    write: (manager: EntityManager) => Promise<T>,
+  ): Promise<T> {
+    return sourceWriteTransaction(this.db, async manager => {
+      await lockSourceActor(manager, actor.actorId, actor.epoch);
+      if (signal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
+      return write(manager);
+    });
+  }
+}

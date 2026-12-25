@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { History, MessageSquare, Pencil, UserPlus, X } from 'lucide-react';
+import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useLocation } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
+import ArtifactAiPanel from './ArtifactAiPanel';
 import ArtifactBody from './ArtifactBody';
 import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
 import ArtifactToolbar from './ArtifactToolbar';
@@ -12,7 +14,7 @@ import { draftKey, keptDraft } from './keptDrafts';
 import SharePanel from './SharePanel';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
-type Panel = 'versions' | 'comments' | 'share';
+type Panel = 'versions' | 'comments' | 'share' | 'ai';
 type Props = {
   artifact: AiArtifactDetail;
   scope: string | null;
@@ -30,7 +32,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again.
   const [editing, setEditing] = useState(() => canWrite && !!keptDraft(keepAs));
-  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : null);
+  // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
+  const openAi = (useLocation().state as { aiPanel?: boolean } | null)?.aiPanel === true;
+  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi ? 'ai' : null);
+  // A request still running holds back what would change the artifact under it.
+  const [aiBusy, setAiBusy] = useState(false);
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -126,6 +132,15 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               }
             >
               {owned && button('versions', t('aiArtifact.versions.title'), <History />)}
+              {owned &&
+                canWrite &&
+                history.viewing === null &&
+                button(
+                  'ai',
+                  t('aiArtifact.ai.open'),
+                  <Sparkles />,
+                  <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
+                )}
               {commentsButton}
               {owned &&
                 button(
@@ -134,11 +149,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <UserPlus />,
                   <span className="max-sm:hidden">{t('aiArtifact.share.add')}</span>,
                 )}
-              {owned && canWrite && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} />}
+              {owned && canWrite && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} disabled={aiBusy} />}
               {/* Editing, restoring and deleting need the same grade. */}
               {canWrite && history.viewing === null && (
                 <Button
-                  disabled={history.restoring}
+                  disabled={history.restoring || aiBusy}
                   onClick={() => {
                     history.view(null);
                     setPanel(current => (current === 'comments' ? current : null));
@@ -155,7 +170,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               {history.viewing === null ? (
                 <ArtifactBody artifact={artifact} reader="member" />
               ) : (
-                <EarlierVersion history={history} canRestore={canWrite}>
+                <EarlierVersion history={history} canRestore={canWrite && !aiBusy}>
                   {version => <ArtifactBody key={version.revision} artifact={version} reader="member" />}
                 </EarlierVersion>
               )}
@@ -189,6 +204,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               <VersionList history={history} />
             </div>
             {panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
+            {canWrite && (
+              <div hidden={panel !== 'ai'}>
+                <ArtifactAiPanel id={id} revision={revision} scope={scope} onReload={onReload} onBusyChange={setAiBusy} />
+              </div>
+            )}
           </>
         )}
         <div hidden={panel !== 'comments'}>

@@ -7,6 +7,28 @@ import type { AiCaller } from './llm-gateway.service';
  */
 export const requestEpoch = (req: any): number => req?.user?.accessKeyData?.authVersion ?? 0;
 
+/**
+ * Runs a model call that stops when the client goes away: a closed connection aborts the call, so no
+ * answer is produced or saved for nobody. Without a response object (a direct call) it just runs.
+ */
+export async function cancellable(req: any, res: any, run: (signal?: AbortSignal) => Promise<any>) {
+  if (!res) return run();
+  const controller = new AbortController();
+  const aborted = () => controller.abort();
+  const closed = () => {
+    if (!res.writableFinished) controller.abort();
+  };
+  req.once('aborted', aborted);
+  res.once('close', closed);
+  if (req.aborted) controller.abort();
+  try {
+    return await run(controller.signal);
+  } finally {
+    req.off('aborted', aborted);
+    res.off('close', closed);
+  }
+}
+
 /** Who a model call made while handling this request is for. */
 export const callerOf = (req: any, feature: string): AiCaller => ({
   userId: req?.user?.accessKeyData?.id,
