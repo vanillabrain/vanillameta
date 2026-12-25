@@ -41,6 +41,7 @@ export const FEATURE_MARKERS = [
   { feature: 'text-to-sql', marker: 'You are a SQL query generator for a BI tool.' },
   { feature: 'chart-recommendation', marker: 'You are a data visualization expert for a BI tool.' },
   { feature: 'dashboard-insight', marker: 'You are a BI analyst.' },
+  { feature: 'artifact', marker: 'You write VanillaMeta artifacts.' },
 ];
 
 const NUMERIC_TYPE =
@@ -395,6 +396,97 @@ export function insightAnswer(userText) {
 }
 
 /** The normal answer for one request: the feature it was recognised as, and the assistant content. */
+const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
+const ARTIFACT_CURRENT = /<current_artifact kind="(\w+)" title="([^"]*)">\n([\s\S]*)\n<\/current_artifact>/;
+const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
+const ARTIFACT_COLOURS = [
+  [/파랗|파란|파랑|blue/i, '#1d4ed8'],
+  [/초록|녹색|green/i, '#15803d'],
+  [/빨갛|빨간|빨강|red/i, '#dc2626'],
+];
+
+const artifactPage = () => `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>설문 결과 (예시)</title>
+<style>
+  :root { --accent: #2563eb; }
+  body { font-family: system-ui, sans-serif; margin: 24px; color: #111827; }
+  .tabs button { border: 0; padding: 8px 14px; background: #e5e7eb; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
+  .panel { display: none; margin-top: 16px; }
+  .panel.active { display: block; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .bar { height: 18px; background: var(--accent); border-radius: 3px; }
+  .note { color: #6b7280; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>설문 결과 (예시)</h1>
+<p class="note">예시 데이터입니다. 실제 응답이 아닙니다.</p>
+<label>문항 <select id="filter"><option value="all">전체</option><option value="a">A팀</option><option value="b">B팀</option></select></label>
+<div class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="score" aria-selected="true">점수</button>
+  <button type="button" role="tab" data-tab="reason" aria-selected="false">이유</button>
+</div>
+<section class="panel active" id="score">
+  <div class="bar-row"><span style="width:64px">만족</span><div class="bar" style="width:220px"></div> 44</div>
+  <div class="bar-row"><span style="width:64px">보통</span><div class="bar" style="width:140px"></div> 28</div>
+  <div class="bar-row"><span style="width:64px">불만족</span><div class="bar" style="width:70px"></div> 14</div>
+</section>
+<section class="panel" id="reason">
+  <ul><li>응답이 빠르다 (예시)</li><li>설명이 쉽다 (예시)</li><li>가격이 부담된다 (예시)</li></ul>
+</section>
+<script>
+  document.querySelectorAll('[data-tab]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      document.querySelectorAll('[data-tab]').forEach(function (other) {
+        other.setAttribute('aria-selected', String(other === button));
+      });
+      document.querySelectorAll('.panel').forEach(function (panel) {
+        panel.classList.toggle('active', panel.id === button.dataset.tab);
+      });
+    });
+  });
+</script>
+</body>
+</html>`;
+
+/**
+ * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
+ * `<current_artifact>` is an edit: the accent colour changes for a colour word, otherwise the title does.
+ */
+export function artifactAnswer(userText) {
+  const text = String(userText ?? '');
+  const request = ARTIFACT_REQUEST.exec(text)?.[1] ?? text;
+  const current = ARTIFACT_CURRENT.exec(text);
+  if (current) {
+    const [, kind, currentTitle, body] = current;
+    const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
+    if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
+      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(ARTIFACT_ACCENT, `--accent: ${colour[1]}`)}`;
+    return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
+  }
+  if (/문서|회의록/.test(request))
+    return `kind: document\ntitle: ${/회의록/.test(request) ? '회의록' : '문서'} (예시)\n---\n# 회의록 (예시)\n\n## 안건\n- 예시 안건 A\n- 예시 안건 B\n\n## 결정\n- 예시 데이터입니다. 실제 결정이 아닙니다.`;
+  if (/표/.test(request) && !/차트/.test(request))
+    return `kind: sheet\ntitle: 표 (예시)\n---\n${JSON.stringify({
+      columns: ['항목', '값'],
+      rows: [
+        ['예시 A', 120],
+        ['예시 B', 80],
+      ],
+    })}`;
+  if (/차트/.test(request))
+    return `kind: chart\ntitle: 차트 (예시)\n---\n${JSON.stringify({
+      chartType: 'bar',
+      labels: ['1월', '2월', '3월'],
+      series: [{ name: '예시 데이터', data: [120, 95, 140] }],
+    })}`;
+  return `kind: html\ntitle: 설문 결과 (예시)\n---\n${artifactPage()}`;
+}
+
 export function answerFor(system, user) {
   const feature = recognizeFeature(system);
   switch (feature) {
@@ -408,6 +500,8 @@ export function answerFor(system, user) {
       return { feature, content: chartAnswer(user) };
     case 'dashboard-insight':
       return { feature, content: insightAnswer(user) };
+    case 'artifact':
+      return { feature, content: artifactAnswer(user) };
     default:
       return {
         feature: 'unknown',
