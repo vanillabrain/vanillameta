@@ -47,18 +47,18 @@ it('combines normalized title search and type filters, preserves input order and
   const onDelete = vi.fn();
   show(items, onDelete);
   expect(titles()).toEqual(['Beta 매출', 'Gamma 환불', 'Alpha 매출']);
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: ' ＡＬＰＨＡ ' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: ' ＡＬＰＨＡ ' } });
   expect(titles()).toEqual(['Alpha 매출']);
   expect(screen.getByRole('link', { name: 'Alpha 매출 Studio' }).getAttribute('href')).toBe('/dashboard/1/studio');
   fireEvent.click(screen.getByRole('button', { name: 'Alpha 매출 삭제' }));
   expect(onDelete).toHaveBeenCalledWith(1, 'Alpha 매출');
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'dashboard' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'dashboard' } });
   expect(screen.queryByTestId('artifact-row')).toBeNull();
-  expect(screen.getByText(/조건에 맞는 산출물이 없습니다/)).toBeTruthy();
+  expect(screen.getByText(/조건에 맞는 아티팩트이 없습니다/)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
-  expect(document.activeElement).toBe(screen.getByLabelText('산출물 제목 검색'));
+  expect(document.activeElement).toBe(screen.getByLabelText('아티팩트 제목 검색'));
   expect(titles()).toEqual(['Beta 매출', 'Gamma 환불', 'Alpha 매출']);
-  fireEvent.change(screen.getByLabelText('산출물 정렬'), { target: { value: 'title' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 정렬'), { target: { value: 'title' } });
   expect(titles()).toEqual(['Alpha 매출', 'Beta 매출', 'Gamma 환불']);
   expect(items.map(item => item.id)).toEqual([1, 2, 3]);
 });
@@ -72,10 +72,10 @@ it('returns to the first page after searching from page two and handles unmatche
   );
   fireEvent.click(screen.getByRole('link', { name: '2' }));
   expect(titles()).toEqual(['Report 11', 'Report 12']);
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'Report 01' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Report 01' } });
   expect(titles()).toEqual(['Report 01']);
   expect(screen.getByRole('status').textContent).toBe('전체 12개 중 1개');
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'absent' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'absent' } });
   expect(screen.queryByTestId('artifact-row')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
   expect(titles()).toHaveLength(10);
@@ -83,9 +83,9 @@ it('returns to the first page after searching from page two and handles unmatche
 });
 it('filters analyses and ordinary dashboards without fabricating Studio links', () => {
   show();
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'analysis' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'analysis' } });
   expect(titles()).toEqual(['Gamma 환불', 'Alpha 매출']);
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'dashboard' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'dashboard' } });
   expect(titles()).toEqual(['Beta 매출']);
   expect(screen.queryByRole('link', { name: /Studio/ })).toBeNull();
 });
@@ -101,9 +101,9 @@ it('preserves search/type/sort across library views and exposes optional archive
       <ArtifactLibrary {...props} items={[active]} view="active" />
     </MemoryRouter>,
   );
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'Alpha' } });
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'analysis' } });
-  fireEvent.change(screen.getByLabelText('산출물 정렬'), { target: { value: 'title' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Alpha' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'analysis' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 정렬'), { target: { value: 'title' } });
   fireEvent.click(screen.getByRole('button', { name: 'Alpha 매출 보관' }));
   expect(onArchive).toHaveBeenCalledWith(active);
   fireEvent.click(screen.getByRole('button', { name: '보관함' }));
@@ -113,9 +113,9 @@ it('preserves search/type/sort across library views and exposes optional archive
       <ArtifactLibrary {...props} items={[archived]} view="archived" archiveDisabled />
     </MemoryRouter>,
   );
-  expect((screen.getByLabelText('산출물 제목 검색') as HTMLInputElement).value).toBe('Alpha');
-  expect((screen.getByLabelText('산출물 유형') as HTMLSelectElement).value).toBe('analysis');
-  expect((screen.getByLabelText('산출물 정렬') as HTMLSelectElement).value).toBe('title');
+  expect((screen.getByLabelText('아티팩트 제목 검색') as HTMLInputElement).value).toBe('Alpha');
+  expect((screen.getByLabelText('아티팩트 유형') as HTMLSelectElement).value).toBe('analysis');
+  expect((screen.getByLabelText('아티팩트 정렬') as HTMLSelectElement).value).toBe('title');
   expect((screen.getByRole('button', { name: 'Alpha 매출 복원' }) as HTMLButtonElement).disabled).toBe(true);
   view.rerender(
     <MemoryRouter>
@@ -133,14 +133,14 @@ it('shows the filters and archive note for an empty list only while a filter or 
       <ArtifactLibrary {...props} />
     </MemoryRouter>,
   );
-  expect(screen.queryByLabelText('산출물 제목 검색')).toBeNull();
+  expect(screen.queryByLabelText('아티팩트 제목 검색')).toBeNull();
   expect(screen.queryByText(/보관은 내 목록만/)).toBeNull();
   view.rerender(
     <MemoryRouter>
       <ArtifactLibrary {...props} view="archived" />
     </MemoryRouter>,
   );
-  expect(screen.getByLabelText('산출물 제목 검색')).toBeTruthy();
+  expect(screen.getByLabelText('아티팩트 제목 검색')).toBeTruthy();
   expect(screen.getByText(/보관은 내 목록만/)).toBeTruthy();
 });
 
@@ -165,7 +165,7 @@ it('tells a new account to start, an empty archive, and a filter without results
       <ArtifactLibrary {...props} items={items} />
     </MemoryRouter>,
   );
-  expect(screen.getByText(/조건에 맞는 산출물이 없습니다/)).toBeTruthy();
+  expect(screen.getByText(/조건에 맞는 아티팩트이 없습니다/)).toBeTruthy();
 });
 
 it('keeps the filters on an empty list when a filter is already set in the URL', () => {
@@ -174,7 +174,7 @@ it('keeps the filters on an empty list when a filter is already set in the URL',
       <ArtifactLibrary items={[]} onDelete={vi.fn()} />
     </MemoryRouter>,
   );
-  expect((screen.getByLabelText('산출물 유형') as HTMLSelectElement).value).toBe('file');
+  expect((screen.getByLabelText('아티팩트 유형') as HTMLSelectElement).value).toBe('file');
 });
 
 it('hides even provided stale rows on query failure while preserving filters and explicit reload', () => {
@@ -185,14 +185,14 @@ it('hides even provided stale rows on query failure while preserving filters and
       <ArtifactLibrary {...props} />
     </MemoryRouter>,
   );
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'Alpha' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Alpha' } });
   view.rerender(
     <MemoryRouter>
       <ArtifactLibrary {...props} listError />
     </MemoryRouter>,
   );
   expect(screen.queryByTestId('artifact-row')).toBeNull();
-  expect((screen.getByLabelText('산출물 제목 검색') as HTMLInputElement).value).toBe('Alpha');
+  expect((screen.getByLabelText('아티팩트 제목 검색') as HTMLInputElement).value).toBe('Alpha');
   fireEvent.click(screen.getByRole('button', { name: '목록 다시 읽기' }));
   expect(onReload).toHaveBeenCalledOnce();
 });
@@ -215,7 +215,7 @@ it('restores display and filters from the URL and keeps unrelated parameters whe
   expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
   expect(titles()).toEqual(['Alpha 매출']);
   fireEvent.click(screen.getByRole('button', { name: '목록', exact: true }));
-  expect(screen.getByRole('list', { name: '산출물 목록' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: '아티팩트 목록' })).toBeTruthy();
   expect(titles()).toEqual(['Alpha 매출']);
   expect(screen.getByTestId('library-url').textContent).toContain('aiSourceId=32');
   fireEvent.click(screen.getByRole('button', { name: '그리드' }));
@@ -264,7 +264,7 @@ it('merges Google documents and file artifacts into the same search, filters, an
   expect(screen.getByRole('link', { name: 'Alpha contract' }).getAttribute('href')).toMatch(
     /^\/artifacts\/files\/22222222-2222-4222-8222-222222222222/,
   );
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'file' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'file' } });
   expect(screen.getByRole('link', { name: 'Alpha contract' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Alpha Google notes' })).toBeNull();
   expect(screen.getByRole('status').textContent).toBe('전체 5개 중 1개');

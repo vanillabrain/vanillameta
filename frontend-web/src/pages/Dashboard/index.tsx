@@ -482,7 +482,7 @@ function Dashboard() {
             </div>
             {view === 'active' && reportLibrary.state.kind === 'error' && (
               <p role="alert" className="mb-4">
-                보고서 목록을 불러오지 못했습니다. 다른 산출물은 표시합니다. {reportLibrary.state.message}
+                보고서 목록을 불러오지 못했습니다. 다른 아티팩트은 표시합니다. {reportLibrary.state.message}
               </p>
             )}
             {view === 'active' && reportLibrary.state.kind === 'loading' && (
