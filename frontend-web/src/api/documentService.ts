@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { get, post } from '@/helpers/apiHelper';
 
+/** What the server needs to find one file: its id, or its own address without anything the viewer adds. */
+export type OneDriveFile = { itemId: string } | { fileUrl: string };
+
 const uuid = z.string().uuid();
 const version = z.number().int().nonnegative();
 const sourceUrl = z
@@ -144,7 +147,7 @@ export const documentService = {
       .object({ authorizationUrl: z.string().url(), state: z.string().min(16) })
       .parse((await get('/documents/microsoft/authorization', { verifier })).data);
   },
-  async microsoftPreview(input: { code: string; verifier: string; itemId: string }) {
+  async microsoftPreview(input: { code: string; verifier: string } & OneDriveFile) {
     return z
       .object({
         id: z.string(),
@@ -155,7 +158,7 @@ export const documentService = {
       })
       .parse((await post('/documents/microsoft/preview', input, { timeout: 190000 })).data);
   },
-  async microsoftSave(input: { code: string; verifier: string; itemId: string }) {
+  async microsoftSave(input: { code: string; verifier: string } & OneDriveFile) {
     return z
       .object({ documentId: z.string().uuid(), version: z.number().int().positive(), title: z.string() })
       .parse((await post('/documents/microsoft/save', input, { timeout: 190000 })).data);
