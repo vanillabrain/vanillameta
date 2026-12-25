@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto';
-import { DataSource, TableColumn } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { AddArtifactCommentNotification1793590000000 } from '../migrations/postgres/1793590000000-add-artifact-comment-notification';
 import { AllowArtifactShareNotice1793670000000 } from '../migrations/postgres/1793670000000-allow-artifact-share-notice';
 
@@ -18,11 +18,16 @@ describe('artifact share notice migration', () => {
     const migration = new AllowArtifactShareNotice1793670000000();
     await migration.up(runner as never);
     expect(runner.query.mock.calls).toEqual([
-      ['ALTER TABLE "public"."artifact_comment_notification" ALTER COLUMN "threadId" DROP NOT NULL'],
+      [
+        'ALTER TABLE "public"."artifact_comment_notification" ALTER COLUMN "threadId" DROP NOT NULL',
+      ],
     ]);
     expect(runner.changeColumn).not.toHaveBeenCalled();
 
-    runner.getTable.mockResolvedValueOnce({ schema: 'public', columns: [{ name: 'threadId', isNullable: true }] });
+    runner.getTable.mockResolvedValueOnce({
+      schema: 'public',
+      columns: [{ name: 'threadId', isNullable: true }],
+    });
     await migration.up(runner as never);
     runner.hasTable.mockResolvedValueOnce(false);
     await migration.up(runner as never);

@@ -16,8 +16,7 @@ export class AllowArtifactShareNotice1793670000000 implements MigrationInterface
       await runner.query(
         `ALTER TABLE "${table.schema}"."artifact_comment_notification" ALTER COLUMN "threadId" DROP NOT NULL`,
       );
-    }
-    else
+    } else
       await runner.changeColumn(
         'artifact_comment_notification',
         'threadId',
