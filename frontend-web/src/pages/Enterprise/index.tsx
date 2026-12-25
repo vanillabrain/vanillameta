@@ -31,6 +31,7 @@ import {
   updateMember,
 } from '@/api/enterpriseService';
 import ResourcePolicies from './ResourcePolicies';
+import MemberLinkLossNotice, { linkLossOf, mayPublish } from './MemberLinkLossNotice';
 
 const ORGANIZATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 
@@ -871,6 +872,8 @@ export default function Enterprise() {
                             : '변경된 값이 없습니다. 팀·역할·활성을 수정하면 요약이 표시됩니다.'}
                         </p>
 
+                        <MemberLinkLossNotice memberId={edit.member.id} loss={linkLossOf(edit.member, edit)} />
+
                         <label className="flex flex-wrap items-center gap-2 text-sm text-foreground">
                           <input
                             type="checkbox"
@@ -994,6 +997,11 @@ export default function Enterprise() {
                   className="w-full max-w-[280px]"
                 />
               </div>
+              {!mayPublish(newRole) && (
+                <p className="text-xs text-muted-foreground">
+                  열람자(viewer)나 기여자(contributor)로 추가하면 그 사람이 이미 만든 공개 링크가 닫힙니다.
+                </p>
+              )}
               <label className="flex flex-wrap items-center gap-2 text-sm text-foreground">
                 <input
                   type="checkbox"

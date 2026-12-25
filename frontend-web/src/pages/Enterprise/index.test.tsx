@@ -253,6 +253,8 @@ it('saves a confirmed role and active change for the exact row', async () => {
 
   fireEvent.click(await screen.findByRole('button', { name: `로그인 ID ${loginId(41)} 변경` }));
   fireEvent.change(editRole(loginId(41)), { target: { value: 'admin' } });
+  // Deactivating the account reads the public links it closes first.
+  api.get.mockResolvedValueOnce(raw({ organizationVersion: 3, targetId: 4, total: 0, entries: [] }));
   fireEvent.click(screen.getByRole('checkbox', { name: '계정 활성' }));
   fireEvent.click(editAgree(loginId(41)));
   fireEvent.click(screen.getByRole('button', { name: '변경 저장' }));
