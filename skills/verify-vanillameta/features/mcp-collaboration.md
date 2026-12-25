@@ -44,15 +44,17 @@ URL must be an origin. The callback must match the registered URI exactly (schem
    (Streamable HTTP transport to `/v1/mcp`, `Authorization: Bearer <access token>` header).
    Write tools need `requestId` (UUID) and `confirmWrite: true` (`confirmShare: true` for sharing). Read
    the other arguments from `tools/list`.
-7. Close the connection on the screen. The access token then returns 401 and the refresh token 400.
 
-Assert: `tools/list` shows only the granted scopes' tools; a comment replayed with the
-same `requestId` returns `replayed: true` and a report share returns `outcome: "replayed"` for each
-recipient; using a refresh token from two rotations back returns 400 `invalid_grant` and closes the whole
-connection; a write without `confirmWrite` fails input validation; a login JWT
+Assert while the connection is open: `tools/list` shows only the granted scopes' tools; a comment replayed with the
+same `requestId` returns `replayed: true`; a report share repeated with the same `requestId` returns
+`outcome: "replayed"` for each recipient; a write without `confirmWrite` fails input validation; a login JWT
 on `/v1/mcp` returns 401 with `WWW-Authenticate`; an MCP token on `/v1/reports/library` returns 401;
 the owner then sees the Claude suggestion and the "Claude가 공유함" share row. Save only status codes,
 tool names, and ids; strip tokens and emails.
+
+Then end the connection, with a new approval for each way:
+- Close it on the screen. The access token then returns 401 and the refresh token 400.
+- Use a refresh token from two rotations back. It returns 400 `invalid_grant` and closes the whole connection.
 
 ## Gotchas
 - The browser may request `/favicon.ico` from the callback origin. A naive receiver that stores the

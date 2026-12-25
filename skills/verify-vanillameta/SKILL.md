@@ -18,8 +18,8 @@ cd frontend-web && npm run dev -- --host 127.0.0.1 --port 3000
 ```
 
 Seed before the first start. A server started on an empty database adds only `admin` / `admin123`, and
-a seed after that reports success without adding `guest`. `SQLITE_PATH` points both commands at another
-database file; use a new one for a run that must not touch earlier data.
+a seed after that reports success without adding `guest`. For a run that must not touch earlier data,
+export `SQLITE_PATH` with a new file in the shell before both commands. The seed does not read it from `.env.local`.
 
 Ready when `curl --max-time 30 -sf http://127.0.0.1:4000/v1/health` returns JSON whose `status` is `ok` and `curl --max-time 30 -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
 
@@ -60,6 +60,7 @@ Organization journeys need two accounts (all under `/v1`, bearer token of the ac
 3. `guest`: `POST /enterprise/members {"userId","team","role","expectedVersion","enrollmentCode"}`.
    `expectedVersion` is `organization.version` from `GET /enterprise/context`.
 4. To change a role: `PATCH /enterprise/members/<numeric id> {"team","role","active","expectedVersion"}`.
+   Each change raises the version, so take it from the last answer (`organizationVersion`) or read the context again.
 
 ## Evidence
 
@@ -87,10 +88,10 @@ Use an absolute evidence directory when running from a nested worktree. The reco
 Store a two-version document without a provider account, for the [documents](features/documents.md) journey. It prints the document id:
 
 ```sh
-skills/verify-vanillameta/scripts/store-document.py backend-api/sqlite.db <owner numeric user id> <organization id>
+skills/verify-vanillameta/scripts/store-document.py <database file the server uses> <owner numeric user id> <organization id>
 ```
 
-Both ids are in the owner's `GET /v1/enterprise/context` (`membership.userId`, `organization.id`). Use it on a local test database only.
+The file is `backend-api/sqlite.db` unless `SQLITE_PATH` names another. Both ids are in the owner's `GET /v1/enterprise/context` (`membership.userId`, `organization.id`). Use it on a local test database only.
 
 ## Gotchas
 

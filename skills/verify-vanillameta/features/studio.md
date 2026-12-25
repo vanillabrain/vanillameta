@@ -26,9 +26,10 @@ Then drive `/dashboard/<id>/studio`:
 - `추가할 블록 정의` adds a copy of an existing block (`3/6 블록`). The editor makes no new definitions.
 - `저장`, reload, and compare the filter, value and block count. A save with an old revision returns 409.
 - `게시·공유` > `링크 공개` > `게시하기` gives `/published/<token>`. It opens signed out with the saved filter,
-  and lasts 30 days when no expiry is set. After `게시 중지` > `중지 확인`,
-  `GET /v1/studio/publications/<token>` returns 410 and the page says the publication stopped.
-- With `내 데이터로 복제 허용`, a signed-in reader gets a private copy that survives the stop.
+  and lasts 30 days when no expiry is set.
+- With `내 데이터로 복제 허용`, a signed-in reader makes a private copy. Do this before the next step.
+- After `게시 중지` > `중지 확인`, `GET /v1/studio/publications/<token>` returns 410, the page says the
+  publication stopped, and the copy still opens.
 
 ## Gotchas
 An organization is needed only when the server runs with `BOOTSTRAP_ADMIN_USER_ID`. Without a server

@@ -7,6 +7,7 @@ import hashlib
 import sqlite3
 import sys
 import uuid
+from pathlib import Path
 
 if len(sys.argv) != 4:
     sys.exit(__doc__)
@@ -16,7 +17,7 @@ at = "2026-01-01T00:00:00.000Z"
 versions = ["# 검증 문서\n\n순매출 16,537.01", "# 검증 문서\n\n순매출 18,204.15"]
 
 # mode=rw fails on a missing file instead of creating an empty database.
-database = sqlite3.connect(f"file:{path}?mode=rw", uri=True, timeout=30)
+database = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=rw", uri=True, timeout=30)
 database.execute("PRAGMA foreign_keys=ON")
 with database:
     database.execute(
