@@ -695,6 +695,10 @@ export default {
     allowReuseHint: '받는 사람이 자신의 데이터로 재사용합니다. 계산식·필터 조건·배치가 복사본에 포함됩니다.',
     allowReuseLoading: '재사용 설정을 불러오는 중…',
     allowReuseSaving: '재사용 설정을 저장하는 중…',
+    turnOnFailed: '공유를 켜지 못했습니다. {{reason}}',
+    turnOnUnknown: '공유가 켜졌는지 확인하지 못했습니다. 화면을 새로 고쳐 확인해 주세요.',
+    turnOffFailed: '공유를 끄지 못했습니다. 링크가 아직 열려 있을 수 있습니다. {{reason}}',
+    tryAgain: '다시 시도해 주세요.',
   },
   widgetCreate: {
     aiRecommended: 'AI 추천: {{title}}{{reason}}',
