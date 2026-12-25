@@ -6,6 +6,7 @@ import { AddDocumentSummary1793520000000 } from '../migrations/postgres/17935200
 import { AddDocumentProvider1793530000000 } from '../migrations/postgres/1793530000000-add-document-provider';
 import { AddDocumentShare1793540000000 } from '../migrations/postgres/1793540000000-add-document-share';
 import { AddAiArtifact1793550000000 } from '../migrations/postgres/1793550000000-add-ai-artifact';
+import { AddAiArtifactEditShare1793680000000 } from '../migrations/postgres/1793680000000-add-ai-artifact-edit-share';
 
 // Opt-in against a throwaway PostgreSQL, same switches as migrate-prod.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- ai-artifact-postgres
@@ -18,7 +19,7 @@ const BEFORE = [
   AddDocumentProvider1793530000000,
   AddDocumentShare1793540000000,
 ];
-const AFTER = [...BEFORE, AddAiArtifact1793550000000];
+const AFTER = [...BEFORE, AddAiArtifact1793550000000, AddAiArtifactEditShare1793680000000];
 
 suite(
   'ai_artifact on PostgreSQL: empty database and database from before the table existed',
@@ -89,11 +90,11 @@ suite(
       await oldDatabase(schema);
       const upgraded = await connect(schema, AFTER);
       try {
-        expect(await migrateProd(empty)).toEqual({ mode: 'bootstrapped', recordedMigrations: 5 });
-        expect(await migrateProd(upgraded)).toEqual({ mode: 'migrated', ranMigrations: 1 });
+        expect(await migrateProd(empty)).toEqual({ mode: 'bootstrapped', recordedMigrations: 6 });
+        expect(await migrateProd(upgraded)).toEqual({ mode: 'migrated', ranMigrations: 2 });
         const fromEntity = await shape(empty);
         const fromMigration = await shape(upgraded);
-        expect(fromMigration.columns).toHaveLength(10);
+        expect(fromMigration.columns).toHaveLength(11);
         expect(fromMigration).toEqual(fromEntity);
       } finally {
         await empty.destroy();
@@ -106,7 +107,7 @@ suite(
       await oldDatabase(schema);
       const upgraded = await connect(schema, AFTER);
       try {
-        expect(await migrateProd(upgraded)).toEqual({ mode: 'migrated', ranMigrations: 1 });
+        expect(await migrateProd(upgraded)).toEqual({ mode: 'migrated', ranMigrations: 2 });
         await upgraded.query(
           `INSERT INTO ai_artifact (id, "ownerId", kind, title, content, revision, "createdAt", "updatedAt")
          VALUES ('11111111-1111-4111-8111-111111111111', 1, 'document', 'kept', '{"markdown":"x"}', 1, 'now', 'now')`,
@@ -116,7 +117,7 @@ suite(
         const [{ count }] = await upgraded.query(
           "SELECT COUNT(*) AS count FROM migrations WHERE name LIKE 'AddAiArtifact%'",
         );
-        expect(Number(count)).toBe(1);
+        expect(Number(count)).toBe(2);
       } finally {
         await upgraded.destroy();
       }
