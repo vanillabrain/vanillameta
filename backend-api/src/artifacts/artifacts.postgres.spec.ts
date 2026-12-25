@@ -1,14 +1,19 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull, Not } from 'typeorm';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { EnterpriseService } from '../enterprise/enterprise.service';
+import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
 import { AddFileLinkEpoch1793660000000 } from '../migrations/postgres/1793660000000-add-file-link-epoch';
 import { User } from '../user/entities/user.entity';
 import { ARTIFACT_ENTITIES, ArtifactFile } from './artifact.entity';
-import { ArtifactsService, closeOwnerArtifactLinks } from './artifacts.service';
+import { ArtifactsService } from './artifacts.service';
 
 // Opt-in against a throwaway PostgreSQL, same switches as migrate-prod.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- artifacts.postgres
@@ -45,16 +50,22 @@ suite('file artifact links on PostgreSQL', () => {
       mimetype: 'application/pdf',
       buffer: Buffer.from('%PDF-1.7\nfixture'),
     });
-  /** Runs the write in a transaction that stays open until the returned function is called. */
-  const holding = async (write: (runner: any) => Promise<unknown>) => {
-    const runner = db.createQueryRunner();
-    await runner.connect();
-    await runner.startTransaction();
-    await write(runner);
-    return async () => {
-      await runner.commitTransaction();
-      await runner.release();
-    };
+  /** The same database, whose transactions do everything and then stay open until `commit`. */
+  const held = () => {
+    let commit: () => void, done: () => void;
+    const released = new Promise<void>(resolve => (commit = resolve));
+    const written = new Promise<void>(resolve => (done = resolve));
+    const source = {
+      options: db.options,
+      transaction: (run: (manager: any) => Promise<unknown>) =>
+        db.transaction(async manager => {
+          const result = await run(manager);
+          done();
+          await released;
+          return result;
+        }),
+    } as unknown as DataSource;
+    return { source, written, commit };
   };
   const waiting = async () => {
     for (let turn = 0; turn < 100; turn++) {
@@ -79,7 +90,15 @@ suite('file artifact links on PostgreSQL', () => {
       schema,
       applicationName: schema,
       extra: { options: `-c search_path=${schema}` },
-      entities: [User, EnterpriseMembership, ...ARTIFACT_ENTITIES],
+      entities: [
+        User,
+        EnterpriseOrganization,
+        EnterpriseMembership,
+        EnterpriseAuditEvent,
+        AiArtifact,
+        AiArtifactLink,
+        ...ARTIFACT_ENTITIES,
+      ],
       synchronize: true,
     }).initialize();
     service = new ArtifactsService(db);
@@ -93,51 +112,66 @@ suite('file artifact links on PostgreSQL', () => {
     else process.env.FILE_UPLOAD_DIR = previousRoot;
   });
 
-  const downgrade = (actor: { id: number }) => async (runner: any) => {
-    await runner.manager.update(EnterpriseMembership, { userId: actor.id }, { role: 'viewer' });
-    await closeOwnerArtifactLinks(runner.manager, actor.id);
+  /** An organization with one administrator and one editor, and the change of the editor's grade. */
+  const team = async () => {
+    const organization = await db
+      .getRepository(EnterpriseOrganization)
+      .save({ name: 'Acme', version: 1 });
+    const admin = await person('admin', {}, organization.id);
+    const owner = await person('editor', {}, organization.id);
+    const change = async (role: string, source = db) =>
+      new EnterpriseService(source).update(admin.id, owner.id, {
+        team: '',
+        role,
+        active: true,
+        expectedVersion: (
+          await db.getRepository(EnterpriseOrganization).findOneByOrFail({ id: organization.id })
+        ).version,
+      });
+    return { owner, change };
   };
 
-  it('makes no link after a change of grade that was under way', async () => {
-    const owner = await person('editor');
+  it('makes no link while a change of grade is under way, also of a new file', async () => {
+    const { owner, change } = await team();
     const file = await upload(owner);
-    const commit = await holding(downgrade(owner));
-    const attempt = service.createShare(file.id, owner, {}).then(
-      () => 'made',
-      error => error,
-    );
+    const { source, written, commit } = held();
+    const changed = change('viewer', source);
+    await written;
+    const attempts = Promise.allSettled([
+      service.createShare(file.id, owner, {}),
+      upload(owner).then(({ id }) => service.createShare(id, owner, {})),
+    ]);
     try {
       await waiting();
     } finally {
-      await commit();
+      commit();
     }
+    await changed;
 
-    expect(await attempt).toBeInstanceOf(ForbiddenException);
-    expect(await db.getRepository(ArtifactFile).findOneBy({ id: file.id })).toMatchObject({
-      shareHash: null,
-    });
+    expect((await attempts).map(attempt => (attempt as PromiseRejectedResult).reason)).toEqual([
+      expect.any(ForbiddenException),
+      expect.any(ForbiddenException),
+    ]);
+    expect(
+      await db.getRepository(ArtifactFile).countBy({ ownerId: owner.id, shareHash: Not(IsNull()) }),
+    ).toBe(0);
   });
 
   it('closes a link that was being made when the grade changed, also when the grade returns', async () => {
-    const owner = await person('editor');
+    const { owner, change } = await team();
     const file = await upload(owner);
-    const token = 'A'.repeat(43);
-    // The same writes as createShare, held open: it locked the file and saw the old grade.
-    const commit = await holding(async runner => {
-      await runner.query('SELECT 1 FROM artifact_file WHERE id = $1 FOR UPDATE', [file.id]);
-      await runner.manager.update(ArtifactFile, file.id, {
-        shareHash: createHash('sha256').update(token).digest('hex'),
-        shareAuthVersion: 0,
-      });
-    });
-    const change = db.transaction(manager => downgrade(owner)({ manager }));
+    const { source, written, commit } = held();
+    const made = new ArtifactsService(source).createShare(file.id, owner, {});
+    await written;
+    const changed = change('viewer');
     try {
       await waiting();
     } finally {
-      await commit();
+      commit();
     }
-    await change;
-    await db.getRepository(EnterpriseMembership).update({ userId: owner.id }, { role: 'editor' });
+    const { token } = await made;
+    await changed;
+    await change('editor');
 
     await expect(service.sharedDetail(token)).rejects.toBeInstanceOf(NotFoundException);
   });
@@ -150,6 +184,7 @@ suite('file artifact links on PostgreSQL', () => {
       inactive: await person('editor', { active: false }),
       viewer: await person('viewer'),
       moved: await person('editor', {}, 8),
+      departed: await person(null),
     };
     const files = Object.entries(people).map(([title, { id }], at) => ({
       id: `00000000-0000-4000-8000-00000000000${at}`,
@@ -175,6 +210,14 @@ suite('file artifact links on PostgreSQL', () => {
       Object.fromEntries(
         rows.filter(row => row.title in people).map(row => [row.title, row.shareAuthVersion]),
       ),
-    ).toEqual({ editor: 3, legacy: 0, alone: 0, inactive: null, viewer: null, moved: null });
+    ).toEqual({
+      editor: 3,
+      legacy: 0,
+      alone: 0,
+      inactive: null,
+      viewer: null,
+      moved: null,
+      departed: null,
+    });
   });
 });
