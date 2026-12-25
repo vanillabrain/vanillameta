@@ -101,6 +101,7 @@ describe('AI artifact comments', () => {
       })
     ).id;
     await share(mate);
+    await tick();
   });
   afterEach(() => db.destroy());
 
@@ -176,7 +177,8 @@ describe('AI artifact comments', () => {
     expect([first.replayed, again.replayed]).toEqual([false, true]);
     expect(again.resultId).toBe(first.resultId);
     await expect(send('Other')).rejects.toMatchObject({ code: 'REQUEST_REUSED' });
-    expect(await rows()).toMatchObject({ threads: 1, comments: 1, notifications: 1 });
+    // The share's notice and the thread's notification for the owner.
+    expect(await rows()).toMatchObject({ threads: 1, comments: 1, notifications: 2 });
   });
 
   it('refuses a comment on content that changed, and says on which revision old ones were left', async () => {
@@ -208,18 +210,19 @@ describe('AI artifact comments', () => {
 
   it('shows one conversation to everyone it is shared with, and tells them', async () => {
     await share(peer);
+    await tick();
     const { thread } = await start(owner, 'What do you think?');
 
     expect((await comments.list(artifactId, as(mate))).threads.map(item => item.id)).toEqual([
       thread.id,
     ]);
-    expect(await events(mate)).toEqual(['thread.created']);
-    expect(await events(peer)).toEqual(['thread.created']);
+    expect(await events(mate)).toEqual(['thread.created', 'artifact.shared']);
+    expect(await events(peer)).toEqual(['thread.created', 'artifact.shared']);
     expect(await events(owner)).toEqual([]);
 
     await reply(mate, thread.id);
     expect(await events(owner)).toEqual(['comment.replied']);
-    expect(await events(peer)).toEqual(['thread.created']);
+    expect(await events(peer)).toEqual(['thread.created', 'artifact.shared']);
     expect((await comments.list(artifactId, as(peer))).threads[0].comments).toHaveLength(2);
   });
 
@@ -236,25 +239,26 @@ describe('AI artifact comments', () => {
       actor: { kind: 'ai', userId: null, clientName: 'Claude' },
       read: false,
     });
-    expect(await events(mate)).toEqual(['thread.created']);
+    expect(await events(mate)).toEqual(['thread.created', 'artifact.shared']);
     expect(await bell.unreadCount(as(owner))).toEqual({ count: 1 });
   });
 
   it('hides notifications after a revoke and does not bring old ones back with a new share', async () => {
     const { thread } = await start(mate);
     await reply(owner, thread.id);
-    expect(await events(mate)).toEqual(['comment.replied']);
+    expect(await events(mate)).toEqual(['comment.replied', 'artifact.shared']);
 
     await sharing.revoke(owner, artifactId, String(mate));
     await reply(owner, thread.id, 'While away');
     expect(await events(mate)).toEqual([]);
+    expect(await bell.unreadCount(as(mate))).toEqual({ count: 0 });
     await tick();
     await share(mate);
-    expect(await events(mate)).toEqual([]);
-    expect(await bell.unreadCount(as(mate))).toEqual({ count: 0 });
+    expect(await events(mate)).toEqual(['artifact.shared']);
+    expect(await bell.unreadCount(as(mate))).toEqual({ count: 1 });
 
     await reply(owner, thread.id, 'Welcome back');
-    expect(await events(mate)).toEqual(['comment.replied']);
+    expect(await events(mate)).toEqual(['comment.replied', 'artifact.shared']);
   });
 
   it('does not bring old notifications back when a suspended share is renewed', async () => {
@@ -265,7 +269,7 @@ describe('AI artifact comments', () => {
 
     await tick();
     await share(mate);
-    expect(await events(mate, 1)).toEqual([]);
+    expect(await events(mate, 1)).toEqual(['artifact.shared']);
   });
 
   it('removes the comments with the artifact, and only its own', async () => {
@@ -289,5 +293,122 @@ describe('AI artifact comments', () => {
 
     expect(await rows()).toEqual({ threads: 1, comments: 1, receipts: 1, notifications: 1 });
     expect(await events(mate)).toEqual([]);
+  });
+
+  it('tells each recipient of a share once, and a repeated share adds nothing', async () => {
+    await share(peer);
+    await share(mate);
+    await share(peer);
+
+    expect(await events(mate)).toEqual(['artifact.shared']);
+    expect(await events(peer)).toEqual(['artifact.shared']);
+    expect(await events(owner)).toEqual([]);
+    expect(
+      await db.getRepository(ArtifactCommentNotification).countBy({ event: 'artifact.shared' }),
+    ).toBe(2);
+  });
+
+  it('shows a re-shared artifact once, dated by the new share', async () => {
+    await sharing.revoke(owner, artifactId, String(mate));
+    await tick();
+    await share(mate);
+
+    const current = await db
+      .getRepository(AiArtifactShare)
+      .findOneByOrFail({ artifactId, recipientId: mate });
+    const page = await bell.list(as(mate));
+    expect(page.items).toEqual([
+      expect.objectContaining({
+        artifactKind: 'ai_artifact',
+        artifactId,
+        threadId: null,
+        event: 'artifact.shared',
+        createdAt: current.createdAt,
+        read: false,
+      }),
+    ]);
+    expect(await bell.unreadCount(as(mate))).toEqual({ count: 1 });
+  });
+
+  it('names the AI client in a share an MCP connection made', async () => {
+    await sharing.shareByLogin(
+      db.manager,
+      { id: owner, kind: 'ai', clientName: 'Claude Code' },
+      ORG,
+      { id: artifactId, recipientUserIds: ['peer'], expectedRevision: 1 },
+    );
+
+    expect((await bell.list(as(peer))).items).toEqual([
+      expect.objectContaining({
+        event: 'artifact.shared',
+        title: 'Launch page',
+        role: 'recipient',
+        actor: { kind: 'ai', userId: null, clientName: 'Claude Code' },
+      }),
+    ]);
+  });
+
+  it('writes no share notice for an MCP batch that fails', async () => {
+    await expect(
+      db.transaction(manager =>
+        sharing.shareByLogin(manager, { id: owner, kind: 'ai', clientName: 'Claude Code' }, ORG, {
+          id: artifactId,
+          recipientUserIds: ['peer', 'nobody'],
+          expectedRevision: 1,
+        }),
+      ),
+    ).rejects.toThrow();
+
+    expect(await db.getRepository(AiArtifactShare).countBy({ recipientId: peer })).toBe(0);
+    expect(await db.getRepository(ArtifactCommentNotification).countBy({ recipientId: peer })).toBe(
+      0,
+    );
+  });
+
+  it('hides malformed notifications without failing the list or the count', async () => {
+    const base = {
+      recipientId: mate,
+      organizationKey: ORG,
+      artifactId,
+      relationVersion: null,
+      actorKind: 'user',
+      actorId: owner,
+      aiClientName: null,
+      createdAt: new Date().toISOString(),
+      readAt: null,
+    };
+    await db.getRepository(ArtifactCommentNotification).insert([
+      {
+        ...base,
+        id: randomUUID(),
+        artifactKind: 'ai_artifact',
+        threadId: null,
+        event: 'thread.created',
+      },
+      {
+        ...base,
+        id: randomUUID(),
+        artifactKind: 'ai_artifact',
+        threadId: 'gone',
+        event: 'artifact.shared',
+      },
+      {
+        ...base,
+        id: randomUUID(),
+        artifactKind: 'report',
+        threadId: null,
+        event: 'artifact.shared',
+      },
+      {
+        ...base,
+        id: randomUUID(),
+        artifactKind: 'report',
+        threadId: null,
+        event: 'thread.created',
+      },
+    ]);
+
+    expect(await events(mate)).toEqual(['artifact.shared']);
+    expect(await bell.unreadCount(as(mate))).toEqual({ count: 1 });
   });
 });

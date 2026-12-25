@@ -32,6 +32,7 @@ const EVENT_TEXT: Record<NotificationEvent, string> = {
   'suggestion.dismissed': '님이 수정 제안을 닫았습니다',
   'thread.resolved': '님이 스레드를 해결했습니다',
   'thread.reopened': '님이 스레드를 다시 열었습니다',
+  'artifact.shared': '님이 아티팩트를 공유했습니다',
 };
 export const eventText = (event: NotificationEvent) => EVENT_TEXT[event];
 
@@ -126,9 +127,15 @@ export default function CommentNotificationBell({ className }: { className?: str
       setCount(value => Math.max(0, value - 1));
       void commentNotificationApi.markRead({ ids: [item.id] }).catch(() => undefined);
     }
-    const screen =
-      item.artifactKind === 'ai_artifact' ? `/ai-artifacts/${item.artifactId}` : `/reports/${item.artifactId}/read`;
-    navigate(`${screen}?thread=${item.threadId}`);
+    if (item.threadId === null) {
+      navigate(`/ai-artifacts/${item.artifactId}`);
+      // The shared list may have been read before this share was made.
+      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts-shared'] });
+    } else {
+      const screen =
+        item.artifactKind === 'ai_artifact' ? `/ai-artifacts/${item.artifactId}` : `/reports/${item.artifactId}/read`;
+      navigate(`${screen}?thread=${item.threadId}`);
+    }
     // The artifact may already be on screen, read before this comment was written.
     void queryClient.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[0] === 'ai-artifact' && queryKey[2] === item.artifactId,
@@ -146,7 +153,7 @@ export default function CommentNotificationBell({ className }: { className?: str
     }
   };
 
-  const label = count ? `댓글 알림, 읽지 않은 알림 ${badge(count)}개` : '댓글 알림';
+  const label = count ? `알림, 읽지 않은 알림 ${badge(count)}개` : '알림';
   return (
     <Popover open={open} onOpenChange={toggle}>
       <PopoverTrigger asChild>
@@ -162,9 +169,9 @@ export default function CommentNotificationBell({ className }: { className?: str
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="댓글 알림" className="w-[min(360px,calc(100vw-24px))] gap-0 p-0">
+      <PopoverContent align="end" aria-label="알림" className="w-[min(360px,calc(100vw-24px))] gap-0 p-0">
         <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">댓글 알림</h2>
+          <h2 className="text-sm font-semibold">알림</h2>
           <Button type="button" variant="ghost" className="h-8 px-2 text-xs" onClick={readAll} disabled={!count}>
             모두 읽음
           </Button>

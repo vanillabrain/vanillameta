@@ -7,7 +7,7 @@ import {
 } from './report-comment.entity';
 import { ReportDelivery } from './report-sharing.entity';
 
-export const NOTIFICATION_EVENTS = [
+export const THREAD_NOTIFICATION_EVENTS = [
   'thread.created',
   'thread.shared',
   'comment.replied',
@@ -17,7 +17,10 @@ export const NOTIFICATION_EVENTS = [
   'thread.resolved',
   'thread.reopened',
 ] as const;
-export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+export type ThreadNotificationEvent = (typeof THREAD_NOTIFICATION_EVENTS)[number];
+/** An AI artifact was shared with the recipient. It names no thread (threadId null). */
+export const SHARE_NOTIFICATION_EVENT = 'artifact.shared';
+export type NotificationEvent = ThreadNotificationEvent | typeof SHARE_NOTIFICATION_EVENT;
 export type NotificationActor = { id: number; kind: 'user' | 'ai'; clientName: string | null };
 
 export const THREAD_VISIBILITIES = ['private', 'participants'] as const;
@@ -50,7 +53,7 @@ export const managesThread = (
   ownerId: number,
 ) => userId === ownerId || thread.createdBy === userId;
 
-const BROADCAST: NotificationEvent[] = ['thread.created', 'thread.shared'];
+const BROADCAST: ThreadNotificationEvent[] = ['thread.created', 'thread.shared'];
 
 /**
  * Writes one notification per person who can see the thread now. A new or newly shared
@@ -68,7 +71,7 @@ export async function notifyThread(
     ownerId: number;
     organizationKey: number | null;
     threadId: string;
-    event: NotificationEvent;
+    event: ThreadNotificationEvent;
     actor: NotificationActor;
     now: string;
     suggestionBaseVersion?: number;

@@ -102,7 +102,12 @@ export class McpArtifactService {
     if (new Set(input.recipientUserIds).size !== input.recipientUserIds.length)
       throw new BadRequestException('recipientUserIds must not repeat a login ID.');
     return this.write(principal, 'artifacts:share', manager =>
-      this.sharing.shareByLogin(manager, principal.actorId, principal.organizationId, input),
+      this.sharing.shareByLogin(
+        manager,
+        { id: principal.actorId, kind: 'ai', clientName: principal.clientName },
+        principal.organizationId,
+        input,
+      ),
     );
   }
 

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { get, post } from '@/helpers/apiHelper';
 import { authorSchema } from './commentModel';
 
-export const NOTIFICATION_EVENTS = [
+const THREAD_EVENTS = [
   'thread.created',
   'thread.shared',
   'comment.replied',
@@ -12,20 +12,33 @@ export const NOTIFICATION_EVENTS = [
   'thread.resolved',
   'thread.reopened',
 ] as const;
-const notificationSchema = z
-  .object({
-    id: z.string().uuid(),
+export const NOTIFICATION_EVENTS = [...THREAD_EVENTS, 'artifact.shared'] as const;
+
+const notificationBase = z.object({
+  id: z.string().uuid(),
+  artifactId: z.string().uuid(),
+  role: z.enum(['owner', 'recipient']),
+  title: z.string(),
+  actor: authorSchema,
+  createdAt: z.string(),
+  read: z.boolean(),
+});
+const threadNotificationSchema = notificationBase
+  .extend({
     artifactKind: z.enum(['report', 'ai_artifact']),
-    artifactId: z.string().uuid(),
     threadId: z.string().uuid(),
-    event: z.enum(NOTIFICATION_EVENTS),
-    role: z.enum(['owner', 'recipient']),
-    title: z.string(),
-    actor: authorSchema,
-    createdAt: z.string(),
-    read: z.boolean(),
+    event: z.enum(THREAD_EVENTS),
   })
   .strict();
+/** An AI artifact was shared with the reader; it names no thread. */
+const shareNotificationSchema = notificationBase
+  .extend({
+    artifactKind: z.literal('ai_artifact'),
+    threadId: z.null(),
+    event: z.literal('artifact.shared'),
+  })
+  .strict();
+const notificationSchema = z.union([threadNotificationSchema, shareNotificationSchema]);
 const pageSchema = z.object({ items: z.array(notificationSchema), nextCursor: z.string().uuid().nullable() }).strict();
 const countSchema = z.object({ count: z.number().int().nonnegative() }).strict();
 export type CommentNotification = z.infer<typeof notificationSchema>;
