@@ -10,7 +10,7 @@ const summarySchema = z.object({
   updatedAt: z.string(),
 });
 const permissionSchema = z.enum(['view', 'edit']);
-const receivedSchema = summarySchema.extend({ ownerName: z.string(), permission: permissionSchema });
+const receivedSchema = summarySchema.extend({ ownerName: z.string() });
 /** Who saved a revision when the owner did not: `name` is null for someone who has left. */
 const writerSchema = z.object({ name: z.string().nullable() }).nullable();
 const detailSchema = summarySchema.extend({
