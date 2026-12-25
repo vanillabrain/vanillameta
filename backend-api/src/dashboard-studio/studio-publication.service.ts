@@ -29,6 +29,13 @@ import { studioKeys } from './studio-document';
 import { PublicationMetadata, PublicationSnapshot } from './studio-publication-contract';
 import { StudioDocumentV1 } from './studio-contract';
 
+/**
+ * UC-051: a link needs the current publish authority of its publisher. A private publication is only
+ * ever used by the person who made it, who needs read authority alone.
+ */
+const rightToUse = (row: Pick<StudioPublication, 'visibility'>) =>
+  row.visibility === 'private' ? 'read' : 'publish';
+
 @Injectable()
 export class StudioPublicationService {
   constructor(
@@ -74,14 +81,14 @@ export class StudioPublicationService {
     }
   }
   async ownerMetadata(id: number, actor: number) {
-    await this.studio.assertPublicationOwner(id, actor);
-    return this.studio.serializeWrite(async () => {
-      const row = await this.db.manager.findOne(StudioPublication, {
+    const row = await this.studio.serializeWrite(() =>
+      this.db.manager.findOne(StudioPublication, {
         where: { dashboardId: id, actorId: actor, revokedAt: IsNull() },
         order: { createdAt: 'DESC', token: 'DESC' },
-      });
-      return row ? this.metadata(row) : null;
-    });
+      }),
+    );
+    await this.studio.assertPublicationOwner(id, actor, row ? rightToUse(row) : 'publish');
+    return row ? this.metadata(row) : null;
   }
   /** Durable outcome lookup for coordinator recovery, including historical request result after republish. */
   async committed(
@@ -286,13 +293,12 @@ export class StudioPublicationService {
       throw new ConflictException('게시 버전이 변경되었습니다. 다시 확인해 주세요.');
     if (!row.remixTemplate)
       throw new ConflictException('소유자가 복제 허용을 선택하여 다시 게시해야 합니다.');
-    // UC-051: a revoke of the publisher's publish grant must close reuse, not only editing. As in
-    // `read`, a private one is only ever copied by its owner, who needs read authority alone.
+    // UC-051: a revoke of the publisher's publish grant must close reuse, not only editing.
     await this.studio.assertExecutionAccess(
       row.dashboardId,
       row.sourceId,
       row.actorId,
-      row.visibility === 'private' ? 'read' : 'publish',
+      rightToUse(row),
       manager,
     );
     if (!dashboard || dashboard.assetActive === false)
@@ -317,13 +323,11 @@ export class StudioPublicationService {
         (await this.db.manager.findOne(Dashboard, { where: { id: row.dashboardId } }))?.governed
       )
         throw new ForbiddenException('로그인한 조직 보기에서 확인해 주세요.');
-      // UC-051: a link re-checks the publisher's current publish authority; a private one is only
-      // ever read by its owner, who needs read authority alone.
       await this.studio.assertExecutionAccess(
         row.dashboardId,
         row.sourceId,
         row.actorId,
-        row.visibility === 'private' ? 'read' : 'publish',
+        rightToUse(row),
       );
       const metadata: Partial<PublicationMetadata> = this.metadata(row);
       delete metadata.dashboardId;

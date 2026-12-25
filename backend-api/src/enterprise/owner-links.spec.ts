@@ -343,6 +343,14 @@ describe('owner public links', () => {
       expect(await open('account')).toEqual([]);
     });
 
+    it('lists a publication with no publisher recorded as one of the dashboard owner', async () => {
+      await dashboard(64, 2, { title: 'Sales' });
+      await publication(64, null);
+
+      expect((await open('grade')).map(link => link.kind)).toEqual(['publication']);
+      expect((await open('account')).map(link => link.kind)).toEqual(['publication']);
+    });
+
     it('leaves out a link that does not open any more: an earlier session, or a share without an end', async () => {
       await dashboard(66, 2);
       await share(66, 66, { endDate: null });

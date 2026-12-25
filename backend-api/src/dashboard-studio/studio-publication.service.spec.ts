@@ -663,6 +663,8 @@ describe('T8 publication with real DuckDB aggregates and transactional metadata'
       await expect(restricted.requireRemix(priv.token, 7)).resolves.toMatchObject({
         visibility: 'private',
       });
+      await expect(restricted.ownerMetadata(id, 7)).resolves.toMatchObject({ token: priv.token });
+      await expect(restricted.ownerMetadata(linkId, 7)).rejects.toMatchObject({ status: 403 });
       await expect(restricted.requireRemix(priv.token, 8)).rejects.toMatchObject({ status: 403 });
       await expect(restricted.requireRemix(link.token, 8)).rejects.toMatchObject({ status: 403 });
 
