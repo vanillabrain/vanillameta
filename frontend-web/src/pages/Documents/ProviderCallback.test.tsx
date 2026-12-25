@@ -1,10 +1,13 @@
 import React from 'react';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Outlet } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { documentService } from '@/api/documentService';
 import Router from '@/router';
+// The router loads these on demand. Loading them here keeps that time out of the first test.
+import './MicrosoftConnect';
+import './SheetsImport';
 
 vi.mock('@/api/documentService', () => ({
   documentService: {
@@ -37,16 +40,16 @@ const show = (address: string) => {
 /** Asks for consent the way a person does. The consent screen itself is another site. */
 async function askSheets() {
   show('/documents/sheets');
-  await screen.findByRole('button', { name: 'Google로 승인하고 가져오기' }, { timeout: 10000 });
-  await act(async () => userEvent.type(field('시트 주소 또는 ID'), SHEET));
-  await act(async () => userEvent.type(field('데이터소스 이름'), '채널 매출'));
+  await screen.findByRole('button', { name: 'Google로 승인하고 가져오기' });
+  fireEvent.change(field('시트 주소 또는 ID'), { target: { value: SHEET } });
+  fireEvent.change(field('데이터소스 이름'), { target: { value: '채널 매출' } });
   await click('Google로 승인하고 가져오기');
   await waitFor(() => expect(window.location.hash).toBe('#consent'));
 }
 async function askMicrosoft(button: string) {
   show('/documents/microsoft');
-  await screen.findByRole('button', { name: button }, { timeout: 10000 });
-  await act(async () => userEvent.type(field('OneDrive 문서 주소 또는 항목 ID'), 'ITEM123'));
+  await screen.findByRole('button', { name: button });
+  fireEvent.change(field('OneDrive 문서 주소 또는 항목 ID'), { target: { value: 'ITEM123' } });
   await click(button);
   await waitFor(() => expect(window.location.hash).toBe('#consent'));
 }
@@ -122,6 +125,13 @@ it('says that the document is already stored', async () => {
   show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
   expect((await screen.findByRole('alert')).textContent).toBe('이미 저장한 문서입니다. 문서 목록에서 열어 주세요.');
   expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe('ITEM123');
+});
+
+it('leaves the form ready for someone who comes back without answering', async () => {
+  await askSheets();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Google로 승인하고 가져오기' }).disabled).toBe(false);
+  await askMicrosoft('미리보기');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '비공개로 저장' }).disabled).toBe(false);
 });
 
 it('does not store the sheet for another account that signed in meanwhile', async () => {

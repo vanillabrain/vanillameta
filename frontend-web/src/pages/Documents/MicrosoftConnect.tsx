@@ -62,6 +62,7 @@ export default function MicrosoftConnect() {
       window.location.assign(authorizationUrl);
     } catch {
       setError('Microsoft 승인을 시작하지 못했습니다. 관리자 설정을 확인해 주세요.');
+    } finally {
       setBusy(false);
     }
   };
