@@ -80,15 +80,16 @@ export class StudioPublicationService {
       throw new BadRequestException('게시 범위와 만료 시간을 확인해 주세요.');
     }
   }
+  /** What this person published themselves, so read authority is enough: the link checks its own right. */
   async ownerMetadata(id: number, actor: number) {
-    const row = await this.studio.serializeWrite(() =>
-      this.db.manager.findOne(StudioPublication, {
+    await this.studio.assertPublicationOwner(id, actor, 'read');
+    return this.studio.serializeWrite(async () => {
+      const row = await this.db.manager.findOne(StudioPublication, {
         where: { dashboardId: id, actorId: actor, revokedAt: IsNull() },
         order: { createdAt: 'DESC', token: 'DESC' },
-      }),
-    );
-    await this.studio.assertPublicationOwner(id, actor, row ? rightToUse(row) : 'publish');
-    return row ? this.metadata(row) : null;
+      });
+      return row ? this.metadata(row) : null;
+    });
   }
   /** Durable outcome lookup for coordinator recovery, including historical request result after republish. */
   async committed(

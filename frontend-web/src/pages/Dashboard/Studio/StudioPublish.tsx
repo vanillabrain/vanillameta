@@ -31,6 +31,8 @@ type Props = {
   dirty: boolean;
   targetLabel?: string;
   remixUnsupportedReason?: string;
+  /** The owner's grade may not publish: the current publication stays in reach, nothing can be changed. */
+  readOnly?: boolean;
 };
 export default function StudioPublish({
   basis,
@@ -41,6 +43,7 @@ export default function StudioPublish({
   dirty,
   targetLabel,
   remixUnsupportedReason,
+  readOnly = false,
 }: Props) {
   const controlId = useId();
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -216,17 +219,24 @@ export default function StudioPublish({
               {targetLabel}
             </p>
           )}
-          <AnalysisBasis
-            {...(basis ?? {
-              data: '저장한 대시보드 #' + dashboardId,
-              period: '저장본 기준 · 기간 확인 필요',
-              filters: '저장본 기준 · 필터 확인 필요',
-              metrics: '저장본에 고정된 계산',
-            })}
-            status="게시할 저장본 기준"
-            note="현재 게시본과 다를 수 있습니다. 기존 게시본은 아래 링크에서 확인하세요. 게시하면 이 저장본의 집계를 고정합니다."
-          />
-          {dirty && (
+          {readOnly && (
+            <Notice severity="warning">
+              현재 등급에서는 게시하거나 게시를 중지할 수 없습니다. 이미 만든 비공개 게시본은 계속 열 수 있습니다.
+            </Notice>
+          )}
+          {!readOnly && (
+            <AnalysisBasis
+              {...(basis ?? {
+                data: '저장한 대시보드 #' + dashboardId,
+                period: '저장본 기준 · 기간 확인 필요',
+                filters: '저장본 기준 · 필터 확인 필요',
+                metrics: '저장본에 고정된 계산',
+              })}
+              status="게시할 저장본 기준"
+              note="현재 게시본과 다를 수 있습니다. 기존 게시본은 아래 링크에서 확인하세요. 게시하면 이 저장본의 집계를 고정합니다."
+            />
+          )}
+          {!readOnly && dirty && (
             <Notice severity="warning">
               저장되지 않은 변경이 있습니다. 닫고 먼저 저장한 뒤 게시해 주세요. 기존 게시본은 유지됩니다.
             </Notice>
@@ -261,6 +271,7 @@ export default function StudioPublish({
               {notice}
             </Notice>
           )}
+          {readOnly && ready && !current && <p role="status">현재 게시본이 없습니다.</p>}
           {current && (
             <section className="studio-publish-current" aria-label="현재 게시본">
               <div className="studio-publish-meta">
@@ -295,61 +306,65 @@ export default function StudioPublish({
               </Button>
             </section>
           )}
-          <fieldset className="studio-publish-settings flex flex-col gap-4" disabled={settingsLocked}>
-            <legend>다음 게시본의 공개 범위</legend>
-            <RadioGroup
-              aria-label="다음 게시본의 공개 범위"
-              value={visibility}
-              disabled={settingsLocked}
-              onValueChange={value => setVisibility(value as 'private' | 'link')}
-            >
-              <div className="flex items-start gap-2">
-                <RadioGroupItem id={controlId + '-private'} value="private" className="mt-0.5" />
-                <Label htmlFor={controlId + '-private'} className="leading-5">
-                  비공개 · 로그인한 소유자만 조회
-                </Label>
-              </div>
-              <div className="flex items-start gap-2">
-                <RadioGroupItem id={controlId + '-link'} value="link" className="mt-0.5" />
-                <Label htmlFor={controlId + '-link'} className="leading-5">
-                  링크 공개 · 링크가 있는 모든 사람이 조회
-                </Label>
-              </div>
-            </RadioGroup>
-            {visibility === 'link' && (
-              <Notice severity="warning" role="note">
-                링크가 있는 모든 사람이 이 저장본의 집계 숫자(차트마다 최대 500개 행, KPI의 추세 점)를 볼 수 있습니다.
-              </Notice>
-            )}
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id={controlId + '-remix'}
-                className="mt-0.5"
-                checked={remixUnsupportedReason ? false : allowRemix}
-                disabled={settingsLocked || !!remixUnsupportedReason}
-                onCheckedChange={checked => {
-                  if (!remixUnsupportedReason) setAllowRemix(checked === true);
-                }}
-              />
-              <Label htmlFor={controlId + '-remix'} className="leading-5">
-                내 데이터로 복제 허용
-              </Label>
-            </div>
-            <p className="studio-publish-note">
-              {remixUnsupportedReason ??
-                '허용하면 원본 열 이름과 지표 정의를 재사용할 수 있습니다. 원본 행·연결 정보·SQL은 공유하지 않습니다. 새 복제본은 비공개로 생성됩니다.'}
-            </p>
-            <TextField
-              type="datetime-local"
-              label="링크 만료 시각 (내 시간대)"
-              value={expiry}
-              onChange={e => setExpiry(e.target.value)}
-              helperText={`비워 두면 링크 공개는 게시 시점부터 기본 기간(최대 ${PUBLICATION_MAX_DAYS}일) 뒤에 만료됩니다. 최대 ${PUBLICATION_MAX_DAYS}일까지 지정할 수 있고, 재게시하면 만료를 이 값으로 다시 정합니다. 비공개 게시는 비워 두면 만료가 없습니다.`}
-            />
-          </fieldset>
-          <p className="studio-publish-note">
-            원본 행·연결 정보·SQL은 공유하지 않습니다. 이미 본 화면이나 다운로드는 회수할 수 없습니다.
-          </p>
+          {!readOnly && (
+            <>
+              <fieldset className="studio-publish-settings flex flex-col gap-4" disabled={settingsLocked}>
+                <legend>다음 게시본의 공개 범위</legend>
+                <RadioGroup
+                  aria-label="다음 게시본의 공개 범위"
+                  value={visibility}
+                  disabled={settingsLocked}
+                  onValueChange={value => setVisibility(value as 'private' | 'link')}
+                >
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem id={controlId + '-private'} value="private" className="mt-0.5" />
+                    <Label htmlFor={controlId + '-private'} className="leading-5">
+                      비공개 · 로그인한 소유자만 조회
+                    </Label>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <RadioGroupItem id={controlId + '-link'} value="link" className="mt-0.5" />
+                    <Label htmlFor={controlId + '-link'} className="leading-5">
+                      링크 공개 · 링크가 있는 모든 사람이 조회
+                    </Label>
+                  </div>
+                </RadioGroup>
+                {visibility === 'link' && (
+                  <Notice severity="warning" role="note">
+                    링크가 있는 모든 사람이 이 저장본의 집계 숫자(차트마다 최대 500개 행, KPI의 추세 점)를 볼 수 있습니다.
+                  </Notice>
+                )}
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id={controlId + '-remix'}
+                    className="mt-0.5"
+                    checked={remixUnsupportedReason ? false : allowRemix}
+                    disabled={settingsLocked || !!remixUnsupportedReason}
+                    onCheckedChange={checked => {
+                      if (!remixUnsupportedReason) setAllowRemix(checked === true);
+                    }}
+                  />
+                  <Label htmlFor={controlId + '-remix'} className="leading-5">
+                    내 데이터로 복제 허용
+                  </Label>
+                </div>
+                <p className="studio-publish-note">
+                  {remixUnsupportedReason ??
+                    '허용하면 원본 열 이름과 지표 정의를 재사용할 수 있습니다. 원본 행·연결 정보·SQL은 공유하지 않습니다. 새 복제본은 비공개로 생성됩니다.'}
+                </p>
+                <TextField
+                  type="datetime-local"
+                  label="링크 만료 시각 (내 시간대)"
+                  value={expiry}
+                  onChange={e => setExpiry(e.target.value)}
+                  helperText={`비워 두면 링크 공개는 게시 시점부터 기본 기간(최대 ${PUBLICATION_MAX_DAYS}일) 뒤에 만료됩니다. 최대 ${PUBLICATION_MAX_DAYS}일까지 지정할 수 있고, 재게시하면 만료를 이 값으로 다시 정합니다. 비공개 게시는 비워 두면 만료가 없습니다.`}
+                />
+              </fieldset>
+              <p className="studio-publish-note">
+                원본 행·연결 정보·SQL은 공유하지 않습니다. 이미 본 화면이나 다운로드는 회수할 수 없습니다.
+              </p>
+            </>
+          )}
           {revokeConfirm && (
             <Notice severity="warning">
               링크 전체를 중지할까요? 다시 게시하면 새 링크가 만들어집니다.
@@ -365,7 +380,7 @@ export default function StudioPublish({
           )}
         </div>
         <DialogFooter className="shrink-0 flex-wrap">
-          {current && (
+          {current && !readOnly && (
             <Button variant="destructive" onClick={() => setRevokeConfirm(true)} disabled={busy || loading}>
               게시 중지
             </Button>
@@ -373,9 +388,11 @@ export default function StudioPublish({
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             닫기
           </Button>
-          <Button onClick={publish} disabled={busy || loading || !ready || dirty || conflicted || !revision}>
-            {busy ? '처리 중…' : pending.current ? '같은 요청 재시도' : current ? '재게시' : '게시하기'}
-          </Button>
+          {!readOnly && (
+            <Button onClick={publish} disabled={busy || loading || !ready || dirty || conflicted || !revision}>
+              {busy ? '처리 중…' : pending.current ? '같은 요청 재시도' : current ? '재게시' : '게시하기'}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
