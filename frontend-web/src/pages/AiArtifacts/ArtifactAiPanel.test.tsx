@@ -26,7 +26,10 @@ it('shows the new revision after an edit, and going back restores the one before
   const reload = vi.fn(async () => undefined);
   service.editByAi.mockResolvedValue({ id, kind: 'html', title: 'T', revision: 3, updatedAt: '' });
   service.restore.mockResolvedValue(undefined);
-  render(<ArtifactAiPanel id={id} revision={2} scope="scope" onReload={reload} onBusyChange={vi.fn()} />);
+  const panel = (revision: number) => (
+    <ArtifactAiPanel id={id} revision={revision} scope="scope" onReload={reload} onBusyChange={vi.fn()} />
+  );
+  const view = render(panel(2));
 
   send('배경을 파랗게 해 줘');
   expect(await screen.findByText('aiArtifact.ai.saved')).toBeInTheDocument();
@@ -34,8 +37,24 @@ it('shows the new revision after an edit, and going back restores the one before
   expect(reload).toHaveBeenCalled();
   await waitFor(() => expect(field().value).toBe(''));
 
-  fireEvent.click(screen.getByRole('button', { name: /aiArtifact.ai.undo/ }));
-  await waitFor(() => expect(service.restore).toHaveBeenCalledWith(id, 2, 2));
+  // Someone changed it by hand afterwards: going back would drop that change too.
+  view.rerender(panel(4));
+  expect(screen.queryByRole('button', { name: /aiArtifact.ai.undo/ })).toBeNull();
+  view.rerender(panel(3));
+
+  // While the next request runs, going back would make it fail.
+  service.editByAi.mockImplementation((...args: unknown[]) => {
+    const signal = args[3] as AbortSignal;
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  });
+  send('제목도 바꿔 줘');
+  const undo = () => screen.getByRole('button', { name: /aiArtifact.ai.undo/ }) as HTMLButtonElement;
+  await waitFor(() => expect(undo().disabled).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
+  await waitFor(() => expect(undo().disabled).toBe(false));
+
+  fireEvent.click(undo());
+  await waitFor(() => expect(service.restore).toHaveBeenCalledWith(id, 2, 3));
   expect(await screen.findByText('aiArtifact.ai.undone')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /aiArtifact.ai.undo/ })).toBeNull();
 });

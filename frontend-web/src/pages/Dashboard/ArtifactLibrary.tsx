@@ -182,8 +182,11 @@ export default function ArtifactLibrary({
     ? 'artifact.emptyArchived'
     : 'artifact.emptyNone';
   // One item needs no search. Otherwise filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
+  // Clearing the last filter keeps the box, so it does not vanish from under the person using it.
+  const wasFiltered = useRef(false);
+  if (filtered) wasFiltered.current = true;
   const showFilters =
-    filtered ||
+    wasFiltered.current ||
     view !== 'active' ||
     rows.length > 1 ||
     loading ||
@@ -341,7 +344,8 @@ export default function ArtifactLibrary({
           />
         ) : (
           !loading &&
-          !(scope === 'shared' && supplementaryLoading) &&
+          !supplementaryLoading &&
+          !(supplementaryError && emptyKey === 'artifact.emptyNone') &&
           !listError && (
             <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">{t(emptyKey)}</p>
           )

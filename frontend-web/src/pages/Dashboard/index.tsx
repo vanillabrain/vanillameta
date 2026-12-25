@@ -395,7 +395,10 @@ function Dashboard() {
               <span className="text-xs text-muted-foreground">{t('artifact.organizationHint')}</span>
             </nav>
             <div>
-              {hubScope === 'mine' && view === 'active' && <CreateByAi quietWhenOff className="mb-8" />}
+              {/* Hidden, not removed: leaving the screen stops a running request, changing the list must not. */}
+              <div hidden={hubScope !== 'mine' || view !== 'active'}>
+                <CreateByAi quietWhenOff className="mb-8" />
+              </div>
               <ArtifactLibrary
                 scopeControl={
                   <div role="group" aria-label={t('artifact.scopeLabel')} className={analysisModeGroupClassName}>

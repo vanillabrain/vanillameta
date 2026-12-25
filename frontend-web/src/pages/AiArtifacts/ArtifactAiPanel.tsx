@@ -38,6 +38,7 @@ export default function ArtifactAiPanel({
   const { t } = useTranslation();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [undoing, setUndoing] = useState(false);
+  const [asking, setAsking] = useState(false);
   const nextId = useRef(1);
   const copy = {
     failed: t('aiArtifact.ai.failed'),
@@ -122,18 +123,22 @@ export default function ArtifactAiPanel({
                   {turn.outcome.message}
                 </p>
               )}
-              {lastSaved?.id === turn.id && turn.outcome.kind === 'saved' && !turn.outcome.undone && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="self-start"
-                  disabled={undoing}
-                  onClick={() => void undo()}
-                >
-                  {t('aiArtifact.ai.undo', { revision: turn.outcome.before })}
-                </Button>
-              )}
+              {/* Only while that version is the current one: going back would drop a later change with it. */}
+              {lastSaved?.id === turn.id &&
+                turn.outcome.kind === 'saved' &&
+                !turn.outcome.undone &&
+                turn.outcome.revision === revision && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    disabled={undoing || asking}
+                    onClick={() => void undo()}
+                  >
+                    {t('aiArtifact.ai.undo', { revision: turn.outcome.before })}
+                  </Button>
+                )}
             </li>
           ))}
         </ol>
@@ -143,7 +148,11 @@ export default function ArtifactAiPanel({
         placeholder={t('aiArtifact.ai.editPlaceholder')}
         submit={t('aiArtifact.ai.editSubmit')}
         run={edit}
-        onBusyChange={onBusyChange}
+        hold={undoing}
+        onBusyChange={busy => {
+          setAsking(busy);
+          onBusyChange(busy);
+        }}
         copy={copy}
       />
     </div>

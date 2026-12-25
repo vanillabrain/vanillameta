@@ -8,30 +8,62 @@ export type ParsedArtifactAnswer = {
 
 const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart'];
 
-/** Takes a code fence off text that is wrapped in one, which models add now and then. */
-const unfence = (text: string) => {
-  const match = /^```[^\n]*\n([\s\S]*?)\n?```$/.exec(text);
-  return match ? match[1] : text;
-};
+const HEADER =
+  /(?:^|\n)[ \t]*kind:[ \t]*(\S+)[ \t]*\n\s*title:[ \t]*(\S[^\n]*)\n\s*---[ \t]*(?:\n|$)/;
+const FENCE = /^[ \t]*```/;
+const CLOSING_FENCE = /^[ \t]*```[ \t]*$/;
+
+/** The lines inside the outer fence. A remark after the closing fence goes with it. */
+function insideFence(lines: string[]): string[] {
+  const end = lines.map(line => CLOSING_FENCE.test(line)).lastIndexOf(true);
+  return end < 0 ? lines : lines.slice(0, end);
+}
 
 /**
- * Reads the model's answer: a header of exactly two lines (`kind:` and `title:`), a `---` line, then the
- * raw body. The body is not escaped, so HTML and Markdown come through as written. Null for any other
- * shape. The content is not checked against its schema here.
+ * Takes off a fence that a model put around its answer or around the body. A document may hold fences of
+ * its own, so there only a `markdown` fence, or one opened before the header, is taken for a wrapper, and
+ * only when the fences left inside pair up.
+ */
+function unwrapBody(body: string, kind: AiArtifactKind, openedBefore: boolean): string {
+  const lines = body.trim().split('\n');
+  const opensHere = kind === 'document' ? /^```(?:markdown|md)[ \t]*$/i : FENCE;
+  if (kind !== 'document') {
+    if (opensHere.test(lines[0])) return insideFence(lines.slice(1)).join('\n').trim();
+    return (openedBefore ? insideFence(lines) : lines).join('\n').trim();
+  }
+  const inner = opensHere.test(lines[0]) ? lines.slice(1) : openedBefore ? lines : null;
+  if (!inner || !CLOSING_FENCE.test(inner[inner.length - 1] ?? '')) return lines.join('\n');
+  const content = inner.slice(0, -1);
+  const paired = content.filter(line => FENCE.test(line)).length % 2 === 0;
+  return (paired ? content : lines).join('\n').trim();
+}
+
+/**
+ * Reads the model's answer: `kind:`, `title:`, a `---` line, then the raw body. The body is not escaped,
+ * so HTML and Markdown come through as written. Words before the header, blank lines in it and a fence
+ * around the answer are passed over, because models add them. Null when there is no such header or body.
+ * The content is not checked against its schema here.
  */
 export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
-  const text = unfence(raw.replace(/\r\n?/g, '\n').trim());
-  const separator = text.indexOf('\n---\n');
-  if (separator < 0) return null;
-  const header = text
-    .slice(0, separator)
-    .split('\n')
-    .map(line => line.trim());
-  const body = unfence(text.slice(separator + '\n---\n'.length).trim()).trim();
-  if (header.length !== 2 || !body) return null;
-  const kind = /^kind:\s*(\S+)$/.exec(header[0])?.[1];
-  const title = /^title:\s*(.+)$/.exec(header[1])?.[1]?.trim();
-  if (!kind || !KINDS.includes(kind) || !title || title.length > 200) return null;
+  const text = raw.replace(/\r\n?/g, '\n');
+  const header = HEADER.exec(text);
+  if (!header) return null;
+  const kind = header[1];
+  const title = header[2].trim();
+  if (!KINDS.includes(kind) || title.length > 200) return null;
+  const openedBefore =
+    text
+      .slice(0, header.index)
+      .split('\n')
+      .filter(line => FENCE.test(line)).length %
+      2 ===
+    1;
+  const body = unwrapBody(
+    text.slice(header.index + header[0].length),
+    kind as AiArtifactKind,
+    openedBefore,
+  );
+  if (!body) return null;
   const artifactKind = kind as AiArtifactKind;
   if (artifactKind === 'html') return { kind: artifactKind, title, content: { html: body } };
   if (artifactKind === 'document')

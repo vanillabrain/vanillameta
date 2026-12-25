@@ -211,7 +211,11 @@ export default function ArtifactEditor({
               value={draft.text}
               spellCheck={false}
               inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
-              onPaste={() => (pasted.current = true)}
+              onPaste={() => {
+                pasted.current = true;
+                // A paste that changes nothing has no change event to end it.
+                window.setTimeout(() => (pasted.current = false));
+              }}
               onChange={event => {
                 const next: Draft = { kind: draft.kind, text: event.target.value };
                 setDraft(next);

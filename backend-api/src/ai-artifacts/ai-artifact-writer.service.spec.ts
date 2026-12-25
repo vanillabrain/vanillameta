@@ -114,6 +114,24 @@ describe('AI artifact writer', () => {
     expect(call.prompt).toContain('설문 결과를 탭으로 보여 줘');
   });
 
+  it('saves nothing when the person lost the right to write while the model answered', async () => {
+    const members = db.getRepository(EnterpriseMembership);
+    await members.save({ userId: 1, organizationId: 1, role: 'editor' } as never);
+    generate.mockImplementation(async () => {
+      await members.update({ userId: 1 }, { role: 'viewer' } as never);
+      return answerOf('html', '설문', PAGE);
+    });
+    await expect(writer.create(owner, '설문')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowsOf()).toHaveLength(0);
+  });
+
+  it('shows the model the title exactly as it is', async () => {
+    answer(answerOf('html', '"Q1" 결과', PAGE));
+    const created = await writer.create(owner, '결과');
+    await writer.edit(owner, created.id, 1, '배경을 파랗게');
+    expect(generate.mock.calls[1][0].prompt).toContain('\ntitle: "Q1" 결과\n');
+  });
+
   it('keeps a document as Markdown and a sheet as its rows', async () => {
     answer(answerOf('sheet', '표', '{"columns":["a"],"rows":[["x"],[1]]}'));
     const sheet = await writer.create(owner, '표로 만들어 줘');

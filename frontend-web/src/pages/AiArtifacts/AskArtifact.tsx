@@ -22,6 +22,8 @@ type Props = {
   copy: Record<AskFailure['kind'], string>;
   /** Tells the screen while a request runs, so it can hold back what would clash with it. */
   onBusyChange?: (busy: boolean) => void;
+  /** Holds sending back while the screen changes the artifact in another way. */
+  hold?: boolean;
   className?: string;
 };
 
@@ -35,6 +37,7 @@ export default function AskArtifact({
   quietWhenOff,
   copy,
   onBusyChange,
+  hold,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -65,7 +68,7 @@ export default function AskArtifact({
 
   const send = async () => {
     const instruction = text.trim();
-    if (!instruction || busy || off) return;
+    if (!instruction || busy || off || hold) return;
     const current = new AbortController();
     controller.current = current;
     setBusy(true);
@@ -126,7 +129,7 @@ export default function AskArtifact({
         </div>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button type="button" disabled={busy || off || !text.trim()} onClick={() => void send()}>
+        <Button type="button" disabled={busy || off || hold || !text.trim()} onClick={() => void send()}>
           {submit}
         </Button>
         {busy && (

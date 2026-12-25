@@ -1,0 +1,47 @@
+import { parseArtifactAnswer } from './ai-artifact-answer';
+
+const HTML = '<h1>설문</h1>\n<pre>\n```\ncode\n```\n</pre>';
+const html = (html: string) => ({ kind: 'html', title: '설문', content: { html } });
+const doc = (markdown: string) => ({ kind: 'document', title: '설문', content: { markdown } });
+
+describe('parseArtifactAnswer', () => {
+  it.each([
+    ['the asked shape', `kind: html\ntitle: 설문\n---\n${HTML}`],
+    ['a blank line before the separator', `kind: html\ntitle: 설문\n\n---\n\n${HTML}`],
+    ['a leading separator', `---\nkind: html\ntitle: 설문\n---\n${HTML}`],
+    ['words before the header', `Here it is:\n\nkind: html\ntitle: 설문\n---\n${HTML}`],
+    ['a fence around everything', `\`\`\`\nkind: html\ntitle: 설문\n---\n${HTML}\n\`\`\``],
+    ['a fence around the body', `kind: html\ntitle: 설문\n---\n\`\`\`html\n${HTML}\n\`\`\``],
+    [
+      'a remark after the fenced body',
+      `kind: html\ntitle: 설문\n---\n\`\`\`html\n${HTML}\n\`\`\`\n\nI used sample data.`,
+    ],
+    ['Windows line ends', `kind: html\r\ntitle: 설문\r\n---\r\n${HTML.replace(/\n/g, '\r\n')}`],
+  ])('reads a page from %s', (_, answer) => {
+    expect(parseArtifactAnswer(answer)).toEqual(html(HTML));
+  });
+
+  it.each([
+    ['starts and ends with code blocks', '```js\na\n```\n\n글\n\n```js\nb\n```'],
+    ['is one code block', '```js\na\n```'],
+    ['has a rule in it', '위\n\n---\n\n아래'],
+    ['ends with a code block', '글\n\n```\na\n```'],
+  ])('keeps a document that %s as written', (_, body) => {
+    expect(parseArtifactAnswer(`kind: document\ntitle: 설문\n---\n${body}`)).toEqual(doc(body));
+    const wrapped = `\`\`\`markdown\n${body}\n\`\`\``;
+    expect(parseArtifactAnswer(`kind: document\ntitle: 설문\n---\n${wrapped}`)).toEqual(doc(body));
+    expect(
+      parseArtifactAnswer(`\`\`\`\nkind: document\ntitle: 설문\n---\n${body}\n\`\`\``),
+    ).toEqual(doc(body));
+  });
+
+  it.each([
+    ['no header', '<h1>x</h1>'],
+    ['no body', 'kind: html\ntitle: x\n---\n'],
+    ['no title', 'kind: html\ntitle:\n---\n<p>x</p>'],
+    ['an unknown kind', 'kind: pdf\ntitle: x\n---\nx'],
+    ['a sheet that is not JSON', 'kind: sheet\ntitle: x\n---\nx'],
+  ])('refuses %s', (_, answer) => {
+    expect(parseArtifactAnswer(answer)).toBeNull();
+  });
+});

@@ -397,7 +397,7 @@ export function insightAnswer(userText) {
 
 /** The normal answer for one request: the feature it was recognised as, and the assistant content. */
 const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
-const ARTIFACT_CURRENT = /<current_artifact kind="(\w+)" title="([^"]*)">\n([\s\S]*)\n<\/current_artifact>/;
+const ARTIFACT_CURRENT = /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
 const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
 const ARTIFACT_COLOURS = [
   [/파랗|파란|파랑|blue/i, '#1d4ed8'],

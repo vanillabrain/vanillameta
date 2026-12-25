@@ -2,6 +2,7 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
@@ -12,6 +13,9 @@ import { LlmGateway } from '../ai/llm-gateway.service';
 import { estimateTokens } from '../ai/llm-json';
 import { aiEnabled } from '../ai/providers/ai-resolve';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { roleAllows } from '../enterprise/role-capabilities';
+import { isManagedMode } from '../enterprise/organization-mode';
 import { ParsedArtifactAnswer, artifactBody, parseArtifactAnswer } from './ai-artifact-answer';
 import {
   CREATE_ARTIFACT_SYSTEM,
@@ -54,6 +58,13 @@ const invalidAnswer = () =>
     error: 'AI_ANSWER_INVALID',
     message: 'AI 답변이 형식에 맞지 않아 저장하지 않았습니다. 다시 시도해 주세요.',
   });
+
+/** The grade was checked when the request came in; a change made while the model answered counts too. */
+async function assertMayWrite(manager: EntityManager, userId: number) {
+  const member = await manager.findOneBy(EnterpriseMembership, { userId });
+  if (member ? !roleAllows(member.role, 'write') : isManagedMode())
+    throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
+}
 
 /**
  * Asks the model for one new revision of an artifact and saves it only when the answer is a valid
@@ -159,6 +170,7 @@ export class AiArtifactWriterService {
   ): Promise<T> {
     return sourceWriteTransaction(this.db, async manager => {
       await lockSourceActor(manager, actor.actorId, actor.epoch);
+      await assertMayWrite(manager, actor.actorId);
       if (signal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
       return write(manager);
     });
