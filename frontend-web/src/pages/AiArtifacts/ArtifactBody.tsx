@@ -98,7 +98,13 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
     return values.length > 0 && values.every(value => typeof value === 'number');
   });
   return (
-    <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.new.sheet')}>
+    <div
+      className={table.frame}
+      role="region"
+      tabIndex={0}
+      aria-label={t('aiArtifact.new.sheet')}
+      data-print-wide={columns.length > 8 || undefined}
+    >
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
