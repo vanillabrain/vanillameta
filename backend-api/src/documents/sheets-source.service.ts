@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { DatabaseService } from '../database/database.service';
+import { DocumentActor } from './document-actor';
 import { GoogleSheetsProvider } from './google-sheets.provider';
 import { sheetUploadFile } from './sheets-source';
 
@@ -33,12 +34,12 @@ export class SheetsSourceService {
     };
   }
 
-  async importSheet(ownerId: number, input: unknown) {
+  async importSheet(actor: DocumentActor, input: unknown) {
     const body = bodySchema.parse(input);
     const tokens = await this.sheets.exchange(body.code, body.verifier);
     const rows = await this.sheets.values(tokens.accessToken, body.spreadsheetId, body.range);
     const upload = sheetUploadFile(body.name, rows);
-    const database = await this.database.uploadFile(upload as never, ownerId);
+    const database = await this.database.uploadFile(upload as never, actor.id, actor.authVersion);
     return {
       databaseId: database.data.id,
       name: database.data.name,

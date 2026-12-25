@@ -87,7 +87,9 @@ function Router() {
           <Route path="/documents" element={<Documents />} />
           <Route path="/documents/google/callback" element={<GoogleDocumentCallback />} />
           <Route path="/documents/sheets" element={<SheetsImport />} />
+          <Route path="/documents/sheets/callback" element={<SheetsImport />} />
           <Route path="/documents/microsoft" element={<MicrosoftConnect />} />
+          <Route path="/documents/microsoft/callback" element={<MicrosoftConnect />} />
           <Route path="/documents/:id" element={<DocumentDetail />} />
           <Route path="/dashboard/:dashboardId" element={<DashboardView />} />
           <Route path="/dashboard/:dashboardId/publication" element={<Publication />} />

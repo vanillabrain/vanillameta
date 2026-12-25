@@ -144,7 +144,7 @@ export class DatabaseService {
   }
 
   /** Preserve raw files and import analytical data in the worker, leaving metadata in TypeORM. */
-  async uploadFile(file: AnalysisUpload, ownerId?: number, expectedEpoch?: number) {
+  async uploadFile(file: AnalysisUpload, ownerId: number, expectedEpoch: number) {
     // Cheap early refusal, before the file is converted. The check under the actor lock below is the
     // one that cannot be raced.
     try {

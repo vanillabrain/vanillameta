@@ -1,28 +1,9 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Header,
-  Param,
-  Post,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { documentActorSchema, DocumentsService } from './documents.service';
+import { documentActor as actor } from './document-actor';
+import { DocumentsService } from './documents.service';
 import { MicrosoftDocsProvider } from './microsoft-docs.provider';
 import { GoogleSheetsProvider } from './google-sheets.provider';
-function actor(request: unknown) {
-  if (!request || typeof request !== 'object' || !('user' in request))
-    throw new BadRequestException();
-  const user = request.user;
-  if (!user || typeof user !== 'object' || !('accessKeyData' in user))
-    throw new BadRequestException();
-  const parsed = documentActorSchema.safeParse(user.accessKeyData);
-  if (!parsed.success) throw new BadRequestException();
-  return parsed.data;
-}
 @Controller('documents')
 @UseGuards(JwtAuthGuard)
 export class DocumentsController {

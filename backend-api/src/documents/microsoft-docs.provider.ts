@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 
 export const MICROSOFT_DOCUMENT_SCOPES = [
   'https://graph.microsoft.com/Files.Read.All',
@@ -48,7 +49,7 @@ export class MicrosoftDocsProvider {
       response_mode: 'query',
       scope: MICROSOFT_DOCUMENT_SCOPES.join(' '),
       state: input.state,
-      code_challenge: input.verifier,
+      code_challenge: createHash('sha256').update(input.verifier).digest('base64url'),
       code_challenge_method: 'S256',
       prompt: 'consent',
     }).toString();

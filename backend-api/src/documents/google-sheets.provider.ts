@@ -1,4 +1,5 @@
 import { ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 
 export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets.readonly';
 export const SHEETS_MAX_CELLS = 100000;
@@ -48,7 +49,7 @@ export class GoogleSheetsProvider {
       access_type: 'offline',
       prompt: 'consent',
       state: input.state,
-      code_challenge: input.verifier,
+      code_challenge: createHash('sha256').update(input.verifier).digest('base64url'),
       code_challenge_method: 'S256',
     }).toString();
     return url.toString();
