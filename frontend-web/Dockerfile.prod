@@ -18,6 +18,7 @@ RUN npm run build
 
 FROM nginx:1.28-alpine
 COPY --from=build /app/build /usr/share/nginx/html
+COPY nginx.access-log.conf /etc/nginx/conf.d/00-access-log.conf
 # The API host is resolved when nginx starts; the template is rendered from the API_UPSTREAM variable.
 COPY nginx.prod.conf /etc/nginx/templates/default.conf.template
 ENV API_UPSTREAM=api:4000 \
