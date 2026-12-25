@@ -14,10 +14,8 @@ import { User } from '../user/entities/user.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { isManagedMode, mayCreateOrganization } from './organization-mode';
-import { isMemberRole, normalizeRole, roleAllows, StoredRole } from './role-capabilities';
-import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
-import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
-import { closeOwnerArtifactLinks } from '../artifacts/artifacts.service';
+import { isMemberRole, mayPublish, normalizeRole, StoredRole } from './role-capabilities';
+import { closeOwnerLinks, openOwnerLinks } from './owner-links';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 
 @Injectable()
@@ -326,8 +324,8 @@ export class EnterpriseService {
       });
       // Outside an organization every account may publish in the open mode, and none in the managed mode,
       // where the links are closed already and must not open again.
-      if (isManagedMode() || !roleAllows(role, 'publish'))
-        await closeOwnerArtifactLinks(manager, user.id);
+      if (isManagedMode() || !mayPublish({ role }))
+        await closeOwnerLinks(manager, user.id, 'grade');
       await this.audit(
         manager,
         organization.id,
@@ -339,6 +337,30 @@ export class EnterpriseService {
       return {
         organizationVersion: organization.version,
         member: { id: user.id, userId: user.userId, team, role, active: true },
+      };
+    });
+  }
+  /**
+   * The public links that a change of this member's grade or account would close, the ones a visitor can
+   * open now. Only an administrator of the member's own organization sees them.
+   */
+  async links(actor: number, target: unknown, loss: unknown) {
+    const targetId = this.id(target);
+    if (loss !== 'grade' && loss !== 'account')
+      throw new BadRequestException('변경 종류를 확인해 주세요.');
+    return serializeMetadataWork(this.db, async () => {
+      const { organization } = await this.scope(actor, this.db.manager, true);
+      const member = await this.db.manager.findOneBy(EnterpriseMembership, {
+        userId: targetId,
+        organizationId: organization.id,
+      });
+      if (!member) throw new ForbiddenException('이 조직의 직원만 확인할 수 있습니다.');
+      const links = await openOwnerLinks(this.db.manager, targetId, loss);
+      return {
+        organizationVersion: organization.version,
+        targetId,
+        total: links.length,
+        entries: links.slice(0, 50),
       };
     });
   }
@@ -380,6 +402,7 @@ export class EnterpriseService {
           { id: targetId },
           { active: input.active, authVersion: (user.authVersion ?? 0) + 1, jwtId: null },
         );
+        await closeOwnerLinks(manager, targetId, 'account');
       }
       await this.audit(
         manager,
@@ -399,19 +422,11 @@ export class EnterpriseService {
           targetId,
           organization.version,
         );
-        // The rows go, so the links of this person do not open again when the grade comes back.
-        if (!roleAllows(role, 'publish')) {
-          await closeOwnerArtifactLinks(manager, targetId);
-          await manager.remove(
-            await manager
-              .createQueryBuilder(AiArtifactLink, 'l')
-              .innerJoin(AiArtifact, 'a', 'a.id = l.artifactId AND a.ownerId = :targetId', {
-                targetId,
-              })
-              .getMany(),
-          );
-        }
       }
+      // Closed in either direction: the links stay closed when the grade comes back, and a link made
+      // during the change cannot open later.
+      if (mayPublish(member) !== mayPublish({ role }))
+        await closeOwnerLinks(manager, targetId, 'grade');
       return {
         organizationVersion: organization.version,
         member: { id: user.id, userId: user.userId, team, role, active: input.active },

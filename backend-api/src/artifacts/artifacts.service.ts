@@ -10,7 +10,7 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { constants } from 'fs';
 import { mkdir, open, rename, rm, unlink } from 'fs/promises';
 import { resolve } from 'path';
-import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
@@ -51,15 +51,6 @@ export async function removeArtifactFileBlobs(ids: string[]) {
   );
   return outcomes.flatMap((outcome, at) =>
     outcome.status === 'rejected' ? [{ id: valid[at], reason: String(outcome.reason) }] : [],
-  );
-}
-
-/** Closes the links of this owner, whose account row the caller has locked. They stay closed when the grade comes back. */
-export async function closeOwnerArtifactLinks(manager: EntityManager, ownerId: number) {
-  await manager.update(
-    ArtifactFile,
-    { ownerId, shareHash: Not(IsNull()) },
-    { shareHash: null, shareExpiresAt: null },
   );
 }
 

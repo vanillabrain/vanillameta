@@ -13,6 +13,7 @@ import { sourceWriteTransaction } from '../database/source-write-lock';
 import { Database } from '../database/entities/database.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
+import { lockStaffWrite } from '../enterprise/staff-write-lock';
 import {
   BadRequestException,
   ConflictException,
@@ -597,6 +598,13 @@ export class PublicationService {
       );
     const result = await serializedViewWrite(this.publications, () =>
       sourceWriteTransaction(this.publications.manager, async manager => {
+        // The accounts come first, as in every write that changes a grade or an account: a switch-off
+        // of the owner or of the publisher cannot interleave with this publication.
+        const owners = await manager.find(UserMapping, {
+          where: { dashboardId },
+          select: { userInfoId: true },
+        });
+        await lockStaffWrite(manager, [actor, ...owners.map(owner => owner.userInfoId)]);
         const dashboard = await lockDashboardWrite(manager, dashboardId);
         await this.access.dashboard(dashboardId, actor, 'publish', manager);
         const current = await this.find(manager, dashboardId);

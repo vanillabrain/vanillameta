@@ -45,6 +45,11 @@ import { Database } from '../database/entities/database.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
 import { EnterpriseGroupService } from './group.service';
 import { EnterpriseNotificationAudience } from './entities/enterprise-notification-audience.entity';
 import { EnterpriseResourcePolicyService } from './resource-policy.service';
@@ -73,6 +78,11 @@ const entities = [
   Dashboard,
   UserMapping,
   StudioPublication,
+  DashboardShare,
+  DashboardPublication,
+  AiArtifact,
+  AiArtifactLink,
+  ...ARTIFACT_ENTITIES,
   RefreshToken,
   ...REPORT_ENTITIES,
   ...REPORT_SHARING_ENTITIES,
@@ -917,6 +927,34 @@ describe('UC051 staff search and consented organization transfer', () => {
       }
     },
   );
+  it.each([
+    ['viewer', false],
+    ['editor', true],
+  ])(
+    'after a %s grade is transferred, the public links of the person stay open only when the old grade could publish',
+    async (grade, stillOpen) => {
+      await db.getRepository(EnterpriseMembership).update({ userId: 2 }, { role: grade as any });
+      await db.getRepository(Dashboard).save({ id: 31, title: 'Moved', layout: '[]', delYn: 'N' });
+      await db.getRepository(UserMapping).save({ userInfoId: 2, dashboardId: 31 });
+      await db.getRepository(DashboardShare).save({
+        id: 31,
+        uuid: 'moved-share',
+        shareYn: 'Y',
+        shareToken: 'moved-token',
+        endDate: new Date('2099-01-01T00:00:00.000Z'),
+        allowReuse: false,
+        reuseVersion: 0,
+      });
+      await db.getRepository(Dashboard).update({ id: 31 }, { shareId: 31 });
+
+      await complete(await prepare());
+
+      expect(await db.getRepository(DashboardShare).findOneByOrFail({ id: 31 })).toMatchObject({
+        shareYn: stillOpen ? 'Y' : 'N',
+      });
+    },
+  );
+
   it('allows admin transfer only when another current source administrator finalizes and always resets destination role', async () => {
     await db.getRepository(EnterpriseMembership).update(2, { role: 'admin' });
     const code = await prepare();

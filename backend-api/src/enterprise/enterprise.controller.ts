@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -47,6 +48,15 @@ export class EnterpriseController {
   @Post('members')
   add(@Req() request: any, @Body() body: unknown) {
     return this.service.add(request.user.accessKeyData.id, body);
+  }
+
+  /** The public links a change of this member's grade (`loss=grade`) or account (`loss=account`) would close. */
+  @Get('members/:id/links')
+  @Header('Cache-Control', 'no-store')
+  memberLinks(@Req() request: any, @Param('id') id: string, @Query('loss') loss?: unknown) {
+    if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)))
+      throw new BadRequestException('잘못된 직원 번호입니다.');
+    return this.service.links(request.user.accessKeyData.id, Number(id), loss);
   }
 
   @Patch('members/:id')

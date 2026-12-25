@@ -1,0 +1,320 @@
+import { EntityManager, In, IsNull, Not } from 'typeorm';
+import { Dashboard } from '../dashboard/entities/dashboard.entity';
+import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
+import { DashboardPublication } from '../dashboard/entities/dashboard-publication.entity';
+import { StudioPublication } from '../dashboard-studio/entities/studio-publication.entity';
+import { ArtifactFile } from '../artifacts/artifact.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { UserMapping } from '../user/entities/user-mapping.entity';
+import { User } from '../user/entities/user.entity';
+import { EnterpriseMembership } from './entities/enterprise-membership.entity';
+import { mayPublish } from './role-capabilities';
+
+/** `grade`: the person may no longer publish. `account`: the account is switched off. */
+export type LinkLoss = 'grade' | 'account';
+export type LinkKind = 'dashboard' | 'publication' | 'studio_publication' | 'file' | 'ai_artifact';
+
+/** A public link as an administrator sees it: its title and expiry, never an address, key or id. */
+export interface OwnerLink {
+  kind: LinkKind;
+  title: string;
+  expiresAt: string | null;
+}
+
+interface Candidate {
+  key: string | number;
+  title: string;
+  expiresAt: Date | string | null;
+  /** A visitor can open it now: live, not expired, on a dashboard that is in use and not governed. */
+  open: boolean;
+}
+
+interface LinkRule {
+  kind: LinkKind;
+  losses: readonly LinkLoss[];
+  /** Every link of the owner that the loss takes and that is not closed yet, whatever its dashboard's state. */
+  candidates(
+    manager: EntityManager,
+    ownerId: number,
+    loss: LinkLoss,
+    now: number,
+  ): Promise<Candidate[]>;
+  close(manager: EntityManager, keys: Array<string | number>): Promise<void>;
+}
+
+const BATCH = 500;
+const batches = <K>(keys: K[]): K[][] => {
+  const parts: K[][] = [];
+  for (let at = 0; at < keys.length; at += BATCH) parts.push(keys.slice(at, at + BATCH));
+  return parts;
+};
+const lapsed = (value: Date | string | null | undefined, now: number) =>
+  value !== null && value !== undefined && new Date(value).getTime() <= now;
+const iso = (value: Date | string | null | undefined) =>
+  value === null || value === undefined ? null : new Date(value).toISOString();
+const visible = (dashboard: Dashboard | undefined) =>
+  !!dashboard && dashboard.delYn !== 'Y' && dashboard.assetActive !== false && !dashboard.governed;
+
+async function ownedDashboardIds(manager: EntityManager, ownerId: number) {
+  const mappings = await manager.find(UserMapping, {
+    where: { userInfoId: ownerId },
+    select: { dashboardId: true },
+  });
+  return mappings.map(mapping => mapping.dashboardId);
+}
+
+async function dashboardsById(manager: EntityManager, ids: number[]) {
+  const found = new Map<number, Dashboard>();
+  for (const part of batches([...new Set(ids)])) {
+    const rows = await manager.find(Dashboard, {
+      where: { id: In(part) },
+      select: {
+        id: true,
+        title: true,
+        shareId: true,
+        delYn: true,
+        assetActive: true,
+        governed: true,
+      },
+    });
+    for (const row of rows) found.set(row.id, row);
+  }
+  return found;
+}
+
+/** Publications of the owner: their own, and for an account switch-off every one on a dashboard they own. */
+async function publicationRows(
+  manager: EntityManager,
+  ownerId: number,
+  loss: LinkLoss,
+): Promise<DashboardPublication[]> {
+  const rows = [
+    ...(await manager.find(DashboardPublication, {
+      where: { active: true, publisherId: ownerId },
+    })),
+  ];
+  for (const part of batches(await ownedDashboardIds(manager, ownerId)))
+    rows.push(
+      ...(await manager.find(DashboardPublication, {
+        where: {
+          active: true,
+          dashboardId: In(part),
+          // A colleague's own publication keeps its link when only the grade goes.
+          ...(loss === 'account' ? {} : { publisherId: IsNull() }),
+        },
+      })),
+    );
+  return [...new Map(rows.map(row => [row.dashboardId, row])).values()];
+}
+
+const dashboardShares: LinkRule = {
+  kind: 'dashboard',
+  losses: ['grade', 'account'],
+  async candidates(manager, ownerId, _loss, now) {
+    const dashboards = await dashboardsById(manager, await ownedDashboardIds(manager, ownerId));
+    const withShare = [...dashboards.values()].filter(dashboard => dashboard.shareId);
+    const byShare = new Map(withShare.map(dashboard => [dashboard.shareId, dashboard]));
+    const shares: DashboardShare[] = [];
+    for (const part of batches(withShare.map(dashboard => dashboard.shareId)))
+      shares.push(
+        ...(await manager.find(DashboardShare, { where: { id: In(part), shareYn: 'Y' } })),
+      );
+    return shares.map(share => {
+      const dashboard = byShare.get(share.id);
+      return {
+        key: share.id,
+        title: dashboard?.title ?? '',
+        expiresAt: share.endDate,
+        open: visible(dashboard) && !lapsed(share.endDate, now),
+      };
+    });
+  },
+  async close(manager, keys) {
+    for (const part of batches(keys))
+      await manager.update(
+        DashboardShare,
+        { id: In(part) },
+        { shareYn: 'N', shareToken: '', endDate: null, reuseVersion: () => '"reuseVersion" + 1' },
+      );
+  },
+};
+
+const publications: LinkRule = {
+  kind: 'publication',
+  losses: ['grade', 'account'],
+  async candidates(manager, ownerId, loss, now) {
+    const rows = await publicationRows(manager, ownerId, loss);
+    const dashboards = await dashboardsById(
+      manager,
+      rows.map(row => row.dashboardId),
+    );
+    return rows.map(row => {
+      const dashboard = dashboards.get(row.dashboardId);
+      return {
+        key: row.dashboardId,
+        title: dashboard?.title ?? '',
+        expiresAt: row.expiresAt,
+        open: visible(dashboard) && !lapsed(row.expiresAt, now),
+      };
+    });
+  },
+  async close(manager, keys) {
+    for (const part of batches(keys))
+      await manager.update(
+        DashboardPublication,
+        { dashboardId: In(part), active: true },
+        { active: false, version: () => '"version" + 1' },
+      );
+  },
+};
+
+const studioPublications: LinkRule = {
+  kind: 'studio_publication',
+  losses: ['grade', 'account'],
+  async candidates(manager, ownerId, loss, now) {
+    const rows = [
+      ...(await manager.find(StudioPublication, {
+        where: { visibility: 'link', actorId: ownerId },
+      })),
+    ];
+    if (loss === 'account')
+      for (const part of batches(await ownedDashboardIds(manager, ownerId)))
+        rows.push(
+          ...(await manager.find(StudioPublication, {
+            where: { visibility: 'link', dashboardId: In(part) },
+          })),
+        );
+    // A revoked link keeps its row; an empty revokedAt, written by older code, is still open.
+    const open = [...new Map(rows.map(row => [row.token, row])).values()].filter(
+      row => !row.revokedAt,
+    );
+    const dashboards = await dashboardsById(
+      manager,
+      open.map(row => row.dashboardId),
+    );
+    return open.map(row => {
+      const dashboard = dashboards.get(row.dashboardId);
+      return {
+        key: row.token,
+        title: dashboard?.title ?? '',
+        expiresAt: row.expiresAt,
+        open: visible(dashboard) && !lapsed(row.expiresAt, now),
+      };
+    });
+  },
+  async close(manager, keys) {
+    const revokedAt = new Date().toISOString();
+    for (const part of batches(keys))
+      await manager.update(StudioPublication, { token: In(part) }, { revokedAt });
+  },
+};
+
+const artifactFiles: LinkRule = {
+  kind: 'file',
+  losses: ['grade'],
+  async candidates(manager, ownerId, _loss, now) {
+    const files = await manager.find(ArtifactFile, {
+      where: { ownerId, shareHash: Not(IsNull()) },
+      select: { id: true, title: true, shareExpiresAt: true, deletedAt: true },
+    });
+    return files.map(file => ({
+      key: file.id,
+      title: file.title,
+      expiresAt: file.shareExpiresAt,
+      open: !file.deletedAt && !lapsed(file.shareExpiresAt, now),
+    }));
+  },
+  async close(manager, keys) {
+    for (const part of batches(keys))
+      await manager.update(
+        ArtifactFile,
+        { id: In(part) },
+        { shareHash: null, shareExpiresAt: null },
+      );
+  },
+};
+
+const aiArtifactLinks: LinkRule = {
+  kind: 'ai_artifact',
+  losses: ['grade'],
+  async candidates(manager, ownerId, _loss, now) {
+    const artifacts = await manager.find(AiArtifact, {
+      where: { ownerId },
+      select: { id: true, title: true, deletedAt: true },
+    });
+    const byId = new Map(artifacts.map(artifact => [artifact.id, artifact]));
+    const links: AiArtifactLink[] = [];
+    for (const part of batches([...byId.keys()]))
+      links.push(...(await manager.find(AiArtifactLink, { where: { artifactId: In(part) } })));
+    return links.map(link => {
+      const artifact = byId.get(link.artifactId);
+      return {
+        key: link.artifactId,
+        title: artifact?.title ?? '',
+        expiresAt: link.expiresAt,
+        open: !!artifact && !artifact.deletedAt && !lapsed(link.expiresAt, now),
+      };
+    });
+  },
+  async close(manager, keys) {
+    for (const part of batches(keys))
+      await manager.delete(AiArtifactLink, { artifactId: In(part) });
+  },
+};
+
+/** One entry per kind of public link: which losses take it away, and how it is found and closed. */
+const OWNER_LINKS: readonly LinkRule[] = [
+  dashboardShares,
+  publications,
+  studioPublications,
+  artifactFiles,
+  aiArtifactLinks,
+];
+
+/**
+ * Closes the public links of the owner that the loss takes. Writes link rows only and takes no dashboard
+ * lock, so it reaches trashed, governed and expired rows too. Callers lock the account first.
+ */
+export async function closeOwnerLinks(
+  manager: EntityManager,
+  ownerId: number,
+  loss: LinkLoss,
+): Promise<void> {
+  const now = Date.now();
+  for (const rule of OWNER_LINKS) {
+    if (!rule.losses.includes(loss)) continue;
+    const keys = (await rule.candidates(manager, ownerId, loss, now)).map(link => link.key);
+    if (keys.length) await rule.close(manager, keys);
+  }
+}
+
+/**
+ * The links that the loss would close and that a visitor can open now. Nothing for an account that is
+ * switched off or may not publish, since those links are closed already.
+ */
+export async function openOwnerLinks(
+  manager: EntityManager,
+  ownerId: number,
+  loss: LinkLoss,
+): Promise<OwnerLink[]> {
+  const user = await manager.findOne(User, {
+    where: { id: ownerId },
+    select: { id: true, active: true },
+  });
+  const membership = await manager.findOneBy(EnterpriseMembership, { userId: ownerId });
+  if (!user || user.active === false || !mayPublish(membership)) return [];
+  const now = Date.now();
+  const links: OwnerLink[] = [];
+  for (const rule of OWNER_LINKS) {
+    if (!rule.losses.includes(loss)) continue;
+    for (const candidate of await rule.candidates(manager, ownerId, loss, now))
+      if (candidate.open)
+        links.push({
+          kind: rule.kind,
+          title: candidate.title,
+          expiresAt: iso(candidate.expiresAt),
+        });
+  }
+  return links;
+}
