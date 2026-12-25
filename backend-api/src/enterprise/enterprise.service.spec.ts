@@ -4,6 +4,7 @@ import { RefreshToken } from '../auth/entities/refresh_token.entity';
 import { User } from '../user/entities/user.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { ARTIFACT_ENTITIES, ArtifactFile } from '../artifacts/artifact.entity';
 import { EnterpriseService } from './enterprise.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import { EnterpriseEnrollment } from './entities/enterprise-enrollment.entity';
@@ -110,6 +111,7 @@ describe('EnterpriseService organization and membership lifecycle', () => {
         EnterpriseEnrollment,
         AiArtifact,
         AiArtifactLink,
+        ...ARTIFACT_ENTITIES,
       ],
     }).initialize();
     service = new EnterpriseService(db);
@@ -864,6 +866,23 @@ describe('EnterpriseService organization and membership lifecycle', () => {
     });
     await db.getRepository(AiArtifact).save([artifact('mine', 2), artifact('admins', 1)]);
     await db.getRepository(AiArtifactLink).save([link('mine'), link('admins')]);
+    const file = (id: string, ownerId: number) => ({
+      id,
+      ownerId,
+      organizationId: 1,
+      kind: 'pdf' as const,
+      title: id,
+      headVersion: 1,
+      revision: 1,
+      updatedAt: now,
+      shareHash: id.padEnd(64, '0'),
+      shareAuthVersion: 0,
+    });
+    await db.getRepository(ArtifactFile).save([file('mine', 2), file('admins', 1)]);
+    const linkedFiles = async () =>
+      (await db.getRepository(ArtifactFile).find({ order: { id: 'ASC' } }))
+        .filter(row => row.shareHash)
+        .map(row => row.id);
     const linked = async () =>
       (await db.getRepository(AiArtifactLink).find({ order: { artifactId: 'ASC' } })).map(
         row => row.artifactId,
@@ -871,12 +890,15 @@ describe('EnterpriseService organization and membership lifecycle', () => {
 
     await service.update(1, 2, { team: '', role: 'admin', active: true, expectedVersion: 2 });
     expect(await linked()).toEqual(['admins', 'mine']);
+    expect(await linkedFiles()).toEqual(['admins', 'mine']);
 
     await service.update(1, 2, { team: '', role: 'viewer', active: true, expectedVersion: 3 });
     expect(await linked()).toEqual(['admins']);
+    expect(await linkedFiles()).toEqual(['admins']);
 
     await service.update(1, 2, { team: '', role: 'editor', active: true, expectedVersion: 4 });
     expect(await linked()).toEqual(['admins']);
+    expect(await linkedFiles()).toEqual(['admins']);
   });
 
   it('stores only actor, action, resource and version in the audit trail', async () => {
