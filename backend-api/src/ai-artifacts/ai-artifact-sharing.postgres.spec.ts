@@ -3,12 +3,7 @@ jest.mock('@ai-sdk/provider', () => ({}));
 jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'crypto';
 import { DataSource } from 'typeorm';
 import type { AuthService } from '../auth/auth.service';
@@ -230,8 +225,105 @@ suite('AI artifact sharing on PostgreSQL', () => {
     await blocked();
     await commit();
 
-    expect(await attempt).toBeInstanceOf(ConflictException);
+    // The artifact is gone once the delete commits, so the answer is 404, not a revision conflict.
+    expect(await attempt).toBeInstanceOf(NotFoundException);
     expect(await versions(id)).toBe(0);
+  });
+
+  describe('a change of edit rights against a waiting recipient edit', () => {
+    const editor = (name: string) => person(name, 'contributor');
+    const editAs = (actorId: number, id: string, title: string) =>
+      artifacts.update({ actorId }, { id, expectedRevision: 1, title }, undefined, 'editor').then(
+        () => 'updated',
+        error => error,
+      );
+
+    it('refuses an edit that waits behind a revoke, and changes nothing', async () => {
+      const id = await artifact();
+      const writer = await editor('writer-revoke');
+      await sharing.share(owner, id, { recipientId: writer, permission: 'edit' });
+      const commit = await holding(async runner => {
+        await runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+        await runner.manager.delete(AiArtifactShare, { artifactId: id, recipientId: writer });
+      });
+
+      const attempt = editAs(writer, id, 'late');
+      await blocked();
+      await commit();
+
+      expect(await attempt).toBeInstanceOf(NotFoundException);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id })).toMatchObject({
+        revision: 1,
+        title: 'Plan',
+      });
+      expect(await versions(id)).toBe(0);
+    });
+
+    it('refuses an edit that waits behind a downgrade to view', async () => {
+      const id = await artifact();
+      const writer = await editor('writer-downgrade');
+      await sharing.share(owner, id, { recipientId: writer, permission: 'edit' });
+      const commit = await holding(async runner => {
+        await runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+        await runner.manager.update(
+          AiArtifactShare,
+          { artifactId: id, recipientId: writer },
+          { permission: 'view' },
+        );
+      });
+
+      const attempt = editAs(writer, id, 'late');
+      await blocked();
+      await commit();
+
+      expect(await attempt).toBeInstanceOf(NotFoundException);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id })).toMatchObject({
+        revision: 1,
+        title: 'Plan',
+      });
+      expect(await versions(id)).toBe(0);
+    });
+
+    it('refuses an edit that waits behind a delete', async () => {
+      const id = await artifact();
+      const writer = await editor('writer-delete');
+      await sharing.share(owner, id, { recipientId: writer, permission: 'edit' });
+      const commit = await holding(runner =>
+        artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 }, runner.manager),
+      );
+
+      const attempt = editAs(writer, id, 'late');
+      await blocked();
+      await commit();
+
+      expect(await attempt).toBeInstanceOf(NotFoundException);
+      expect(await versions(id)).toBe(0);
+    });
+
+    it('lets an edit through that waits behind an unchanged share', async () => {
+      const id = await artifact();
+      const writer = await editor('writer-renew');
+      await sharing.share(owner, id, { recipientId: writer, permission: 'edit' });
+      const commit = await holding(async runner => {
+        await runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+        await runner.manager.update(
+          AiArtifactShare,
+          { artifactId: id, recipientId: writer },
+          { permission: 'edit' },
+        );
+      });
+
+      const attempt = editAs(writer, id, 'kept');
+      await blocked();
+      await commit();
+
+      expect(await attempt).toBe('updated');
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id })).toMatchObject({
+        revision: 2,
+        title: 'kept',
+        updatedBy: writer,
+      });
+    });
   });
 
   it('leaves no revision behind when the account is deleted while an update commits', async () => {

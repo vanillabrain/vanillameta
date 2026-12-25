@@ -85,6 +85,7 @@ export class AiArtifactWriterService {
   ): Promise<AiArtifactSummary> {
     const text = instructionOf(instruction);
     this.assertConfigured();
+    await assertMayWrite(this.db.manager, actor.actorId);
     const answer = await this.ask(
       actor,
       'artifact-create',
@@ -107,7 +108,8 @@ export class AiArtifactWriterService {
     const text = instructionOf(instruction);
     const revision = revisionOf(expectedRevision);
     this.assertConfigured();
-    // Checked here before the model is asked, and again when the answer is saved.
+    // Checked before the model is asked, and again when the answer is saved.
+    await assertMayWrite(this.db.manager, actor.actorId);
     const current = await this.artifacts.editable({ actorId: actor.actorId }, id);
     if (current.revision !== revision) throw new ConflictException('revision mismatch');
     // The answer repeats the whole artifact, so one that cannot fit the output is refused before the call.

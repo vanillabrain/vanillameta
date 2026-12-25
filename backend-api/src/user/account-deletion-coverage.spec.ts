@@ -45,7 +45,8 @@ const KEPT: Record<string, string> = {
   artifact_comment: 'shown as written by a person who left',
   artifact_comment_thread: 'shown as written by a person who left',
   artifact_suggestion: 'shown as written by a person who left',
-  ai_artifact_version: 'shown as saved by a person who left; its artifact is removed with the owner',
+  ai_artifact_version:
+    'shown as saved by a person who left; its artifact is removed with the owner',
   bi_organization: 'its groups and members belong to other people too',
   dashboard_revision: 'history of a dashboard that may have a new owner',
   source_catalog_entry: 'history of a source that may have a new owner',

@@ -13,7 +13,9 @@ function runnerWith(present: Set<string>) {
     checks,
     runner: {
       hasTable: jest.fn(async () => true),
-      hasColumn: jest.fn(async (table: string, column: string) => present.has(`${table}.${column}`)),
+      hasColumn: jest.fn(async (table: string, column: string) =>
+        present.has(`${table}.${column}`),
+      ),
       addColumn: jest.fn(async (table: string, column: { name: string }) => {
         added.push(`${table}.${column.name}`);
         present.add(`${table}.${column.name}`);
@@ -51,8 +53,9 @@ describe('AI artifact edit share PostgreSQL migration', () => {
       entities: [AiArtifact, AiArtifactVersion, AiArtifactShare],
       synchronize: true,
     }).initialize();
-    const declared = (entity: typeof AiArtifact | typeof AiArtifactShare | typeof AiArtifactVersion) =>
-      db.getMetadata(entity).columns.map(column => column.databaseName);
+    const declared = (
+      entity: typeof AiArtifact | typeof AiArtifactShare | typeof AiArtifactVersion,
+    ) => db.getMetadata(entity).columns.map(column => column.databaseName);
     expect(declared(AiArtifact)).toContain('updatedBy');
     expect(declared(AiArtifactVersion)).toContain('savedBy');
     expect(declared(AiArtifactShare)).toContain('permission');
