@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
   PayloadTooLargeException,
   UnauthorizedException,
@@ -183,6 +184,77 @@ describe('file artifacts with real metadata transactions and isolated files', ()
 
     await expect(service.sharedDetail(share.token)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.sharedContent(share.token)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  describe('a link and the state of its owner', () => {
+    const member = { id: 5, authVersion: 0 };
+    const previousAdmin = process.env.BOOTSTRAP_ADMIN_USER_ID;
+    let file: Awaited<ReturnType<ArtifactsService['upload']>>, token: string;
+    beforeEach(async () => {
+      delete process.env.BOOTSTRAP_ADMIN_USER_ID;
+      await db.manager.save(User, {
+        id: member.id,
+        userId: 'member',
+        email: 'member@example.invalid',
+        password: 'fixture',
+        active: true,
+        authVersion: 0,
+      });
+      await db.manager.save(EnterpriseMembership, {
+        userId: member.id,
+        organizationId: 4,
+        role: 'editor',
+      });
+      file = await service.upload(member, html());
+      ({ token } = await service.createShare(file.id, member, {}));
+      expect(await service.sharedDetail(token)).toMatchObject({ shareActive: true });
+    });
+    afterAll(() => {
+      if (previousAdmin === undefined) delete process.env.BOOTSTRAP_ADMIN_USER_ID;
+      else process.env.BOOTSTRAP_ADMIN_USER_ID = previousAdmin;
+    });
+    const closed = async () => {
+      await expect(service.sharedDetail(token)).rejects.toBeInstanceOf(NotFoundException);
+      await expect(service.sharedContent(token)).rejects.toBeInstanceOf(NotFoundException);
+    };
+
+    it('closes while the owner is inactive', async () => {
+      await db.manager.update(User, member.id, { active: false });
+      await closed();
+    });
+
+    it('stays closed in the next session epoch, shows so, and a new link opens', async () => {
+      await db.manager.update(User, member.id, { authVersion: 2 });
+      await closed();
+
+      const back = { id: member.id, authVersion: 2 };
+      expect(await service.get(file.id, back)).toMatchObject({ shareActive: false });
+      expect((await service.list(back)).items).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: file.id, shareActive: false })]),
+      );
+      const next = await service.createShare(file.id, back, {});
+      expect(await service.sharedDetail(next.token)).toMatchObject({ id: file.id });
+      expect(await service.get(file.id, back)).toMatchObject({ shareActive: true });
+    });
+
+    it.each(['viewer', 'contributor'] as const)(
+      'closes for an owner with the grade %s, who cannot make another',
+      async role => {
+        await db.manager.update(EnterpriseMembership, { userId: member.id }, { role });
+        await closed();
+        await expect(service.createShare(file.id, member, {})).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+      },
+    );
+
+    it('needs an organization only on a server that is managed', async () => {
+      await db.manager.delete(EnterpriseMembership, { userId: member.id });
+      expect(await service.sharedDetail(token)).toMatchObject({ id: file.id });
+
+      process.env.BOOTSTRAP_ADMIN_USER_ID = 'admin';
+      await closed();
+    });
   });
 
   it('rejects inactive and stale sessions, invalid expiry, titles, and version inputs', async () => {

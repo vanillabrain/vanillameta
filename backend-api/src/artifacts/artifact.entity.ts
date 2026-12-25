@@ -17,6 +17,8 @@ export class ArtifactFile {
   @Column({ type: 'varchar', length: 32, nullable: true }) deletedAt: string | null;
   @Column({ type: 'varchar', length: 64, nullable: true }) shareHash: string | null;
   @Column({ type: 'varchar', length: 32, nullable: true }) shareExpiresAt: string | null;
+  /** The owner's session epoch when the link was made. */
+  @Column({ type: 'integer', nullable: true }) shareAuthVersion: number | null;
 }
 
 @Entity('artifact_file_version')

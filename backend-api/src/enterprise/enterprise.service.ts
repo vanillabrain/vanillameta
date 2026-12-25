@@ -17,6 +17,7 @@ import { isManagedMode, mayCreateOrganization } from './organization-mode';
 import { isMemberRole, normalizeRole, roleAllows, StoredRole } from './role-capabilities';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { closeOwnerArtifactLinks } from '../artifacts/artifacts.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 
 @Injectable()
@@ -323,6 +324,10 @@ export class EnterpriseService {
         role,
         team,
       });
+      // Outside an organization every account may publish in the open mode, and none in the managed mode,
+      // where the links are closed already and must not open again.
+      if (isManagedMode() || !roleAllows(role, 'publish'))
+        await closeOwnerArtifactLinks(manager, user.id);
       await this.audit(
         manager,
         organization.id,
@@ -353,7 +358,15 @@ export class EnterpriseService {
         userId: targetId,
         organizationId: organization.id,
       });
-      const user = member && (await manager.findOneBy(User, { id: targetId }));
+      // Locked first, like every write to a file: a link is made before this change or sees it.
+      const user =
+        member &&
+        (await manager.findOne(User, {
+          where: { id: targetId },
+          ...(manager.connection.options.type !== 'sqlite'
+            ? { lock: { mode: 'pessimistic_write' as const } }
+            : {}),
+        }));
       if (!member || !user) throw new ForbiddenException('이 조직의 직원만 변경할 수 있습니다.');
       await manager.update(
         EnterpriseMembership,
@@ -387,7 +400,8 @@ export class EnterpriseService {
           organization.version,
         );
         // The rows go, so the links of this person do not open again when the grade comes back.
-        if (!roleAllows(role, 'publish'))
+        if (!roleAllows(role, 'publish')) {
+          await closeOwnerArtifactLinks(manager, targetId);
           await manager.remove(
             await manager
               .createQueryBuilder(AiArtifactLink, 'l')
@@ -396,6 +410,7 @@ export class EnterpriseService {
               })
               .getMany(),
           );
+        }
       }
       return {
         organizationVersion: organization.version,

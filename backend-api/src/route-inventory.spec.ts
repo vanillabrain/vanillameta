@@ -6,6 +6,9 @@ jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+import { withoutLinkKey } from './common/utils/public-link-key';
 import { RequestMethod } from '@nestjs/common';
 
 /**
@@ -200,6 +203,24 @@ describe('route inventory of the production app', () => {
     const open = new Set(production.filter(route => !route.guarded).map(route => route.key));
     const stale = Object.keys(ANONYMOUS_ROUTES).filter(key => !open.has(key));
     expect(stale).toEqual([]);
+  });
+
+  it('leaves the key of a public link out of Sentry and the access log', () => {
+    const conf = readFileSync(
+      resolve(__dirname, '../../frontend-web/nginx.access-log.conf'),
+      'utf8',
+    );
+    const logged = new RegExp(conf.match(/"~\*(.*\(\?<opens>.*)" "/)[1], 'i');
+    const addresses = production
+      .map(route => route.key.replace(/^\w+ /, '/v1').replace(':kind', 'publication'))
+      .filter(path => /:(token|uuid)/.test(path))
+      .map(path => path.replace(/:(token|uuid)/, 'KEY'));
+
+    expect(addresses.length).toBeGreaterThan(8);
+    expect(addresses.filter(address => withoutLinkKey(address).includes('KEY'))).toEqual([]);
+    expect(
+      addresses.filter(address => address.replace(logged, '$<opens>:key$<rest>').includes('KEY')),
+    ).toEqual([]);
   });
 
   it('keeps the shared chart and template catalogs read-only for regular users', () => {

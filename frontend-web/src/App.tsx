@@ -1,7 +1,7 @@
 import React from 'react';
 import { connectSocket } from '@/helpers/socket';
 import Router from './router';
-import { onPublicLink } from '@/pages/AiArtifacts/publicLink';
+import { onPublicLink } from '@/utils/publicLink';
 import Seo from '@/seo/Seo';
 import { initializeGA } from '@/utils/analytics';
 import { ChartProvider } from '@/contexts/ChartContext';
