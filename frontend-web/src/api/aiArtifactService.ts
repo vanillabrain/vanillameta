@@ -26,8 +26,8 @@ const versionSummarySchema = z.object({
   revision: z.number().int().positive(),
   title: z.string().max(200),
   savedAt: z.string(),
-  writer: writerSchema,
 });
+const versionItemSchema = versionSummarySchema.extend({ writer: writerSchema });
 const versionSchema = versionSummarySchema.extend({
   kind: summarySchema.shape.kind,
   content: z.record(z.unknown()),
@@ -129,7 +129,7 @@ export const aiArtifactService = {
   },
   async versions(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });
-    return z.object({ items: z.array(versionSummarySchema), limit: z.number().int().positive() }).parse(response.data);
+    return z.object({ items: z.array(versionItemSchema), limit: z.number().int().positive() }).parse(response.data);
   },
   async version(id: string, revision: number, signal?: AbortSignal): Promise<AiArtifactVersion> {
     const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}`;

@@ -26,6 +26,8 @@ type Props = {
   kind: AiArtifactKind;
   /** What is being edited; left out for a new artifact. */
   initial?: { title: string; content: Record<string, unknown>; revision: number };
+  /** Someone else's artifact: its version history is the owner's alone. */
+  received?: boolean;
   /** Where unsaved text is kept when the editor goes away. */
   keepAs: string;
   /** `base` is the revision this text was written over; undefined for a new artifact. Gives back the artifact id. */
@@ -44,6 +46,7 @@ type Props = {
 export default function ArtifactEditor({
   kind,
   initial,
+  received = false,
   keepAs,
   onSave,
   onSaved,
@@ -176,7 +179,7 @@ export default function ArtifactEditor({
         notice={
           problem && (
             <p role="alert" className="border-t border-border px-5 py-2 text-destructive">
-              {t(`aiArtifact.edit.${problem.key}`, problem)}
+              {t(`aiArtifact.edit.${received && problem.key === 'conflict' ? 'conflictShared' : problem.key}`, problem)}
             </p>
           )
         }

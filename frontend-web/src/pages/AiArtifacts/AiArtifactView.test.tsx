@@ -1142,6 +1142,18 @@ it('moves to the next page of rows with Enter', async () => {
   expect(document.activeElement).toBe(screen.getByDisplayValue('r51'));
 });
 
+it('tells a recipient that the owner keeps what they are about to save over', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received', ownerName: 'owner' });
+  vi.mocked(aiArtifactService.update).mockRejectedValueOnce(refusal(409));
+  show('/ai-artifacts/' + id);
+  await startEditing();
+  type('aiArtifact.edit.markdown', 'Mine');
+  click('aiArtifact.edit.save');
+
+  await screen.findByText('aiArtifact.edit.conflictShared');
+  expect(screen.queryByText('aiArtifact.edit.conflict')).toBeNull();
+});
+
 it('lets a recipient with edit rights edit and ask the AI, and shows who changed it last', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
     ...briefing,

@@ -111,6 +111,8 @@ export default {
       pieValues: 'A pie chart needs one value column, no negative values and a total above 0.',
       conflict:
         'This artifact changed somewhere else. Save again to make your text the latest. The other change stays in the version history.',
+      conflictShared:
+        "This artifact changed somewhere else. Save again to make your text the latest. The other change stays in the owner's version history.",
       refused: 'You are not allowed to save. Your text is still here.',
       rejected: 'It could not be saved. Your text is still here.',
       unconfirmed: 'We could not confirm the save. Check the artifact list before saving again. Your text is still here.',
