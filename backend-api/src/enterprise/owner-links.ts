@@ -136,7 +136,7 @@ const dashboardShares: LinkRule = {
       await manager.update(
         DashboardShare,
         { id: In(part) },
-        { shareYn: 'N', shareToken: '', endDate: null, reuseVersion: () => '"reuseVersion" + 1' },
+        { shareYn: 'N', shareToken: '', endDate: null, reuseVersion: () => 'reuseVersion + 1' },
       );
   },
 };
@@ -165,7 +165,7 @@ const publications: LinkRule = {
       await manager.update(
         DashboardPublication,
         { dashboardId: In(part), active: true },
-        { active: false, version: () => '"version" + 1' },
+        { active: false, version: () => 'version + 1' },
       );
   },
 };
