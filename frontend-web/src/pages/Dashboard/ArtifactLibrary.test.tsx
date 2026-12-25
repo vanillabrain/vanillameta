@@ -126,6 +126,33 @@ it('preserves search/type/sort across library views and exposes optional archive
   expect(screen.getByRole('link', { name: 'Alpha 매출 Studio' })).toBeTruthy();
 });
 
+it('shows the filters and archive note for an empty list only while a filter or the archive is in use', () => {
+  const props = { items: [], onDelete: vi.fn(), onViewChange: vi.fn() };
+  const view = render(
+    <MemoryRouter>
+      <ArtifactLibrary {...props} />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByLabelText('산출물 제목 검색')).toBeNull();
+  expect(screen.queryByText(/보관은 내 목록만/)).toBeNull();
+  view.rerender(
+    <MemoryRouter>
+      <ArtifactLibrary {...props} view="archived" />
+    </MemoryRouter>,
+  );
+  expect(screen.getByLabelText('산출물 제목 검색')).toBeTruthy();
+  expect(screen.getByText(/보관은 내 목록만/)).toBeTruthy();
+});
+
+it('keeps the filters on an empty list when a filter is already set in the URL', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard?artifactKind=file']}>
+      <ArtifactLibrary items={[]} onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect((screen.getByLabelText('산출물 유형') as HTMLSelectElement).value).toBe('file');
+});
+
 it('hides even provided stale rows on query failure while preserving filters and explicit reload', () => {
   const onReload = vi.fn();
   const props = { items, onDelete: vi.fn(), onViewChange: vi.fn(), onReload };
