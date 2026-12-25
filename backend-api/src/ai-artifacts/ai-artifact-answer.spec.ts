@@ -49,6 +49,14 @@ describe('parseArtifactAnswer', () => {
     expect(parseArtifactAnswer(answer)).toEqual(doc(body));
   });
 
+  it.each(['# a\n\ntext', '# a\n\n```\nx\n```\n\nEND', '# a\n\n```\nx\n```'])(
+    'keeps the whole document %j when only the header is in a fence',
+    body => {
+      const answer = `\`\`\`\nkind: document\ntitle: 설문\n---\n\`\`\`\n\n${body}`;
+      expect(parseArtifactAnswer(answer)).toEqual(doc(body));
+    },
+  );
+
   it('takes a longer fence off a document and a page', () => {
     const body = '글\n\n```\na\n```';
     const wrapped = (kind: string, inner: string, language: string) =>

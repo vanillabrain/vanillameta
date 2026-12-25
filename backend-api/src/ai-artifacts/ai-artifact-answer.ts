@@ -39,6 +39,16 @@ function beforeClose(lines: string[], ticks: number): string[] | null {
 }
 
 /**
+ * Whether the fence opened before the header ends right after it, so that it held the header only. The
+ * same line can open a code block of a wrapped answer; that has code on the next line and ends in a fence.
+ */
+function closesHeader(lines: string[], outer: number): boolean {
+  const first = fenceOf(lines[0]);
+  if (!first || first.opens || first.ticks < outer || openAfter(lines.slice(1)) !== 0) return false;
+  return !lines[1]?.trim() || !fenceOf(lines[lines.length - 1]);
+}
+
+/**
  * Takes off a fence that a model put around its answer (`outer` is its backticks, 0 without one), with any
  * remark after it, or around the body. A document may hold fences of its own: there only a `markdown`
  * fence that ends the body counts as one around it, and a fence comes off only when every block left
@@ -46,6 +56,10 @@ function beforeClose(lines: string[], ticks: number): string[] | null {
  */
 function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
   let lines = body.trim().split('\n');
+  if (outer && closesHeader(lines, outer)) {
+    lines = lines.slice(1).join('\n').trim().split('\n');
+    outer = 0;
+  }
   const inside = outer ? beforeClose(lines, outer) : null;
   const first = fenceOf(lines[0]);
   if (kind === 'document') {
