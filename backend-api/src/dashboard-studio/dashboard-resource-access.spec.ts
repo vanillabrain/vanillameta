@@ -158,6 +158,33 @@ describe('UC-051 dashboard resource access', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('answers a reader who looks for a publication with nothing, and the owner with their own', async () => {
+    await grant('dashboard', DASHBOARD, READER, rights({ read: true }));
+    await grant('source', SOURCE, READER, rights({ read: true }));
+    const token = 'c'.repeat(64);
+    await db.getRepository(StudioPublication).save({
+      token,
+      actorId: OWNER,
+      dashboardId: DASHBOARD,
+      sourceId: SOURCE,
+      version: 1,
+      visibility: 'private',
+      allowRemix: false,
+      expiresAt: null,
+      revokedAt: null,
+      asOf: '2026-12-25T00:00:00.000Z',
+      dataVersion: 'v',
+      snapshot: '{}',
+      remixTemplate: null,
+    });
+    try {
+      expect(await publications.ownerMetadata(DASHBOARD, READER)).toBeNull();
+      expect(await publications.ownerMetadata(DASHBOARD, OWNER)).toMatchObject({ token });
+    } finally {
+      await db.getRepository(StudioPublication).delete({ token });
+    }
+  });
+
   it('accepts an edit grant for edit actions only, never for publication', async () => {
     await grant('dashboard', DASHBOARD, EDITOR, rights({ read: true, edit: true }));
     await grant('source', SOURCE, EDITOR, rights({ read: true }));

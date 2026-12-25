@@ -42,6 +42,16 @@ describe('an owner whose grade may not publish', () => {
     expect(screen.queryByRole('radiogroup')).toBeNull();
     expect(screen.queryByText(/저장되지 않은 변경/)).toBeNull();
   });
+  it('says that a link made earlier is closed, and offers no address', async () => {
+    vi.mocked(fetchOwnerPublication)
+      .mockReset()
+      .mockResolvedValue({ ...metadata, visibility: 'link' });
+    render(<StudioPublish {...props} readOnly />);
+    expect(await screen.findByText(/이전에 만든 공개 링크는 닫혀 있습니다/)).toBeTruthy();
+    expect(screen.queryByText('링크가 있는 모든 사람')).toBeNull();
+    expect(screen.queryByRole('link', { name: '게시본 열기' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '링크 복사' })).toBeNull();
+  });
   it('says so when there is no publication', async () => {
     vi.mocked(fetchOwnerPublication).mockReset().mockResolvedValue(null);
     render(<StudioPublish {...props} readOnly />);

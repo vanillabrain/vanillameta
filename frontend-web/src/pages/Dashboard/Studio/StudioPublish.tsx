@@ -185,6 +185,8 @@ export default function StudioPublish({
     }
   };
   const settingsLocked = loading || busy || !!pending.current;
+  // A link needs the publish right of its owner, so without it the address opens for nobody.
+  const linkClosed = readOnly && current?.visibility === 'link';
   return (
     <Dialog
       open={open}
@@ -272,7 +274,8 @@ export default function StudioPublish({
             </Notice>
           )}
           {readOnly && ready && !current && <p role="status">현재 게시본이 없습니다.</p>}
-          {current && (
+          {linkClosed && <p role="status">이전에 만든 공개 링크는 닫혀 있습니다. 지금은 아무도 열 수 없습니다.</p>}
+          {current && !linkClosed && (
             <section className="studio-publish-current" aria-label="현재 게시본">
               <div className="studio-publish-meta">
                 <strong>버전 {current.version}</strong>
