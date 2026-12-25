@@ -9,6 +9,7 @@ import {
   EventCategory,
 } from './eventTypes';
 import apiHelper from '@/helpers/apiHelper';
+import { addressWithoutKey } from '@/utils/publicLink';
 
 // 이벤트 큐 관리
 interface EventQueue {
@@ -174,7 +175,7 @@ class EventTracker {
     this.track(EventAction.PAGE_VIEWED, EventCategory.NAVIGATION, {
       path,
       title: title || document.title,
-      referrer: document.referrer,
+      referrer: addressWithoutKey(document.referrer),
     });
     this.sessionInfo.pageViews += 1;
     this.saveSessionInfo();
@@ -229,8 +230,7 @@ class EventTracker {
       sessionId: this.sessionId,
       userId: this.userId || undefined,
       correlationId: this.generateUUID(),
-      // The part after '#' can hold the token of a public link.
-      url: window.location.href.split('#')[0],
+      url: addressWithoutKey(window.location.href),
       userAgent: navigator.userAgent,
       screenResolution: `${window.screen.width}x${window.screen.height}`,
       viewportSize: `${window.innerWidth}x${window.innerHeight}`,

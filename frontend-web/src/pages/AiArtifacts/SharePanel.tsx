@@ -5,7 +5,7 @@ import { aiArtifactService, AiArtifactPeer } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { PUBLIC_LINK_PATH } from './publicLink';
+import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
 const DAY = 24 * 60 * 60 * 1000;

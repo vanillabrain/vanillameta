@@ -23,6 +23,7 @@ import { assertOrganizationMode, bootstrapAdminLoginId } from './enterprise/orga
 import { resolveCorsOrigins } from './config/cors-origins';
 import { User } from './user/entities/user.entity';
 import { assertMetadataDatabaseVersion } from './database/assert-metadata-database';
+import { withoutLinkKey } from './common/utils/public-link-key';
 
 // 환경 변수 로드
 config({ path: '.env.local' });
@@ -62,7 +63,14 @@ async function bootstrap() {
       // Headers and cookies hold session tokens and the tokens of public links, and a sign-in body the password.
       integrations: [
         Sentry.requestDataIntegration({ include: { headers: false, cookies: false, data: false } }),
+        // A trace takes its name from the address, so a request for a public link has none.
+        Sentry.httpIntegration({ ignoreIncomingRequests: url => withoutLinkKey(url) !== url }),
       ],
+      beforeSend: event => {
+        if (event.transaction) event.transaction = withoutLinkKey(event.transaction);
+        if (event.request?.url) event.request.url = withoutLinkKey(event.request.url);
+        return event;
+      },
     });
   }
 
