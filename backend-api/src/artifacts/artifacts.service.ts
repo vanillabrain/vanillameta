@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -10,9 +11,11 @@ import { constants } from 'fs';
 import { mkdir, open, rename, rm, unlink } from 'fs/promises';
 import { resolve } from 'path';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { isManagedMode } from '../enterprise/organization-mode';
 import { ArtifactFile, ArtifactFileVersion } from './artifact.entity';
 import {
   ArtifactUpload,
@@ -51,6 +54,12 @@ export async function removeArtifactFileBlobs(ids: string[]) {
   );
 }
 
+/** Closes the links of this owner. They stay closed when the grade comes back. */
+export async function closeOwnerArtifactLinks(manager: EntityManager, ownerId: number) {
+  // Every file, not only those with a link: a link being made holds its row, and this waits for it.
+  await manager.update(ArtifactFile, { ownerId }, { shareHash: null, shareExpiresAt: null });
+}
+
 @Injectable()
 export class ArtifactsService {
   constructor(private readonly db: DataSource) {}
@@ -82,15 +91,33 @@ export class ArtifactsService {
     return file;
   }
 
-  private shareActive(file: ArtifactFile) {
+  /** The session epoch whose links open now, or null for an owner who could not make one. */
+  private async linkEpoch(manager: EntityManager, ownerId: number) {
+    // A plain read avoids locking user after artifact_file, the reverse of deleteUser's order.
+    const owner = await manager.findOneBy(User, { id: ownerId });
+    if (!owner || owner.active === false) return null;
+    const membership = await manager.findOneBy(EnterpriseMembership, { userId: ownerId });
+    const denied = deniedAccess({
+      managed: isManagedMode(),
+      controller: 'ArtifactsController',
+      handler: 'share',
+      method: 'POST',
+      membership: membership ?? undefined,
+    });
+    return denied ? null : owner.authVersion;
+  }
+
+  private shareActive(file: ArtifactFile, epoch: number | null) {
     return (
       !!file.shareHash &&
       !file.deletedAt &&
+      epoch !== null &&
+      file.shareAuthVersion === epoch &&
       (!file.shareExpiresAt || Date.parse(file.shareExpiresAt) > Date.now())
     );
   }
 
-  private summary(file: ArtifactFile, version: ArtifactFileVersion) {
+  private summary(file: ArtifactFile, version: ArtifactFileVersion, epoch: number | null) {
     return {
       id: file.id,
       kind: file.kind,
@@ -100,7 +127,7 @@ export class ArtifactsService {
       size: version.byteSize,
       mimeType: version.mimeType,
       updatedAt: file.updatedAt,
-      shareActive: this.shareActive(file),
+      shareActive: this.shareActive(file, epoch),
       safePreview: file.kind !== 'pptx',
     };
   }
@@ -113,7 +140,7 @@ export class ArtifactsService {
     const head = versions.find(version => version.version === file.headVersion);
     if (!head) throw new NotFoundException();
     return {
-      ...this.summary(file, head),
+      ...this.summary(file, head, await this.linkEpoch(manager, file.ownerId)),
       versions: versions.map(
         ({ version, originalName, mimeType, byteSize, sha256, createdAt }) => ({
           version,
@@ -134,13 +161,14 @@ export class ArtifactsService {
         where: { ownerId: actor.id, deletedAt: IsNull() },
         order: { updatedAt: 'DESC', id: 'ASC' },
       });
+      const epoch = await this.linkEpoch(manager, actor.id);
       const items = [];
       for (const file of files) {
         const head = await manager.findOneByOrFail(ArtifactFileVersion, {
           artifactId: file.id,
           version: file.headVersion,
         });
-        items.push(this.summary(file, head));
+        items.push(this.summary(file, head, epoch));
       }
       return { items };
     });
@@ -199,6 +227,7 @@ export class ArtifactsService {
             deletedAt: null,
             shareHash: null,
             shareExpiresAt: null,
+            shareAuthVersion: null,
           });
         }
         const storageKey = `${file.id}/v${file.headVersion}.${upload.extension}`;
@@ -292,9 +321,13 @@ export class ArtifactsService {
       throw new BadRequestException('Expiry must be a future ISO timestamp');
     return metadataTransaction(this.db, async manager => {
       const file = await this.owned(manager, id, actor);
+      // Read after the file is locked, so a change of grade under way is either seen here or closes this link.
+      const epoch = await this.linkEpoch(manager, actor.id);
+      if (epoch === null) throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
       const token = randomBytes(32).toString('base64url');
       file.shareHash = createHash('sha256').update(token).digest('hex');
       file.shareExpiresAt = typeof expires === 'string' ? new Date(expires).toISOString() : null;
+      file.shareAuthVersion = epoch;
       file.revision++;
       file.updatedAt = new Date().toISOString();
       await manager.save(file);
@@ -319,27 +352,26 @@ export class ArtifactsService {
       where: { shareHash: createHash('sha256').update(token).digest('hex'), deletedAt: IsNull() },
       ...(this.db.options.type === 'sqlite' ? {} : { lock: { mode: 'pessimistic_read' as const } }),
     });
-    if (!file || !this.shareActive(file)) throw new NotFoundException();
-    // Rows left by account deletions made before deleteUser removed them still carry a share hash.
-    // A plain read avoids locking user after artifact_file, the reverse of deleteUser's order.
-    if (!(await manager.findOneBy(User, { id: file.ownerId }))) throw new NotFoundException();
-    return file;
+    if (!file) throw new NotFoundException();
+    const epoch = await this.linkEpoch(manager, file.ownerId);
+    if (!this.shareActive(file, epoch)) throw new NotFoundException();
+    return { file, epoch };
   }
 
   sharedDetail(token: string) {
     return metadataTransaction(this.db, async manager => {
-      const file = await this.shared(manager, token);
+      const { file, epoch } = await this.shared(manager, token);
       const version = await manager.findOneByOrFail(ArtifactFileVersion, {
         artifactId: file.id,
         version: file.headVersion,
       });
-      return this.summary(file, version);
+      return this.summary(file, version, epoch);
     });
   }
 
   sharedContent(token: string) {
     return metadataTransaction(this.db, async manager => {
-      const file = await this.shared(manager, token);
+      const { file } = await this.shared(manager, token);
       const result = await this.bytes(manager, file, file.headVersion);
       await this.shared(manager, token);
       return result;

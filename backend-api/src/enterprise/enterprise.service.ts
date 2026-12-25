@@ -17,6 +17,7 @@ import { isManagedMode, mayCreateOrganization } from './organization-mode';
 import { isMemberRole, normalizeRole, roleAllows, StoredRole } from './role-capabilities';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { closeOwnerArtifactLinks } from '../artifacts/artifacts.service';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 
 @Injectable()
@@ -387,7 +388,8 @@ export class EnterpriseService {
           organization.version,
         );
         // The rows go, so the links of this person do not open again when the grade comes back.
-        if (!roleAllows(role, 'publish'))
+        if (!roleAllows(role, 'publish')) {
+          await closeOwnerArtifactLinks(manager, targetId);
           await manager.remove(
             await manager
               .createQueryBuilder(AiArtifactLink, 'l')
@@ -396,6 +398,7 @@ export class EnterpriseService {
               })
               .getMany(),
           );
+        }
       }
       return {
         organizationVersion: organization.version,
