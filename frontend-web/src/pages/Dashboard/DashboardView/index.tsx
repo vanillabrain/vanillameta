@@ -260,7 +260,7 @@ const DashboardView = () => {
     });
   };
 
-  // Only a refusal carries a sentence for the user. Any other failure is a technical text.
+  // A 403 says why it was refused. The other failures carry technical text.
   const showShareFailure = (key: string, error: any) =>
     snackbar.error(t(key, { reason: error?.response?.status === 403 ? errorMessage(error) : t('share.tryAgain') }));
 
@@ -285,7 +285,9 @@ const DashboardView = () => {
             trackDashboardEvent.shared(String(dashboardId), 'link');
           }
         })
-        .catch(error => showShareFailure('share.turnOnFailed', error))
+        .catch(error =>
+          error?.response ? showShareFailure('share.turnOnFailed', error) : snackbar.error(t('share.turnOnUnknown')),
+        )
         .finally(() => {
           hideLoading();
         });

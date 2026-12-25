@@ -17,6 +17,9 @@ vi.mock('../Components/DashboardAnalysis', () => ({ default: ({ children }: any)
 
 const refusal = (status: number, data: unknown) => ({ response: { status, data: { success: false, code: status, data } } });
 const shareSwitch = () => screen.findByRole('switch', { name: '링크를 통한 읽기를 허용합니다.' });
+// The switch is drawn again when its state changes, so it is looked up every time.
+const expectShared = (value: boolean) =>
+  waitFor(async () => expect((await shareSwitch()).getAttribute('aria-checked')).toBe(String(value)), { timeout: 4000 });
 
 let shared: boolean;
 async function openShare(initiallyShared: boolean) {
@@ -76,7 +79,7 @@ it.each([
   await waitFor(() =>
     expect(api.error).toHaveBeenCalledWith('공유를 켜지 못했습니다. 현재 등급에서는 공개 공유할 수 없습니다.'),
   );
-  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  await expectShared(false);
 });
 
 it('asks to try again when the server fails, without the technical text', async () => {
@@ -102,7 +105,7 @@ it('warns that the link may still open when turning a share off fails', async ()
   await waitFor(() =>
     expect(api.error).toHaveBeenCalledWith('공유를 끄지 못했습니다. 링크가 아직 열려 있을 수 있습니다. 다시 시도해 주세요.'),
   );
-  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  await expectShared(true);
 });
 
 it('says why turning a share off was refused', async () => {
@@ -123,7 +126,7 @@ it('says nothing when the share is turned off', async () => {
     return { status: 201 };
   });
   await userEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  await expectShared(false);
   expect(api.error).not.toHaveBeenCalled();
 });
 
@@ -134,7 +137,7 @@ it('says nothing when the share is turned on', async () => {
     return { status: 201 };
   });
   await userEvent.click(toggle);
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  await expectShared(true);
   expect(api.post).toHaveBeenCalledWith('/share-url/share-on/7', { userId: 'actor', endDate: '12/31/2099' });
   expect(api.error).not.toHaveBeenCalled();
 });

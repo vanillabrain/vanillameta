@@ -710,6 +710,7 @@ export default {
     allowReuseLoading: 'Loading reuse setting…',
     allowReuseSaving: 'Saving reuse setting…',
     turnOnFailed: 'Sharing was not turned on. {{reason}}',
+    turnOnUnknown: 'We could not confirm that sharing was turned on. Reload the page to check.',
     turnOffFailed: 'Sharing was not turned off. The link may still open. {{reason}}',
     tryAgain: 'Please try again.',
   },
