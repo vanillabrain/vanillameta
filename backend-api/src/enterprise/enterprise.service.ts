@@ -324,6 +324,8 @@ export class EnterpriseService {
         role,
         team,
       });
+      // Made outside an organization, where every account may publish.
+      if (!roleAllows(role, 'publish')) await closeOwnerArtifactLinks(manager, user.id);
       await this.audit(
         manager,
         organization.id,
@@ -354,7 +356,15 @@ export class EnterpriseService {
         userId: targetId,
         organizationId: organization.id,
       });
-      const user = member && (await manager.findOneBy(User, { id: targetId }));
+      // Locked first, like every write to a file: a link is made before this change or sees it.
+      const user =
+        member &&
+        (await manager.findOne(User, {
+          where: { id: targetId },
+          ...(manager.connection.options.type !== 'sqlite'
+            ? { lock: { mode: 'pessimistic_write' as const } }
+            : {}),
+        }));
       if (!member || !user) throw new ForbiddenException('이 조직의 직원만 변경할 수 있습니다.');
       await manager.update(
         EnterpriseMembership,

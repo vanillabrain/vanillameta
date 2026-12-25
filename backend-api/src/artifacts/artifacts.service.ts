@@ -10,7 +10,7 @@ import { createHash, randomBytes, randomUUID } from 'crypto';
 import { constants } from 'fs';
 import { mkdir, open, rename, rm, unlink } from 'fs/promises';
 import { resolve } from 'path';
-import { DataSource, EntityManager, In, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
@@ -54,10 +54,13 @@ export async function removeArtifactFileBlobs(ids: string[]) {
   );
 }
 
-/** Closes the links of this owner. They stay closed when the grade comes back. */
+/** Closes the links of this owner, whose account row the caller has locked. They stay closed when the grade comes back. */
 export async function closeOwnerArtifactLinks(manager: EntityManager, ownerId: number) {
-  // Every file, not only those with a link: a link being made holds its row, and this waits for it.
-  await manager.update(ArtifactFile, { ownerId }, { shareHash: null, shareExpiresAt: null });
+  await manager.update(
+    ArtifactFile,
+    { ownerId, shareHash: Not(IsNull()) },
+    { shareHash: null, shareExpiresAt: null },
+  );
 }
 
 @Injectable()
@@ -321,7 +324,6 @@ export class ArtifactsService {
       throw new BadRequestException('Expiry must be a future ISO timestamp');
     return metadataTransaction(this.db, async manager => {
       const file = await this.owned(manager, id, actor);
-      // Read after the file is locked, so a change of grade under way is either seen here or closes this link.
       const epoch = await this.linkEpoch(manager, actor.id);
       if (epoch === null) throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
       const token = randomBytes(32).toString('base64url');

@@ -901,6 +901,36 @@ describe('EnterpriseService organization and membership lifecycle', () => {
     expect(await linkedFiles()).toEqual(['admins']);
   });
 
+  it.each([
+    ['viewer', null],
+    ['editor', 'f'.repeat(64)],
+  ])('an account that joins as %s has the file link %s', async (role, shareHash) => {
+    await service.create(1, { name: 'Acme' });
+    await db.getRepository(ArtifactFile).save({
+      id: 'mine',
+      ownerId: 2,
+      organizationId: null,
+      kind: 'pdf',
+      title: 'mine',
+      headVersion: 1,
+      revision: 1,
+      updatedAt: new Date().toISOString(),
+      shareHash: 'f'.repeat(64),
+      shareAuthVersion: 0,
+    });
+    await service.add(1, {
+      userId: 'account-2',
+      team: '',
+      role,
+      expectedVersion: 1,
+      enrollmentCode: await enroll(2),
+    });
+
+    expect(await db.getRepository(ArtifactFile).findOneBy({ id: 'mine' })).toMatchObject({
+      shareHash,
+    });
+  });
+
   it('stores only actor, action, resource and version in the audit trail', async () => {
     const created = await service.create(1, { name: 'Acme' });
     const organizationId = created.organization.id;
