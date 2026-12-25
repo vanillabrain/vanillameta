@@ -205,7 +205,7 @@ export class SourceAccessService {
       const mappings = await this.db.getRepository(UserMapping).find({ where: { dashboardId } });
       if (mappings.length !== 1) throw new ForbiddenException('share source ownership required');
       if (this.policy)
-        await this.policy.assert('dashboard', dashboardId, mappings[0].userInfoId, 'read');
+        await this.policy.assert('dashboard', dashboardId, mappings[0].userInfoId, 'publish');
       await this.dashboard(dashboardId, mappings[0].userInfoId);
       return mappings[0].userInfoId;
     });

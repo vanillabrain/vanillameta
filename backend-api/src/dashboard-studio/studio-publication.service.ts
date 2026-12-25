@@ -316,12 +316,13 @@ export class StudioPublicationService {
         (await this.db.manager.findOne(Dashboard, { where: { id: row.dashboardId } }))?.governed
       )
         throw new ForbiddenException('로그인한 조직 보기에서 확인해 주세요.');
-      // UC-051: the anonymous read re-checks the publisher's current publish authority.
+      // UC-051: a link re-checks the publisher's current publish authority; a private one is only
+      // ever read by its owner, who needs read authority alone.
       await this.studio.assertExecutionAccess(
         row.dashboardId,
         row.sourceId,
         row.actorId,
-        'publish',
+        row.visibility === 'private' ? 'read' : 'publish',
       );
       const metadata: Partial<PublicationMetadata> = this.metadata(row);
       delete metadata.dashboardId;

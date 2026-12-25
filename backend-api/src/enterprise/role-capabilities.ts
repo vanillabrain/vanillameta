@@ -1,4 +1,5 @@
 import type { RouteCapability } from '../auth/route-capabilities';
+import { isManagedMode } from './organization-mode';
 
 /**
  * Organization roles. `admin` manages members and grants; the other three differ in what they may
@@ -49,4 +50,12 @@ export const ROLE_CAPABILITIES: Readonly<Record<EnterpriseRole, ReadonlySet<Rout
 export function roleAllows(role: unknown, capability: RouteCapability): boolean {
   const grade = normalizeRole(role);
   return grade !== undefined && ROLE_CAPABILITIES[grade].has(capability);
+}
+
+/**
+ * Whether a person may publish. Inside an organization the grade decides; an account outside one
+ * may publish only in the open mode, where the organization does not exist yet to limit it.
+ */
+export function mayPublish(membership: { role: unknown } | null | undefined): boolean {
+  return membership ? roleAllows(membership.role, 'publish') : !isManagedMode();
 }

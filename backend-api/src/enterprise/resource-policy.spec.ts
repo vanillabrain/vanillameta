@@ -27,6 +27,7 @@ import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseResourceGrant } from './entities/enterprise-resource-grant.entity';
 import { EnterpriseService } from './enterprise.service';
+import { StoredRole } from './role-capabilities';
 import { EnterpriseGroupService } from './group.service';
 import * as staffLock from './staff-write-lock';
 import { EnterpriseResourcePolicyService } from './resource-policy.service';
@@ -1470,6 +1471,91 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
         await grantGroup(65);
         await expect(setMembers([1, 3])).resolves.toBeDefined();
       });
+    });
+  });
+
+  describe('the publish right follows the grade of the owner', () => {
+    const publishOf = async (dashboardId: number, actor: number) =>
+      (await policy.capabilities('dashboard', dashboardId, actor)).rights.publish;
+    const mayShare = (dashboardId: number, actor: number) =>
+      access.dashboard(dashboardId, actor, 'publish').then(
+        () => true,
+        error => {
+          expect(error).toBeInstanceOf(ForbiddenException);
+          return false;
+        },
+      );
+    const setRole = (userId: number, role: StoredRole) => memberships.update({ userId }, { role });
+    afterEach(() => {
+      delete process.env.BOOTSTRAP_ADMIN_USER_ID;
+    });
+
+    beforeEach(async () => {
+      await dashboards.save({ id: 71, title: 'Owned by a member', delYn: 'N' });
+      await own(71, 2);
+    });
+
+    it.each([
+      ['editor', true],
+      ['member', true],
+      ['contributor', false],
+      ['viewer', false],
+    ])('gives an owner graded %s the publish right %s', async (role, allowed) => {
+      await setRole(2, role as StoredRole);
+
+      expect(await publishOf(71, 2)).toBe(allowed);
+      expect(await mayShare(71, 2)).toBe(allowed);
+    });
+
+    it('takes the publish right of an inactive owner, and the share page with it, until the account is active again', async () => {
+      await users.update({ id: 2 }, { active: false });
+      await expect(policy.capabilities('dashboard', 71, 2)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(access.sharedDashboard(71)).rejects.toBeInstanceOf(ForbiddenException);
+
+      await users.update({ id: 2 }, { active: true });
+      expect(await publishOf(71, 2)).toBe(true);
+      await expect(access.sharedDashboard(71)).resolves.toBe(2);
+    });
+
+    it('restores the publish right when a viewer grade becomes editor again', async () => {
+      await setRole(2, 'viewer');
+      expect(await publishOf(71, 2)).toBe(false);
+
+      await setRole(2, 'editor');
+      expect(await publishOf(71, 2)).toBe(true);
+    });
+
+    it('refuses the share page to a viewer owner and serves it to an editor owner', async () => {
+      await setRole(2, 'viewer');
+      await expect(access.sharedDashboard(71)).rejects.toBeInstanceOf(ForbiddenException);
+
+      await setRole(2, 'editor');
+      await expect(access.sharedDashboard(71)).resolves.toBe(2);
+    });
+
+    it('gives a grantee the publish right only while their own grade allows it', async () => {
+      await policy.set('dashboard', 71, 1, {
+        recipientId: 3,
+        expectedVersion: 0,
+        rights: rights({ read: true, publish: true }),
+      });
+      await memberships.update({ userId: 3 }, { role: 'editor' });
+      expect(await publishOf(71, 3)).toBe(true);
+
+      await memberships.update({ userId: 3 }, { role: 'viewer' });
+      expect(await publishOf(71, 3)).toBe(false);
+    });
+
+    it('denies publish to an account outside any organization once the managed mode is on, and keeps it in the open mode', async () => {
+      await dashboards.save({ id: 72, title: 'Owned without membership', delYn: 'N' });
+      await own(72, 6);
+      expect(await publishOf(72, 6)).toBe(true);
+
+      process.env.BOOTSTRAP_ADMIN_USER_ID = 'account-1';
+      expect(await publishOf(72, 6)).toBe(false);
+      expect(await mayShare(72, 6)).toBe(false);
     });
   });
 });

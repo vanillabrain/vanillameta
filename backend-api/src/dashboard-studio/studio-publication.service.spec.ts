@@ -3,6 +3,16 @@ import { SourceCatalogEntry } from '../bi/entities/source-catalog-entry.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseResourcePolicyService } from '../enterprise/resource-policy.service';
+import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
+import {
+  EnterpriseGroup,
+  EnterpriseGroupGrant,
+  EnterpriseGroupMember,
+} from '../enterprise/entities/enterprise-group.entity';
+import { EnterpriseGroupDelivery } from '../enterprise/entities/enterprise-group-delivery.entity';
+import { EnterpriseDashboardDelivery } from '../enterprise/entities/enterprise-dashboard-delivery.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
 import { DataSource, EntityManager } from 'typeorm';
 import { AiDashboardService } from '../ai/ai-dashboard.service';
@@ -79,6 +89,14 @@ describe('T8 publication with real DuckDB aggregates and transactional metadata'
         SourceCatalogEntry,
         User,
         EnterpriseMembership,
+        EnterpriseOrganization,
+        EnterpriseAuditEvent,
+        EnterpriseResourceGrant,
+        EnterpriseGroup,
+        EnterpriseGroupMember,
+        EnterpriseGroupGrant,
+        EnterpriseDashboardDelivery,
+        EnterpriseGroupDelivery,
         Dashboard,
         DashboardRevision,
         DashboardShare,
@@ -596,6 +614,41 @@ describe('T8 publication with real DuckDB aggregates and transactional metadata'
         where: { actorId: 7, requestId: 'large-' + id },
       }),
     ).toBe(0);
+  });
+  it('keeps a private publication readable to an owner who is a viewer, and closes the link to them until they are an editor again', async () => {
+    const access = new SourceAccessService(db, new EnterpriseResourcePolicyService(db));
+    const restricted = new StudioPublicationService(
+      db,
+      new StudioService(db, ai, connection, access),
+      access,
+    );
+    // A second dashboard keeps the link and the private snapshot apart: one publication per dashboard.
+    const linkId = (await ai.save({ draft: draft() }, 7)).data.id;
+    const linkRevision = (await studio.get(linkId, 7)).document.revision;
+    const link = await publications.publish(
+      linkId,
+      {
+        requestId: 'viewer-link-' + linkId,
+        expectedRevision: linkRevision,
+        visibility: 'link',
+        allowRemix: false,
+      },
+      7,
+    );
+    const priv = await publish('viewer-private-' + id, { visibility: 'private' });
+    const grade = (role: string) =>
+      db.manager.update(EnterpriseMembership, { userId: 7 }, { role: role as any });
+    try {
+      await grade('viewer');
+      expect((await restricted.read(priv.token, 7)).snapshot.title).toBe('Studio actual');
+      await expect(restricted.read(link.token, 7)).rejects.toMatchObject({ status: 403 });
+      await expect(restricted.read(link.token)).rejects.toMatchObject({ status: 403 });
+
+      await grade('editor');
+      await expect(restricted.read(link.token)).resolves.toMatchObject({ visibility: 'link' });
+    } finally {
+      await grade('admin');
+    }
   });
   it('rejects nonaggregate projections and rechecks owner/source access on publish and public reads', async () => {
     const first = await publish();
