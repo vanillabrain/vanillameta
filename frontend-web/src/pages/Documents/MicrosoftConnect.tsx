@@ -1,17 +1,34 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { documentService } from '@/api/documentService';
+import { documentService, type OneDriveFile } from '@/api/documentService';
 import { isConsentAnswer, keepConsentRequest, newVerifier, takeConsentAnswer } from './consent';
+import { oneDriveFile } from './oneDriveFile';
 import { DocumentFrame } from './shared';
 
-type Preview = { name: string; markdown: string; mimeType: string };
+type Preview = { id: string; name: string; markdown: string; mimeType: string };
 type Saved = { documentId: string; version: number; title: string };
-type Pending = { state: string; verifier: string; itemId: string; mode: 'preview' | 'save' };
-const PENDING = 'vm:microsoft-oauth:v1';
+type Pending = {
+  state: string;
+  verifier: string;
+  address: string;
+  file: OneDriveFile;
+  mode: 'preview' | 'save';
+};
+const PENDING = 'vm:microsoft-oauth:v2';
+const WRONG_ADDRESS =
+  '이 주소로는 파일을 찾을 수 없습니다. OneDrive에서 파일을 연 뒤 브라우저 주소창의 주소를 붙여 넣어 주세요.';
+const FAILED = {
+  preview: 'Microsoft 문서를 읽지 못했습니다. 권한과 파일 형식을 확인해 주세요.',
+  save: '문서를 저장하지 못했습니다. 권한·조직 소속·파일 형식을 확인해 주세요.',
+};
+const REFUSED: Record<number, string | undefined> = {
+  404: '내 OneDrive에서 파일을 찾지 못했습니다. 주소와 로그인한 Microsoft 계정을 확인해 주세요.',
+  409: '이미 저장한 문서입니다. 문서 목록에서 열어 주세요.',
+};
 
 export default function MicrosoftConnect() {
-  const [itemId, setItemId] = useState('');
+  const [address, setAddress] = useState('');
   const [reading, setReading] = useState(isConsentAnswer);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -23,42 +40,38 @@ export default function MicrosoftConnect() {
     if (answered.current || !isConsentAnswer()) return;
     answered.current = true;
     const answer = takeConsentAnswer<Pending>(PENDING, '/documents/microsoft');
-    if (answer.request) setItemId(answer.request.itemId);
+    if (answer.request) setAddress(answer.request.address);
     if ('error' in answer) {
       setError(answer.error);
       setReading(false);
       return;
     }
-    const { verifier, itemId, mode } = answer.request;
-    const input = { code: answer.code, verifier, itemId };
+    const { verifier, file, mode } = answer.request;
+    const input = { code: answer.code, verifier, ...file };
     const call =
       mode === 'save'
         ? documentService.microsoftSave(input).then(value => setSaved(value as Saved))
         : documentService.microsoftPreview(input).then(value => setDoc(value as Preview));
-    call
-      .catch(error =>
-        setError(
-          error?.response?.status === 409
-            ? '이미 저장한 문서입니다. 문서 목록에서 열어 주세요.'
-            : mode === 'save'
-            ? '문서를 저장하지 못했습니다. 권한·조직 소속·파일 형식을 확인해 주세요.'
-            : 'Microsoft 문서를 읽지 못했습니다. 권한과 파일 형식을 확인해 주세요.',
-        ),
-      )
-      .finally(() => setReading(false));
+    call.catch(error => setError(REFUSED[error?.response?.status] ?? FAILED[mode])).finally(() => setReading(false));
   }, []);
 
   const start = async (mode: 'preview' | 'save') => {
     setError('');
-    if (!itemId.trim()) {
+    if (!address.trim()) {
       setError('OneDrive 문서 주소나 항목 ID를 입력해 주세요.');
+      return;
+    }
+    // After a preview, the document that was read: another file may have its address by now.
+    const file = doc ? { itemId: doc.id } : oneDriveFile(address.trim());
+    if (!file) {
+      setError(WRONG_ADDRESS);
       return;
     }
     setBusy(true);
     try {
       const verifier = newVerifier();
       const { authorizationUrl, state } = await documentService.microsoftAuthorization(verifier);
-      keepConsentRequest<Pending>(PENDING, { state, verifier, itemId: itemId.trim(), mode });
+      keepConsentRequest<Pending>(PENDING, { state, verifier, address: address.trim(), file, mode });
       window.location.assign(authorizationUrl);
     } catch {
       setError('Microsoft 승인을 시작하지 못했습니다. 관리자 설정을 확인해 주세요.');
@@ -110,10 +123,14 @@ export default function MicrosoftConnect() {
             OneDrive 문서 주소 또는 항목 ID
             <input
               className="h-10 rounded-md border bg-background px-3"
-              value={itemId}
-              onChange={event => setItemId(event.target.value)}
+              value={address}
+              aria-describedby="onedrive-address-help"
+              onChange={event => setAddress(event.target.value)}
             />
           </label>
+          <p id="onedrive-address-help" className="text-sm text-muted-foreground">
+            OneDrive에서 파일을 연 뒤 브라우저 주소창의 주소를 붙여 넣으세요. 공유 링크는 쓸 수 없습니다.
+          </p>
           {error && (
             <p role="alert" className="text-sm">
               {error}
