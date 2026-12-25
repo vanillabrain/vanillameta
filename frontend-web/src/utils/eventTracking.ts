@@ -11,6 +11,7 @@ import {
   trackError as trackErrorHelpers,
   eventTracker,
 } from './analytics';
+import { pathWithoutKey } from './publicLink';
 
 // 기존 코드와의 호환성을 위한 이벤트 카테고리 (기존 enum 유지)
 export enum EventCategory {
@@ -230,7 +231,7 @@ export const trackPagePerformance = () => {
     if (navigation) {
       // 페이지 로드 시간
       const loadTime = navigation.loadEventEnd - navigation.loadEventStart;
-      trackPerformanceHelpers.pageLoad(window.location.pathname, loadTime);
+      trackPerformanceHelpers.pageLoad(pathWithoutKey(window.location.pathname), loadTime);
     }
   }
 };

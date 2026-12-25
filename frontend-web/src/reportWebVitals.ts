@@ -1,4 +1,5 @@
 import { onCLS, onFCP, onLCP, onTTFB, onINP, Metric } from 'web-vitals';
+import { addressWithoutKey } from '@/utils/publicLink';
 
 interface PerformanceData {
   name: string;
@@ -44,7 +45,7 @@ const sendToAnalytics = async (metrics: PerformanceData[]) => {
         },
         body: JSON.stringify({
           metrics,
-          url: window.location.href.split('#')[0],
+          url: addressWithoutKey(window.location.href),
           userAgent: navigator.userAgent,
           timestamp: new Date().toISOString(),
         }),
