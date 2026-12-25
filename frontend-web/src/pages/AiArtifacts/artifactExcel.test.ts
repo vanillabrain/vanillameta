@@ -43,6 +43,15 @@ it('stays a readable file with characters XML or Excel would misread, and past c
   expect(cells[28][2]).toBe('ab_x005F_x0041_');
 });
 
+it('shows every digit of a long whole number', () => {
+  const files = unzipSync(excelFile('x', { columns: ['a'], rows: [[123456789012], [1200], [0.5]] }));
+  const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
+  const formats = Array.from(read('xl/styles.xml').querySelectorAll('cellXfs > xf')).map(xf => xf.getAttribute('numFmtId'));
+  const cells = Array.from(read('xl/worksheets/sheet1.xml').querySelectorAll('c')).slice(1);
+  // 1 is Excel's built-in "0": a whole number with all its digits.
+  expect(cells.map(cell => formats[Number(cell.getAttribute('s'))])).toEqual(['1', null, null]);
+});
+
 it('gives the sheet a name Excel accepts', () => {
   const name = (title: string) => open(title, { columns: ['a'], rows: [] }).sheet;
   expect(name('2026/12: [매출] "표"?')).toBe('2026 12   매출  "표"');
