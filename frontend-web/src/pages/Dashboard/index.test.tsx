@@ -290,7 +290,7 @@ it('keeps legacy no-organization accounts readable without archive controls', as
   expect(screen.queryByRole('button', { name: / · 보관$/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'Alpha analysis · Studio 열기' })).toBeTruthy();
   click('보관함');
-  await screen.findByText(/조건에 맞는 산출물이 없습니다/);
+  await screen.findByText('보관한 항목이 없습니다.');
   expect(screen.queryByText('Alpha analysis')).toBeNull();
   expect(api.put).not.toHaveBeenCalled();
 });

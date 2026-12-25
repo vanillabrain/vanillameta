@@ -144,6 +144,30 @@ it('shows the filters and archive note for an empty list only while a filter or 
   expect(screen.getByText(/보관은 내 목록만/)).toBeTruthy();
 });
 
+it('tells a new account to start, an empty archive, and a filter without results apart', () => {
+  const props = { onDelete: vi.fn(), onViewChange: vi.fn() };
+  const view = render(
+    <MemoryRouter>
+      <ArtifactLibrary {...props} items={[]} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('아직 만든 아티팩트가 없습니다. 새 아티팩트를 눌러 시작하세요.')).toBeTruthy();
+  view.rerender(
+    <MemoryRouter>
+      <ArtifactLibrary {...props} items={[]} view="archived" />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('보관한 항목이 없습니다.')).toBeTruthy();
+  expect(screen.queryByText(/아직 만든/)).toBeNull();
+  cleanup();
+  render(
+    <MemoryRouter initialEntries={['/dashboard?artifactQuery=absent']}>
+      <ArtifactLibrary {...props} items={items} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(/조건에 맞는 산출물이 없습니다/)).toBeTruthy();
+});
+
 it('keeps the filters on an empty list when a filter is already set in the URL', () => {
   render(
     <MemoryRouter initialEntries={['/dashboard?artifactKind=file']}>

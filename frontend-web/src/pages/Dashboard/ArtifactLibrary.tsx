@@ -174,6 +174,13 @@ export default function ArtifactLibrary({
   };
   const boundary = reportBoundary;
   const filtered = !!(params.get('artifactQuery') || params.get('artifactKind') || params.get('artifactSort'));
+  const emptyKey = filtered
+    ? 'artifact.empty'
+    : view === 'archived'
+    ? 'artifact.emptyArchived'
+    : scope === 'shared'
+    ? 'artifact.sharedEmpty'
+    : 'artifact.emptyNone';
   // Filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
   const showFilters =
     filtered ||
@@ -336,9 +343,7 @@ export default function ArtifactLibrary({
           !loading &&
           !(scope === 'shared' && supplementaryLoading) &&
           !listError && (
-            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
-              {t(scope === 'shared' ? 'artifact.sharedEmpty' : 'artifact.empty')}
-            </p>
+            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">{t(emptyKey)}</p>
           )
         )}
       </div>

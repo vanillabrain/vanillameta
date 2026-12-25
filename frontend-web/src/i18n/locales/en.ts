@@ -367,6 +367,8 @@ export default {
     reset: 'Reset filters',
     count: '{{shown}} of {{total}} artifacts',
     empty: 'No artifacts match. Change your search or type, or reset the filters.',
+    emptyNone: 'No artifacts yet. Select New artifact to start.',
+    emptyArchived: 'No archived items.',
     open: 'Open',
     view: 'View',
     studio: 'Open Studio',

@@ -360,6 +360,8 @@ export default {
     reset: '검색 조건 초기화',
     count: '전체 {{total}}개 중 {{shown}}개',
     empty: '조건에 맞는 산출물이 없습니다. 검색어나 유형을 바꾸거나 검색 조건을 초기화해 주세요.',
+    emptyNone: '아직 만든 아티팩트가 없습니다. 새 아티팩트를 눌러 시작하세요.',
+    emptyArchived: '보관한 항목이 없습니다.',
     open: '열기',
     view: '조회',
     studio: 'Studio 열기',
