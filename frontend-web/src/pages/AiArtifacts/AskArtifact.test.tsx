@@ -8,7 +8,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const status = vi.hoisted(() => ({ value: null as AiStatus | null }));
 vi.mock('@/hooks/useAiStatus', () => ({ useAiStatus: () => status.value }));
 
-const copy = { failed: 'copy.failed', conflict: 'copy.conflict', unknown: 'copy.unknown' };
+const copy = { failed: 'copy.failed', conflict: 'copy.conflict', stopped: 'copy.stopped', unknown: 'copy.unknown' };
 const configured: AiStatus = { configured: true, provider: 'openai', model: 'gpt-test' };
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 const send = () => screen.getByRole('button', { name: 'send' });
@@ -39,8 +39,19 @@ it('does not send on the Enter that ends an IME composition', () => {
   expect(field().value).toBe('한글 입력');
 });
 
+it('says that nothing was saved when the server refused the answer of the model', async () => {
+  const message = 'AI 답변이 형식에 맞지 않아 저장하지 않았습니다.';
+  const refused = { response: { status: 502, data: { code: 502, data: { error: 'AI_ANSWER_INVALID', message } } } };
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={() => Promise.reject(refused)} copy={copy} />);
+  fireEvent.change(screen.getByLabelText('ask'), { target: { value: '문서' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+});
+
 it('keeps the text after a failure and says why, from the server when it has a sentence for it', async () => {
-  const refused = { response: { status: 503, data: { error: 'AI_QUOTA_EXCEEDED', message: '오늘 한도를 모두 썼습니다.' } } };
+  const refused = {
+    response: { status: 503, data: { data: { error: 'AI_QUOTA_EXCEEDED', message: '오늘 한도를 모두 썼습니다.' } } },
+  };
   render(
     <AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn(async () => Promise.reject(refused))} copy={copy} />,
   );
@@ -78,7 +89,7 @@ it('shows our own copy for a failure with no sentence of its own, and the unknow
   expect(await screen.findByRole('alert')).toHaveTextContent('copy.unknown');
 });
 
-it('stops a running request from the stop button and reports the result as unknown', async () => {
+it('stops a running request from the stop button and says that the person stopped it', async () => {
   let signal: AbortSignal | undefined;
   const run = vi.fn(
     (_text: string, abort: AbortSignal) =>
@@ -93,7 +104,7 @@ it('stops a running request from the stop button and reports the result as unkno
   expect(await screen.findByRole('status')).toHaveTextContent('aiArtifact.ai.running');
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
   expect(signal?.aborted).toBe(true);
-  expect(await screen.findByRole('alert')).toHaveTextContent('copy.unknown');
+  expect(await screen.findByRole('alert')).toHaveTextContent('copy.stopped');
 });
 
 it('says the AI is not connected and offers no send when the server says so', () => {

@@ -1,11 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { aiStatusLabel } from '@/api/aiStatus';
 import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
-import { askFailure } from './askOutcome';
+import { AskFailure, askFailure } from './askOutcome';
 
 type Props = {
   label: string;
@@ -18,13 +19,24 @@ type Props = {
   /** Nothing at all when the AI is not connected, instead of a line about it. */
   quietWhenOff?: boolean;
   /** Shown after a failure, and wording for the case where the result is not known. */
-  copy: { failed: string; conflict: string; unknown: string };
+  copy: Record<AskFailure['kind'], string>;
   /** Tells the screen while a request runs, so it can hold back what would clash with it. */
   onBusyChange?: (busy: boolean) => void;
+  className?: string;
 };
 
 /** One request in plain words: the text, the send button, progress and a way to stop. */
-export default function AskArtifact({ label, placeholder, submit, run, examples, quietWhenOff, copy, onBusyChange }: Props) {
+export default function AskArtifact({
+  label,
+  placeholder,
+  submit,
+  run,
+  examples,
+  quietWhenOff,
+  copy,
+  onBusyChange,
+  className,
+}: Props) {
   const { t } = useTranslation();
   const status = useAiStatus();
   const id = useId();
@@ -80,7 +92,7 @@ export default function AskArtifact({ label, placeholder, submit, run, examples,
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className={cn('flex min-w-0 flex-col gap-2', className)}>
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>

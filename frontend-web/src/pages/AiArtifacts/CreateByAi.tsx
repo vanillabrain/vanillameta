@@ -9,7 +9,15 @@ import AskArtifact from './AskArtifact';
 import { useSessionScope } from './useSessionScope';
 
 /** The request form that makes a new artifact. The model picks the kind and the title; the screen opens it. */
-export default function CreateByAi({ examples, quietWhenOff }: { examples?: string[]; quietWhenOff?: boolean }) {
+export default function CreateByAi({
+  examples,
+  quietWhenOff,
+  className,
+}: {
+  examples?: string[];
+  quietWhenOff?: boolean;
+  className?: string;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { link } = artifactListNavigation(useLocation());
@@ -36,9 +44,11 @@ export default function CreateByAi({ examples, quietWhenOff }: { examples?: stri
       run={run}
       examples={examples}
       quietWhenOff={quietWhenOff}
+      className={className}
       copy={{
         failed: t('aiArtifact.ai.failed'),
         conflict: t('aiArtifact.ai.failed'),
+        stopped: t('aiArtifact.ai.stoppedCreate'),
         unknown: t('aiArtifact.ai.unknownCreate'),
       }}
     />

@@ -98,7 +98,7 @@ it('preserves search/type/sort across library views and exposes optional archive
   const props = { onDelete: vi.fn(), onArchive, onViewChange, canArchive: true };
   const view = render(
     <MemoryRouter>
-      <ArtifactLibrary {...props} items={[active]} view="active" />
+      <ArtifactLibrary {...props} items={[active, items[1]]} view="active" />
     </MemoryRouter>,
   );
   fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Alpha' } });
@@ -124,6 +124,15 @@ it('preserves search/type/sort across library views and exposes optional archive
   );
   expect(screen.queryByRole('button', { name: 'Alpha 매출 복원' })).toBeNull();
   expect(screen.getByRole('link', { name: 'Alpha 매출 Studio' })).toBeTruthy();
+});
+
+it('shows the filters from the second item on', () => {
+  const { unmount } = show(items.slice(0, 1));
+  expect(titles()).toEqual(['Alpha 매출']);
+  expect(screen.queryByLabelText('아티팩트 제목 검색')).toBeNull();
+  unmount();
+  show(items.slice(0, 2));
+  expect(screen.getByLabelText('아티팩트 제목 검색')).toBeTruthy();
 });
 
 it('shows the filters and archive note for an empty list only while a filter or the archive is in use', () => {

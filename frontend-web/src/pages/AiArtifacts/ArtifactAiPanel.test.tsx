@@ -42,7 +42,7 @@ it('shows the new revision after an edit, and going back restores the one before
 
 it('keeps the request text when the edit is refused, and lists the refusal', async () => {
   service.editByAi.mockRejectedValue({
-    response: { status: 503, data: { error: 'AI_BUDGET_EXHAUSTED', message: '이번 달 사용량을 모두 썼습니다.' } },
+    response: { status: 503, data: { data: { error: 'AI_BUDGET_EXHAUSTED', message: '이번 달 사용량을 모두 썼습니다.' } } },
   });
   render(<ArtifactAiPanel id={id} revision={2} scope="scope" onReload={vi.fn()} onBusyChange={vi.fn()} />);
 
@@ -73,5 +73,5 @@ it('tells the screen while a request runs, and stops it from the stop button', a
   await waitFor(() => expect(busy).toHaveBeenLastCalledWith(true));
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
   await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
-  expect(await screen.findByText('aiArtifact.ai.unknownEdit')).toBeInTheDocument();
+  expect(await screen.findByText('aiArtifact.ai.stoppedEdit')).toBeInTheDocument();
 });

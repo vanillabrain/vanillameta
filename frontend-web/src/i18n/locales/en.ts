@@ -21,6 +21,8 @@ export default {
       notConnected: 'AI is not connected yet. An administrator can connect it in the settings.',
       failed: 'Nothing was saved. Your text is still here. Try again.',
       conflict: 'Someone else saved a change meanwhile. The latest version is loaded. Send the request again.',
+      stoppedCreate: 'You stopped the request. If it was already made, it is in the list.',
+      stoppedEdit: 'You stopped the request. If it was already saved, the new version is shown.',
       unknownCreate: 'The result could not be confirmed. Check the list to see whether the artifact was made.',
       unknownEdit: 'The result could not be confirmed. Check the version history to see whether it was saved.',
       saved: 'Saved as version {{revision}}.',

@@ -3,16 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import AskArtifact from './AskArtifact';
-import { askFailure } from './askOutcome';
+import { AskFailure, askFailure } from './askOutcome';
 
 type Turn = {
   id: number;
   instruction: string;
   outcome:
     | { kind: 'saved'; revision: number; before: number; undone: boolean }
-    | { kind: 'failed' | 'conflict' | 'unknown'; message: string };
+    | { kind: AskFailure['kind']; message: string };
 };
 
 /**
@@ -41,6 +42,7 @@ export default function ArtifactAiPanel({
   const copy = {
     failed: t('aiArtifact.ai.failed'),
     conflict: t('aiArtifact.ai.conflict'),
+    stopped: t('aiArtifact.ai.stoppedEdit'),
     unknown: t('aiArtifact.ai.unknownEdit'),
   };
 
@@ -100,7 +102,7 @@ export default function ArtifactAiPanel({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 pr-10">
         <h2 className="text-sm font-semibold">{t('aiArtifact.ai.title')}</h2>
         <p className="text-xs text-muted-foreground">{t('aiArtifact.ai.hint')}</p>
       </div>
@@ -116,7 +118,9 @@ export default function ArtifactAiPanel({
                     : t('aiArtifact.ai.saved', { revision: turn.outcome.revision })}
                 </p>
               ) : (
-                <p className="break-words text-destructive">{turn.outcome.message}</p>
+                <p className={cn('break-words', turn.outcome.kind !== 'stopped' && 'text-destructive')}>
+                  {turn.outcome.message}
+                </p>
               )}
               {lastSaved?.id === turn.id && turn.outcome.kind === 'saved' && !turn.outcome.undone && (
                 <Button

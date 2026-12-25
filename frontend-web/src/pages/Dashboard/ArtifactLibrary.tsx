@@ -181,11 +181,11 @@ export default function ArtifactLibrary({
     : view === 'archived'
     ? 'artifact.emptyArchived'
     : 'artifact.emptyNone';
-  // Filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
+  // One item needs no search. Otherwise filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
   const showFilters =
     filtered ||
     view !== 'active' ||
-    rows.length > 0 ||
+    rows.length > 1 ||
     loading ||
     listError ||
     supplementaryLoading ||
