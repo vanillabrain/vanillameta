@@ -344,6 +344,39 @@ describe('UserService.deleteUser and AI artifacts', () => {
     ]);
   });
 
+  it('removes the share notices the deleted account received or was sent for its own artifacts', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    const notice = (artifactId: string, recipientId: number) => ({
+      id: `${artifactId}:${recipientId}`,
+      recipientId,
+      organizationKey: 7,
+      artifactKind: 'ai_artifact',
+      artifactId,
+      threadId: null,
+      event: 'artifact.shared',
+      actorKind: 'user',
+      actorId: artifactId === 'own-live' ? leaving : staying,
+      createdAt: now,
+    });
+    await db
+      .getRepository(ArtifactCommentNotification)
+      .insert([
+        notice('own-live', staying),
+        notice('other-live', leaving),
+        notice('other-live', staying),
+      ]);
+
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+
+    expect((await db.getRepository(ArtifactCommentNotification).find()).map(row => row.id)).toEqual(
+      [`other-live:${staying}`],
+    );
+  });
+
   it('keeps the rows when the password is wrong', async () => {
     const owner = await addUser('owner');
     await db.getRepository(AiArtifact).save(artifact('kept', owner));

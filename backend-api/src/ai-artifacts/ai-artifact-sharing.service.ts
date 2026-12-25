@@ -12,11 +12,13 @@ import { EntityManager, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
+import { NotificationActor } from '../reports/comment-notification';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import { MEMBER_ROLES, openLinks, openShares } from './ai-artifact-access';
+import { notifyArtifactShared } from './ai-artifact-notification';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -461,7 +463,11 @@ export class AiArtifactSharingService {
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
-      const shared = await this.addRecipient(manager, artifact, recipientId);
+      const shared = await this.addRecipient(manager, artifact, recipientId, {
+        id: actorId,
+        kind: 'user',
+        clientName: null,
+      });
       if (!shared)
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
       const { userId, team } = shared;
@@ -475,11 +481,11 @@ export class AiArtifactSharingService {
    */
   async shareByLogin(
     manager: EntityManager,
-    actorId: number,
+    actor: NotificationActor,
     organizationId: number,
     input: { id: string; recipientUserIds: string[]; expectedRevision: number },
   ) {
-    const artifact = await this.owned(manager, actorId, input.id, true);
+    const artifact = await this.owned(manager, actor.id, input.id, true);
     if (artifact.organizationId !== organizationId) throw new NotFoundException();
     await this.assertMayShare(manager, artifact);
     if (artifact.revision !== input.expectedRevision)
@@ -489,7 +495,7 @@ export class AiArtifactSharingService {
     const recipients: Array<{ userId: string; outcome: ShareOutcome }> = [];
     for (const loginId of input.recipientUserIds) {
       const user = await manager.findOneBy(User, { userId: loginId });
-      const shared = user && (await this.addRecipient(manager, artifact, user.id));
+      const shared = user && (await this.addRecipient(manager, artifact, user.id, actor));
       if (!shared)
         throw new BadRequestException(
           `"${loginId.slice(
@@ -503,7 +509,12 @@ export class AiArtifactSharingService {
   }
 
   /** Adds or renews one share on the locked artifact row; null when that person cannot receive it. */
-  private async addRecipient(manager: EntityManager, artifact: AiArtifact, recipientId: number) {
+  private async addRecipient(
+    manager: EntityManager,
+    artifact: AiArtifact,
+    recipientId: number,
+    actor: NotificationActor,
+  ) {
     const owner = await manager.findOneBy(User, { id: artifact.ownerId, active: true });
     const recipient = await manager.findOneBy(User, { id: recipientId, active: true });
     const member = await manager.findOneBy(EnterpriseMembership, { userId: recipientId });
@@ -531,13 +542,23 @@ export class AiArtifactSharingService {
       ? 'already'
       : 'renewed';
     // A renewed share starts now: what happened while it did not work stays before its date.
-    if (outcome !== 'already')
+    // The notice carries the same timestamp, so it is read only under this share.
+    const now = new Date().toISOString();
+    if (outcome !== 'already') {
       await manager.save(AiArtifactShare, {
         ...key,
         ownerAuthVersion,
         recipientAuthVersion,
-        createdAt: new Date().toISOString(),
+        createdAt: now,
       });
+      await notifyArtifactShared(manager, {
+        artifactId: artifact.id,
+        organizationKey: member.organizationId,
+        recipientId,
+        actor,
+        now,
+      });
+    }
     return { userId: recipient.userId, team: member.team, outcome };
   }
 

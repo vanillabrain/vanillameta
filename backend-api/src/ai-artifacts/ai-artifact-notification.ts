@@ -4,7 +4,8 @@ import { AI_ARTIFACT_COMMENT_KIND } from '../reports/artifact-comment-cleanup';
 import {
   canSeeThread,
   NotificationActor,
-  NotificationEvent,
+  SHARE_NOTIFICATION_EVENT,
+  ThreadNotificationEvent,
 } from '../reports/comment-notification';
 import {
   ArtifactComment,
@@ -24,7 +25,7 @@ export async function notifyArtifactThread(
   input: {
     artifact: { id: string; ownerId: number; organizationId: number; revision: number };
     threadId: string;
-    event: NotificationEvent;
+    event: ThreadNotificationEvent;
     actor: NotificationActor;
     now: string;
   },
@@ -66,4 +67,36 @@ export async function notifyArtifactThread(
       readAt: null,
     }));
   if (rows.length) await manager.insert(ArtifactCommentNotification, rows);
+}
+
+/**
+ * Tells the recipient of a share that the artifact is theirs to open. Runs in the share's own
+ * transaction with the share's timestamp, so the row is read only while that share is current.
+ */
+export async function notifyArtifactShared(
+  manager: EntityManager,
+  input: {
+    artifactId: string;
+    organizationKey: number;
+    recipientId: number;
+    actor: NotificationActor;
+    now: string;
+  },
+): Promise<void> {
+  const { artifactId, organizationKey, recipientId, actor, now } = input;
+  await manager.insert(ArtifactCommentNotification, {
+    id: randomUUID(),
+    recipientId,
+    organizationKey,
+    artifactKind: AI_ARTIFACT_COMMENT_KIND,
+    artifactId,
+    threadId: null,
+    event: SHARE_NOTIFICATION_EVENT,
+    actorKind: actor.kind,
+    actorId: actor.id,
+    aiClientName: actor.kind === 'ai' ? actor.clientName : null,
+    relationVersion: null,
+    createdAt: now,
+    readAt: null,
+  });
 }

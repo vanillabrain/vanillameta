@@ -342,7 +342,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
   it('refuses a comment that waits for a revoke, and revokes after a share that came first', async () => {
     const id = await artifact();
     let commit = await holding(runner =>
-      sharing.shareByLogin(runner.manager, owner, ORG, {
+      sharing.shareByLogin(runner.manager, { id: owner, kind: 'ai', clientName: 'Claude' }, ORG, {
         id,
         recipientUserIds: ['mate0', 'mate1'],
         expectedRevision: 1,

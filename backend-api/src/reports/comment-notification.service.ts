@@ -11,7 +11,11 @@ import { sourceWriteTransaction } from '../database/source-write-lock';
 import { artifactParticipations } from '../ai-artifacts/ai-artifact-access';
 import { User } from '../user/entities/user.entity';
 import { AI_ARTIFACT_COMMENT_KIND } from './artifact-comment-cleanup';
-import { canSeeThread, NotificationEvent } from './comment-notification';
+import {
+  canSeeThread,
+  SHARE_NOTIFICATION_EVENT,
+  ThreadNotificationEvent,
+} from './comment-notification';
 import { ArtifactCommentNotification, ArtifactCommentThread } from './report-comment.entity';
 import { ReportActor } from './report-contract';
 import { ReportSharingService } from './report-sharing.service';
@@ -19,12 +23,9 @@ import { ReportSharingService } from './report-sharing.service';
 export const NOTIFICATION_PAGE = 20;
 export const NOTIFICATION_RETENTION = { days: 90, rows: 500 };
 
-export type NotificationView = {
+type NotificationBase = {
   id: string;
-  artifactKind: 'report' | typeof AI_ARTIFACT_COMMENT_KIND;
   artifactId: string;
-  threadId: string;
-  event: NotificationEvent;
   role: 'owner' | 'recipient';
   /** The title in the version this user reads (report recipients: their pinned version). */
   title: string;
@@ -32,12 +33,29 @@ export type NotificationView = {
   createdAt: string;
   read: boolean;
 };
+export type ThreadNotificationView = NotificationBase & {
+  artifactKind: 'report' | typeof AI_ARTIFACT_COMMENT_KIND;
+  threadId: string;
+  event: ThreadNotificationEvent;
+};
+/** An AI artifact was shared with the reader. It names no thread. */
+export type ShareNotificationView = NotificationBase & {
+  artifactKind: typeof AI_ARTIFACT_COMMENT_KIND;
+  threadId: null;
+  event: typeof SHARE_NOTIFICATION_EVENT;
+};
+export type NotificationView = ThreadNotificationView | ShareNotificationView;
 
 const markReadRequest = z.union([
   z.object({ all: z.literal(true) }).strict(),
   z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(),
 ]);
 const denied = () => new ForbiddenException('현재 알림을 확인할 수 없습니다.');
+/** A share notice has no thread and belongs to an AI artifact; every other event names a thread. */
+const wellFormed = (row: ArtifactCommentNotification) =>
+  row.event === SHARE_NOTIFICATION_EVENT
+    ? row.artifactKind === AI_ARTIFACT_COMMENT_KIND && row.threadId === null
+    : row.threadId !== null;
 /** What a visible row may show about its report or AI artifact. */
 type Seen = { role: 'owner' | 'recipient'; title: string };
 type Readable = Awaited<ReturnType<ReportSharingService['readableHead']>>;
@@ -166,20 +184,20 @@ export class CommentNotificationService {
         );
       return reports.get(reportId)!;
     };
-    const threadOf = (row: ArtifactCommentNotification) => {
-      if (!threads.has(row.threadId))
+    const threadOf = (row: ArtifactCommentNotification, threadId: string) => {
+      if (!threads.has(threadId))
         threads.set(
-          row.threadId,
+          threadId,
           manager.findOneBy(ArtifactCommentThread, {
-            id: row.threadId,
+            id: threadId,
             artifactKind: row.artifactKind,
             artifactId: row.artifactId,
           }),
         );
-      return threads.get(row.threadId)!;
+      return threads.get(threadId)!;
     };
     return async (row: ArtifactCommentNotification): Promise<T | null> => {
-      if (row.artifactKind !== 'report') return null;
+      if (row.artifactKind !== 'report' || row.threadId === null || !wellFormed(row)) return null;
       const access = await accessOf(row.artifactId);
       if (
         !access ||
@@ -187,7 +205,7 @@ export class CommentNotificationService {
         !this.sameRelation(access, row.relationVersion)
       )
         return null;
-      const thread = await threadOf(row);
+      const thread = await threadOf(row, row.threadId);
       const viewer = {
         userId: actor.id,
         ownerId: access.head.ownerId,
@@ -206,28 +224,34 @@ export class CommentNotificationService {
     actor: ReportActor,
     all: ArtifactCommentNotification[],
   ): Promise<(row: ArtifactCommentNotification) => Seen | null> {
-    const rows = all.filter(row => row.artifactKind === AI_ARTIFACT_COMMENT_KIND);
+    const rows = all.filter(
+      row => row.artifactKind === AI_ARTIFACT_COMMENT_KIND && wellFormed(row),
+    );
     if (!rows.length) return () => null;
     const artifacts = await artifactParticipations(manager, actor, [
       ...new Set(rows.map(row => row.artifactId)),
     ]);
+    const threadIds = [...new Set(rows.flatMap(row => (row.threadId ? [row.threadId] : [])))];
     const threads = new Map(
-      (
-        await manager.find(ArtifactCommentThread, {
-          where: {
-            id: In([...new Set(rows.map(row => row.threadId))]),
-            artifactKind: AI_ARTIFACT_COMMENT_KIND,
-          },
-        })
-      ).map(thread => [thread.id, thread] as const),
+      threadIds.length
+        ? (
+            await manager.find(ArtifactCommentThread, {
+              where: { id: In(threadIds), artifactKind: AI_ARTIFACT_COMMENT_KIND },
+            })
+          ).map(thread => [thread.id, thread] as const)
+        : [],
     );
     return row => {
-      if (row.artifactKind !== AI_ARTIFACT_COMMENT_KIND) return null;
+      if (row.artifactKind !== AI_ARTIFACT_COMMENT_KIND || !wellFormed(row)) return null;
       const artifact = artifacts.get(row.artifactId);
+      if (!artifact || artifact.organizationId !== row.organizationKey) return null;
+      // A share notice is current only under the share it was written with.
+      if (row.threadId === null)
+        return artifact.role === 'recipient' && artifact.since === row.createdAt
+          ? { role: artifact.role, title: artifact.title }
+          : null;
       const thread = threads.get(row.threadId);
       if (
-        !artifact ||
-        artifact.organizationId !== row.organizationKey ||
         (artifact.since !== null && row.createdAt < artifact.since) ||
         thread?.artifactId !== row.artifactId ||
         !canSeeThread(thread, {
@@ -284,21 +308,31 @@ export class CommentNotificationService {
     users: Map<number, string>,
   ): NotificationView {
     const ai = row.actorKind === 'ai';
-    return {
+    const base = {
       id: row.id,
-      artifactKind: row.artifactKind as NotificationView['artifactKind'],
       artifactId: row.artifactId,
-      threadId: row.threadId,
-      event: row.event as NotificationEvent,
       role: seen.role,
       title: seen.title,
       actor: {
-        kind: ai ? 'ai' : 'user',
+        kind: ai ? ('ai' as const) : ('user' as const),
         userId: users.get(row.actorId) ?? null,
         clientName: ai ? row.aiClientName : null,
       },
       createdAt: row.createdAt,
       read: row.readAt !== null,
+    };
+    if (row.threadId === null)
+      return {
+        ...base,
+        artifactKind: AI_ARTIFACT_COMMENT_KIND,
+        threadId: null,
+        event: SHARE_NOTIFICATION_EVENT,
+      };
+    return {
+      ...base,
+      artifactKind: row.artifactKind as ThreadNotificationView['artifactKind'],
+      threadId: row.threadId,
+      event: row.event as ThreadNotificationEvent,
     };
   }
 }
