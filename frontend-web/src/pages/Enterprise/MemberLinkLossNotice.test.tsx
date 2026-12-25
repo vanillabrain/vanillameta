@@ -49,6 +49,26 @@ it('reads again when the kind of loss changes', async () => {
   expect(await screen.findByText('계정을 비활성으로 바꾸면 공개 링크 1개가 닫힙니다.')).toBeTruthy();
 });
 
+it('shows until when each link would have opened', async () => {
+  const expiresAt = '2027-01-20T03:00:00.000Z';
+  api.get.mockResolvedValue(
+    raw({
+      ...linksPayload(4, 'Forever'),
+      total: 2,
+      entries: [
+        { kind: 'publication', title: 'Sales', expiresAt },
+        { kind: 'file', title: 'Forever', expiresAt: null },
+      ],
+    }),
+  );
+  render(<MemberLinkLossNotice memberId={4} loss="grade" />);
+  const rows = await screen.findAllByRole('listitem');
+  expect(rows.map(row => row.textContent)).toEqual([
+    `대시보드 게시 · Sales · ${new Date(expiresAt).toLocaleDateString()}까지`,
+    '파일 · Forever · 만료 없음',
+  ]);
+});
+
 it('sends nothing when there is no loss', () => {
   render(<MemberLinkLossNotice memberId={4} loss={null} />);
   expect(api.get).not.toHaveBeenCalled();

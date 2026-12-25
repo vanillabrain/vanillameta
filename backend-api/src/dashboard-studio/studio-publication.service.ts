@@ -214,7 +214,6 @@ export class StudioPublicationService {
               '게시 데이터가 2MiB를 초과합니다. 차트나 표시 그룹을 줄여 주세요. 이전 게시 내용은 유지됩니다.',
             );
           check();
-          await this.studio.assertPublicationOwner(id, actor);
           const old = await manager.findOne(StudioPublication, {
             where: { dashboardId: id, actorId: actor, revokedAt: IsNull() },
             order: { createdAt: 'DESC', token: 'DESC' },

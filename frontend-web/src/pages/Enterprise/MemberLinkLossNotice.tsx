@@ -90,6 +90,10 @@ export default function MemberLinkLossNotice({ memberId, loss }: { memberId: num
         {links.entries.map((entry, index) => (
           <li key={index} className="wrap-anywhere">
             {KIND_LABELS[entry.kind]} · {entry.title || '제목 없음'}
+            <span className="whitespace-nowrap">
+              {' · '}
+              {entry.expiresAt ? `${new Date(entry.expiresAt).toLocaleDateString()}까지` : '만료 없음'}
+            </span>
           </li>
         ))}
       </ul>
