@@ -117,7 +117,7 @@ it('lists the links the change closes, with the number that is not listed', asyn
   expect(within(row).getByText('대시보드 공유 · Sales')).toBeTruthy();
   expect(within(row).getByText('AI 아티팩트 · 제목 없음')).toBeTruthy();
   expect(within(row).getByText('외 1개')).toBeTruthy();
-  expect(within(row).getByText(/주소가 그대로/)).toBeTruthy();
+  expect(within(row).getByText(/같은 주소로 열립니다/)).toBeTruthy();
 });
 
 it('shows no notice when the change closes no link', async () => {
