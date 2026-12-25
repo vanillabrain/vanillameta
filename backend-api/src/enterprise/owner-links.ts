@@ -28,11 +28,14 @@ interface Candidate {
   expiresAt: Date | string | null;
   /** A visitor can open it now: live, not expired, on a dashboard that is in use and not governed. */
   open: boolean;
+  /** The session number of the owner when the link was made. It opens only while the account has it. */
+  epoch?: number;
 }
 
 interface LinkRule {
   kind: LinkKind;
-  losses: readonly LinkLoss[];
+  /** The losses that have to write. A link with an epoch ends with the account by itself. */
+  closedBy: readonly LinkLoss[];
   /** Every link of the owner that the loss takes and that is not closed yet, whatever its dashboard's state. */
   candidates(
     manager: EntityManager,
@@ -49,10 +52,8 @@ const batches = <K>(keys: K[]): K[][] => {
   for (let at = 0; at < keys.length; at += BATCH) parts.push(keys.slice(at, at + BATCH));
   return parts;
 };
-const lapsed = (value: Date | string | null | undefined, now: number) =>
-  value !== null && value !== undefined && new Date(value).getTime() <= now;
-const iso = (value: Date | string | null | undefined) =>
-  value === null || value === undefined ? null : new Date(value).toISOString();
+const ahead = (value: Date | string | null, now: number) =>
+  !!value && new Date(value).getTime() > now;
 const visible = (dashboard: Dashboard | undefined) =>
   !!dashboard && dashboard.delYn !== 'Y' && dashboard.assetActive !== false && !dashboard.governed;
 
@@ -89,11 +90,10 @@ async function publicationRows(
   ownerId: number,
   loss: LinkLoss,
 ): Promise<DashboardPublication[]> {
-  const rows = [
-    ...(await manager.find(DashboardPublication, {
-      where: { active: true, publisherId: ownerId },
-    })),
-  ];
+  const rows = await manager.find(DashboardPublication, {
+    where: { active: true, publisherId: ownerId },
+    select: { dashboardId: true, expiresAt: true },
+  });
   for (const part of batches(await ownedDashboardIds(manager, ownerId)))
     rows.push(
       ...(await manager.find(DashboardPublication, {
@@ -103,6 +103,7 @@ async function publicationRows(
           // A colleague's own publication keeps its link when only the grade goes.
           ...(loss === 'account' ? {} : { publisherId: IsNull() }),
         },
+        select: { dashboardId: true, expiresAt: true },
       })),
     );
   return [...new Map(rows.map(row => [row.dashboardId, row])).values()];
@@ -110,7 +111,7 @@ async function publicationRows(
 
 const dashboardShares: LinkRule = {
   kind: 'dashboard',
-  losses: ['grade', 'account'],
+  closedBy: ['grade', 'account'],
   async candidates(manager, ownerId, _loss, now) {
     const dashboards = await dashboardsById(manager, await ownedDashboardIds(manager, ownerId));
     const withShare = [...dashboards.values()].filter(dashboard => dashboard.shareId);
@@ -126,7 +127,7 @@ const dashboardShares: LinkRule = {
         key: share.id,
         title: dashboard?.title ?? '',
         expiresAt: share.endDate,
-        open: visible(dashboard) && !lapsed(share.endDate, now),
+        open: visible(dashboard) && ahead(share.endDate, now),
       };
     });
   },
@@ -142,7 +143,7 @@ const dashboardShares: LinkRule = {
 
 const publications: LinkRule = {
   kind: 'publication',
-  losses: ['grade', 'account'],
+  closedBy: ['grade', 'account'],
   async candidates(manager, ownerId, loss, now) {
     const rows = await publicationRows(manager, ownerId, loss);
     const dashboards = await dashboardsById(
@@ -155,7 +156,7 @@ const publications: LinkRule = {
         key: row.dashboardId,
         title: dashboard?.title ?? '',
         expiresAt: row.expiresAt,
-        open: visible(dashboard) && !lapsed(row.expiresAt, now),
+        open: visible(dashboard) && ahead(row.expiresAt, now),
       };
     });
   },
@@ -171,18 +172,19 @@ const publications: LinkRule = {
 
 const studioPublications: LinkRule = {
   kind: 'studio_publication',
-  losses: ['grade', 'account'],
+  closedBy: ['grade', 'account'],
   async candidates(manager, ownerId, loss, now) {
-    const rows = [
-      ...(await manager.find(StudioPublication, {
-        where: { visibility: 'link', actorId: ownerId },
-      })),
-    ];
+    const select = { token: true, dashboardId: true, expiresAt: true, revokedAt: true } as const;
+    const rows = await manager.find(StudioPublication, {
+      where: { visibility: 'link', actorId: ownerId },
+      select,
+    });
     if (loss === 'account')
       for (const part of batches(await ownedDashboardIds(manager, ownerId)))
         rows.push(
           ...(await manager.find(StudioPublication, {
             where: { visibility: 'link', dashboardId: In(part) },
+            select,
           })),
         );
     // A revoked link keeps its row; an empty revokedAt, written by older code, is still open.
@@ -199,7 +201,7 @@ const studioPublications: LinkRule = {
         key: row.token,
         title: dashboard?.title ?? '',
         expiresAt: row.expiresAt,
-        open: visible(dashboard) && !lapsed(row.expiresAt, now),
+        open: visible(dashboard) && (!row.expiresAt || ahead(row.expiresAt, now)),
       };
     });
   },
@@ -212,17 +214,24 @@ const studioPublications: LinkRule = {
 
 const artifactFiles: LinkRule = {
   kind: 'file',
-  losses: ['grade'],
+  closedBy: ['grade'],
   async candidates(manager, ownerId, _loss, now) {
     const files = await manager.find(ArtifactFile, {
       where: { ownerId, shareHash: Not(IsNull()) },
-      select: { id: true, title: true, shareExpiresAt: true, deletedAt: true },
+      select: {
+        id: true,
+        title: true,
+        shareExpiresAt: true,
+        shareAuthVersion: true,
+        deletedAt: true,
+      },
     });
     return files.map(file => ({
       key: file.id,
       title: file.title,
       expiresAt: file.shareExpiresAt,
-      open: !file.deletedAt && !lapsed(file.shareExpiresAt, now),
+      open: !file.deletedAt && (!file.shareExpiresAt || ahead(file.shareExpiresAt, now)),
+      epoch: file.shareAuthVersion,
     }));
   },
   async close(manager, keys) {
@@ -237,7 +246,7 @@ const artifactFiles: LinkRule = {
 
 const aiArtifactLinks: LinkRule = {
   kind: 'ai_artifact',
-  losses: ['grade'],
+  closedBy: ['grade'],
   async candidates(manager, ownerId, _loss, now) {
     const artifacts = await manager.find(AiArtifact, {
       where: { ownerId },
@@ -253,7 +262,8 @@ const aiArtifactLinks: LinkRule = {
         key: link.artifactId,
         title: artifact?.title ?? '',
         expiresAt: link.expiresAt,
-        open: !!artifact && !artifact.deletedAt && !lapsed(link.expiresAt, now),
+        open: !artifact?.deletedAt && (!link.expiresAt || ahead(link.expiresAt, now)),
+        epoch: link.ownerAuthVersion,
       };
     });
   },
@@ -263,7 +273,7 @@ const aiArtifactLinks: LinkRule = {
   },
 };
 
-/** One entry per kind of public link: which losses take it away, and how it is found and closed. */
+/** One entry per kind of public link: how it is found, and how and when it is closed. */
 const OWNER_LINKS: readonly LinkRule[] = [
   dashboardShares,
   publications,
@@ -283,7 +293,7 @@ export async function closeOwnerLinks(
 ): Promise<void> {
   const now = Date.now();
   for (const rule of OWNER_LINKS) {
-    if (!rule.losses.includes(loss)) continue;
+    if (!rule.closedBy.includes(loss)) continue;
     const keys = (await rule.candidates(manager, ownerId, loss, now)).map(link => link.key);
     if (keys.length) await rule.close(manager, keys);
   }
@@ -300,21 +310,24 @@ export async function openOwnerLinks(
 ): Promise<OwnerLink[]> {
   const user = await manager.findOne(User, {
     where: { id: ownerId },
-    select: { id: true, active: true },
+    select: { id: true, active: true, authVersion: true },
   });
   const membership = await manager.findOneBy(EnterpriseMembership, { userId: ownerId });
   if (!user || user.active === false || !mayPublish(membership)) return [];
   const now = Date.now();
   const links: OwnerLink[] = [];
-  for (const rule of OWNER_LINKS) {
-    if (!rule.losses.includes(loss)) continue;
-    for (const candidate of await rule.candidates(manager, ownerId, loss, now))
-      if (candidate.open)
+  for (const rule of OWNER_LINKS)
+    for (const { open, epoch, title, expiresAt } of await rule.candidates(
+      manager,
+      ownerId,
+      loss,
+      now,
+    ))
+      if (open && (epoch === undefined || epoch === user.authVersion))
         links.push({
           kind: rule.kind,
-          title: candidate.title,
-          expiresAt: iso(candidate.expiresAt),
+          title,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
         });
-  }
   return links;
 }

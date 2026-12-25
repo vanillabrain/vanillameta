@@ -143,6 +143,7 @@ describe('owner public links', () => {
       updatedAt: now,
       shareHash: id.padEnd(64, '1'),
       shareExpiresAt: null,
+      shareAuthVersion: 0,
     });
   const aiLink = async (artifactId: string, ownerId: number) => {
     await db.getRepository(AiArtifact).save({
@@ -288,6 +289,34 @@ describe('owner public links', () => {
         ]),
       );
       expect(links).toHaveLength(4);
+    });
+
+    it('lists every kind before the account is switched off, with what a colleague published on the dashboard', async () => {
+      await dashboard(65, 2, { title: 'Sales' });
+      await share(65, 65);
+      await publication(65, 3);
+      await studio('mine', 2, 65);
+      await file('file-mine', 2);
+      await aiLink('ai-mine', 2);
+
+      expect((await open('account')).map(link => link.kind).sort()).toEqual([
+        'ai_artifact',
+        'dashboard',
+        'file',
+        'publication',
+        'studio_publication',
+      ]);
+      expect((await open('grade')).map(link => link.kind)).not.toContain('publication');
+    });
+
+    it('leaves out a link that does not open any more: an earlier session, or a share without an end', async () => {
+      await dashboard(66, 2);
+      await share(66, 66, { endDate: null });
+      await file('file-old', 2);
+      await aiLink('ai-old', 2);
+      await db.getRepository(User).update({ id: 2 }, { authVersion: 1 });
+
+      expect(await open('account')).toEqual([]);
     });
 
     it('answers nothing for a viewer, a contributor or an inactive account', async () => {

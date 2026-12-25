@@ -598,13 +598,8 @@ export class PublicationService {
       );
     const result = await serializedViewWrite(this.publications, () =>
       sourceWriteTransaction(this.publications.manager, async manager => {
-        // The accounts come first, as in every write that changes a grade or an account: a switch-off
-        // of the owner or of the publisher cannot interleave with this publication.
-        const owners = await manager.find(UserMapping, {
-          where: { dashboardId },
-          select: { userInfoId: true },
-        });
-        await lockStaffWrite(manager, [actor, ...owners.map(owner => owner.userInfoId)]);
+        // The account first, as in a change of its grade, which then writes this publication.
+        await lockStaffWrite(manager, [actor]);
         const dashboard = await lockDashboardWrite(manager, dashboardId);
         await this.access.dashboard(dashboardId, actor, 'publish', manager);
         const current = await this.find(manager, dashboardId);

@@ -1324,7 +1324,7 @@ describe('EnterpriseService organization and membership lifecycle', () => {
       const text = JSON.stringify(grade);
       for (const secret of ['share-token-five', 'share-five', 'f'.repeat(64), 'file-two', 'ai-two'])
         expect(text).not.toContain(secret);
-      expect((await service.links(1, 2, 'account')).total).toBe(1);
+      expect((await service.links(1, 2, 'account')).total).toBe(3);
 
       await expect(service.links(2, 2, 'grade')).rejects.toMatchObject({ status: 403 });
       await expect(service.links(3, 2, 'grade')).rejects.toMatchObject({ status: 403 });
