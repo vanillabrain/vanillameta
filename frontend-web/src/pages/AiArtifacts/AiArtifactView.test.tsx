@@ -947,6 +947,28 @@ it('runs an edited page only when asked', async () => {
   await waitFor(() => expect(page()).toContain('<p>new</p>'));
 });
 
+it('shows a pasted page at once, and says when later typing is not in the preview yet', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>old</p>' } });
+  show('/ai-artifacts/' + id);
+  await startEditing();
+  fireEvent.paste(screen.getByLabelText('aiArtifact.edit.html'));
+  type('aiArtifact.edit.html', '<p>pasted</p>');
+  await waitFor(() => expect(givenToFrame()).toContain('<p>pasted</p>'));
+  expect(screen.queryByText('aiArtifact.edit.previewStale')).toBeNull();
+  type('aiArtifact.edit.html', '<p>pasted</p><p>typed</p>');
+  expect(screen.getByText('aiArtifact.edit.previewStale')).toBeTruthy();
+  expect(givenToFrame()).toContain('<p>pasted</p>');
+  expect(givenToFrame()).not.toContain('typed');
+});
+
+it('asks for a refresh, not for content, while a new page has text but has not run yet', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/new?kind=html');
+  type('aiArtifact.edit.html', '<p>draft</p>');
+  expect(screen.getByText('aiArtifact.edit.previewWaiting')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.edit.emptyText')).toBeNull();
+});
+
 it('fills a sheet from a table pasted from a spreadsheet', async () => {
   vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, kind: 'sheet' });
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);

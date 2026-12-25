@@ -35,6 +35,8 @@ export default {
       htmlHint: 'Put CSS and scripts in the page. Files from other addresses are not loaded.',
       preview: 'Preview',
       runPreview: 'Refresh preview',
+      previewWaiting: 'Press Refresh preview to see the result.',
+      previewStale: 'Latest changes are not in the preview yet.',
       chartType: 'Chart type',
       bar: 'Bar',
       line: 'Line',

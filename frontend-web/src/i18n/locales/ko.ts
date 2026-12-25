@@ -35,6 +35,8 @@ export default {
       htmlHint: 'CSS와 스크립트는 이 안에 함께 넣습니다. 외부 주소의 파일은 불러오지 않습니다.',
       preview: '미리보기',
       runPreview: '미리보기 새로 고침',
+      previewWaiting: '미리보기 새로 고침을 누르면 결과가 보입니다.',
+      previewStale: '바뀐 내용이 아직 반영되지 않았습니다.',
       chartType: '차트 종류',
       bar: '막대',
       line: '선',
