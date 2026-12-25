@@ -75,8 +75,8 @@ export default function ArtifactAiPanel({
       const { status } = commentFailure(cause);
       const refused = reason.kind === 'failed' && (status === 403 || status === 404);
       add({ kind: reason.kind, message: reason.message ?? (refused ? t('aiArtifact.ai.refused') : copy[reason.kind]) });
-      // A conflict or an unknown result: the screen shows what is saved now.
-      if (reason.kind !== 'failed') await onReload();
+      // A conflict or an unknown result: the screen shows what is saved now. Refused: what is still allowed.
+      if (reason.kind !== 'failed' || refused) await onReload();
       return false;
     }
   };

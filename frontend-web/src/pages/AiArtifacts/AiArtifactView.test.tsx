@@ -26,6 +26,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     restore: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    editByAi: vi.fn(),
   },
 }));
 vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
@@ -1174,6 +1175,24 @@ it('lets a recipient with edit rights edit and ask the AI, and shows who changed
   expect(screen.queryByRole('button', { name: 'aiArtifact.versions.title' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'aiArtifact.share.title' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
+});
+
+it('takes the edit buttons away once an AI request is refused, and keeps the request in sight', async () => {
+  const received = { ...briefing, ownership: 'received' as const, ownerName: 'owner', canShare: false, canDelete: false };
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce({ ...received, canEdit: true })
+    .mockResolvedValue({ ...received, canEdit: false });
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(404));
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+
+  await screen.findByText('aiArtifact.ai.refused');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'aiArtifact.edit.action' })).toBeNull());
+  expect((request as HTMLTextAreaElement).isConnected).toBe(true);
+  expect((request as HTMLTextAreaElement).value).toBe('Shorter');
 });
 
 it('changes a person between view and edit in place, without a warning while no link is open', async () => {
