@@ -18,6 +18,7 @@ import {
 import type { ConditionSemantics } from '../bi/business-condition-semantics';
 import { lockMetricReferences } from '../metric/metric-write-lock';
 import { lockDashboardWrite } from '../dashboard/dashboard-write-lock';
+import { lockPublicationWrite } from '../enterprise/owner-links';
 import { sourceConditionProfile } from '../bi/source-condition-profile';
 import { conditionColumns } from '../bi/source-condition-definition';
 import { serializeMetadataWork, metadataTransaction } from '../common/metadata-work';
@@ -1344,7 +1345,7 @@ export class StudioService {
         : undefined;
       // Publication and save share the metadata queue; recheck against legacy writes during aggregation too.
       return metadataTransaction(this.db, async manager => {
-        const dashboard = await this.lockDashboard(manager, id);
+        const dashboard = await lockPublicationWrite(manager, id, actor);
         await lockMetricReferences(
           manager,
           analysis.databaseId,

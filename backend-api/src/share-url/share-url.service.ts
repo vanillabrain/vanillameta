@@ -10,6 +10,8 @@ import { EntityManager, IsNull, Repository } from 'typeorm';
 import { YesNo } from '../common/enum/yn.enum.js';
 import { ShareUrlOnDto } from './dto/create-share-url.dto';
 import { DashboardService } from '../dashboard/dashboard.service';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { mayPublish } from '../enterprise/role-capabilities';
 import { DashboardShare } from 'src/dashboard/entities/dashboard_share.entity';
 
 @Injectable()
@@ -68,6 +70,10 @@ export class ShareUrlService {
       return 'not exist user';
     } else {
       if (findUser.active === false) throw new HttpException('access denied', HttpStatus.FORBIDDEN);
+      // Read behind the lock of the account: its grade may have changed since the request came in.
+      const membership = await manager.findOneBy(EnterpriseMembership, { userId: findUser.id });
+      if (!mayPublish(membership))
+        throw new HttpException('현재 등급에서는 공개 공유할 수 없습니다.', HttpStatus.FORBIDDEN);
       const findDashboard = await lockDashboardWrite(manager, dashboardId);
       await this.dashboardService.assertOwner(dashboardId, findUser.id, manager);
       const endDate = this.parseEndDate(shareUrlOnDto.endDate);
