@@ -12,15 +12,29 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { DocumentChunk, DocumentConnection, DocumentVersion } from './document.entity';
 import { DocumentActor } from './document-actor';
 import { seal } from './document-crypto';
-import { MicrosoftDocsProvider } from './microsoft-docs.provider';
+import { MicrosoftDocsProvider, OneDriveFile } from './microsoft-docs.provider';
 
-const input = z
-  .object({
-    code: z.string().min(1).max(4096),
-    verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
-    itemId: z.string().min(1).max(400),
-  })
-  .strict();
+const consent = z.object({
+  code: z.string().min(1).max(4096),
+  verifier: z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),
+});
+const canDecode = (address: string) => {
+  try {
+    decodeURIComponent(new URL(address).pathname);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const input = z.union([
+  consent.extend({ itemId: z.string().min(1).max(400) }).strict(),
+  consent.extend({ fileUrl: z.string().url().max(4096).refine(canDecode) }).strict(),
+]);
+function parseInput(raw: unknown) {
+  const result = input.safeParse(raw);
+  if (!result.success) throw new BadRequestException('Microsoft 문서 요청이 올바르지 않습니다.');
+  return result.data;
+}
 
 const chunks = (markdown: string) => markdown.match(/[\s\S]{1,8000}/gu) ?? [''];
 
@@ -39,23 +53,25 @@ export class MicrosoftSourceService {
   }
 
   async preview(raw: unknown) {
-    const body = input.parse(raw);
-    const tokens = await this.provider.exchange(body.code, body.verifier);
-    const item = await this.provider.item(tokens.accessToken, body.itemId);
-    const markdown = await this.provider.text(tokens.accessToken, body.itemId);
+    const { item, markdown } = await this.document(parseInput(raw));
     return { ...item, markdown };
+  }
+
+  private async document({ code, verifier, ...file }: z.infer<typeof input>) {
+    const tokens = await this.provider.exchange(code, verifier);
+    const item = await this.provider.item(tokens.accessToken, file as OneDriveFile);
+    const markdown = await this.provider.text(tokens.accessToken, item.id);
+    return { tokens, item, markdown };
   }
 
   async save(actor: DocumentActor, raw: unknown) {
     const ownerId = actor.id;
-    const body = input.parse(raw);
+    const body = parseInput(raw);
     const membership = await this.db.manager.findOne(EnterpriseMembership, {
       where: { userId: ownerId },
     });
     if (!membership) throw new ForbiddenException('문서를 저장하려면 조직 소속이 필요합니다.');
-    const tokens = await this.provider.exchange(body.code, body.verifier);
-    const item = await this.provider.item(tokens.accessToken, body.itemId);
-    const markdown = await this.provider.text(tokens.accessToken, body.itemId);
+    const { tokens, item, markdown } = await this.document(body);
     const id = randomUUID();
     const now = new Date().toISOString();
     const sha256 = createHash('sha256').update(markdown).digest('hex');

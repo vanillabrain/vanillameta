@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 
 export const MICROSOFT_DOCUMENT_SCOPES = [
@@ -6,6 +6,21 @@ export const MICROSOFT_DOCUMENT_SCOPES = [
   'offline_access',
 ];
 export const MICROSOFT_TEXT_MIME = ['text/plain', 'text/markdown'];
+
+export type OneDriveFile = { itemId: string } | { fileUrl: string };
+
+const DRIVE = 'https://graph.microsoft.com/v1.0/me/drive';
+const names = (address: string) => {
+  const url = new URL(address);
+  return [url.origin, ...url.pathname.split('/').filter(Boolean).map(decodeURIComponent)];
+};
+/** The path below the drive, or null for an address in another drive: the same path there is another file. */
+function pathInDrive(fileUrl: string, driveUrl: string): string | null {
+  const drive = names(driveUrl);
+  const file = names(fileUrl);
+  if (file.length <= drive.length || drive.some((name, index) => name !== file[index])) return null;
+  return file.slice(drive.length).map(encodeURIComponent).join('/');
+}
 
 export class MicrosoftDocsProvider {
   private config() {
@@ -76,13 +91,26 @@ export class MicrosoftDocsProvider {
       throw new ServiceUnavailableException('Microsoft 토큰 응답을 확인할 수 없습니다.');
     return { accessToken: body.access_token, refreshToken: body.refresh_token ?? null };
   }
-  async item(accessToken: string, itemId: string, fetcher: typeof fetch = fetch) {
+  private async address(accessToken: string, file: OneDriveFile, fetcher: typeof fetch) {
+    if ('itemId' in file) return DRIVE + '/items/' + encodeURIComponent(file.itemId);
+    const response = await fetcher(DRIVE + '?$select=webUrl', {
+      headers: { authorization: 'Bearer ' + accessToken },
+    });
+    if (!response.ok)
+      throw new ServiceUnavailableException('Microsoft 문서 정보를 읽지 못했습니다.');
+    const { webUrl } = (await response.json()) as { webUrl: string };
+    const path = pathInDrive(file.fileUrl, webUrl);
+    if (!path) throw new NotFoundException('내 OneDrive에서 파일을 찾지 못했습니다.');
+    return DRIVE + '/root:/' + path;
+  }
+  async item(accessToken: string, file: OneDriveFile, fetcher: typeof fetch = fetch) {
     const response = await fetcher(
-      'https://graph.microsoft.com/v1.0/me/drive/items/' +
-        encodeURIComponent(itemId) +
+      (await this.address(accessToken, file, fetcher)) +
         '?$select=id,name,file,lastModifiedDateTime',
       { headers: { authorization: 'Bearer ' + accessToken } },
     );
+    if (response.status === 404)
+      throw new NotFoundException('내 OneDrive에서 파일을 찾지 못했습니다.');
     if (!response.ok)
       throw new ServiceUnavailableException('Microsoft 문서 정보를 읽지 못했습니다.');
     const body = (await response.json()) as {
@@ -104,10 +132,9 @@ export class MicrosoftDocsProvider {
     };
   }
   async text(accessToken: string, itemId: string, fetcher: typeof fetch = fetch) {
-    const response = await fetcher(
-      'https://graph.microsoft.com/v1.0/me/drive/items/' + encodeURIComponent(itemId) + '/content',
-      { headers: { authorization: 'Bearer ' + accessToken } },
-    );
+    const response = await fetcher(DRIVE + '/items/' + encodeURIComponent(itemId) + '/content', {
+      headers: { authorization: 'Bearer ' + accessToken },
+    });
     if (!response.ok)
       throw new ServiceUnavailableException('Microsoft 문서 본문을 읽지 못했습니다.');
     const text = await response.text();
