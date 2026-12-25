@@ -324,8 +324,10 @@ export class EnterpriseService {
         role,
         team,
       });
-      // Made outside an organization, where every account may publish.
-      if (!roleAllows(role, 'publish')) await closeOwnerArtifactLinks(manager, user.id);
+      // Outside an organization every account may publish in the open mode, and none in the managed mode,
+      // where the links are closed already and must not open again.
+      if (isManagedMode() || !roleAllows(role, 'publish'))
+        await closeOwnerArtifactLinks(manager, user.id);
       await this.audit(
         manager,
         organization.id,

@@ -131,6 +131,10 @@ describe('EnterpriseService organization and membership lifecycle', () => {
     await seedAccounts(1, 2, 3, 4);
   });
 
+  afterEach(() => {
+    delete process.env.BOOTSTRAP_ADMIN_USER_ID;
+  });
+
   afterAll(async () => {
     await db?.destroy();
   });
@@ -902,34 +906,39 @@ describe('EnterpriseService organization and membership lifecycle', () => {
   });
 
   it.each([
-    ['viewer', null],
-    ['editor', 'f'.repeat(64)],
-  ])('an account that joins as %s has the file link %s', async (role, shareHash) => {
-    await service.create(1, { name: 'Acme' });
-    await db.getRepository(ArtifactFile).save({
-      id: 'mine',
-      ownerId: 2,
-      organizationId: null,
-      kind: 'pdf',
-      title: 'mine',
-      headVersion: 1,
-      revision: 1,
-      updatedAt: new Date().toISOString(),
-      shareHash: 'f'.repeat(64),
-      shareAuthVersion: 0,
-    });
-    await service.add(1, {
-      userId: 'account-2',
-      team: '',
-      role,
-      expectedVersion: 1,
-      enrollmentCode: await enroll(2),
-    });
+    ['open', 'viewer', null],
+    ['open', 'editor', 'f'.repeat(64)],
+    ['managed', 'editor', null],
+  ])(
+    'in the %s mode an account that joins as %s has the file link %s',
+    async (mode, role, shareHash) => {
+      if (mode === 'managed') process.env.BOOTSTRAP_ADMIN_USER_ID = 'account-1';
+      await service.create(1, { name: 'Acme' });
+      await db.getRepository(ArtifactFile).save({
+        id: 'mine',
+        ownerId: 2,
+        organizationId: null,
+        kind: 'pdf',
+        title: 'mine',
+        headVersion: 1,
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+        shareHash: 'f'.repeat(64),
+        shareAuthVersion: 0,
+      });
+      await service.add(1, {
+        userId: 'account-2',
+        team: '',
+        role,
+        expectedVersion: 1,
+        enrollmentCode: await enroll(2),
+      });
 
-    expect(await db.getRepository(ArtifactFile).findOneBy({ id: 'mine' })).toMatchObject({
-      shareHash,
-    });
-  });
+      expect(await db.getRepository(ArtifactFile).findOneBy({ id: 'mine' })).toMatchObject({
+        shareHash,
+      });
+    },
+  );
 
   it('stores only actor, action, resource and version in the audit trail', async () => {
     const created = await service.create(1, { name: 'Acme' });
