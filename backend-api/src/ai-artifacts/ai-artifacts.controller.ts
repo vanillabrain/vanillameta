@@ -10,10 +10,14 @@ import {
   Put,
   Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import { UserThrottle, UserThrottleGuard } from '../common/throttle/user-throttle.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { cancellable, requestEpoch } from '../ai/ai-caller';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
 
 type AiArtifactRequest = { user: { accessKeyData: { id: number; authVersion?: number } } };
@@ -22,12 +26,13 @@ function actorOf(request: AiArtifactRequest): AiArtifactActor {
   return { actorId: request.user.accessKeyData.id };
 }
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, UserThrottleGuard)
 @Controller('ai-artifacts')
 export class AiArtifactsController {
   constructor(
     private readonly artifacts: AiArtifactsService,
     private readonly sharing: AiArtifactSharingService,
+    private readonly writer: AiArtifactWriterService,
   ) {}
 
   @Get()
@@ -80,6 +85,32 @@ export class AiArtifactsController {
       title: body?.title,
       content: body?.content,
     });
+  }
+
+  /** The model picks the kind and the title. Saved only when the answer is a valid artifact. */
+  @UserThrottle('ai')
+  @Post('ai')
+  createByAi(
+    @Req() req: AiArtifactRequest,
+    @Body() body: { instruction?: unknown },
+    @Res({ passthrough: true }) res?,
+  ) {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return cancellable(req, res, signal => this.writer.create(actor, body?.instruction, signal));
+  }
+
+  @UserThrottle('ai')
+  @Post(':id/ai')
+  editByAi(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Body() body: { instruction?: unknown; expectedRevision?: unknown },
+    @Res({ passthrough: true }) res?,
+  ) {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return cancellable(req, res, signal =>
+      this.writer.edit(actor, id, body?.expectedRevision, body?.instruction, signal),
+    );
   }
 
   @Put(':id')

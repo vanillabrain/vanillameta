@@ -1,3 +1,10 @@
+// ESM-only packages that Jest cannot load; only the routes are under test here.
+jest.mock('ai', () => ({ generateText: jest.fn(), streamText: jest.fn(), tool: jest.fn() }));
+jest.mock('@ai-sdk/provider', () => ({}));
+jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
+jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
+jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
+
 import { ExecutionContext, INestApplication, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -6,6 +13,7 @@ import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactCommentsController } from './ai-artifact-comments.controller';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactLinkController, AiArtifactsController } from './ai-artifacts.controller';
+import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactsService } from './ai-artifacts.service';
 
 describe('AI artifact routes', () => {
@@ -33,6 +41,11 @@ describe('AI artifact routes', () => {
     readLink: jest.fn(),
   };
 
+  const writer = {
+    create: jest.fn(),
+    edit: jest.fn(),
+  };
+
   const comments = {
     list: jest.fn(),
     createThread: jest.fn(),
@@ -49,6 +62,7 @@ describe('AI artifact routes', () => {
         { provide: AiArtifactsService, useValue: artifacts },
         { provide: AiArtifactSharingService, useValue: sharing },
         { provide: AiArtifactCommentService, useValue: comments },
+        { provide: AiArtifactWriterService, useValue: writer },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -193,6 +207,34 @@ describe('AI artifact routes', () => {
     expect(artifacts.delete).toHaveBeenCalledWith(
       { actorId: 4 },
       { id: 'a1', expectedRevision: 3 },
+    );
+  });
+
+  it('asks the writer for a new artifact with the signed-in account and its session epoch', async () => {
+    await http()
+      .post('/ai-artifacts/ai')
+      .send({ instruction: '설문 결과', ownerId: 9 })
+      .expect(201);
+
+    expect(writer.create).toHaveBeenCalledWith(
+      { actorId: 4, epoch: 2 },
+      '설문 결과',
+      expect.anything(),
+    );
+  });
+
+  it('asks the writer for a new revision of the artifact in the path, at the revision the screen showed', async () => {
+    await http()
+      .post('/ai-artifacts/a1/ai')
+      .send({ instruction: '파랗게', expectedRevision: 3, id: 'a2' })
+      .expect(201);
+
+    expect(writer.edit).toHaveBeenCalledWith(
+      { actorId: 4, epoch: 2 },
+      'a1',
+      3,
+      '파랗게',
+      expect.anything(),
     );
   });
 });

@@ -139,11 +139,12 @@ export class AiArtifactsService {
   async createOwn(
     actor: AiArtifactActor,
     input: { kind: unknown; title: unknown; content: unknown },
+    manager?: EntityManager,
   ) {
-    const member = await this.repository.manager.findOneBy(EnterpriseMembership, {
+    const member = await (manager ?? this.repository.manager).findOneBy(EnterpriseMembership, {
       userId: actor.actorId,
     });
-    return this.create(actor, member?.organizationId ?? null, input);
+    return this.create(actor, member?.organizationId ?? null, input, manager);
   }
 
   async list(actor: AiArtifactActor) {
