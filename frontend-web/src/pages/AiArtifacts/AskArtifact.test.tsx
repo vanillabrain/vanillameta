@@ -1,0 +1,122 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AiStatus } from '@/api/aiStatus';
+import AskArtifact from './AskArtifact';
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const status = vi.hoisted(() => ({ value: null as AiStatus | null }));
+vi.mock('@/hooks/useAiStatus', () => ({ useAiStatus: () => status.value }));
+
+const copy = { failed: 'copy.failed', conflict: 'copy.conflict', unknown: 'copy.unknown' };
+const configured: AiStatus = { configured: true, provider: 'openai', model: 'gpt-test' };
+const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
+const send = () => screen.getByRole('button', { name: 'send' });
+
+beforeEach(() => {
+  status.value = configured;
+});
+afterEach(cleanup);
+
+it('sends on Enter, keeps Shift+Enter as a new line, and clears the text after a saved request', async () => {
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '표로 만들어 줘' } });
+  fireEvent.keyDown(field(), { key: 'Enter', shiftKey: true });
+  expect(run).not.toHaveBeenCalled();
+  fireEvent.keyDown(field(), { key: 'Enter' });
+  await waitFor(() => expect(field().value).toBe(''));
+  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal));
+});
+
+it('does not send on the Enter that ends an IME composition', () => {
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '한글 입력' } });
+  fireEvent.keyDown(field(), { key: 'Enter', isComposing: true });
+  fireEvent.keyDown(field(), { key: 'Enter', keyCode: 229 });
+  expect(run).not.toHaveBeenCalled();
+  expect(field().value).toBe('한글 입력');
+});
+
+it('keeps the text after a failure and says why, from the server when it has a sentence for it', async () => {
+  const refused = { response: { status: 503, data: { error: 'AI_QUOTA_EXCEEDED', message: '오늘 한도를 모두 썼습니다.' } } };
+  render(
+    <AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn(async () => Promise.reject(refused))} copy={copy} />,
+  );
+  fireEvent.change(field(), { target: { value: '다시 해 줘' } });
+  fireEvent.click(send());
+  expect(await screen.findByRole('alert')).toHaveTextContent('오늘 한도를 모두 썼습니다.');
+  expect(field().value).toBe('다시 해 줘');
+});
+
+it('shows our own copy for a failure with no sentence of its own, and the unknown copy when the answer never came', async () => {
+  const { unmount } = render(
+    <AskArtifact
+      label="ask"
+      placeholder="p"
+      submit="send"
+      run={vi.fn(async () => Promise.reject({ response: { status: 400, data: null } }))}
+      copy={copy}
+    />,
+  );
+  fireEvent.change(field(), { target: { value: 'x' } });
+  fireEvent.click(send());
+  expect(await screen.findByRole('alert')).toHaveTextContent('copy.failed');
+  unmount();
+  render(
+    <AskArtifact
+      label="ask"
+      placeholder="p"
+      submit="send"
+      run={vi.fn(async () => Promise.reject(new Error('network')))}
+      copy={copy}
+    />,
+  );
+  fireEvent.change(field(), { target: { value: 'x' } });
+  fireEvent.click(send());
+  expect(await screen.findByRole('alert')).toHaveTextContent('copy.unknown');
+});
+
+it('stops a running request from the stop button and reports the result as unknown', async () => {
+  let signal: AbortSignal | undefined;
+  const run = vi.fn(
+    (_text: string, abort: AbortSignal) =>
+      new Promise<boolean>((_resolve, reject) => {
+        signal = abort;
+        abort.addEventListener('abort', () => reject(new Error('aborted')));
+      }),
+  );
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '멈춰 줘' } });
+  fireEvent.click(send());
+  expect(await screen.findByRole('status')).toHaveTextContent('aiArtifact.ai.running');
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
+  expect(signal?.aborted).toBe(true);
+  expect(await screen.findByRole('alert')).toHaveTextContent('copy.unknown');
+});
+
+it('says the AI is not connected and offers no send when the server says so', () => {
+  status.value = { configured: false, provider: null, model: null };
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} />);
+  expect(screen.getByRole('status')).toHaveTextContent('aiArtifact.ai.notConnected');
+  expect(field()).toBeDisabled();
+  expect(send()).toBeDisabled();
+});
+
+it('renders nothing when the AI is not connected and the screen asks for quiet', () => {
+  status.value = { configured: false, provider: null, model: null };
+  const { container } = render(
+    <AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} quietWhenOff />,
+  );
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('allows sending while the status is unknown', async () => {
+  status.value = null;
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: 'x' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(run).toHaveBeenCalled());
+});
