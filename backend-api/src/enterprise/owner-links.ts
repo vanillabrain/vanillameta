@@ -34,6 +34,8 @@ interface Candidate {
   publisherId: number;
   /** The session number of the owner when the link was made. It opens only while the account has it. */
   epoch?: number;
+  /** The version that was read, where another person may write a new link over this one meanwhile. */
+  version?: number;
 }
 
 interface LinkRule {
@@ -47,7 +49,7 @@ interface LinkRule {
     loss: LinkLoss,
     now: number,
   ): Promise<Candidate[]>;
-  close(manager: EntityManager, keys: Array<string | number>): Promise<void>;
+  close(manager: EntityManager, links: Candidate[]): Promise<void>;
 }
 
 const BATCH = 500;
@@ -56,6 +58,7 @@ const batches = <K>(keys: K[]): K[][] => {
   for (let at = 0; at < keys.length; at += BATCH) parts.push(keys.slice(at, at + BATCH));
   return parts;
 };
+const keyBatches = (links: Candidate[]) => batches(links.map(link => link.key));
 const ahead = (value: Date | string | null, now: number) =>
   !!value && new Date(value).getTime() > now;
 const visible = (dashboard: Dashboard | undefined) =>
@@ -96,7 +99,7 @@ async function publicationRows(
 ): Promise<DashboardPublication[]> {
   const rows = await manager.find(DashboardPublication, {
     where: { active: true, publisherId: ownerId },
-    select: { dashboardId: true, publisherId: true, expiresAt: true },
+    select: { dashboardId: true, publisherId: true, expiresAt: true, version: true },
   });
   for (const part of batches(await ownedDashboardIds(manager, ownerId)))
     rows.push(
@@ -107,7 +110,7 @@ async function publicationRows(
           // A colleague's own publication keeps its link when only the grade goes.
           ...(loss === 'account' ? {} : { publisherId: IsNull() }),
         },
-        select: { dashboardId: true, publisherId: true, expiresAt: true },
+        select: { dashboardId: true, publisherId: true, expiresAt: true, version: true },
       })),
     );
   return [...new Map(rows.map(row => [row.dashboardId, row])).values()];
@@ -136,8 +139,8 @@ const dashboardShares: LinkRule = {
       };
     });
   },
-  async close(manager, keys) {
-    for (const part of batches(keys))
+  async close(manager, links) {
+    for (const part of keyBatches(links))
       await manager.update(
         DashboardShare,
         { id: In(part) },
@@ -163,15 +166,16 @@ const publications: LinkRule = {
         expiresAt: row.expiresAt,
         open: visible(dashboard) && ahead(row.expiresAt, now),
         publisherId: row.publisherId ?? ownerId,
+        version: row.version,
       };
     });
   },
-  async close(manager, keys) {
-    for (const part of batches(keys))
+  async close(manager, links) {
+    for (const { key, version } of links)
       await manager.update(
         DashboardPublication,
-        { dashboardId: In(part), active: true },
-        { active: false, version: () => 'version + 1' },
+        { dashboardId: Number(key), version, active: true },
+        { active: false, version: version + 1 },
       );
   },
 };
@@ -218,9 +222,9 @@ const studioPublications: LinkRule = {
       };
     });
   },
-  async close(manager, keys) {
+  async close(manager, links) {
     const revokedAt = new Date().toISOString();
-    for (const part of batches(keys))
+    for (const part of keyBatches(links))
       await manager.update(StudioPublication, { token: In(part) }, { revokedAt });
   },
 };
@@ -248,8 +252,8 @@ const artifactFiles: LinkRule = {
       epoch: file.shareAuthVersion,
     }));
   },
-  async close(manager, keys) {
-    for (const part of batches(keys))
+  async close(manager, links) {
+    for (const part of keyBatches(links))
       await manager.update(
         ArtifactFile,
         { id: In(part) },
@@ -282,8 +286,8 @@ const aiArtifactLinks: LinkRule = {
       };
     });
   },
-  async close(manager, keys) {
-    for (const part of batches(keys))
+  async close(manager, links) {
+    for (const part of keyBatches(links))
       await manager.delete(AiArtifactLink, { artifactId: In(part) });
   },
 };
@@ -325,8 +329,8 @@ export async function closeOwnerLinks(
   const now = Date.now();
   for (const rule of OWNER_LINKS) {
     if (!rule.closedBy.includes(loss)) continue;
-    const keys = (await rule.candidates(manager, ownerId, loss, now)).map(link => link.key);
-    if (keys.length) await rule.close(manager, keys);
+    const links = await rule.candidates(manager, ownerId, loss, now);
+    if (links.length) await rule.close(manager, links);
   }
 }
 
