@@ -8,11 +8,13 @@ import { Button } from '@/components/ui/button';
 import AskArtifact from './AskArtifact';
 import { AskFailure, askFailure } from './askOutcome';
 
+/** The text on screen before a request: what an undo by a recipient saves back. */
+type Before = { revision: number; title: string; content: Record<string, unknown> };
 type Turn = {
   id: number;
   instruction: string;
   outcome:
-    | { kind: 'saved'; revision: number; before: number; undone: boolean }
+    | { kind: 'saved'; revision: number; before: Before; undone: boolean }
     | { kind: AskFailure['kind']; message: string };
 };
 
@@ -24,6 +26,8 @@ export default function ArtifactAiPanel({
   id,
   revision,
   scope,
+  current,
+  owned,
   onReload,
   onBusyChange,
 }: {
@@ -31,6 +35,10 @@ export default function ArtifactAiPanel({
   /** The revision on screen; an edit is made on top of it. */
   revision: number;
   scope: string | null;
+  /** The title and content on screen, which an undo by a recipient saves back. */
+  current: Pick<Before, 'title' | 'content'>;
+  /** The owner undoes by restoring an earlier revision; a recipient has no version history and saves the text back. */
+  owned: boolean;
   /** Reads the artifact again, so the screen shows what is saved. */
   onReload: () => Promise<unknown>;
   onBusyChange: (busy: boolean) => void;
@@ -44,7 +52,7 @@ export default function ArtifactAiPanel({
     failed: t('aiArtifact.ai.failed'),
     conflict: t('aiArtifact.ai.conflict'),
     stopped: t('aiArtifact.ai.stoppedEdit'),
-    unknown: t('aiArtifact.ai.unknownEdit'),
+    unknown: t(owned ? 'aiArtifact.ai.unknownEdit' : 'aiArtifact.ai.unknownEditShared'),
   };
 
   const edit = async (instruction: string, signal: AbortSignal): Promise<boolean> => {
@@ -54,7 +62,12 @@ export default function ArtifactAiPanel({
     try {
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
       const saved = await aiArtifactService.editByAi(id, revision, instruction, signal);
-      add({ kind: 'saved', revision: saved.revision, before: revision, undone: false });
+      add({
+        kind: 'saved',
+        revision: saved.revision,
+        before: { revision, title: current.title, content: current.content },
+        undone: false,
+      });
       await onReload();
       return true;
     } catch (cause) {
@@ -72,7 +85,9 @@ export default function ArtifactAiPanel({
     const { before } = lastSaved.outcome;
     setUndoing(true);
     try {
-      await aiArtifactService.restore(id, before, revision);
+      // A recipient's undo is an ordinary save of the text from before the request, over the saved revision.
+      if (owned) await aiArtifactService.restore(id, before.revision, revision);
+      else await aiArtifactService.update(id, revision, before.title, before.content);
       setTurns(list =>
         list.map(turn =>
           turn.id === lastSaved.id && turn.outcome.kind === 'saved'
@@ -91,7 +106,13 @@ export default function ArtifactAiPanel({
           instruction: '',
           outcome: {
             kind: status === 409 ? 'conflict' : 'unknown',
-            message: t(status === 409 ? 'aiArtifact.ai.conflict' : 'aiArtifact.ai.undoFailed'),
+            message: t(
+              status === 409
+                ? 'aiArtifact.ai.conflict'
+                : owned
+                ? 'aiArtifact.ai.undoFailed'
+                : 'aiArtifact.ai.undoFailedShared',
+            ),
           },
         },
       ]);
@@ -115,7 +136,7 @@ export default function ArtifactAiPanel({
               {turn.outcome.kind === 'saved' ? (
                 <p className="break-words">
                   {turn.outcome.undone
-                    ? t('aiArtifact.ai.undone', { revision: turn.outcome.before })
+                    ? t('aiArtifact.ai.undone', { revision: turn.outcome.before.revision })
                     : t('aiArtifact.ai.saved', { revision: turn.outcome.revision })}
                 </p>
               ) : (
@@ -136,7 +157,7 @@ export default function ArtifactAiPanel({
                     disabled={undoing || asking}
                     onClick={() => void undo()}
                   >
-                    {t('aiArtifact.ai.undo', { revision: turn.outcome.before })}
+                    {t('aiArtifact.ai.undo', { revision: turn.outcome.before.revision })}
                   </Button>
                 )}
             </li>

@@ -9,11 +9,16 @@ const summarySchema = z.object({
   revision: z.number().int().positive(),
   updatedAt: z.string(),
 });
-const receivedSchema = summarySchema.extend({ ownerName: z.string() });
+const permissionSchema = z.enum(['view', 'edit']);
+const receivedSchema = summarySchema.extend({ ownerName: z.string(), permission: permissionSchema });
+/** Who saved a revision when the owner did not: `name` is null for someone who has left. */
+const writerSchema = z.object({ name: z.string().nullable() }).nullable();
 const detailSchema = summarySchema.extend({
   content: z.record(z.unknown()),
   ownership: z.enum(['owned', 'received']),
   ownerName: z.string(),
+  writer: writerSchema,
+  canEdit: z.boolean(),
   canShare: z.boolean(),
   canDelete: z.boolean(),
 });
@@ -21,6 +26,7 @@ const versionSummarySchema = z.object({
   revision: z.number().int().positive(),
   title: z.string().max(200),
   savedAt: z.string(),
+  writer: writerSchema,
 });
 const versionSchema = versionSummarySchema.extend({
   kind: summarySchema.shape.kind,
@@ -28,7 +34,13 @@ const versionSchema = versionSummarySchema.extend({
 });
 const accountId = z.number().int().positive();
 const statusSchema = z.enum(['active', 'suspended']);
-const shareSchema = z.object({ recipientId: accountId, userId: z.string(), team: z.string(), status: statusSchema });
+const shareSchema = z.object({
+  recipientId: accountId,
+  userId: z.string(),
+  team: z.string(),
+  permission: permissionSchema,
+  status: statusSchema,
+});
 const peerSchema = z.object({ id: accountId, userId: z.string(), team: z.string() });
 const adminShareSchema = z.object({
   artifactId: z.string().uuid(),
@@ -61,6 +73,8 @@ export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
 export type AiArtifactVersion = z.infer<typeof versionSchema>;
 export type AiArtifactShare = z.infer<typeof shareSchema>;
+export type AiArtifactPermission = z.infer<typeof permissionSchema>;
+export type AiArtifactWriter = z.infer<typeof writerSchema>;
 export type AiArtifactPeer = z.infer<typeof peerSchema>;
 export type AiArtifactAdminShare = z.infer<typeof adminShareSchema>;
 export type AiArtifactLink = z.infer<typeof linkSchema>;
@@ -154,8 +168,13 @@ export const aiArtifactService = {
     const response = await get(`${artifactPath(id)}/peers`, { q, afterId });
     return z.object({ items: z.array(peerSchema), nextCursor: accountId.nullable() }).parse(response.data);
   },
-  async share(id: string, recipientId: number): Promise<void> {
-    await post(`${artifactPath(id)}/shares`, { recipientId: accountId.parse(recipientId) }, once);
+  /** A new share starts at view. For someone already shared and open, `permission` changes the grade only. */
+  async share(id: string, recipientId: number, permission?: AiArtifactPermission): Promise<void> {
+    const body = {
+      recipientId: accountId.parse(recipientId),
+      ...(permission ? { permission: permissionSchema.parse(permission) } : {}),
+    };
+    await post(`${artifactPath(id)}/shares`, body, once);
   },
   async revoke(id: string, recipientId: number): Promise<void> {
     await del(`${artifactPath(id)}/shares/${accountId.parse(recipientId)}`, once);

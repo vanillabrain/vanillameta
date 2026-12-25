@@ -25,10 +25,12 @@ export default {
       stoppedEdit: 'You stopped the request. If it was already saved, the new version is shown.',
       unknownCreate: 'The result could not be confirmed. Check the list to see whether the artifact was made.',
       unknownEdit: 'The result could not be confirmed. Check the version history to see whether it was saved.',
+      unknownEditShared: 'The result could not be confirmed. Refresh the screen to check whether it was saved.',
       saved: 'Saved as version {{revision}}.',
       undone: 'Went back to version {{revision}}.',
       undo: 'Go back to version {{revision}}',
       undoFailed: 'Could not go back. Check the version history again.',
+      undoFailedShared: 'Could not go back. Refresh the screen to check again.',
     },
     cannotDraw: 'This content cannot be drawn.',
     scriptsOff: 'Buttons and inputs on this page do not work in this browser. Update your browser to use them.',
@@ -43,6 +45,8 @@ export default {
     chartValues: 'Chart values',
     category: 'Category',
     sharedBy: 'Shared by {{name}}',
+    writtenBy: 'Edited by {{name}}',
+    writerLeft: 'A person who left',
     new: {
       manual: 'Make it yourself',
       menu: 'Document, sheet, chart, web page',
@@ -125,6 +129,11 @@ export default {
       notAllowed: 'Your role cannot share this. You can still revoke.',
       failed: 'That did not work. Try again.',
       loadFailed: 'The sharing state could not be read.',
+      view: 'View',
+      edit: 'Edit',
+      grant: 'permission',
+      editWithLink:
+        'While a public link is open, changes by people who can edit reach the people who open the link at once.',
     },
     link: {
       title: 'Link outside the company',
@@ -191,6 +200,7 @@ export default {
       restoreUnconfirmed: 'Could not confirm the restore. Refresh the page and check the latest version.',
       loadFailed: 'Could not load the version history.',
       openFailed: 'Could not open this version.',
+      writtenBy: 'Saved by {{name}}',
     },
     delete: {
       dismiss: 'Close',

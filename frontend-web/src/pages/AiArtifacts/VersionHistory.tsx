@@ -156,6 +156,10 @@ export function VersionList({ history: { versions, viewing, restoring, view } }:
                   </span>
                   <span className="text-xs font-normal text-muted-foreground">
                     {new Date(item.savedAt).toLocaleString(i18n?.language)}
+                    {item.writer &&
+                      ` · ${t('aiArtifact.versions.writtenBy', {
+                        name: item.writer.name ?? t('aiArtifact.writerLeft'),
+                      })}`}
                   </span>
                 </Button>
               </li>
