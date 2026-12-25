@@ -13,11 +13,15 @@ evidence and verify the actual sign-in response rather than inferring failure fr
 ## Launch
 
 ```sh
-cd backend-api && npm run start:local        # SQLite metadata, seeds demo data
+cd backend-api && npm run seed && npm run start:local   # SQLite metadata
 cd frontend-web && npm run dev -- --host 127.0.0.1 --port 3000
 ```
 
-Ready when `curl --max-time 30 -sf http://127.0.0.1:4000/v1/health` returns `{"status":"ok"}` and `curl --max-time 30 -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
+Seed before the first start. A server started on an empty database adds only `admin` / `admin123`, and
+a seed after that reports success without adding `guest`. `SQLITE_PATH` points both commands at another
+database file; use a new one for a run that must not touch earlier data.
+
+Ready when `curl --max-time 30 -sf http://127.0.0.1:4000/v1/health` returns JSON whose `status` is `ok` and `curl --max-time 30 -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
 
 Teardown: stop only the processes this run started (the two dev sessions). Evidence survives.
 
@@ -26,9 +30,12 @@ Teardown: stop only the processes this run started (the two dev sessions). Evide
 ```sh
 curl --max-time 30 -sf http://127.0.0.1:4000/v1/health
 curl --max-time 30 -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/
+curl --max-time 30 -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:4000/v1/login/signin \
+  -H 'content-type: application/json' -d '{"userId":"guest","password":"Admin!@12"}'
 ```
 
-Both must succeed. A UI wedged on the login screen with a healthy API is not ready: check `/v1/documents` with a fresh token before driving.
+The first two must succeed and the sign-in must print 201. A 401 means the database was started before
+it was seeded: seed and start again with a new `SQLITE_PATH`. A UI wedged on the login screen with a healthy API is not ready: check `/v1/documents` with a fresh token before driving.
 
 ## Drive
 
@@ -41,9 +48,18 @@ curl --max-time 30 -s http://127.0.0.1:4000/v1/documents/integrations -H "author
 ```
 
 UI: Playwright is installed in `frontend-web`. Use `chromium.launch()`, `getByLabel(/User ID/i)`, `getByLabel(/Password/i)`, `getByRole('button', { name: /^Login$/ })`.
-For organization journeys, create the organization with `guest`, then use a second account with a
-UI-valid password, request its enrollment code, and add it as a member. Keep returned access and
-enrollment tokens out of evidence files.
+Keep returned access and enrollment tokens out of evidence files.
+
+Organization journeys need two accounts (all under `/v1`, bearer token of the account named):
+
+1. `guest`: `POST /enterprise/organizations {"name"}`.
+2. Second account: `POST /login/signup {"userId","password","email"}` that the login screen
+   accepts, which is stricter than the API: an ID of 5 to 19 letters and digits, and a password of 8 or more
+   characters with upper and lower case, a digit and a symbol. Sign in, then
+   `POST /enterprise/enrollment {"organizationId"}` for its `enrollmentCode`.
+3. `guest`: `POST /enterprise/members {"userId","team","role","expectedVersion","enrollmentCode"}`.
+   `expectedVersion` is `organization.version` from `GET /enterprise/context`.
+4. To change a role: `PATCH /enterprise/members/<numeric id> {"team","role","active","expectedVersion"}`.
 
 ## Evidence
 
@@ -66,12 +82,22 @@ From the repository root, with the frontend Playwright dependencies and Chromium
 skills/verify-vanillameta/scripts/record-first-chart.cjs https://docs.vanillameta.net/ "../phase2-evidence/verify-$(date +%F)/guide-$(date +%H%M%S)"
 ```
 
-Use an absolute evidence directory when running from a nested worktree. The helper launches and closes a fresh browser, opens the contents, follows the tutorial link, decodes both PNGs and matches their bytes to this checkout. Keep the four PNGs, WebM and JSON together.
+Use an absolute evidence directory when running from a nested worktree. The recorder launches and closes a fresh browser, opens the contents, follows the tutorial link, decodes both PNGs and matches their bytes to this checkout. Keep the four PNGs, WebM and JSON together.
+
+Store a two-version document without a provider account, for the [documents](features/documents.md) journey. It prints the document id:
+
+```sh
+skills/verify-vanillameta/scripts/store-document.py backend-api/sqlite.db <owner numeric user id> <organization id>
+```
+
+Both ids are in the owner's `GET /v1/enterprise/context` (`membership.userId`, `organization.id`). Use it on a local test database only.
 
 ## Gotchas
 
 - `127.0.0.1` and `localhost` are different browser origins. The local API accepts both, but a network/CORS failure must be reported as such; only a 401 means credential mismatch.
-- The seeded `guest` account starts without an organization. Create one before testing sharing or enterprise views.
+- With this launch the seeded `guest` account starts without an organization. Create one before testing sharing or enterprise views. A server started with `BOOTSTRAP_ADMIN_USER_ID`, as the Docker quickstart is, already has one: read `GET /v1/enterprise/context` first.
+- Sign-in is limited to 20 requests a minute, successful ones included; the next returns 429. Sign in once per account and reuse the token.
+- An account has one refresh cookie. Signing in again with `curl` makes the browser's next refresh return 401, so give the browser its own sign-in after the API ones.
 - Studio requires a server DuckDB source. `POST /v1/studio/samples {"sample":"commerce"}` creates the deterministic 37-order sales/refund source.
 - A private report needs both a numeric KPI block and a chart block from the same Studio dashboard. Its saved version remains readable to a recipient after the owner's data changes; revoking access returns 403.
 - Google/Microsoft/Sheets OAuth credentials are external blockers when absent. A stored document version fixture can still verify list, detail, share, recipient read, and revoke without claiming live OAuth success.
