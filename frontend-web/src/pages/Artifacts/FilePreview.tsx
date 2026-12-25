@@ -24,7 +24,8 @@ export default function FilePreview({
       .then(blob => {
         if (controller.signal.aborted) return;
         const mime = {
-          html: 'text/html',
+          // The server takes only UTF-8 files. Without this a page that names no encoding is shown in another one.
+          html: 'text/html;charset=utf-8',
           pdf: 'application/pdf',
           pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         }[artifact.kind];

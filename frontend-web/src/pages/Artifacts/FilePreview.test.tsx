@@ -32,6 +32,7 @@ it('renders fetched HTML in a fully sandboxed iframe and provides download', asy
   expect(frame.getAttribute('sandbox')).toBe('');
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
   expect(create).toHaveBeenCalledOnce();
+  expect((create.mock.calls[0][0] as Blob).type).toBe('text/html;charset=utf-8');
   expect(screen.getByRole('link', { name: 'fileArtifact.download' }).getAttribute('href')).toBe('blob:artifact');
 });
 
