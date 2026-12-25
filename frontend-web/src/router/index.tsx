@@ -5,7 +5,7 @@ import { ProtectedRoute } from '@/router/ProtectedRoute';
 import Layout from '@/layouts/Layout';
 import { RouteTracker } from './RouteTracker';
 import PublicLayout from '@/layouts/PublicLayout';
-import { PUBLIC_LINK_PATH } from '@/pages/AiArtifacts/publicLink';
+import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
 
 // 라우트별 코드 스플리팅: 페이지는 lazy chunk로 분리되어 초기 번들 축소
 const Dashboard = React.lazy(() => import('@/pages/Dashboard'));

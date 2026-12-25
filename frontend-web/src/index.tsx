@@ -17,7 +17,7 @@ import '@/i18n';
 import './index.css';
 import { initializeEventTracking } from '@/utils/eventTracking';
 import reportWebVitals from './reportWebVitals';
-import { onPublicLink } from '@/pages/AiArtifacts/publicLink';
+import { onPublicLink } from '@/utils/publicLink';
 
 initializeEventTracking();
 reportWebVitals(() => undefined);
