@@ -31,7 +31,7 @@ import {
   updateMember,
 } from '@/api/enterpriseService';
 import ResourcePolicies from './ResourcePolicies';
-import MemberLinkLossNotice, { linkLossOf } from './MemberLinkLossNotice';
+import MemberLinkLossNotice, { linkLossOf, mayPublish } from './MemberLinkLossNotice';
 
 const ORGANIZATION_ID_PATTERN = /^[1-9][0-9]{0,18}$/;
 
@@ -997,9 +997,9 @@ export default function Enterprise() {
                   className="w-full max-w-[280px]"
                 />
               </div>
-              {(newRole === 'viewer' || newRole === 'contributor') && (
+              {!mayPublish(newRole) && (
                 <p className="text-xs text-muted-foreground">
-                  열람자(viewer)·기여자(contributor)로 추가되는 사람은 이미 만든 공개 링크를 잃습니다.
+                  열람자(viewer)나 기여자(contributor)로 추가하면 그 사람이 이미 만든 공개 링크가 닫힙니다.
                 </p>
               )}
               <label className="flex flex-wrap items-center gap-2 text-sm text-foreground">

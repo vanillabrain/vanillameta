@@ -12,7 +12,7 @@ const KIND_LABELS: Record<MemberLinkKind, string> = {
 };
 
 /** Editor, admin and the legacy member may publish. Contributor and viewer may not. */
-const mayPublish = (role: EnterpriseMember['role']) => role === 'admin' || role === 'editor' || role === 'member';
+export const mayPublish = (role: EnterpriseMember['role']) => role === 'admin' || role === 'editor' || role === 'member';
 
 /** Only a person who has the account or the publish right now loses links; account wins when both change. */
 export const linkLossOf = (
@@ -79,12 +79,11 @@ export default function MemberLinkLossNotice({ memberId, loss }: { memberId: num
           : `이 등급으로 바꾸면 공개 링크 ${links.total}개가 닫힙니다.`}
       </p>
       <p className="break-words">
-        닫힌 링크는 등급이나 상태를 되돌려도 다시 열리지 않습니다. 이 직원은 필요하면 다시 공유할 수 있습니다.
+        닫힌 링크는 등급이나 상태를 되돌려도 다시 열리지 않습니다. 되돌린 뒤에 직원이 다시 공유해야 합니다.
       </p>
       {hasDashboard && (
         <p className="break-words">
-          대시보드 공유는 다시 공유하면 주소가 그대로입니다. 다른 사이트에 넣은 대시보드는 다시 공유할 때까지 보이지
-          않습니다.
+          대시보드 공유는 다시 켜면 같은 주소로 열립니다. 다른 사이트에 넣은 대시보드는 그때까지 보이지 않습니다.
         </p>
       )}
       <ul className="flex min-w-0 flex-col gap-1">

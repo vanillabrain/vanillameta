@@ -200,7 +200,7 @@ it('warns that a person who joins as viewer or contributor loses the public link
   render(<Enterprise />, { wrapper: MemoryRouter });
 
   const addRole = (await screen.findAllByLabelText(/^역할$/))[0] as HTMLSelectElement;
-  const warning = /이미 만든 공개 링크를 잃습니다/;
+  const warning = /이미 만든 공개 링크가 닫힙니다/;
   expect(screen.queryByText(warning)).toBeNull();
   fireEvent.change(addRole, { target: { value: 'viewer' } });
   expect(screen.getByText(warning)).toBeTruthy();
