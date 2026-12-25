@@ -349,14 +349,7 @@ function Dashboard() {
             button={
               <>
                 {hubScope === 'mine' && view === 'active' && (
-                  <FileUploadDialog
-                    onSaved={() => {
-                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
-                    }}
-                  />
-                )}
-                {hubScope === 'mine' && view === 'active' && (
-                  <Button asChild variant="outline" className="h-10">
+                  <Button asChild className="h-10">
                     <Link to={artifactLink('/ai-artifacts/new')}>
                       <Plus />
                       {t('aiArtifact.new.title')}
@@ -369,7 +362,14 @@ function Dashboard() {
                     handleSelect={handleMenuSelect}
                     icon={<Plus />}
                     title={t('list.addDashboard')}
-                    className="h-10 min-w-[160px] w-auto px-4"
+                    className="h-10 min-w-[160px] w-auto border-border bg-background px-4 text-foreground hover:bg-muted"
+                  />
+                )}
+                {hubScope === 'mine' && view === 'active' && (
+                  <FileUploadDialog
+                    onSaved={() => {
+                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
+                    }}
                   />
                 )}
               </>

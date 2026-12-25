@@ -52,12 +52,16 @@ vi.mock('@/components/PageTitleBox', () => ({
   ),
 }));
 vi.mock('@/components/button/AddIconButton', () => ({
-  MenuButton: ({ menuList, handleSelect }: any) =>
-    menuList.map((item: any) => (
-      <button key={item.id} onClick={() => handleSelect(item)}>
-        {item.name}
-      </button>
-    )),
+  MenuButton: ({ menuList, handleSelect, title, className }: any) => (
+    <>
+      <button className={className}>{title}</button>
+      {menuList.map((item: any) => (
+        <button key={item.id} onClick={() => handleSelect(item)}>
+          {item.name}
+        </button>
+      ))}
+    </>
+  ),
 }));
 vi.mock('@/seo/Seo', () => ({ default: () => null }));
 vi.mock('./Components/GettingStarted', async importOriginal => {
@@ -235,6 +239,19 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
       ),
     ),
   ).toBe(true);
+});
+it('shows creating an AI artifact as the one filled home action, first in reading order', async () => {
+  show();
+  await screen.findByText('Alpha analysis');
+  const create = screen.getByRole('link', { name: 'aiArtifact.new.title' });
+  const add = button('list.addDashboard');
+  const upload = button('fileArtifact.upload');
+  expect(create.getAttribute('href')).toContain('/ai-artifacts/new');
+  expect(create.className).toContain('bg-primary');
+  expect(add.className).not.toContain('bg-primary');
+  expect(upload.className).not.toContain('bg-primary');
+  expect(create.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(add.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 it('defaults to active, archives with the confirmed organization/version, and restores from the archive', async () => {
   show();
