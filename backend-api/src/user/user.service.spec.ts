@@ -76,6 +76,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
     title: id,
     content: { markdown: '# x' },
     revision: 1,
+    updatedBy: null,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

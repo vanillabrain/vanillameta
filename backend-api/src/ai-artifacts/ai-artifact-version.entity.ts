@@ -9,4 +9,6 @@ export class AiArtifactVersion {
   @Column({ type: 'simple-json' }) content: Record<string, unknown>;
   /** When this revision was saved, not when it was replaced. */
   @Column({ type: 'varchar', length: 32 }) savedAt: string;
+  /** Who saved this revision; copied from the artifact's updatedBy when it is replaced. */
+  @Column({ type: 'integer', nullable: true }) savedBy: number | null;
 }

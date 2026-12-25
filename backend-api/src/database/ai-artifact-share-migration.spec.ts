@@ -21,8 +21,11 @@ describe('ai_artifact_share PostgreSQL migration', () => {
 
     expect(tables).toHaveLength(1);
     expect(tables[0].name).toBe(entity.tableName);
+    // The column added by 1793680000000 is not in this table's creating migration.
     expect(tables[0].columns.map(column => column.name)).toEqual(
-      entity.columns.map(column => column.databaseName),
+      entity.columns
+        .map(column => column.databaseName)
+        .filter(name => name !== 'permission'),
     );
     expect(tables[0].columns.filter(column => column.isPrimary).map(column => column.name)).toEqual(
       entity.primaryColumns.map(column => column.databaseName),

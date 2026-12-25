@@ -12,7 +12,7 @@ import { UserService } from './user.service';
  * person fails here until deleteUser removes its rows, or it is listed below with the reason to keep them.
  */
 const PERSON =
-  /^(owner|user|userInfo|recipient|author|actor|grantee|member|reviewer|requester|publisher|subject|sourceOwner)Id$|^(created|updated|resolved|requested|reviewed|decided|accepted|completed)By$/;
+  /^(owner|user|userInfo|recipient|author|actor|grantee|member|reviewer|requester|publisher|subject|sourceOwner)Id$|^(created|updated|resolved|requested|reviewed|decided|accepted|completed|saved)By$/;
 
 /** Entity files are found by name; the first test below fails when one is named otherwise. */
 const ENTITY_FILE = /\.(entity|entities)\.ts$/;
@@ -45,6 +45,7 @@ const KEPT: Record<string, string> = {
   artifact_comment: 'shown as written by a person who left',
   artifact_comment_thread: 'shown as written by a person who left',
   artifact_suggestion: 'shown as written by a person who left',
+  ai_artifact_version: 'shown as saved by a person who left; its artifact is removed with the owner',
   bi_organization: 'its groups and members belong to other people too',
   dashboard_revision: 'history of a dashboard that may have a new owner',
   source_catalog_entry: 'history of a source that may have a new owner',
@@ -83,6 +84,8 @@ const OTHERS_ROW: Record<string, string[]> = {
   artifact_comment_notification: ['actorId'],
   // The requester's file. It expires on its own.
   export_job: ['sourceOwnerId'],
+  // The owner's artifact is removed; a teammate's writes on it still show who wrote them.
+  ai_artifact: ['updatedBy'],
   // Cannot be there once the deletion is allowed: it needs a report of the same owner.
   private_report_delivery: ['ownerId'],
 };
@@ -100,6 +103,7 @@ function filler(column: ColumnMetadata) {
   serial += 1;
   if (column.propertyName === 'artifactKind') return 'ai_artifact';
   if (column.propertyName === 'visibility') return 'private';
+  if (column.propertyName === 'permission') return 'view';
   // Only a sales project without files goes with the account; any other stops the deletion.
   if (column.entityMetadata.tableName === 'commerce_source' && column.propertyName === 'status')
     return 'empty';
