@@ -138,6 +138,7 @@ it.each([
     { fileUrl: NOTES },
   ],
   ['the file address', `${NOTES}?web=1`, { fileUrl: NOTES }],
+  ['the file address without https', NOTES.replace('https://', ''), { fileUrl: NOTES }],
   ['a personal account', 'https://onedrive.live.com/?cid=1234ABCD&id=1234ABCD%21105', { itemId: '1234ABCD!105' }],
   ['a personal account, open file', 'https://onedrive.live.com/edit.aspx?resid=1234ABCD!105', { itemId: '1234ABCD!105' }],
 ])('connects a document by %s', async (_, address, file) => {
@@ -160,6 +161,9 @@ it.each([
 
 it.each([
   ['a sharing link', 'https://contoso-my.sharepoint.com/:t:/g/personal/adele_contoso_com/EabcDEF?e=x1y2z3'],
+  ['an encoded sharing link', 'https://contoso-my.sharepoint.com/%3At%3A/g/personal/adele_contoso_com/EabcDEF'],
+  ['the list of files', `${DRIVE}/_layouts/15/onedrive.aspx?view=1`],
+  ['the first page', 'https://contoso-my.sharepoint.com/my'],
   ['a short sharing link', 'https://1drv.ms/t/s!Aabc'],
   ['an address without a file', 'https://onedrive.live.com/?view=recent'],
   ['another site', 'https://example.com/notes.md'],
