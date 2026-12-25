@@ -45,6 +45,7 @@ export default {
     closePanel: 'Close panel',
     chartValues: 'Chart values',
     category: 'Category',
+    exportExcel: 'Download as Excel',
     sharedBy: 'Shared by {{name}}',
     writtenBy: 'Edited by {{name}}',
     writerLeft: 'A person who left',

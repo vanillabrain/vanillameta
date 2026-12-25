@@ -7,13 +7,10 @@ import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
 import ArtifactMarkdown from './ArtifactMarkdown';
+import { sheetSchema } from './sheetSchema';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
-const sheetSchema = z.object({
-  columns: z.array(z.string()),
-  rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))),
-});
 
 type Reader = 'member' | 'public';
 

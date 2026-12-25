@@ -10,6 +10,7 @@ import ArtifactComments, { useArtifactComments, useThreadLink } from './Artifact
 import ArtifactToolbar from './ArtifactToolbar';
 import DeleteArtifact from './DeleteArtifact';
 import EditArtifact from './EditArtifact';
+import ExportExcel from './ExportExcel';
 import { draftKey, keptDraft } from './keptDrafts';
 import SharePanel from './SharePanel';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
@@ -154,6 +155,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
+              {history.viewing === null && <ExportExcel artifact={artifact} />}
               {owned &&
                 button(
                   'share',

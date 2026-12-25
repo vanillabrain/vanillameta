@@ -45,6 +45,7 @@ export default {
     closePanel: '패널 닫기',
     chartValues: '차트 값',
     category: '구분',
+    exportExcel: '엑셀로 내려받기',
     sharedBy: '{{name}} 님이 공유',
     writtenBy: '{{name}} 님이 수정',
     writerLeft: '탈퇴한 사용자',

@@ -1195,6 +1195,39 @@ it('takes the edit buttons away once an AI request is refused, and keeps the req
   expect((request as HTMLTextAreaElement).value).toBe('Shorter');
 });
 
+it('downloads a sheet as an Excel file named after it, also for someone who may only look', async () => {
+  const saved: { name: string; type: string }[] = [];
+  let blob: Blob | undefined;
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation(value => {
+    blob = value as Blob;
+    return 'blob:x';
+  });
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  const press = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push({ name: this.download, type: blob?.type ?? '' });
+  });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'sheet',
+    title: 'Sales',
+    content: { columns: ['Region'], rows: [['Seoul']] },
+    ownership: 'received',
+    canEdit: false,
+  });
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.exportExcel' }));
+
+  expect(saved).toEqual([{ name: 'Sales.xlsx', type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }]);
+  [createObjectURL, revokeObjectURL, press].forEach(spy => spy.mockRestore());
+});
+
+it('offers no Excel file for a document', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+  expect(screen.queryByRole('button', { name: 'aiArtifact.exportExcel' })).toBeNull();
+});
+
 it('changes a person between view and edit in place, without a warning while no link is open', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   vi.mocked(aiArtifactService.shares)
