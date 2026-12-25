@@ -17,7 +17,6 @@ vi.mock('../Components/DashboardAnalysis', () => ({ default: ({ children }: any)
 
 const refusal = (status: number, data: unknown) => ({ response: { status, data: { success: false, code: status, data } } });
 const shareSwitch = () => screen.findByRole('switch', { name: '링크를 통한 읽기를 허용합니다.' });
-const turnedOn = async () => (await shareSwitch()).getAttribute('aria-checked');
 
 let shared: boolean;
 async function openShare(initiallyShared: boolean) {
@@ -77,17 +76,23 @@ it.each([
   await waitFor(() =>
     expect(api.error).toHaveBeenCalledWith('공유를 켜지 못했습니다. 현재 등급에서는 공개 공유할 수 없습니다.'),
   );
-  expect(await turnedOn()).toBe('false');
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
 });
 
-it.each([
-  ['the server cannot be reached', { message: 'Network Error' }],
-  ['the server fails', refusal(500, 'Internal server error')],
-])('asks to try again when %s, without the technical text', async (_name, failure) => {
+it('asks to try again when the server fails, without the technical text', async () => {
   const toggle = await openShare(false);
-  api.post.mockRejectedValueOnce(failure);
+  api.post.mockRejectedValueOnce(refusal(500, 'Internal server error'));
   await userEvent.click(toggle);
   await waitFor(() => expect(api.error).toHaveBeenCalledWith('공유를 켜지 못했습니다. 다시 시도해 주세요.'));
+});
+
+it('does not claim that the share stayed off when no answer arrived', async () => {
+  const toggle = await openShare(false);
+  api.post.mockRejectedValueOnce({ message: 'timeout of 10000ms exceeded' });
+  await userEvent.click(toggle);
+  await waitFor(() =>
+    expect(api.error).toHaveBeenCalledWith('공유가 켜졌는지 확인하지 못했습니다. 화면을 새로 고쳐 확인해 주세요.'),
+  );
 });
 
 it('warns that the link may still open when turning a share off fails', async () => {
@@ -97,7 +102,29 @@ it('warns that the link may still open when turning a share off fails', async ()
   await waitFor(() =>
     expect(api.error).toHaveBeenCalledWith('공유를 끄지 못했습니다. 링크가 아직 열려 있을 수 있습니다. 다시 시도해 주세요.'),
   );
-  expect(await turnedOn()).toBe('true');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+});
+
+it('says why turning a share off was refused', async () => {
+  const toggle = await openShare(true);
+  api.post.mockRejectedValueOnce(refusal(403, '현재 등급으로는 이 작업을 할 수 없습니다.'));
+  await userEvent.click(toggle);
+  await waitFor(() =>
+    expect(api.error).toHaveBeenCalledWith(
+      '공유를 끄지 못했습니다. 링크가 아직 열려 있을 수 있습니다. 현재 등급으로는 이 작업을 할 수 없습니다.',
+    ),
+  );
+});
+
+it('says nothing when the share is turned off', async () => {
+  const toggle = await openShare(true);
+  api.post.mockImplementationOnce(async () => {
+    shared = false;
+    return { status: 201 };
+  });
+  await userEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  expect(api.error).not.toHaveBeenCalled();
 });
 
 it('says nothing when the share is turned on', async () => {
@@ -107,7 +134,7 @@ it('says nothing when the share is turned on', async () => {
     return { status: 201 };
   });
   await userEvent.click(toggle);
-  await waitFor(async () => expect(await turnedOn()).toBe('true'));
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
   expect(api.post).toHaveBeenCalledWith('/share-url/share-on/7', { userId: 'actor', endDate: '12/31/2099' });
   expect(api.error).not.toHaveBeenCalled();
 });
