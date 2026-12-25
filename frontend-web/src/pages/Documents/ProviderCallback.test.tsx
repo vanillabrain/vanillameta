@@ -46,10 +46,10 @@ async function askSheets() {
   await click('Google로 승인하고 가져오기');
   await waitFor(() => expect(window.location.hash).toBe('#consent'));
 }
-async function askMicrosoft(button: string) {
+async function askMicrosoft(button: string, address = 'ITEM123') {
   show('/documents/microsoft');
   await screen.findByRole('button', { name: button });
-  fireEvent.change(field('OneDrive 문서 주소 또는 항목 ID'), { target: { value: 'ITEM123' } });
+  fireEvent.change(field('OneDrive 문서 주소 또는 항목 ID'), { target: { value: address } });
   await click(button);
   await waitFor(() => expect(window.location.hash).toBe('#consent'));
 }
@@ -125,6 +125,60 @@ it('says that the document is already stored', async () => {
   show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
   expect((await screen.findByRole('alert')).textContent).toBe('이미 저장한 문서입니다. 문서 목록에서 열어 주세요.');
   expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe('ITEM123');
+});
+
+const DRIVE = 'https://contoso-my.sharepoint.com/personal/adele_contoso_com';
+const NOTES = `${DRIVE}/Documents/${encodeURIComponent('분기 보고')}/notes.md`;
+it.each([
+  [
+    'the address bar',
+    `${DRIVE}/_layouts/15/onedrive.aspx?id=${encodeURIComponent(
+      '/personal/adele_contoso_com/Documents/분기 보고/notes.md',
+    )}&parent=x`,
+    { fileUrl: NOTES },
+  ],
+  ['the file address', `${NOTES}?web=1`, { fileUrl: NOTES }],
+  ['a personal account', 'https://onedrive.live.com/?cid=1234ABCD&id=1234ABCD%21105', { itemId: '1234ABCD!105' }],
+  ['a personal account, open file', 'https://onedrive.live.com/edit.aspx?resid=1234ABCD!105', { itemId: '1234ABCD!105' }],
+])('connects a document by %s', async (_, address, file) => {
+  vi.mocked(documentService.microsoftPreview).mockResolvedValue({
+    id: 'i',
+    name: 'notes.md',
+    mimeType: 'text/markdown',
+    lastModifiedAt: null,
+    markdown: '본문',
+  });
+  await askMicrosoft('미리보기', address);
+  show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
+  await screen.findByRole('region', { name: 'Microsoft 문서 내용' });
+  expect(documentService.microsoftPreview).toHaveBeenCalledWith({
+    code: 'one-use',
+    verifier: expect.any(String),
+    ...file,
+  });
+});
+
+it.each([
+  ['a sharing link', 'https://contoso-my.sharepoint.com/:t:/g/personal/adele_contoso_com/EabcDEF?e=x1y2z3'],
+  ['a short sharing link', 'https://1drv.ms/t/s!Aabc'],
+  ['an address without a file', 'https://onedrive.live.com/?view=recent'],
+  ['another site', 'https://example.com/notes.md'],
+])('asks for another address before the consent screen after %s', async (_, address) => {
+  show('/documents/microsoft');
+  await screen.findByRole('button', { name: '미리보기' });
+  fireEvent.change(field('OneDrive 문서 주소 또는 항목 ID'), { target: { value: address } });
+  await click('미리보기');
+  expect((await screen.findByRole('alert')).textContent).toContain('주소창');
+  expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe(address);
+  expect(documentService.microsoftAuthorization).not.toHaveBeenCalled();
+});
+
+it('says that the file is not in the OneDrive of the account that agreed', async () => {
+  vi.mocked(documentService.microsoftSave).mockRejectedValue({ response: { status: 404 } });
+  await askMicrosoft('비공개로 저장', NOTES);
+  show('/documents/microsoft/callback?state=state-0123456789&code=one-use');
+  expect((await screen.findByRole('alert')).textContent).toContain('내 OneDrive에서 파일을 찾지 못했습니다');
+  expect(field('OneDrive 문서 주소 또는 항목 ID').value).toBe(NOTES);
 });
 
 it('leaves the form ready for someone who comes back without answering', async () => {

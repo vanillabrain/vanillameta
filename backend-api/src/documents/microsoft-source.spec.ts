@@ -25,7 +25,7 @@ describe('Microsoft document connection', () => {
       itemId: 'i',
     });
     expect(fake.exchange).toHaveBeenCalledWith('c', 'v'.repeat(43));
-    expect(fake.item).toHaveBeenCalledWith('token', 'i');
+    expect(fake.item).toHaveBeenCalledWith('token', { itemId: 'i' });
     expect(fake.text).toHaveBeenCalledWith('token', 'i');
     expect(result).toEqual({
       id: 'i',
@@ -35,6 +35,18 @@ describe('Microsoft document connection', () => {
       markdown: '# 본문',
     });
     expect(JSON.stringify(result)).not.toContain('token');
+  });
+  it('reads the text of the file that an address leads to', async () => {
+    const fake = provider();
+    const fileUrl =
+      'https://contoso-my.sharepoint.com/personal/adele_contoso_com/Documents/doc.txt';
+    await new MicrosoftSourceService(fake as never, {} as never).preview({
+      code: 'c',
+      verifier: 'v'.repeat(43),
+      fileUrl,
+    });
+    expect(fake.item).toHaveBeenCalledWith('token', { fileUrl });
+    expect(fake.text).toHaveBeenCalledWith('token', 'i');
   });
   it('answers 409 when the account already stored the document', async () => {
     const insert = jest.fn();

@@ -53,6 +53,50 @@ describe('Microsoft document connection contract', () => {
     expect(seen?.get('code_verifier')).toBe('verifier-1');
     expect(seen?.get('grant_type')).toBe('authorization_code');
   });
+  describe('the address of a file in OneDrive', () => {
+    const drive = 'https://contoso-my.sharepoint.com/personal/adele_contoso_com/Documents';
+    const graph = 'https://graph.microsoft.com/v1.0/me/drive';
+    const found = { id: '01ABC', name: '메모.md', file: { mimeType: 'text/markdown' } };
+    const server = (item: Response) => {
+      const asked: string[] = [];
+      const fetcher = (async (url: string) => {
+        asked.push(url);
+        return url.startsWith(graph + '?') ? json({ webUrl: drive }) : item;
+      }) as unknown as typeof fetch;
+      return { asked, fetcher };
+    };
+    it('finds the file by its path in the drive of the signed-in account', async () => {
+      const { asked, fetcher } = server(json(found));
+      const fileUrl = drive + '/' + ['분기 보고', '메모 #1.md'].map(encodeURIComponent).join('/');
+      expect(await new MicrosoftDocsProvider().item('token', { fileUrl }, fetcher)).toMatchObject({
+        id: '01ABC',
+        name: '메모.md',
+      });
+      expect(decodeURIComponent(new URL(asked[1]).pathname)).toBe(
+        '/v1.0/me/drive/root:/분기 보고/메모 #1.md',
+      );
+    });
+    it.each([
+      ['another person', drive.replace('adele', 'diego') + '/notes.md'],
+      ['another company', drive.replace('contoso-my', 'fabrikam-my') + '/notes.md'],
+      ['a library with a similar name', drive + '2/notes.md'],
+    ])('does not look for a file that belongs to %s', async (_, fileUrl) => {
+      const { asked, fetcher } = server(json(found));
+      await expect(
+        new MicrosoftDocsProvider().item('token', { fileUrl }, fetcher),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(asked).toHaveLength(1);
+    });
+    it('answers 404 when the drive has no such file', async () => {
+      const { fetcher } = server(json({}, 404));
+      await expect(
+        new MicrosoftDocsProvider().item('token', { fileUrl: drive + '/gone.md' }, fetcher),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        new MicrosoftDocsProvider().item('token', { itemId: 'gone' }, fetcher),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+  });
   it('rejects Word documents and reads text items', async () => {
     setEnv({
       MS_DOCS_CLIENT_ID: 'client',
@@ -68,7 +112,7 @@ describe('Microsoft document connection contract', () => {
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         },
       })) as unknown as typeof fetch;
-    await expect(provider.item('token', 'i', word)).rejects.toThrow('텍스트 문서만');
+    await expect(provider.item('token', { itemId: 'i' }, word)).rejects.toThrow('텍스트 문서만');
     const text = (async () =>
       json({
         id: 'i',
@@ -76,7 +120,7 @@ describe('Microsoft document connection contract', () => {
         file: { mimeType: 'text/plain' },
         lastModifiedDateTime: '2026-10-31T00:00:00Z',
       })) as unknown as typeof fetch;
-    expect(await provider.item('token', 'i', text)).toEqual({
+    expect(await provider.item('token', { itemId: 'i' }, text)).toEqual({
       id: 'i',
       name: 'doc.txt',
       mimeType: 'text/plain',
