@@ -1,20 +1,22 @@
 # Private reports
 
 ## Sub-features
-Freeze a KPI and chart, text and image blocks, AI body suggestion with explicit apply and undo, version history, organization sharing.
+Freeze a KPI and chart, text and image blocks, AI body suggestion with explicit apply and undo, version history, organization sharing, comments and suggestions, deletion.
 
 ## How to get to it (user POV)
-/reports and /reports/<id>; sharing panel on the detail screen.
+`비공개 보고서 작성` in Studio opens /reports/new?dashboardId=<id>. /reports is the list, /reports/<id> the
+owner's editor, and /reports/<id>/read the reader with comments and `공유 관리`.
 
 ## Driving it with Playwright
-Save a report from a dashboard with a KPI and chart, reload it, open a past version, then invite a recipient by user ID and revoke.
+Save a report from a dashboard with a KPI and chart, reload it, open a past version, then share with a recipient and revoke (`공유 관리` > `회수` > `확정`).
 
 ## Gotchas
-Sharing requires both users in the same organization. A report root needs a numeric KPI and a
-chart block from the same Studio dashboard. Capture it, save version 1, verify the recipient's
+Create the organization before the report; sharing requires both users in it. A report root needs a
+numeric KPI and a chart block from the same dashboard, saved in Studio at least once: before that save
+`GET /v1/reports/roots/<dashboardId>` returns 403. Capture it, save version 1, verify the recipient's
 reader/library response while shared, then revoke and assert 403. At 390 and 768 widths the
-report columns must stack without horizontal overflow. AI suggestion makes a paid model call
-and requires explicit consent.
+report columns must stack without horizontal overflow. `제안 받기` makes a paid model call at once, with no
+confirmation step, so get the operator's consent before pressing it.
 
 Image-bearing report saves must pass both browser pending-ticket storage and the API JSON body
 limit. Use a real image larger than 100 KiB to catch the former 128 KiB/100 KiB boundary, then
@@ -24,29 +26,33 @@ the file chooser with Enter.
 When the local Codex provider is used, pass `AI_PROVIDER=codex`,
 `AI_CODEX_BASE_URL=http://127.0.0.1:10100/v1`, and the existing
 `AI_CODEX_MODEL_CATALOG`; the child CLI intentionally ignores the user Codex config. The
-connection must also configure `model_provider=opencodex` with the base URL,
-`AI_CODEX_API_KEY=local`, and `wire_api=responses`. Without that provider block Codex can
-fall back to the ChatGPT backend and report `model_not_found` for gpt-6-luna. Verify the AI
+server adds the provider block when `AI_CODEX_BASE_URL` is set and uses `local` as the key when none is
+given. Without the base URL Codex can fall back to the ChatGPT backend and report `model_not_found`
+for gpt-6-luna. Verify the AI
 ledger records provider codex, model gpt-6-luna, and status ok. Keep `gpt-6-luna`; do not
 substitute another model. UI apply/undo without a save call is a separate assertion.
 
 ## Comments and suggestions
 
 Region-anchored comments (whole report, text range, image) and suggestions. Design:
-`docs/architecture/artifact-comments-collaboration.md`; last run: `docs/testing/report-comments-collaboration.md`.
+`docs/architecture/artifact-comments-collaboration.md`, whose recipient rule predates `visibility` below;
+last run: `docs/testing/report-comments-collaboration.md`.
 
 - Use two browser origins so owner and recipient stay signed in at once: owner at
   `http://127.0.0.1:3000`, recipient at `http://localhost:3000`. Local storage is per origin.
   Both need the API CORS allowance; a failure there is a network error, not a credential error.
-- Set up the recipient with the Gotchas above (second account, enrollment code, owner adds it to
-  the organization), then share the report to its user ID at the version under test.
+- Set up the recipient with the organization steps in the [skill's Drive section](../SKILL.md#drive). A share
+  pins the latest saved version, so save the version under test last. The API takes the numeric
+  `recipientId` from `GET /v1/reports/:id/peers?q=<login id>`.
 - API (`Authorization: Bearer`, all `no-store`): `GET /v1/reports/:id/comments`,
-  `POST /v1/reports/:id/comments {requestId, version, anchor, body}`,
-  `POST .../comments/:threadId/replies`, `POST .../comments/:threadId/status`,
+  `POST /v1/reports/:id/comments {requestId, version, anchor, body, visibility?}`,
+  `POST .../comments/:threadId/replies`, `POST .../comments/:threadId/status` (with
+  `expectedStatusVersion`), `POST .../comments/:threadId/visibility {requestId, visibility}`,
   `POST /v1/reports/:id/suggestions`, `POST .../suggestions/:suggestionId/dismiss`, and
   `POST /v1/reports/:id/save` with optional `appliedSuggestionIds`. Every write needs a UUID
   `requestId`; resend the same one to prove idempotence.
-- Assert: the recipient lists only threads they started; the owner sees all; apply in the editor
+- Assert: the recipient lists the threads they started plus `participants` threads at or below their
+  pinned version, and not the owner's `private` ones (the default); the owner sees all; apply in the editor
   changes only the draft; save marks the suggestion `applied` with `appliedVersion` equal to the
   new version and resolves the thread when no open suggestion remains; the owner's location goes
   `detached` at head while the recipient's pinned version stays `exact`.
