@@ -35,6 +35,28 @@ describe('parseArtifactAnswer', () => {
     ).toEqual(doc(body));
   });
 
+  it('keeps a document that opens with a markdown block and ends with another block', () => {
+    const body = '```markdown\n# 제목\n```\n\n위처럼 쓴다.\n\n```js\nb\n```';
+    expect(parseArtifactAnswer(`kind: document\ntitle: 설문\n---\n${body}`)).toEqual(doc(body));
+  });
+
+  it.each([
+    ['```', '# 회의록\n\n내용'],
+    ['```', '글\n\n```js\na\n```'],
+    ['````', '글\n\n```\na\n```'],
+  ])('drops a remark after a document wrapped whole in %s', (fence, body) => {
+    const answer = `${fence}\nkind: document\ntitle: 설문\n---\n${body}\n${fence}\n\n예시 데이터입니다.`;
+    expect(parseArtifactAnswer(answer)).toEqual(doc(body));
+  });
+
+  it('takes a longer fence off a document and a page', () => {
+    const body = '글\n\n```\na\n```';
+    const wrapped = (kind: string, inner: string, language: string) =>
+      `kind: ${kind}\ntitle: 설문\n---\n\`\`\`\`${language}\n${inner}\n\`\`\`\``;
+    expect(parseArtifactAnswer(wrapped('document', body, 'markdown'))).toEqual(doc(body));
+    expect(parseArtifactAnswer(wrapped('html', HTML, 'html'))).toEqual(html(HTML));
+  });
+
   it.each([
     ['no header', '<h1>x</h1>'],
     ['no body', 'kind: html\ntitle: x\n---\n'],

@@ -10,32 +10,55 @@ const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart'];
 
 const HEADER =
   /(?:^|\n)[ \t]*kind:[ \t]*(\S+)[ \t]*\n\s*title:[ \t]*(\S[^\n]*)\n\s*---[ \t]*(?:\n|$)/;
-const FENCE = /^[ \t]*```/;
-const CLOSING_FENCE = /^[ \t]*```[ \t]*$/;
 
-/** The lines inside the outer fence. A remark after the closing fence goes with it. */
-function insideFence(lines: string[]): string[] {
-  const end = lines.map(line => CLOSING_FENCE.test(line)).lastIndexOf(true);
-  return end < 0 ? lines : lines.slice(0, end);
+/** A fence line: how many backticks it has, and whether a language follows them (then it only opens). */
+function fenceOf(line: string): { ticks: number; opens: boolean } | null {
+  const match = /^[ \t]*(`{3,})([^`]*)$/.exec(line);
+  return match && { ticks: match[1].length, opens: match[2].trim() !== '' };
+}
+
+/** The backticks of the block still open after these lines, 0 when none is, null when they cannot nest. */
+function openAfter(lines: string[]): number | null {
+  let open = 0;
+  for (const line of lines) {
+    const fence = fenceOf(line);
+    if (!fence || fence.ticks < open) continue;
+    if (open && fence.opens) return null;
+    open = open ? 0 : fence.ticks;
+  }
+  return open;
+}
+
+/** The lines before the last fence that can close a block of `ticks` backticks; null when none can. */
+function beforeClose(lines: string[], ticks: number): string[] | null {
+  const end = lines
+    .map(fenceOf)
+    .map(fence => !!fence && !fence.opens && fence.ticks >= ticks)
+    .lastIndexOf(true);
+  return end < 0 ? null : lines.slice(0, end);
 }
 
 /**
- * Takes off a fence that a model put around its answer or around the body. A document may hold fences of
- * its own, so there only a `markdown` fence, or one opened before the header, is taken for a wrapper, and
- * only when the fences left inside pair up.
+ * Takes off a fence that a model put around its answer (`outer` is its backticks, 0 without one), with any
+ * remark after it, or around the body. A document may hold fences of its own: there only a `markdown`
+ * fence that ends the body counts as one around it, and a fence comes off only when every block left
+ * inside is closed. Otherwise the body stays as written.
  */
-function unwrapBody(body: string, kind: AiArtifactKind, openedBefore: boolean): string {
-  const lines = body.trim().split('\n');
-  const opensHere = kind === 'document' ? /^```(?:markdown|md)[ \t]*$/i : FENCE;
-  if (kind !== 'document') {
-    if (opensHere.test(lines[0])) return insideFence(lines.slice(1)).join('\n').trim();
-    return (openedBefore ? insideFence(lines) : lines).join('\n').trim();
+function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
+  let lines = body.trim().split('\n');
+  const inside = outer ? beforeClose(lines, outer) : null;
+  const first = fenceOf(lines[0]);
+  if (kind === 'document') {
+    const wrapped = /^`+(?:markdown|md)[ \t]*$/i.test(lines[0]);
+    const own = wrapped && first ? beforeClose(lines.slice(1), first.ticks) : null;
+    if (inside && openAfter(inside) === 0) lines = inside;
+    else if (own && own.length === lines.length - 2 && openAfter(own) === 0) lines = own;
+  } else if (first) {
+    lines = beforeClose(lines.slice(1), first.ticks) ?? lines.slice(1);
+  } else if (inside) {
+    lines = inside;
   }
-  const inner = opensHere.test(lines[0]) ? lines.slice(1) : openedBefore ? lines : null;
-  if (!inner || !CLOSING_FENCE.test(inner[inner.length - 1] ?? '')) return lines.join('\n');
-  const content = inner.slice(0, -1);
-  const paired = content.filter(line => FENCE.test(line)).length % 2 === 0;
-  return (paired ? content : lines).join('\n').trim();
+  return lines.join('\n').trim();
 }
 
 /**
@@ -51,17 +74,10 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
   const kind = header[1];
   const title = header[2].trim();
   if (!KINDS.includes(kind) || title.length > 200) return null;
-  const openedBefore =
-    text
-      .slice(0, header.index)
-      .split('\n')
-      .filter(line => FENCE.test(line)).length %
-      2 ===
-    1;
   const body = unwrapBody(
     text.slice(header.index + header[0].length),
     kind as AiArtifactKind,
-    openedBefore,
+    openAfter(text.slice(0, header.index).split('\n')) ?? 0,
   );
   if (!body) return null;
   const artifactKind = kind as AiArtifactKind;
