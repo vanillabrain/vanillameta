@@ -34,6 +34,30 @@ export function openShares(manager: EntityManager) {
     .setParameters({ active: true, roles: MEMBER_ROLES });
 }
 
+/**
+ * The write rule, in one place: the owner's artifact, or one shared with edit rights while that share
+ * is open. A reader without edit rights gets null, the same as a stranger. One statement, so the
+ * content cannot be older than the share that let it be read.
+ */
+export function editableArtifact(
+  manager: EntityManager,
+  actorId: number,
+  id: string,
+): Promise<AiArtifact | null> {
+  const open = openShares(manager)
+    .andWhere('s.artifactId = x.id AND s.recipientId = :actorId AND s.permission = :edit', {
+      actorId,
+      edit: 'edit',
+    })
+    .select('s.recipientId');
+  return manager
+    .createQueryBuilder(AiArtifact, 'x')
+    .where('x.id = :id AND x.deletedAt IS NULL', { id })
+    .andWhere(`(x.ownerId = :actorId OR EXISTS (${open.getQuery()}))`)
+    .setParameters({ ...open.getParameters(), actorId })
+    .getOne();
+}
+
 export function openLinks(manager: EntityManager) {
   return manager
     .createQueryBuilder(AiArtifactLink, 'l')

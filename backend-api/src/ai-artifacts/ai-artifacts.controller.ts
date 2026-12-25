@@ -119,12 +119,12 @@ export class AiArtifactsController {
     @Param('id') id: string,
     @Body() body: { expectedRevision?: unknown; title?: unknown; content?: unknown },
   ) {
-    return this.artifacts.update(actorOf(req), {
-      id,
-      expectedRevision: body?.expectedRevision,
-      title: body?.title,
-      content: body?.content,
-    });
+    return this.artifacts.update(
+      actorOf(req),
+      { id, expectedRevision: body?.expectedRevision, title: body?.title, content: body?.content },
+      undefined,
+      'editor',
+    );
   }
 
   @Post(':id/versions/:revision/restore')
