@@ -342,6 +342,27 @@ describe('AI artifact writer', () => {
       ).toMatchObject({ savedBy: owner.actorId });
     });
 
+    it('sends the picked AI and the earlier requests of the visit along with the new one', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      generate.mockResolvedValueOnce(answerOf('html', '설문', '<p>고침</p>'));
+      await writer.edit(contributor, page, 1, '더 진하게', undefined, 'picked', ['파랗게 해 줘']);
+      const [request] = generate.mock.calls[0];
+      expect(request.modelId).toBe('picked');
+      expect(request.prompt).toContain('<earlier_requests>\n- 파랗게 해 줘\n</earlier_requests>');
+      expect(request.prompt).toContain('<request>\n더 진하게\n</request>');
+      const tooMany = writer.edit(
+        contributor,
+        page,
+        2,
+        'x',
+        undefined,
+        'picked',
+        Array(6).fill('x'),
+      );
+      expect(await failureOf(tooMany)).toMatchObject({ status: 400 });
+    });
+
     it('refuses a view recipient before any model call', async () => {
       await grade('contributor');
       await shareTo('view');

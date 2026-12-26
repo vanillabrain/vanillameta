@@ -76,6 +76,26 @@ export function aiProviderConfig(env: NodeJS.ProcessEnv = process.env): AiProvid
   return { provider, model: model ?? DEFAULT_OPENAI_MODEL, apiKey, reasoningEffort };
 }
 
+/**
+ * Models that think before they answer without being asked to. The thinking counts against the output limit,
+ * so the answer needs room besides it. Older models do not, and some refuse a limit that high.
+ */
+export function thinksByItself({ provider, model }: AiProviderConfig): boolean {
+  const major = (pattern: RegExp) => Number(pattern.exec(model)?.[1] ?? 0);
+  if (provider === 'anthropic') return major(/^claude-[a-z]+-(\d+)/) >= 5;
+  if (provider !== 'openai') return false;
+  return /^o\d/.test(model) || (major(/^gpt-(\d+)/) >= 5 && !/-chat/.test(model));
+}
+
+/** The longest answer the server asks for: a whole artifact. */
+export const LONGEST_ANSWER_TOKENS = 16_000;
+/** Thinking spends output tokens first; without room for it the visible answer is cut off. */
+const THINKING_OUTPUT_TOKENS = 12_288;
+
+/** The output limit to send for an answer of at most `tokens`. */
+export const outputLimit = (config: AiProviderConfig, tokens: number): number =>
+  tokens + (config.reasoningEffort || thinksByItself(config) ? THINKING_OUTPUT_TOKENS : 0);
+
 /** True when a model is configured and the configuration is valid. */
 export function isAiConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
   try {

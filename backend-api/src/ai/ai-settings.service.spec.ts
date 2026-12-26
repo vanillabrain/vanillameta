@@ -47,6 +47,7 @@ function fakeRepo(initial?: AiSettings) {
   };
 }
 
+const noModels = { find: async () => [], count: async () => 0 };
 const claude = {
   provider: 'anthropic',
   model: 'claude-test',
@@ -68,7 +69,7 @@ describe('AiSettingsService', () => {
 
   it('stores the key encrypted, never returns it, and uses the new row without a restart', async () => {
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
 
     const view = await service.save(claude, 'guest');
 
@@ -86,7 +87,7 @@ describe('AiSettingsService', () => {
 
   it('switches the provider on the next read with no restart', async () => {
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     await service.save(claude, 'guest');
     await service.save(
       { provider: 'openai', model: 'gpt-test', monthlyTokenLimit: 1000, apiKey: 'sk-gpt' },
@@ -97,7 +98,7 @@ describe('AiSettingsService', () => {
 
   it('keeps the saved key when only the model changes', async () => {
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     await service.save(claude, 'guest');
     const before = repo.row?.apiKeyEncrypted;
     await service.save(
@@ -113,7 +114,7 @@ describe('AiSettingsService', () => {
     process.env.AI_API_KEY = 'k-env';
     process.env.AI_MODEL = 'claude-env';
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     const error = await service.save(claude, 'guest').catch(e => e);
     expect(error).toBeInstanceOf(AiSettingsError);
     expect(error.code).toBe('AI_ENV_CONFIGURED');
@@ -129,7 +130,7 @@ describe('AiSettingsService', () => {
     ],
   ])('is read-only and says so when the environment has %s', async (_label, env) => {
     Object.assign(process.env, env);
-    const service = new AiSettingsService(fakeRepo() as never);
+    const service = new AiSettingsService(fakeRepo() as never, noModels as never);
     expect(await service.view()).toMatchObject({
       readOnly: true,
       environmentInvalid: true,
@@ -141,7 +142,7 @@ describe('AiSettingsService', () => {
   it('drops a key removed by another process without waiting for an AI call', async () => {
     const every = jest.spyOn(global, 'setInterval');
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     try {
       await service.save(claude, 'guest');
       await service.onModuleInit();
@@ -161,7 +162,7 @@ describe('AiSettingsService', () => {
     delete process.env.CONFIG_SECRET_KEY;
     delete process.env.ACCESS_SECRET;
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     const error = await service.save(claude, 'guest').catch(e => e);
     expect(error.code).toBe('AI_KEY_STORAGE_UNAVAILABLE');
     expect(JSON.stringify(error)).not.toContain(KEY);
@@ -170,7 +171,7 @@ describe('AiSettingsService', () => {
 
   it('refuses a submission with no model and keeps the row as it was', async () => {
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     const error = await service.save({ ...claude, model: '' }, 'guest').catch(e => e);
     expect(error.reason).toBe('model');
     expect(JSON.stringify(error)).not.toContain(KEY);
@@ -188,7 +189,7 @@ describe('AiSettingsService', () => {
       updatedBy: 'guest',
       updatedAt: '2026-12-24T00:00:00.000Z',
     } as AiSettings);
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     await service.onModuleInit();
     expect(resolveAi()).toBeNull();
     const view = await service.view();
@@ -198,7 +199,7 @@ describe('AiSettingsService', () => {
   });
 
   it('tests a draft without following redirects, like a saved configuration', async () => {
-    const service = new AiSettingsService(fakeRepo() as any);
+    const service = new AiSettingsService(fakeRepo() as any, noModels as any);
     await expect(service.test(claude)).resolves.toEqual({ ok: true });
     expect(resolveLanguageModel).toHaveBeenLastCalledWith(
       expect.objectContaining({ provider: 'anthropic', apiKey: KEY, noRedirects: true }),
@@ -207,7 +208,7 @@ describe('AiSettingsService', () => {
 
   it('clears the saved row', async () => {
     const repo = fakeRepo();
-    const service = new AiSettingsService(repo as never);
+    const service = new AiSettingsService(repo as never, noModels as never);
     await service.save(claude, 'guest');
     const view = await service.clear();
     expect(repo.delete).toHaveBeenCalled();

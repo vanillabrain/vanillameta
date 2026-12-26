@@ -3,17 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { aiStatusLabel } from '@/api/aiStatus';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { AiChoice, aiChoiceTarget, aiStatusLabel, refreshAiStatus } from '@/api/aiStatus';
 import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
 import { AskFailure, askFailure } from './askOutcome';
+
+const PICKED_AI = 'vanillameta:picked-ai';
 
 type Props = {
   label: string;
   placeholder: string;
   submit: string;
   /** Sends the text. Resolves true when the request is done (the text is then cleared); false keeps the text. A throw keeps it too and shows why. */
-  run: (instruction: string, signal: AbortSignal) => Promise<boolean>;
+  run: (instruction: string, signal: AbortSignal, ai?: AiChoice) => Promise<boolean>;
   /** Example requests; picking one fills the text. */
   examples?: string[];
   /** Nothing at all when the AI is not connected, instead of a line about it. */
@@ -48,6 +51,17 @@ export default function AskArtifact({
   const [seconds, setSeconds] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
+  const choices = status?.choices ?? [];
+  const aiId = useId();
+  const [picked, setPicked] = useState(() => localStorage.getItem(PICKED_AI));
+  // An AI that is gone falls back to the default, which the select and the line under it then name.
+  const ai = choices.find(choice => choice.id === picked) ?? choices[0];
+  const pick = (next: string) => {
+    setPicked(next);
+    // The default is kept as "no choice": its id changes when an administrator saves it again.
+    if (next === choices[0]?.id) localStorage.removeItem(PICKED_AI);
+    else localStorage.setItem(PICKED_AI, next);
+  };
   const off = status !== null && !status.configured;
 
   // Leaving the screen stops a request still running.
@@ -74,8 +88,11 @@ export default function AskArtifact({
     setBusy(true);
     setSeconds(0);
     setFailure(null);
+    let done = false;
     try {
-      const done = await run(instruction, current.signal);
+      // While the AIs are unknown the remembered one is still asked for; the server refuses it if it is gone.
+      const target = ai ?? (picked ? { id: picked, name: null, provider: null, model: null } : undefined);
+      done = await run(instruction, current.signal, target);
       if (done) setText('');
     } catch (cause) {
       const reason = askFailure(cause, current.signal.aborted);
@@ -83,6 +100,8 @@ export default function AskArtifact({
     } finally {
       controller.current = null;
       notifyAiUsageChanged();
+      // The AIs may have changed since the page was opened.
+      if (!done) void refreshAiStatus();
       setBusy(false);
     }
   };
@@ -129,6 +148,26 @@ export default function AskArtifact({
         </div>
       )}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {choices.length > 1 && (
+          <>
+            <label htmlFor={aiId} className="sr-only">
+              {t('aiArtifact.ai.choose')}
+            </label>
+            <NativeSelect
+              id={aiId}
+              className="max-w-full min-w-0"
+              value={ai.id}
+              disabled={busy}
+              onChange={event => pick(event.target.value)}
+            >
+              {choices.map(choice => (
+                <NativeSelectOption key={choice.id} value={choice.id}>
+                  {choice.name ?? aiChoiceTarget(choice)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </>
+        )}
         <Button type="button" disabled={busy || off || hold || !text.trim()} onClick={() => void send()}>
           {submit}
         </Button>
@@ -148,7 +187,9 @@ export default function AskArtifact({
           {t('aiArtifact.ai.notConnected')}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">{t('aiArtifact.ai.sentTo', { model: aiStatusLabel(status) })}</p>
+        <p className="text-xs text-muted-foreground">
+          {t('aiArtifact.ai.sentTo', { model: ai ? aiChoiceTarget(ai) : aiStatusLabel(status) })}
+        </p>
       )}
       {failure && (
         <p role="alert" className="text-sm text-destructive">

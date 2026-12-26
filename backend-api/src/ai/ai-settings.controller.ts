@@ -5,6 +5,8 @@ import {
   Get,
   HttpException,
   HttpStatus,
+  Param,
+  ParseUUIDPipe,
   Post,
   Put,
   Req,
@@ -56,6 +58,27 @@ export class AiSettingsController {
   async clear() {
     try {
       return { status: ResponseStatus.SUCCESS, data: await this.settings.clear() };
+    } catch (error) {
+      return refusal(error);
+    }
+  }
+
+  @Post('models')
+  async addModel(@Body() body: unknown, @Req() req) {
+    try {
+      return {
+        status: ResponseStatus.SUCCESS,
+        data: await this.settings.addModel(body, String(req.user.accessKeyData.userId)),
+      };
+    } catch (error) {
+      return refusal(error);
+    }
+  }
+
+  @Delete('models/:id')
+  async removeModel(@Param('id', ParseUUIDPipe) id: string) {
+    try {
+      return { status: ResponseStatus.SUCCESS, data: await this.settings.removeModel(id) };
     } catch (error) {
       return refusal(error);
     }

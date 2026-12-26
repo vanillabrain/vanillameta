@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AiChoice, aiChoiceTarget } from '@/api/aiStatus';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
@@ -13,10 +14,15 @@ type Before = { revision: number; title: string; content: Record<string, unknown
 type Turn = {
   id: number;
   instruction: string;
+  /** The AI that was asked. */
+  ai?: string;
   outcome:
     | { kind: 'saved'; revision: number; before: Before; undone: boolean }
     | { kind: AskFailure['kind']; message: string };
 };
+
+/** How many earlier requests go along, so that "a little darker" can be understood. */
+const EARLIER = 5;
 
 /**
  * The AI panel of an artifact: this visit's requests and what came of each, the form, and a way back from
@@ -55,13 +61,18 @@ export default function ArtifactAiPanel({
     unknown: t(owned ? 'aiArtifact.ai.unknownEdit' : 'aiArtifact.ai.unknownEditShared'),
   };
 
-  const edit = async (instruction: string, signal: AbortSignal): Promise<boolean> => {
+  const edit = async (instruction: string, signal: AbortSignal, ai?: AiChoice): Promise<boolean> => {
     nextId.current += 1;
     const turnId = nextId.current;
-    const add = (outcome: Turn['outcome']) => setTurns(list => [...list, { id: turnId, instruction, outcome }]);
+    const add = (outcome: Turn['outcome']) =>
+      setTurns(list => [...list, { id: turnId, instruction, ai: ai && (ai.name ?? aiChoiceTarget(ai)), outcome }]);
+    const earlier = turns
+      .filter(({ outcome }) => outcome.kind === 'saved' && !outcome.undone)
+      .map(turn => turn.instruction)
+      .slice(-EARLIER);
     try {
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
-      const saved = await aiArtifactService.editByAi(id, revision, instruction, signal);
+      const saved = await aiArtifactService.editByAi(id, revision, instruction, signal, { modelId: ai?.id, earlier });
       add({
         kind: 'saved',
         revision: saved.revision,
@@ -135,6 +146,7 @@ export default function ArtifactAiPanel({
           {turns.map(turn => (
             <li key={turn.id} className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 text-sm">
               {turn.instruction && <p className="break-words font-medium">{turn.instruction}</p>}
+              {turn.ai && <p className="text-xs break-words text-muted-foreground">{turn.ai}</p>}
               {turn.outcome.kind === 'saved' ? (
                 <p className="break-words">
                   {turn.outcome.undone

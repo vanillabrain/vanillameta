@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import type { AiChoice } from '@/api/aiStatus';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
@@ -23,11 +24,11 @@ export default function CreateByAi({
   const { link } = artifactListNavigation(useLocation());
   const queryClient = useQueryClient();
   const scope = useSessionScope();
-  const run = async (instruction: string, signal: AbortSignal) => {
+  const run = async (instruction: string, signal: AbortSignal, ai?: AiChoice) => {
     try {
       // Requests carry whichever account is signed in now; this text belongs to the one that wrote it.
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
-      const made = await aiArtifactService.createByAi(instruction, signal);
+      const made = await aiArtifactService.createByAi(instruction, signal, ai?.id);
       navigate(link(`/ai-artifacts/${made.id}`), { state: { aiPanel: true } });
       window.scrollTo(0, 0);
       return true;

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { aiNotConfigured } from '../ai/ai-caller';
 import { LlmGateway } from '../ai/llm-gateway.service';
 import { estimateTokens } from '../ai/llm-json';
+import { LONGEST_ANSWER_TOKENS } from '../ai/providers/ai-config';
 import { aiEnabled } from '../ai/providers/ai-resolve';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -32,11 +33,13 @@ import {
 export type AiArtifactWriteActor = { actorId: number; epoch: number };
 
 /** The output limit of one answer: a whole page, document or table comes back in it. */
-export const ARTIFACT_OUTPUT_TOKENS = 16_000;
+export const ARTIFACT_OUTPUT_TOKENS = LONGEST_ANSWER_TOKENS;
 /** A full page takes longer than the default model timeout. */
 const ARTIFACT_TIMEOUT_MS = 180_000;
 
 const instructionSchema = z.string().trim().min(1).max(4000);
+const modelIdSchema = z.string().min(1).max(64).optional();
+const earlierSchema = z.array(instructionSchema).max(5).optional();
 const revisionSchema = z.number().int().positive();
 
 function instructionOf(value: unknown): string {
@@ -44,6 +47,18 @@ function instructionOf(value: unknown): string {
   if (!result.success)
     throw new BadRequestException('instruction: 1 to 4000 characters are needed');
   return result.data;
+}
+
+function modelIdOf(value: unknown): string | undefined {
+  const result = modelIdSchema.safeParse(value);
+  if (!result.success) throw new BadRequestException('modelId: an id from /ai/status is needed');
+  return result.data;
+}
+
+function earlierOf(value: unknown): string[] {
+  const result = earlierSchema.safeParse(value);
+  if (!result.success) throw new BadRequestException('earlier: at most 5 requests are allowed');
+  return result.data ?? [];
 }
 
 function revisionOf(value: unknown): number {
@@ -68,7 +83,8 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
 
 /**
  * Asks the model for one new revision of an artifact and saves it only when the answer is a valid
- * artifact. Nothing is kept between requests: the current content is sent again on every edit.
+ * artifact. Nothing is kept between requests: the current content is sent again on every edit, and the
+ * client sends the requests it made before in the same visit.
  */
 @Injectable()
 export class AiArtifactWriterService {
@@ -82,8 +98,10 @@ export class AiArtifactWriterService {
     actor: AiArtifactWriteActor,
     instruction: unknown,
     signal?: AbortSignal,
+    pickedModel?: unknown,
   ): Promise<AiArtifactSummary> {
     const text = instructionOf(instruction);
+    const modelId = modelIdOf(pickedModel);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
     const answer = await this.ask(
@@ -92,6 +110,7 @@ export class AiArtifactWriterService {
       CREATE_ARTIFACT_SYSTEM,
       createArtifactPrompt(text),
       signal,
+      modelId,
     );
     return this.commit(actor, signal, manager =>
       this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager),
@@ -104,9 +123,13 @@ export class AiArtifactWriterService {
     expectedRevision: unknown,
     instruction: unknown,
     signal?: AbortSignal,
+    pickedModel?: unknown,
+    earlierRequests?: unknown,
   ): Promise<AiArtifactSummary> {
     const text = instructionOf(instruction);
     const revision = revisionOf(expectedRevision);
+    const modelId = modelIdOf(pickedModel);
+    const earlier = earlierOf(earlierRequests);
     this.assertConfigured();
     // A stranger gets the same 404 as for a missing artifact; the grade is checked before the model is asked
     // and again when the answer is saved.
@@ -123,8 +146,9 @@ export class AiArtifactWriterService {
       actor,
       'artifact-edit',
       EDIT_ARTIFACT_SYSTEM,
-      editArtifactPrompt(text, current),
+      editArtifactPrompt(text, current, earlier),
       signal,
+      modelId,
     );
     if (answer.kind !== current.kind) throw invalidAnswer();
     return this.commit(actor, signal, manager =>
@@ -152,12 +176,14 @@ export class AiArtifactWriterService {
     system: string,
     prompt: string,
     signal?: AbortSignal,
+    modelId?: string,
   ): Promise<ParsedArtifactAnswer> {
     const raw = await this.gateway.generate({
       system,
       prompt,
       caller: { userId: actor.actorId, epoch: actor.epoch, feature },
       abortSignal: signal,
+      modelId,
       maxOutputTokens: ARTIFACT_OUTPUT_TOKENS,
       defaultTimeoutMs: ARTIFACT_TIMEOUT_MS,
     });

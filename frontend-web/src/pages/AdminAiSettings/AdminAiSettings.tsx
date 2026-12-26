@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
+import { refreshAiStatus } from '@/api/aiStatus';
 import {
+  AI_PROVIDERS as PROVIDERS,
   AiSettingsDraft,
   AiSettingsProvider,
   AiSettingsView,
@@ -14,14 +16,13 @@ import {
   testAiSettings,
 } from '@/api/aiSettingsService';
 import { useConnectionScope } from '@/pages/AiConnections/shared';
-
-const PROVIDERS: AiSettingsProvider[] = ['anthropic', 'openai', 'openai-compatible'];
+import AddedAis from './AddedAis';
 
 type Form = { provider: AiSettingsProvider; model: string; baseUrl: string; limit: string; apiKey: string };
 type Banner = { severity: 'success' | 'error'; text: string } | null;
 
 const formFrom = (view: AiSettingsView): Form => ({
-  provider: (PROVIDERS as string[]).includes(view.saved?.provider ?? '')
+  provider: (PROVIDERS as readonly string[]).includes(view.saved?.provider ?? '')
     ? (view.saved?.provider as AiSettingsProvider)
     : 'anthropic',
   model: view.saved?.model ?? '',
@@ -115,11 +116,13 @@ function SettingsForm() {
         const next = await saveAiSettings(draft());
         setView(next);
         setForm(formFrom(next));
+        void refreshAiStatus();
         setNotice({ severity: 'success', text: t('adminAi.saved') });
       } else if (kind === 'clear') {
         const next = await clearAiSettings();
         setView(next);
         setForm(formFrom(next));
+        void refreshAiStatus();
         setNotice({ severity: 'success', text: t('adminAi.cleared') });
       } else {
         const result = await testAiSettings(draft());
@@ -250,6 +253,15 @@ function SettingsForm() {
           {notice.text}
         </Notice>
       )}
+
+      <AddedAis
+        view={view}
+        refusalText={refusalText}
+        onChange={next => {
+          setView(next);
+          void refreshAiStatus();
+        }}
+      />
     </main>
   );
 }

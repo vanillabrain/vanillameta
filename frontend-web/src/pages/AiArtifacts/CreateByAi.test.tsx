@@ -42,7 +42,7 @@ it('makes the artifact from the text and opens it with its AI panel', async () =
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.createSubmit' }));
 
   await waitFor(() => expect(navigate).toHaveBeenCalled());
-  expect(service.createByAi).toHaveBeenCalledWith('설문 결과를 탭으로 보여 줘', expect.any(AbortSignal));
+  expect(service.createByAi).toHaveBeenCalledWith('설문 결과를 탭으로 보여 줘', expect.any(AbortSignal), undefined);
   expect(navigate.mock.calls[0][0]).toContain('/ai-artifacts/11111111-1111-4111-8111-111111111111');
   expect(navigate.mock.calls[0][1]).toEqual({ state: { aiPanel: true } });
 });

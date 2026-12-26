@@ -11,7 +11,7 @@ import { APICallError, LanguageModel, NoObjectGeneratedError, Output, generateTe
 import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../usage/ai-quota.service';
 import { estimateTokens, isJson, normalizeJsonOrRaw } from './llm-json';
-import { AiProviderConfig } from './providers/ai-config';
+import { AiProviderConfig, outputLimit } from './providers/ai-config';
 import { resolveAi } from './providers/ai-resolve';
 import { resolveLanguageModel } from './providers/provider-registry';
 
@@ -35,6 +35,8 @@ export interface LlmRequest {
   maxOutputTokens?: number;
   /** The timeout when `AI_TIMEOUT_MS` is unset, for a call that needs longer than the default. */
   defaultTimeoutMs?: number;
+  /** The AI the person picked, by its id in `aiChoicesNow`; the default when left out. Never substituted. */
+  modelId?: string;
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -42,8 +44,6 @@ const MAX_TIMEOUT_MS = 180_000;
 const DEFAULT_MAX_INPUT_TOKENS = 60_000;
 const JSON_OUTPUT_TOKENS = 4096;
 const TEXT_OUTPUT_TOKENS = 2048;
-/** Reasoning models spend output tokens on thinking first; without room the visible answer is cut off. */
-const REASONING_OUTPUT_TOKENS = 12_288;
 const BUDGET_CACHE_MS = 30_000;
 
 const positive = (raw: string | undefined, fallback: number, cap = Infinity) => {
@@ -130,7 +130,17 @@ export class LlmGateway implements OnModuleInit {
   async generate(request: LlmRequest): Promise<string> {
     const resolved = resolveAi();
     if (!resolved) throw new Error('AI_NOT_CONFIGURED');
-    const config: AiProviderConfig = resolved.config;
+    const { modelId = resolved.id } = request;
+    const config =
+      modelId === resolved.id
+        ? resolved.config
+        : resolved.others.find(other => other.id === modelId)?.config;
+    if (!config)
+      throw new BadRequestException({
+        error: 'AI_MODEL_UNAVAILABLE',
+        message:
+          'AI 설정이 바뀌어 보내지 않았습니다. 어떤 AI에 보낼지 확인하고 다시 요청해 주세요.',
+      });
     const { caller, system, prompt } = request;
     // The compiler cannot tell a missing epoch from a number here (the project is not `strict`), and the
     // actor lock fails open for a caller that skips it.
@@ -144,9 +154,10 @@ export class LlmGateway implements OnModuleInit {
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
-    const maxOutputTokens =
-      (jsonMode ? JSON_OUTPUT_TOKENS : request.maxOutputTokens ?? TEXT_OUTPUT_TOKENS) +
-      (config.reasoningEffort ? REASONING_OUTPUT_TOKENS : 0);
+    const maxOutputTokens = outputLimit(
+      config,
+      jsonMode ? JSON_OUTPUT_TOKENS : request.maxOutputTokens ?? TEXT_OUTPUT_TOKENS,
+    );
 
     // A caller that has already given up must not take a slot.
     if (request.abortSignal?.aborted) throw new Error('LLM_REQUEST_ABORTED');

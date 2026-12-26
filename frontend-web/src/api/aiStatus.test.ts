@@ -3,7 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const get = vi.fn();
 vi.mock('@/helpers/apiHelper', () => ({ get: (...args: unknown[]) => get(...args) }));
 
-import { aiStatusLabel, aiStatusNote, loadAiStatus, resetAiStatusCache, validateAiStatus } from './aiStatus';
+import {
+  aiStatusLabel,
+  aiStatusNote,
+  loadAiStatus,
+  refreshAiStatus,
+  resetAiStatusCache,
+  validateAiStatus,
+  watchAiStatus,
+} from './aiStatus';
 
 describe('AI status', () => {
   beforeEach(() => {
@@ -72,4 +80,18 @@ describe('AI status', () => {
     expect(await loadAiStatus()).toEqual({ configured: false, provider: null, model: null });
     expect(get).toHaveBeenCalledTimes(2);
   });
+});
+
+it('keeps the AIs a person may pick, and tells open screens when they change', async () => {
+  const choice = { id: 'a', name: 'GPT', provider: 'openai', model: 'gpt-x' };
+  const input = { configured: true, provider: 'openai', model: 'm', choices: [choice, { name: 'no id' }, null] };
+  expect(validateAiStatus(input)?.choices).toEqual([choice]);
+  get.mockResolvedValue({ data: { data: input } });
+  const seen = vi.fn();
+  const stop = watchAiStatus(seen);
+  await refreshAiStatus();
+  expect(seen).toHaveBeenCalledWith(expect.objectContaining({ choices: [choice] }));
+  stop();
+  await refreshAiStatus();
+  expect(seen).toHaveBeenCalledTimes(1);
 });

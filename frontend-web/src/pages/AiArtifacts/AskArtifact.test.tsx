@@ -8,12 +8,19 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 const status = vi.hoisted(() => ({ value: null as AiStatus | null }));
 vi.mock('@/hooks/useAiStatus', () => ({ useAiStatus: () => status.value }));
 
+const refresh = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@/api/aiStatus', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/api/aiStatus')>()),
+  refreshAiStatus: refresh,
+}));
+
 const copy = { failed: 'copy.failed', conflict: 'copy.conflict', stopped: 'copy.stopped', unknown: 'copy.unknown' };
 const configured: AiStatus = { configured: true, provider: 'openai', model: 'gpt-test' };
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 const send = () => screen.getByRole('button', { name: 'send' });
 
 beforeEach(() => {
+  localStorage.clear();
   status.value = configured;
 });
 afterEach(cleanup);
@@ -26,7 +33,7 @@ it('sends on Enter, keeps Shift+Enter as a new line, and clears the text after a
   expect(run).not.toHaveBeenCalled();
   fireEvent.keyDown(field(), { key: 'Enter' });
   await waitFor(() => expect(field().value).toBe(''));
-  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal));
+  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal), undefined);
 });
 
 it('does not send on the Enter that ends an IME composition', () => {
@@ -130,4 +137,49 @@ it('allows sending while the status is unknown', async () => {
   fireEvent.change(field(), { target: { value: 'x' } });
   fireEvent.click(send());
   await waitFor(() => expect(run).toHaveBeenCalled());
+});
+
+it('sends to the AI a person picked and remembers it, until that AI is gone', async () => {
+  const claude = { id: 'default-1', name: null, provider: 'anthropic', model: 'claude-x' };
+  const gpt = { id: 'g', name: 'GPT', provider: 'openai', model: 'gpt-x' };
+  status.value = { ...configured, choices: [claude, gpt] };
+  const run = vi.fn(async () => true);
+  const box = () => render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  const select = () => screen.getByRole('combobox', { name: 'aiArtifact.ai.choose' }) as HTMLSelectElement;
+  const first = box();
+  expect(select().selectedOptions[0].textContent).toBe('Anthropic · claude-x');
+  fireEvent.change(select(), { target: { value: 'g' } });
+  fireEvent.change(field(), { target: { value: '표' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), gpt));
+  first.unmount();
+  const second = box();
+  expect(select().value).toBe('g');
+  second.unmount();
+  status.value = { ...configured, choices: [claude, { ...gpt, id: 'other', name: 'Other' }] };
+  box();
+  expect(select().value).toBe('default-1');
+});
+
+it('says why and reads the AIs again when the picked one can no longer be used', async () => {
+  refresh.mockClear();
+  const gone = {
+    response: { status: 400, data: { data: { error: 'AI_MODEL_UNAVAILABLE', message: '다시 골라 주세요.' } } },
+  };
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={() => Promise.reject(gone)} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '표' } });
+  fireEvent.click(send());
+  expect(await screen.findByRole('alert')).toHaveTextContent('다시 골라 주세요.');
+  await waitFor(() => expect(refresh).toHaveBeenCalled());
+  expect(field().value).toBe('표');
+});
+
+it('still asks for the remembered AI while the list of AIs could not be read', async () => {
+  localStorage.setItem('vanillameta:picked-ai', 'g');
+  status.value = null;
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '표' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' })));
 });

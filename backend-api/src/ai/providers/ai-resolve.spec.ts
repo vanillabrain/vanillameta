@@ -31,6 +31,8 @@ describe('resolveAi', () => {
   it('lets the environment win and never reads the saved row', () => {
     const resolved = resolveAi(envAnthropic, neverConsulted);
     expect(resolved).toEqual({
+      id: expect.stringMatching(/^default-[0-9a-f]{16}$/),
+      others: [],
       source: 'env',
       config: { provider: 'anthropic', model: 'claude-env', apiKey: 'k-env', baseUrl: undefined },
       monthlyTokenLimit: 900,
@@ -43,8 +45,16 @@ describe('resolveAi', () => {
     expect(environmentOwnsAi({ AI_PROVIDER: 'gemini', AI_API_KEY: 'k' })).toBe(true);
   });
 
+  it('gives the AI of the environment another id once the operator changes it', () => {
+    const id = (env: NodeJS.ProcessEnv) => resolveAi(env, neverConsulted)?.id;
+    expect(id(envAnthropic)).toBe(id({ ...envAnthropic }));
+    expect(id({ ...envAnthropic, AI_MODEL: 'claude-other' })).not.toBe(id(envAnthropic));
+  });
+
   it('uses the saved row when the environment is silent', () => {
     expect(resolveAi({}, () => saved())).toEqual({
+      id: expect.stringMatching(/^default-/),
+      others: [],
       source: 'settings',
       config: {
         provider: 'anthropic',
