@@ -139,12 +139,13 @@ export class AiArtifactsController {
     @Param('id') id: string,
     @Body() body: { expectedRevision?: unknown; title?: unknown; content?: unknown },
   ) {
-    return this.artifacts.update(
-      actorOf(req),
-      { id, expectedRevision: body?.expectedRevision, title: body?.title, content: body?.content },
-      undefined,
-      'editor',
-    );
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.save(actor, {
+      id,
+      expectedRevision: body?.expectedRevision,
+      title: body?.title,
+      content: body?.content,
+    });
   }
 
   @Post(':id/versions/:revision/restore')
@@ -154,7 +155,8 @@ export class AiArtifactsController {
     @Param('revision') revision: string,
     @Body() body: { expectedRevision?: unknown },
   ) {
-    return this.artifacts.restore(actorOf(req), {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.restore(actor, {
       id,
       revision: Number(revision),
       expectedRevision: body?.expectedRevision,
@@ -206,7 +208,8 @@ export class AiArtifactsController {
     @Param('id') id: string,
     @Query('revision') revision?: string,
   ) {
-    return this.artifacts.delete(actorOf(req), { id, expectedRevision: Number(revision) });
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.delete(actor, { id, expectedRevision: Number(revision) });
   }
 }
 
