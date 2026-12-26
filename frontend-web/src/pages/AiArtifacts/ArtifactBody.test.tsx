@@ -1,0 +1,38 @@
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import ArtifactBody from './ArtifactBody';
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('echarts-for-react', () => ({ default: () => <div /> }));
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const draw = (kind: 'sheet' | 'chart' | 'html', content: Record<string, unknown>) =>
+  render(<ArtifactBody artifact={{ kind, content }} reader="member" title="Sales" />).container;
+const sheet = (columns: number, value: string | number) =>
+  draw('sheet', {
+    columns: Array.from({ length: columns }, (_, index) => `c${index}`),
+    rows: [Array.from({ length: columns }, () => value)],
+  });
+
+it('prints only the artifact and its title, also when the content cannot be drawn', () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const area = draw('chart', { chartType: 'unknown' }).querySelector('[data-print-area]');
+  expect(area?.contains(screen.getByRole('alert'))).toBe(true);
+  expect(area?.textContent).toContain('Sales');
+});
+
+it('leaves the printing of a web page alone', () => {
+  expect(draw('html', { html: '<p>x</p>' }).querySelector('[data-print-area]')).toBeNull();
+});
+
+it('turns the paper only for a table whose words do not fit next to each other', () => {
+  const wide = (container: HTMLElement) => !!container.querySelector('[data-print-wide]');
+  expect(wide(sheet(5, 1234))).toBe(false);
+  expect(wide(sheet(3, 'many short words '.repeat(20)))).toBe(false);
+  expect(wide(sheet(20, 1234))).toBe(true);
+  expect(wide(sheet(6, 123456789012345))).toBe(true);
+});

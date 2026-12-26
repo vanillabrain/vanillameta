@@ -132,3 +132,76 @@
     @apply outline-2 outline-offset-2 outline-ring;
   }
 }
+
+/* Printing an artifact, also with the browser's own command, leaves out everything around it. */
+@page wide {
+  size: landscape;
+}
+@media print {
+  body:has([data-print-area]) *:not(:has([data-print-area]), [data-print-area], [data-print-area] *) {
+    display: none !important;
+  }
+  /* The boxes around it would keep their height, their scrolling and their padding, and cut it off at one page. */
+  html:has([data-print-area]),
+  :has([data-print-area]) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+  [data-print-area] {
+    print-color-adjust: exact;
+  }
+  [data-print-area] :is(article, article > div, [role='region'], pre, div:has(> table)) {
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+  [data-print-area] pre {
+    padding: 8px;
+    white-space: pre-wrap;
+  }
+  [data-print-area] th {
+    position: static;
+    white-space: normal;
+  }
+  [data-print-area]:has([data-print-wide]) {
+    page: wide;
+  }
+  /* A page cannot scroll, so a cell breaks even a number before the table grows past the edge and loses columns. */
+  [data-print-wide] :is(th, td),
+  [data-print-area] article table:has(th:nth-child(7)) :is(th, td) {
+    max-width: none;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding: 4px;
+    font-size: 9px;
+  }
+  [data-print-area] :is(tr, canvas, blockquote) {
+    break-inside: avoid;
+  }
+  [data-print-area] :is(h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  /* The chart keeps the size it was drawn at on the screen, so it is scaled as a picture. */
+  [data-print-area] .echarts-for-react,
+  [data-print-area] .echarts-for-react div {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+  [data-print-area] canvas {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+  }
+}

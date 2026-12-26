@@ -43,7 +43,7 @@ export default function PublicArtifact() {
             <h1 className="break-words text-2xl font-semibold">{artifact.title}</h1>
             {artifact.kind === 'html' && <p className="text-sm text-muted-foreground">{t('aiArtifact.public.madeBy')}</p>}
           </header>
-          <ArtifactBody artifact={artifact} reader="public" />
+          <ArtifactBody artifact={artifact} reader="public" title={artifact.title} />
         </>
       )}
     </main>

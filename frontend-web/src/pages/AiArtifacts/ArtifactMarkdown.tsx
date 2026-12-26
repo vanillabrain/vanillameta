@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Markdown, { Components } from 'react-markdown';
 import { cn } from '@/lib/utils';
-import MarkdownWorker from './markdown.worker?worker';
 import type { MarkdownTree } from './parseMarkdown';
+import { readMarkdown } from './readMarkdown';
 
 type HeadingProps = React.PropsWithChildren<unknown>;
 
@@ -72,37 +72,10 @@ const components: Components = {
   hr: () => <hr className="border-border" />,
 };
 
-const LIMIT_MS = 20_000;
-
-/**
- * Parses in a worker. Some texts keep the parser busy for minutes, and on the page's own thread that freezes the tab for
- * everyone who opens the document. Past the limit this throws, and ArtifactBody shows the text as it was written.
- */
+/** Past the time limit this throws, and ArtifactBody shows the text as it was written. */
 function useMarkdownTree(markdown: string) {
   const [result, setResult] = useState<{ of: string; tree?: MarkdownTree; error?: Error }>();
-  useEffect(() => {
-    const worker = new MarkdownWorker();
-    let limit: ReturnType<typeof setTimeout>;
-    const stop = () => {
-      clearTimeout(limit);
-      worker.terminate();
-      // An answer can already be on its way.
-      worker.onmessage = null;
-      worker.onerror = null;
-    };
-    const finish = (answer: { tree: MarkdownTree } | { error: Error }) => {
-      stop();
-      setResult({ of: markdown, ...answer });
-    };
-    worker.onmessage = ({ data }: MessageEvent<'ready' | MarkdownTree>) => {
-      // The limit is for parsing, not for a slow network that is still loading the worker.
-      if (data === 'ready') limit = setTimeout(() => finish({ error: new Error('It takes too long to parse') }), LIMIT_MS);
-      else finish({ tree: data });
-    };
-    worker.onerror = () => finish({ error: new Error('It cannot be parsed') });
-    worker.postMessage(markdown);
-    return stop;
-  }, [markdown]);
+  useEffect(() => readMarkdown(markdown, answer => setResult({ of: markdown, ...answer })), [markdown]);
   // The error of an earlier text must not take down the text that replaced it.
   if (result?.error && result.of === markdown) throw result.error;
   return result?.tree;

@@ -6,7 +6,9 @@ import { AiArtifactDetail } from '@/api/aiArtifactService';
 import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
+import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
+import { ems } from './artifactSlides';
 import { sheetSchema } from './sheetSchema';
 
 const htmlSchema = z.object({ html: z.string() });
@@ -89,6 +91,25 @@ const table = {
   number: 'text-right tabular-nums whitespace-nowrap',
 };
 
+/** In pixels: what an upright A4 page leaves for a table, and the sides and letters of a cell. */
+const PAPER = { width: 700, sides: 32, letter: 14 };
+
+/** Whether the longest words of the columns do not fit next to each other on paper, where nothing scrolls. */
+function printsWide(columns: string[], rows: Cell[][]) {
+  const longest = (value: Cell) =>
+    String(value ?? '')
+      .split(/\s+/)
+      .reduce((most, word) => Math.max(most, ems(word)), 0);
+  const width = columns.reduce(
+    (total, name, column) =>
+      total +
+      PAPER.sides +
+      PAPER.letter * rows.reduce((most, cells) => Math.max(most, longest(cells[column])), longest(name)),
+    0,
+  );
+  return width > PAPER.width || undefined;
+}
+
 function SheetBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
   const { columns, rows } = sheetSchema.parse(content);
@@ -98,7 +119,13 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
     return values.length > 0 && values.every(value => typeof value === 'number');
   });
   return (
-    <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.new.sheet')}>
+    <div
+      className={table.frame}
+      role="region"
+      tabIndex={0}
+      aria-label={t('aiArtifact.new.sheet')}
+      data-print-wide={printsWide(columns, rows as Cell[][])}
+    >
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr>
@@ -134,16 +161,24 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
 function ChartBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
   // The same option object for the same content: a new one makes ECharts start over and forget the legend.
-  const { labels, series, option } = useMemo(() => {
+  const { labels, series, option, wide } = useMemo(() => {
     const chart = chartSchema.parse(content);
-    return { ...chart, option: chartOption(chart) };
+    const values = chart.labels.map((label, row) => [label, ...chart.series.map(item => amount(item.data[row]))]);
+    const wide = printsWide([t('aiArtifact.category'), ...chart.series.map(item => item.name)], values);
+    return { ...chart, option: chartOption(chart), wide };
   }, [content]);
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="overflow-hidden rounded-xl border border-border bg-card p-3 sm:p-5">
         <ReactECharts option={option} style={{ height: 'clamp(300px, 52dvh, 520px)' }} notMerge={true} />
       </div>
-      <div className={table.frame} role="region" tabIndex={0} aria-label={t('aiArtifact.chartValues')}>
+      <div
+        className={table.frame}
+        role="region"
+        tabIndex={0}
+        aria-label={t('aiArtifact.chartValues')}
+        data-print-wide={wide}
+      >
         <table className="w-full border-separate border-spacing-0 text-sm" aria-label={t('aiArtifact.chartValues')}>
           <thead>
             <tr>
@@ -188,13 +223,16 @@ function Content({ artifact, reader }: { artifact: Pick<AiArtifactDetail, 'kind'
 export default function ArtifactBody({
   artifact,
   reader,
+  title,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
   reader: Reader;
+  /** Printed above the content, because the bar that shows it on the screen is not printed. */
+  title?: string;
 }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
-  return (
+  const body = (
     <ChartErrorBoundary
       resetKey={artifact.content}
       fallback={
@@ -206,5 +244,16 @@ export default function ArtifactBody({
     >
       <Content artifact={artifact} reader={reader} />
     </ChartErrorBoundary>
+  );
+  // A web page runs in a frame, which prints only what is in sight.
+  if (artifact.kind === 'html') return body;
+  return (
+    <div data-print-area className="flex min-w-0 flex-col">
+      {/* A document that starts with its own title needs no second one. */}
+      {title && !(typeof source === 'string' && /^\s*# /.test(source)) && (
+        <p className="hidden pb-4 text-2xl font-semibold print:block">{title}</p>
+      )}
+      {body}
+    </div>
   );
 }
