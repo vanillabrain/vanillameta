@@ -43,7 +43,7 @@ export default function CreateByAi({
     }
   };
   return (
-    <div className={cn('flex min-w-0 flex-col gap-6', className)}>
+    <div className={cn('flex min-w-0 flex-col gap-6 empty:hidden', className)}>
       <AskArtifact
         label={t('aiArtifact.ai.createLabel')}
         placeholder={t('aiArtifact.ai.createPlaceholder')}

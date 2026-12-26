@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
 import ArtifactBody from './ArtifactBody';
 import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
@@ -186,8 +187,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               {history.viewing === null ? (
                 <>
                   {draft && <DraftPreview draft={draft} />}
-                  {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved. */}
-                  <div hidden={!!draft} className="min-w-0">
+                  {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
+                      Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
+                  <div className={cn('min-w-0', draft && 'invisible h-0 overflow-hidden')}>
                     <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
                   </div>
                 </>
