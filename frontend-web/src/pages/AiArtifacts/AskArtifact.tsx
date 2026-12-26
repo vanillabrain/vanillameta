@@ -90,7 +90,9 @@ export default function AskArtifact({
     setFailure(null);
     let done = false;
     try {
-      done = await run(instruction, current.signal, ai);
+      // While the AIs are unknown the remembered one is still asked for; the server refuses it if it is gone.
+      const target = ai ?? (picked ? { id: picked, name: null, provider: null, model: null } : undefined);
+      done = await run(instruction, current.signal, target);
       if (done) setText('');
     } catch (cause) {
       const reason = askFailure(cause, current.signal.aborted);

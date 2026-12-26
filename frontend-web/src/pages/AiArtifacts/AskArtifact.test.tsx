@@ -173,3 +173,13 @@ it('says why and reads the AIs again when the picked one can no longer be used',
   await waitFor(() => expect(refresh).toHaveBeenCalled());
   expect(field().value).toBe('표');
 });
+
+it('still asks for the remembered AI while the list of AIs could not be read', async () => {
+  localStorage.setItem('vanillameta:picked-ai', 'g');
+  status.value = null;
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.change(field(), { target: { value: '표' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' })));
+});

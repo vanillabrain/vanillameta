@@ -229,7 +229,13 @@ describe('AI artifact routes', () => {
   it('asks the writer for a new revision of the artifact in the path, at the revision the screen showed', async () => {
     await http()
       .post('/ai-artifacts/a1/ai')
-      .send({ instruction: '파랗게', expectedRevision: 3, id: 'a2', modelId: 'm1', earlier: ['크게'] })
+      .send({
+        instruction: '파랗게',
+        expectedRevision: 3,
+        id: 'a2',
+        modelId: 'm1',
+        earlier: ['크게'],
+      })
       .expect(201);
 
     expect(writer.edit).toHaveBeenCalledWith(

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   AiProviderConfig,
   AiProviderName,
@@ -27,7 +28,7 @@ export interface SavedAi {
 }
 
 export interface ResolvedAi {
-  /** Changes whenever the default is saved, so a screen that still names the earlier one is refused. */
+  /** Changes whenever the default changes, so a screen that still names the earlier one is refused. */
   id: string;
   source: 'env' | 'settings';
   config: AiProviderConfig;
@@ -97,6 +98,13 @@ export function environmentOwnsAi(env: NodeJS.ProcessEnv = process.env): boolean
   }
 }
 
+/** A digest, because people receive the id and the address is not theirs to see. */
+const environmentId = ({ provider, model, baseUrl }: AiProviderConfig): string =>
+  `default-${createHash('sha256')
+    .update(JSON.stringify([provider, model, baseUrl ?? null]))
+    .digest('hex')
+    .slice(0, 16)}`;
+
 export function resolveAi(
   env: NodeJS.ProcessEnv = process.env,
   saved: () => SavedAi | null = currentSaved,
@@ -114,7 +122,13 @@ export function resolveAi(
     } catch {
       return null;
     }
-    return { id: 'default', source: 'env', config: fromEnv, monthlyTokenLimit: limit, others: [] };
+    return {
+      id: environmentId(fromEnv),
+      source: 'env',
+      config: fromEnv,
+      monthlyTokenLimit: limit,
+      others: [],
+    };
   }
   const value = saved();
   if (!value) return null;
