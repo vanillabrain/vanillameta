@@ -194,7 +194,15 @@ export default function AddedAis({
             <Button type="submit" disabled={busy !== null}>
               {t(busy === 'add' ? 'adminAi.saving' : 'adminAi.others.add')}
             </Button>
-            <Button type="button" variant="ghost" disabled={busy !== null} onClick={() => setAdding(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy !== null}
+              onClick={() => {
+                setForm(EMPTY);
+                setAdding(false);
+              }}
+            >
               {t('adminAi.others.cancel')}
             </Button>
           </div>
