@@ -15,7 +15,8 @@ node backend-api/scripts/mock-openai-provider.mjs
 MOCK_PORT=4310 MOCK_HOST=0.0.0.0 node backend-api/scripts/mock-openai-provider.mjs
 ```
 
-Environment: `MOCK_PORT` (default `4310`), `MOCK_HOST` (default `127.0.0.1`).
+Environment: `MOCK_PORT` (default `4310`), `MOCK_HOST` (default `127.0.0.1`), `MOCK_CHUNK_MS` (pause
+between the pieces of a streamed answer, default `0`).
 
 ## Point the stack at it
 
@@ -58,12 +59,12 @@ once the compose stack is up (`docker compose -f deploy/docker-compose.prod.yml 
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/v1/chat/completions` | The provider endpoint. Rejects `stream: true`. |
+| POST | `/v1/chat/completions` | The provider endpoint. With `stream: true`, the same answer as server-sent events. |
 | GET | `/health` | `{status, mode, modes}` |
 | POST | `/__control` | Switch behaviour. Every field optional; a bad field changes nothing. |
 | GET | `/__calls` | Recorded calls, newest last (at most 1000 kept). |
 
-`/__control` body: `mode`, `delayMs` (0..600000), `stallMs` (0..600000), `status` (400..599),
+`/__control` body: `mode`, `delayMs` (0..600000), `stallMs` (0..600000), `chunkMs` (0..60000), `status` (400..599),
 `usageTokens` (null or an integer: replaces `completion_tokens`, null means chars/4), `slowCalls`
 (for `slow-then-ok`, default 1), `clearCalls: true`. Example:
 
@@ -87,6 +88,7 @@ Each `/__calls` entry: `timestamp`, `feature` (`studio-run`, `studio-creation`, 
 | `http-error` | Answers `status` (default 503) at once with a JSON error body. |
 | `bad-json` | Content that is not JSON. |
 | `truncated` | Half the answer, `finish_reason: "length"`. |
+| `cut-off` | The connection closes halfway through a streamed answer; without `stream`, at once. |
 | `no-usage` | Omits `usage`. |
 | `slow-then-ok` | The first `slowCalls` requests wait `delayMs`, then answers normally. |
 

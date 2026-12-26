@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
 import { anonymous } from './fileArtifactService';
+import { postNdjson } from './ndjsonClient';
 
 const summarySchema = z.object({
   id: z.string().uuid(),
@@ -89,6 +90,30 @@ const once = { _retry: true };
 // The server allows a model call up to 180 s; the default client timeout is 10 s.
 const AI_TIMEOUT_MS = 190_000;
 
+/** An answer the AI is still writing: what it makes, and the text so far. */
+export type AiArtifactDraft = { kind: AiArtifactKind; title: string; text: string };
+type OnDraft = (draft: AiArtifactDraft) => void;
+
+const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
+
+/** The whole wait is allowed to be silent: a proxy that holds the stream back only takes the preview away. */
+async function askAi(path: string, body: object, signal?: AbortSignal, onDraft?: OnDraft): Promise<AiArtifactSummary> {
+  let draft: AiArtifactDraft | undefined;
+  const saved = await postNdjson(path, body, {
+    signal,
+    idleMs: AI_TIMEOUT_MS,
+    onEvent: event => {
+      if (event.type === 'draft') {
+        const head = draftSchema.safeParse(event);
+        draft = head.success ? { kind: head.data.kind, title: head.data.title, text: '' } : undefined;
+      } else if (event.type === 'text' && draft) draft = { ...draft, text: draft.text + event.text };
+      else return;
+      if (draft) onDraft?.(draft);
+    },
+  });
+  return summarySchema.parse(saved);
+}
+
 export const aiArtifactService = {
   async list(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
     return z.object({ items: z.array(summarySchema) }).parse((await get(root, undefined, { signal })).data).items;
@@ -108,9 +133,12 @@ export const aiArtifactService = {
     return summarySchema.parse((await post(root, { kind, title, content })).data);
   },
   /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
-  async createByAi(instruction: string, signal?: AbortSignal, modelId?: string): Promise<AiArtifactSummary> {
-    const config = { signal, timeout: AI_TIMEOUT_MS };
-    return summarySchema.parse((await post(`${root}/ai`, { instruction, modelId }, config)).data);
+  async createByAi(
+    instruction: string,
+    signal?: AbortSignal,
+    { onDraft, ...options }: { modelId?: string; onDraft?: OnDraft } = {},
+  ): Promise<AiArtifactSummary> {
+    return askAi(`${root}/ai`, { instruction, ...options }, signal, onDraft);
   },
   /** One new revision of the artifact, of the same kind. `earlier`: the requests already saved in this visit. Refused with 409 when it moved past `expectedRevision`. */
   async editByAi(
@@ -118,11 +146,9 @@ export const aiArtifactService = {
     expectedRevision: number,
     instruction: string,
     signal?: AbortSignal,
-    options: { modelId?: string; earlier?: string[] } = {},
+    { onDraft, ...options }: { modelId?: string; earlier?: string[]; onDraft?: OnDraft } = {},
   ): Promise<AiArtifactSummary> {
-    const config = { signal, timeout: AI_TIMEOUT_MS };
-    const path = `${artifactPath(id)}/ai`;
-    return summarySchema.parse((await post(path, { instruction, expectedRevision, ...options }, config)).data);
+    return askAi(`${artifactPath(id)}/ai`, { instruction, expectedRevision, ...options }, signal, onDraft);
   },
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
   async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {

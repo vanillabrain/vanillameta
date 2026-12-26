@@ -10,6 +10,7 @@ const service = vi.hoisted(() => ({ editByAi: vi.fn(), restore: vi.fn(), update:
 vi.mock('@/api/aiArtifactService', () => ({ aiArtifactService: service }));
 
 const id = '11111111-1111-4111-8111-111111111111';
+const draft = vi.fn();
 const shown = { title: 'T', content: { html: '<p>x</p>' } };
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
 const send = (text: string) => {
@@ -18,6 +19,7 @@ const send = (text: string) => {
 };
 
 beforeEach(() => {
+  draft.mockReset();
   service.editByAi.mockReset();
   service.restore.mockReset();
   service.update.mockReset();
@@ -37,6 +39,8 @@ it('shows the new revision after an edit, and going back restores the one before
       owned
       onReload={reload}
       onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing={false}
     />
   );
   const view = render(panel(2));
@@ -46,6 +50,7 @@ it('shows the new revision after an edit, and going back restores the one before
   expect(service.editByAi).toHaveBeenCalledWith(id, 2, '배경을 파랗게 해 줘', expect.any(AbortSignal), {
     modelId: undefined,
     earlier: [],
+    onDraft: draft,
   });
   expect(reload).toHaveBeenCalled();
   await waitFor(() => expect(field().value).toBe(''));
@@ -82,7 +87,17 @@ it('keeps the request text when the edit is refused, and lists the refusal', asy
     response: { status: 503, data: { data: { error: 'AI_BUDGET_EXHAUSTED', message: '이번 달 사용량을 모두 썼습니다.' } } },
   });
   render(
-    <ArtifactAiPanel id={id} revision={2} scope="scope" current={shown} owned onReload={vi.fn()} onBusyChange={vi.fn()} />,
+    <ArtifactAiPanel
+      id={id}
+      revision={2}
+      scope="scope"
+      current={shown}
+      owned
+      onReload={vi.fn()}
+      onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing={false}
+    />,
   );
 
   send('표로 바꿔 줘');
@@ -94,7 +109,17 @@ it('reads the artifact again and says so when the answer never came', async () =
   const reload = vi.fn(async () => undefined);
   service.editByAi.mockRejectedValue({ message: 'timeout' });
   render(
-    <ArtifactAiPanel id={id} revision={2} scope="scope" current={shown} owned onReload={reload} onBusyChange={vi.fn()} />,
+    <ArtifactAiPanel
+      id={id}
+      revision={2}
+      scope="scope"
+      current={shown}
+      owned
+      onReload={reload}
+      onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing={false}
+    />,
   );
 
   send('고쳐 줘');
@@ -109,7 +134,17 @@ it('tells the screen while a request runs, and stops it from the stop button', a
       new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')))),
   );
   render(
-    <ArtifactAiPanel id={id} revision={2} scope="scope" current={shown} owned onReload={vi.fn()} onBusyChange={busy} />,
+    <ArtifactAiPanel
+      id={id}
+      revision={2}
+      scope="scope"
+      current={shown}
+      owned
+      onReload={vi.fn()}
+      onBusyChange={busy}
+      onDraft={draft}
+      writing={false}
+    />,
   );
 
   send('멈춰 줘');
@@ -133,6 +168,8 @@ it('lets a recipient undo by saving back the text from before the request, over 
       owned={false}
       onReload={reload}
       onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing={false}
     />
   );
   const view = render(panel(2));
@@ -158,10 +195,42 @@ it('says that the right to edit is gone instead of asking to try again', async (
       owned={false}
       onReload={vi.fn()}
       onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing={false}
     />,
   );
   send('배경을 파랗게 해 줘');
 
   expect(await screen.findByText('aiArtifact.ai.refused')).toBeInTheDocument();
   expect(field().value).toBe('배경을 파랗게 해 줘');
+});
+
+it.each([
+  ['saved', () => Promise.resolve({ id, kind: 'html', title: 'T', revision: 3, updatedAt: '' })],
+  ['refused', () => Promise.reject({ response: { status: 400, data: {} } })],
+  ['lost', () => Promise.reject({ message: 'timeout' })],
+])('takes the draft away only after the artifact is read again, when the answer is %s', async (_, answer) => {
+  const order: string[] = [];
+  draft.mockImplementation(value => order.push(value ? 'draft' : 'gone'));
+  service.editByAi.mockImplementation(async (...args: any[]) => {
+    args[4].onDraft({ kind: 'html', title: 'T', text: '<p>' });
+    return answer();
+  });
+  const reload = vi.fn(async () => order.push('read'));
+  render(
+    <ArtifactAiPanel
+      id={id}
+      revision={2}
+      scope="scope"
+      current={shown}
+      owned
+      onReload={reload}
+      onBusyChange={vi.fn()}
+      onDraft={draft}
+      writing
+    />,
+  );
+  send('고쳐 줘');
+  await waitFor(() => expect(order[order.length - 1]).toBe('gone'));
+  expect(order.filter(step => step !== 'read')).toEqual(['draft', 'gone']);
 });

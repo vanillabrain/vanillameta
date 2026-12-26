@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
 
+const PAGE = 'flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words';
+
 type HeadingProps = React.PropsWithChildren<unknown>;
 
 // The page title is the h1, so a document's headings start one level below it.
@@ -72,6 +74,12 @@ const components: Components = {
   hr: () => <hr className="border-border" />,
 };
 
+/** A parsed document. The worker's tree replaces the empty one that react-markdown makes here. */
+export function MarkdownPage({ tree }: { tree: MarkdownTree }) {
+  const page = useMemo(() => <Markdown rehypePlugins={[() => () => tree]} components={components} />, [tree]);
+  return <div className={PAGE}>{page}</div>;
+}
+
 /** Past the time limit this throws, and ArtifactBody shows the text as it was written. */
 function useMarkdownTree(markdown: string) {
   const [result, setResult] = useState<{ of: string; tree?: MarkdownTree; error?: Error }>();
@@ -85,15 +93,12 @@ function useMarkdownTree(markdown: string) {
 export default function ArtifactMarkdown({ markdown }: { markdown: string }) {
   const { t } = useTranslation();
   const tree = useMarkdownTree(markdown);
-  // The worker's tree replaces the empty one that react-markdown makes here.
-  const page = useMemo(() => tree && <Markdown rehypePlugins={[() => () => tree]} components={components} />, [tree]);
+  if (tree) return <MarkdownPage tree={tree} />;
   return (
-    <div className="flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words">
-      {page ?? (
-        <p role="status" className="text-muted-foreground">
-          {t('aiArtifact.loading')}
-        </p>
-      )}
+    <div className={PAGE}>
+      <p role="status" className="text-muted-foreground">
+        {t('aiArtifact.loading')}
+      </p>
     </div>
   );
 }

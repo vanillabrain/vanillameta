@@ -18,7 +18,14 @@ const treeOf = (markdown: string) =>
 const blobOf = (file: Uint8Array, type: string) => new Blob([file as BlobPart], { type });
 
 /** Made in the browser from what is already on the screen, so it needs no right beyond reading the artifact. */
-export default function ExportArtifact({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'> }) {
+export default function ExportArtifact({
+  artifact,
+  disabled,
+}: {
+  artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'>;
+  /** While something else is on the screen: printing prints what is seen. */
+  disabled?: boolean;
+}) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -58,7 +65,7 @@ export default function ExportArtifact({ artifact }: { artifact: Pick<AiArtifact
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy}
+            disabled={busy || disabled}
             aria-label={t('aiArtifact.export.title')}
             title={t('aiArtifact.export.title')}
           >

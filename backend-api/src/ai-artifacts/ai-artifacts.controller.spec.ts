@@ -226,6 +226,33 @@ describe('AI artifact routes', () => {
     );
   });
 
+  it('sends the answer while it is written to a client that asks for the stream', async () => {
+    writer.create.mockImplementation(async (_actor, _text, { onDraft }) => {
+      onDraft({ type: 'draft', kind: 'html', title: '설문' });
+      onDraft({ type: 'text', text: '<p>' });
+      return { id: 'a1' };
+    });
+    const response = await http()
+      .post('/ai-artifacts/ai')
+      .set('Accept', 'application/x-ndjson')
+      .buffer(true)
+      .parse((res, done) => {
+        let body = '';
+        res.on('data', chunk => (body += chunk)).on('end', () => done(null, body));
+      })
+      .send({ instruction: '설문' });
+    const lines = response.body
+      .trim()
+      .split('\n')
+      .map(JSON.parse as (line: string) => unknown);
+    expect(lines).toEqual([
+      { type: 'start' },
+      { type: 'draft', kind: 'html', title: '설문' },
+      { type: 'text', text: '<p>' },
+      { type: 'result', data: { id: 'a1' } },
+    ]);
+  });
+
   it('asks the writer for a new revision of the artifact in the path, at the revision the screen showed', async () => {
     await http()
       .post('/ai-artifacts/a1/ai')

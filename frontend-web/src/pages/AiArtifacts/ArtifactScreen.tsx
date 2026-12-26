@@ -4,11 +4,14 @@ import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
 import ArtifactBody from './ArtifactBody';
 import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
 import ArtifactToolbar from './ArtifactToolbar';
+import { useAnswerDraft } from './answerDraft';
 import DeleteArtifact from './DeleteArtifact';
+import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
 import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
@@ -41,6 +44,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
+  const { draft, show: showDraft } = useAnswerDraft();
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -155,7 +159,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportArtifact artifact={artifact} />}
+              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!draft} />}
               {owned &&
                 button(
                   'share',
@@ -181,7 +185,14 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
               <VersionOutcome history={history} />
               {history.viewing === null ? (
-                <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
+                <>
+                  {draft && <DraftPreview draft={draft} />}
+                  {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
+                      Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
+                  <div className={cn('min-w-0', draft && 'invisible h-0 overflow-hidden print:hidden!')}>
+                    <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
+                  </div>
+                </>
               ) : (
                 <EarlierVersion history={history} canRestore={canRestore && !aiBusy}>
                   {version => (
@@ -230,6 +241,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               owned={owned}
               onReload={onReload}
               onBusyChange={setAiBusy}
+              onDraft={showDraft}
+              writing={!!draft}
             />
           </div>
         )}

@@ -8,7 +8,7 @@ export const NDJSON = 'application/x-ndjson';
 const HEARTBEAT_MS = 5_000;
 const logger = new Logger('NdjsonStream');
 
-/** One line of the stream: `start`, `step`, `heartbeat`, then exactly one `result` or `error`. */
+/** One line of the stream: `start`, `heartbeat` and the route's own events, then exactly one `result` or `error`. */
 export type StreamEvent = { type: string; [key: string]: unknown };
 
 /** The client asked for the stream with `Accept: application/x-ndjson`; anything else gets plain JSON. */
@@ -55,7 +55,8 @@ function errorBody(error: unknown): StreamEvent {
   }
   const failure = llmFailure(error);
   if (failure) {
-    logger.error(failure.errorCode);
+    // The gateway's own code, which tells a revoked key from an overload; the client gets the public one.
+    logger.error(failureCode(error));
     return {
       type: 'error',
       status: failure.status,
@@ -96,12 +97,13 @@ function resolvedOutcome(data: unknown): 'result' | 'cancelled' {
  * a thrown run logs cancelled with only its safe failure code. JSON still resolves with the returned
  * data (undefined on a disconnected throw), but the departed client receives nothing. NDJSON emits
  * no further events after abort. While connected, NDJSON returns a stream immediately and delivers
- * the resolved payload as a result event. Use only with a passthrough @Res handler.
+ * the resolved payload as a result event. There `run` also gets `emit`, for events of its own before
+ * that one. Use only with a passthrough @Res handler.
  */
 export function serveRun<T>(
   req: any,
   res: any,
-  run: (signal: AbortSignal) => Promise<T>,
+  run: (signal: AbortSignal, emit?: (event: StreamEvent) => void) => Promise<T>,
   options: ServeOptions = {},
 ): Promise<T | undefined> | StreamableFile {
   const controller = new AbortController();
@@ -177,7 +179,7 @@ export function serveRun<T>(
     let code: string | undefined;
     try {
       unwatch = options.watch?.(write);
-      const data = await run(controller.signal);
+      const data = await run(controller.signal, write);
       // The returned state, not the abort request, determines the resolved outcome.
       if (controller.signal.aborted) {
         outcome = resolvedOutcome(data);
