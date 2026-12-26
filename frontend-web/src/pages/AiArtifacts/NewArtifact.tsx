@@ -8,6 +8,7 @@ import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import Seo from '@/seo/Seo';
 import ArtifactEditor from './ArtifactEditor';
 import ArtifactToolbar from './ArtifactToolbar';
+import CreateByAi from './CreateByAi';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { draftKey } from './keptDrafts';
 import { useSessionScope } from './useSessionScope';
@@ -55,7 +56,8 @@ export default function NewArtifact() {
         <>
           <ArtifactToolbar title={<h1 className="text-base font-semibold">{t('aiArtifact.new.title')}</h1>} />
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-16">
-            <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.choose')}</h2>
+            <CreateByAi examples={[t('aiArtifact.ai.example1'), t('aiArtifact.ai.example2'), t('aiArtifact.ai.example3')]} />
+            <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
               {KINDS.map(([item, Icon]) => (
                 <li key={item}>

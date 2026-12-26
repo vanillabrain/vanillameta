@@ -173,6 +173,28 @@ export default function ArtifactLibrary({
     searchRef.current?.focus();
   };
   const boundary = reportBoundary;
+  const filtered = !!(params.get('artifactQuery') || params.get('artifactKind') || params.get('artifactSort'));
+  const emptyKey = filtered
+    ? 'artifact.empty'
+    : scope === 'shared'
+    ? 'artifact.sharedEmpty'
+    : view === 'archived'
+    ? 'artifact.emptyArchived'
+    : 'artifact.emptyNone';
+  // One item needs no search. Otherwise filters stay whenever they could be needed: a filter is set, the archive is open, or the list is not settled.
+  // Clearing the last filter keeps the box, so it does not vanish from under the person using it.
+  const wasFiltered = useRef(false);
+  if (filtered) wasFiltered.current = true;
+  const showFilters =
+    wasFiltered.current ||
+    view !== 'active' ||
+    rows.length > 1 ||
+    loading ||
+    listError ||
+    supplementaryLoading ||
+    !!supplementaryError ||
+    !!archiveError ||
+    !reportsReady;
   return (
     <section className="min-w-0 w-full" aria-labelledby="artifact-library-heading">
       <h2 id="artifact-library-heading" className="sr-only">
@@ -223,7 +245,9 @@ export default function ArtifactLibrary({
           />
         </div>
       </div>
-      {onViewChange && <p className="mb-3 break-words text-xs text-muted-foreground">{t('artifact.archiveHelp')}</p>}
+      {showFilters && onViewChange && (
+        <p className="mb-3 break-words text-xs text-muted-foreground">{t('artifact.archiveHelp')}</p>
+      )}
       {listError && <Notice severity="error">{t('artifact.loadFailed')}</Notice>}
       {supplementaryError && <Notice severity="warning">{supplementaryError}</Notice>}
       {archiveError && <Notice severity="error">{archiveError}</Notice>}
@@ -237,51 +261,58 @@ export default function ArtifactLibrary({
           {t('artifact.busy')}
         </p>
       )}
-      <div className="grid min-w-0 grid-cols-1 items-end gap-4 rounded-xl border border-border bg-muted/30 p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_10rem_12rem_auto]">
-        <TextField
-          ref={searchRef}
-          type="search"
-          maxLength={200}
-          label={t('artifact.searchLabel')}
-          placeholder={t('artifact.searchPlaceholder')}
-          value={query}
-          onChange={event => update({ artifactQuery: event.target.value })}
-        />
-        <TextField
-          select
-          label={t('artifact.kindLabel')}
-          value={kind}
-          onChange={event => update({ artifactKind: event.target.value === 'all' ? '' : event.target.value })}
-        >
-          <option value="all">{t('artifact.all')}</option>
-          <option value="analysis">{t('artifact.analysis')}</option>
-          <option value="dashboard">{t('artifact.dashboard')}</option>
-          <option value="report">{t('artifact.report')}</option>
-          <option value="google">{t('artifact.google')}</option>
-          <option value="file">{t('artifact.file')}</option>
-          <option value="ai">{t('artifact.ai')}</option>
-        </TextField>
-        <TextField
-          select
-          label={t('artifact.sortLabel')}
-          value={sort}
-          onChange={event => update({ artifactSort: event.target.value === 'recent' ? '' : event.target.value })}
-        >
-          <option value="recent">{t('artifact.recent')}</option>
-          <option value="title">{t('artifact.name')}</option>
-        </TextField>
-        <Button
-          variant="outline"
-          className="justify-self-start"
-          onClick={reset}
-          disabled={!query && kind === 'all' && sort === 'recent'}
-        >
-          {t('artifact.reset')}
-        </Button>
-      </div>
-      <p role="status" className="mt-3 text-xs text-muted-foreground">
-        {t('artifact.count', { total: rows.length, shown: results.length })}
-      </p>
+      {showFilters && (
+        <div className="grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border border-border bg-muted/30 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_10rem_12rem_auto]">
+          <TextField
+            ref={searchRef}
+            type="search"
+            maxLength={200}
+            label={t('artifact.searchLabel')}
+            placeholder={t('artifact.searchPlaceholder')}
+            value={query}
+            className="col-span-2 lg:col-span-1 [&_label]:sr-only sm:[&_label]:not-sr-only"
+            onChange={event => update({ artifactQuery: event.target.value })}
+          />
+          <TextField
+            select
+            className="[&_label]:sr-only sm:[&_label]:not-sr-only"
+            label={t('artifact.kindLabel')}
+            value={kind}
+            onChange={event => update({ artifactKind: event.target.value === 'all' ? '' : event.target.value })}
+          >
+            <option value="all">{t('artifact.all')}</option>
+            <option value="analysis">{t('artifact.analysis')}</option>
+            <option value="dashboard">{t('artifact.dashboard')}</option>
+            <option value="report">{t('artifact.report')}</option>
+            <option value="google">{t('artifact.google')}</option>
+            <option value="file">{t('artifact.file')}</option>
+            <option value="ai">{t('artifact.ai')}</option>
+          </TextField>
+          <TextField
+            select
+            className="[&_label]:sr-only sm:[&_label]:not-sr-only"
+            label={t('artifact.sortLabel')}
+            value={sort}
+            onChange={event => update({ artifactSort: event.target.value === 'recent' ? '' : event.target.value })}
+          >
+            <option value="recent">{t('artifact.recent')}</option>
+            <option value="title">{t('artifact.name')}</option>
+          </TextField>
+          <Button
+            variant="outline"
+            className="col-span-2 justify-self-start lg:col-span-1"
+            onClick={reset}
+            disabled={!query && kind === 'all' && sort === 'recent'}
+          >
+            {t('artifact.reset')}
+          </Button>
+        </div>
+      )}
+      {showFilters && (
+        <p role="status" className="mt-3 text-xs text-muted-foreground">
+          {t('artifact.count', { total: rows.length, shown: results.length })}
+        </p>
+      )}
       <div
         ref={boundary}
         hidden={!reportsReady}
@@ -313,11 +344,10 @@ export default function ArtifactLibrary({
           />
         ) : (
           !loading &&
-          !(scope === 'shared' && supplementaryLoading) &&
+          !supplementaryLoading &&
+          !(supplementaryError && emptyKey === 'artifact.emptyNone') &&
           !listError && (
-            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">
-              {t(scope === 'shared' ? 'artifact.sharedEmpty' : 'artifact.empty')}
-            </p>
+            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">{t(emptyKey)}</p>
           )
         )}
       </div>

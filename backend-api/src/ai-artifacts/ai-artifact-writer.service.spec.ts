@@ -1,0 +1,283 @@
+// ESM-only packages that Jest cannot load; the writer's own logic is what is under test.
+jest.mock('ai', () => ({
+  generateText: jest.fn(),
+  Output: { json: jest.fn() },
+  APICallError: class {},
+  NoObjectGeneratedError: class {},
+}));
+jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
+jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
+jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
+
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { User } from '../user/entities/user.entity';
+import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { LlmGateway } from '../ai/llm-gateway.service';
+import { AiArtifactLink } from './ai-artifact-link.entity';
+import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { AiArtifact } from './ai-artifact.entity';
+import { AiArtifactWriterService } from './ai-artifact-writer.service';
+import { AiArtifactsService } from './ai-artifacts.service';
+
+const ENV_KEYS = ['AI_PROVIDER', 'AI_API_KEY', 'AI_API_BASE_URL', 'AI_MODEL'] as const;
+const owner = { actorId: 1, epoch: 0 };
+const other = { actorId: 2, epoch: 0 };
+const PAGE = '<h1>설문 결과</h1>';
+const answerOf = (kind: string, title: string, body: string) =>
+  `kind: ${kind}\ntitle: ${title}\n---\n${body}`;
+
+async function failureOf(promise: Promise<unknown>): Promise<any> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error('expected the call to fail');
+}
+
+describe('AI artifact writer', () => {
+  let db: DataSource;
+  let artifacts: AiArtifactsService;
+  let generate: jest.Mock;
+  let writer: AiArtifactWriterService;
+  const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
+
+  beforeAll(async () => {
+    db = await new DataSource({
+      type: 'sqlite',
+      database: ':memory:',
+      entities: [
+        AiArtifact,
+        AiArtifactLink,
+        AiArtifactShare,
+        AiArtifactVersion,
+        User,
+        EnterpriseMembership,
+        ...REPORT_COMMENT_ENTITIES,
+      ],
+      synchronize: true,
+    }).initialize();
+    artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
+  });
+  afterAll(async () => {
+    await db.destroy();
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+  beforeEach(async () => {
+    process.env.AI_PROVIDER = 'openai';
+    process.env.AI_API_KEY = 'test-key-not-real';
+    for (const table of [AiArtifactVersion, AiArtifact, EnterpriseMembership, User]) {
+      await db.getRepository(table).clear();
+    }
+    await db.getRepository(User).save([
+      {
+        id: 1,
+        userId: 'owner',
+        email: 'owner@x.test',
+        password: 'x',
+        active: true,
+        authVersion: 0,
+      },
+      {
+        id: 2,
+        userId: 'other',
+        email: 'other@x.test',
+        password: 'x',
+        active: true,
+        authVersion: 0,
+      },
+    ]);
+    generate = jest.fn();
+    writer = new AiArtifactWriterService(artifacts, { generate } as unknown as LlmGateway, db);
+  });
+
+  const answer = (text: string) => generate.mockResolvedValue(text);
+  const rowsOf = () => db.getRepository(AiArtifact).find();
+
+  it('creates the artifact the answer describes, for the signed-in owner', async () => {
+    answer(answerOf('html', '설문 결과', PAGE));
+    const created = await writer.create(owner, '설문 결과를 탭으로 보여 줘');
+    expect(created).toMatchObject({ kind: 'html', title: '설문 결과', revision: 1 });
+    expect(await artifacts.get(owner, created.id)).toMatchObject({ content: { html: PAGE } });
+    const call = generate.mock.calls[0][0];
+    expect(call).toMatchObject({
+      caller: { userId: 1, epoch: 0, feature: 'artifact-create' },
+      maxOutputTokens: 16_000,
+      defaultTimeoutMs: 180_000,
+    });
+    expect(call.prompt).toContain('설문 결과를 탭으로 보여 줘');
+  });
+
+  it('saves nothing when the person lost the right to write while the model answered', async () => {
+    const members = db.getRepository(EnterpriseMembership);
+    await members.save({ userId: 1, organizationId: 1, role: 'editor' } as never);
+    generate.mockImplementation(async () => {
+      await members.update({ userId: 1 }, { role: 'viewer' } as never);
+      return answerOf('html', '설문', PAGE);
+    });
+    await expect(writer.create(owner, '설문')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowsOf()).toHaveLength(0);
+  });
+
+  it('shows the model the title exactly as it is', async () => {
+    answer(answerOf('html', '"Q1" 결과', PAGE));
+    const created = await writer.create(owner, '결과');
+    await writer.edit(owner, created.id, 1, '배경을 파랗게');
+    expect(generate.mock.calls[1][0].prompt).toContain('\ntitle: "Q1" 결과\n');
+  });
+
+  it('keeps a document as Markdown and a sheet as its rows', async () => {
+    answer(answerOf('sheet', '표', '{"columns":["a"],"rows":[["x"],[1]]}'));
+    const sheet = await writer.create(owner, '표로 만들어 줘');
+    expect(await artifacts.get(owner, sheet.id)).toMatchObject({
+      content: { columns: ['a'], rows: [['x'], [1]] },
+    });
+  });
+
+  it.each([
+    ['no header', 'just a page'],
+    ['a kind it does not know', answerOf('pdf', 'x', PAGE)],
+    ['a sheet that is not JSON', answerOf('sheet', 'x', 'not json')],
+    [
+      'a sheet whose rows do not match the columns',
+      answerOf('sheet', 'x', '{"columns":["a","b"],"rows":[["only"]]}'),
+    ],
+    ['an empty title', answerOf('html', '   ', PAGE)],
+  ])('saves nothing for an answer with %s', async (_name, text) => {
+    answer(text);
+    const failure = await failureOf(writer.create(owner, '페이지'));
+    expect(failure.getStatus()).toBe(502);
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_ANSWER_INVALID' });
+    expect(await rowsOf()).toHaveLength(0);
+  });
+
+  it('saves nothing for a truncated answer', async () => {
+    generate.mockRejectedValue(new Error('LLM_OUTPUT_TRUNCATED'));
+    await expect(writer.create(owner, '긴 문서')).rejects.toThrow('LLM_OUTPUT_TRUNCATED');
+    expect(await rowsOf()).toHaveLength(0);
+  });
+
+  it('refuses an edit whose current content cannot fit the answer, before any model call', async () => {
+    answer(answerOf('html', '큰 페이지', `<p>${'가'.repeat(70_000)}</p>`));
+    const page = await writer.create(owner, '큰 페이지');
+    const failure = await failureOf(writer.edit(owner, page.id, 1, '조금 고쳐 줘'));
+    expect(failure.getStatus()).toBe(400);
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_INPUT_TOO_LARGE' });
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an empty or oversized instruction before any model call', async () => {
+    await expect(writer.create(owner, '   ')).rejects.toMatchObject({ status: 400 });
+    await expect(writer.create(owner, 'x'.repeat(4001))).rejects.toMatchObject({ status: 400 });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 AI_NOT_CONFIGURED without calling the model', async () => {
+    delete process.env.AI_API_KEY;
+    const failure = await failureOf(writer.create(owner, '페이지'));
+    expect(failure.getStatus()).toBe(503);
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_NOT_CONFIGURED' });
+    expect(generate).not.toHaveBeenCalled();
+    process.env.AI_API_KEY = 'test-key-not-real';
+  });
+
+  it('edits to a new revision and keeps the earlier one for undo', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    answer(answerOf('html', '설문', '<h1>파란 페이지</h1>'));
+    const edited = await writer.edit(owner, page.id, 1, '파랗게 해 줘');
+    expect(edited).toMatchObject({ kind: 'html', title: '설문', revision: 2 });
+    expect(generate.mock.calls[1][0]).toMatchObject({ caller: { feature: 'artifact-edit' } });
+    expect(generate.mock.calls[1][0].prompt).toContain(PAGE);
+    expect(await artifacts.get(owner, page.id)).toMatchObject({
+      content: { html: '<h1>파란 페이지</h1>' },
+    });
+    const earlier = await db
+      .getRepository(AiArtifactVersion)
+      .findOneBy({ artifactId: page.id, revision: 1 });
+    expect(earlier?.content).toEqual({ html: PAGE });
+  });
+
+  it('answers 409 before any model call when the revision is not the current one', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    const failure = await failureOf(writer.edit(owner, page.id, 7, '바꿔 줘'));
+    expect(failure).toBeInstanceOf(ConflictException);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers 409 when the artifact changed during the call, and keeps the other change', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    generate.mockImplementationOnce(async () => {
+      await artifacts.update(owner, {
+        id: page.id,
+        expectedRevision: 1,
+        content: { html: '<p>직접 수정</p>' },
+      });
+      return answerOf('html', '설문', '<p>AI 수정</p>');
+    });
+    await expect(writer.edit(owner, page.id, 1, '고쳐 줘')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(await artifacts.get(owner, page.id)).toMatchObject({
+      revision: 2,
+      content: { html: '<p>직접 수정</p>' },
+    });
+  });
+
+  it('keeps the kind: an answer of another kind saves nothing', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    answer(answerOf('document', '설문', '# 다른 종류'));
+    const failure = await failureOf(writer.edit(owner, page.id, 1, '문서로 바꿔 줘'));
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_ANSWER_INVALID' });
+    expect(await artifacts.get(owner, page.id)).toMatchObject({ revision: 1 });
+  });
+
+  it('answers 404 and calls no model for an artifact that is not the signed-in owner’s', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    const failure = await failureOf(writer.edit(other, page.id, 1, '바꿔 줘'));
+    expect(failure).toBeInstanceOf(NotFoundException);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves nothing when the account was deactivated during the call', async () => {
+    generate.mockImplementationOnce(async () => {
+      await db.getRepository(User).update({ id: 1 }, { active: false });
+      return answerOf('html', '설문', PAGE);
+    });
+    await expect(writer.create(owner, '페이지')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowsOf()).toHaveLength(0);
+    await db.getRepository(User).update({ id: 1 }, { active: true });
+  });
+
+  it('saves nothing when the account signed out everywhere during the call', async () => {
+    generate.mockImplementationOnce(async () => {
+      await db.getRepository(User).update({ id: 1 }, { authVersion: 1 });
+      return answerOf('html', '설문', PAGE);
+    });
+    await expect(writer.create(owner, '페이지')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await rowsOf()).toHaveLength(0);
+    await db.getRepository(User).update({ id: 1 }, { authVersion: 0 });
+  });
+
+  it('saves nothing when the client went away during the call', async () => {
+    const controller = new AbortController();
+    generate.mockImplementationOnce(async () => {
+      controller.abort();
+      return answerOf('html', '설문', PAGE);
+    });
+    await expect(writer.create(owner, '페이지', controller.signal)).rejects.toThrow(
+      'LLM_REQUEST_ABORTED',
+    );
+    expect(await rowsOf()).toHaveLength(0);
+  });
+});

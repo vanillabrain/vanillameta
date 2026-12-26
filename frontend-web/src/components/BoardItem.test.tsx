@@ -149,7 +149,7 @@ it('offers separate view, Studio and archive controls in the grid without invent
   expect(archive).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole('button', { name: '실제 저장된 분석 · 삭제' }));
   expect(remove).toHaveBeenCalledWith(45, '실제 저장된 분석');
-  expect(screen.getByText(/분석 산출물 · 최근 수정 ·/)).toBeTruthy();
+  expect(screen.getByText(/분석 아티팩트 · 최근 수정 ·/)).toBeTruthy();
 });
 
 it('hides the rename, Studio and delete controls a reader may not use', () => {

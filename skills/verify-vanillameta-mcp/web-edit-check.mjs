@@ -216,7 +216,7 @@ try {
   await btn(g, '편집').click();
   await g.getByLabel('본문 (마크다운)').fill('# 사람이 고침\n\n**매출(원)**은 10~20% 늘었습니다.');
   await g.getByRole('link', { name: '아티팩트 목록' }).click();
-  await see(g.getByText('산출물 제목 검색'));
+  await see(g.getByText('아티팩트 제목 검색'));
   await g.goBack();
   ok(
     (await see(g.getByText('저장하지 않은 내용을 이어서 씁니다.'))) &&

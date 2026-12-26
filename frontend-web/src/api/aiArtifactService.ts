@@ -71,6 +71,9 @@ const root = '/ai-artifacts';
 const artifactPath = (id: string) => `${root}/${z.string().uuid().parse(id)}`;
 // A write is not replayed after a token refresh; the screen reads again instead.
 const once = { _retry: true };
+// An expired sign-in is refused before the model is asked, so these two may be sent again after a refresh.
+// The server allows a model call up to 180 s; the default client timeout is 10 s.
+const AI_TIMEOUT_MS = 190_000;
 
 export const aiArtifactService = {
   async list(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
@@ -89,6 +92,22 @@ export const aiArtifactService = {
   // and someone may have been typing for longer than a token lasts.
   async create(kind: AiArtifactKind, title: string, content: Record<string, unknown>): Promise<AiArtifactSummary> {
     return summarySchema.parse((await post(root, { kind, title, content })).data);
+  },
+  /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
+  async createByAi(instruction: string, signal?: AbortSignal): Promise<AiArtifactSummary> {
+    const config = { signal, timeout: AI_TIMEOUT_MS };
+    return summarySchema.parse((await post(`${root}/ai`, { instruction }, config)).data);
+  },
+  /** One new revision of the artifact, of the same kind. Refused with 409 when it moved past `expectedRevision`. */
+  async editByAi(
+    id: string,
+    expectedRevision: number,
+    instruction: string,
+    signal?: AbortSignal,
+  ): Promise<AiArtifactSummary> {
+    const config = { signal, timeout: AI_TIMEOUT_MS };
+    const path = `${artifactPath(id)}/ai`;
+    return summarySchema.parse((await post(path, { instruction, expectedRevision }, config)).data);
   },
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
   async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {

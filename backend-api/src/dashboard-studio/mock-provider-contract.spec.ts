@@ -12,6 +12,9 @@ jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
 jest.mock('./studio.service', () => ({ StudioService: class {} }));
 
 import { assertReadOnlyQuery } from '../utils/query-guard.util';
+import { parseArtifactAnswer } from '../ai-artifacts/ai-artifact-answer';
+import { aiArtifactContentSchemas } from '../ai-artifacts/ai-artifacts.service';
+import { CREATE_ARTIFACT_SYSTEM, EDIT_ARTIFACT_SYSTEM } from '../ai-artifacts/ai-artifact-prompts';
 import { StudioRunService } from './studio-run.service';
 import { StudioCreationService } from './studio-creation.service';
 
@@ -62,6 +65,8 @@ const CHART_SYSTEM =
   'You are a data visualization expert for a BI tool.\nPick the single best chart type.';
 const INSIGHT_SYSTEM =
   'You are a BI analyst. Given dashboard widget data samples, produce concise insights in Korean.';
+const ARTIFACT_CREATE_SYSTEM = CREATE_ARTIFACT_SYSTEM;
+const ARTIFACT_EDIT_SYSTEM = EDIT_ARTIFACT_SYSTEM;
 
 const AI_ENV = {
   AI_PROVIDER: 'openai-compatible',
@@ -173,6 +178,8 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
       expect(mock.recognizeFeature(SQL_SYSTEM)).toBe('text-to-sql');
       expect(mock.recognizeFeature(CHART_SYSTEM)).toBe('chart-recommendation');
       expect(mock.recognizeFeature(INSIGHT_SYSTEM)).toBe('dashboard-insight');
+      expect(mock.recognizeFeature(ARTIFACT_CREATE_SYSTEM)).toBe('artifact');
+      expect(mock.recognizeFeature(ARTIFACT_EDIT_SYSTEM)).toBe('artifact');
       expect(mock.recognizeFeature('something else')).toBe('unknown');
     });
   });
@@ -359,6 +366,49 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
       expect(bullets.length).toBeGreaterThanOrEqual(3);
       expect(bullets.length).toBeLessThanOrEqual(6);
       expect(lines[lines.length - 1]).toMatch(/^총평: /);
+    });
+  });
+
+  describe('artifact writer (AiArtifactWriterService answers)', () => {
+    const validArtifact = (text: string) => {
+      const parsed = parseArtifactAnswer(text);
+      if (!parsed) throw new Error('the answer does not parse');
+      expect(aiArtifactContentSchemas[parsed.kind].safeParse(parsed.content).success).toBe(true);
+      return parsed;
+    };
+    const create = (request: string) => {
+      const answer = mock.answerFor(ARTIFACT_CREATE_SYSTEM, `<request>\n${request}\n</request>`);
+      expect(answer.feature).toBe('artifact');
+      return validArtifact(answer.content);
+    };
+    const edit = (current: { kind: string; title: string; body: string }, request: string) => {
+      const user = `<request>\n${request}\n</request>\n<current_artifact>\nkind: ${current.kind}\ntitle: ${current.title}\n---\n${current.body}\n</current_artifact>`;
+      return validArtifact(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content);
+    };
+
+    it('makes an interactive page with tabs and a filter for a survey request', () => {
+      const page = create('설문 결과를 탭으로 보여 줘');
+      expect(page.kind).toBe('html');
+      expect(page.content.html).toContain('role="tab"');
+      expect(page.content.html).toContain('id="filter"');
+      expect(page.content.html).toContain('예시 데이터');
+    });
+
+    it('makes a document, a sheet or a chart for the matching words', () => {
+      expect(create('이번 주 회의록을 정리해 줘').kind).toBe('document');
+      expect(create('지역별 매출을 표로 만들어 줘').kind).toBe('sheet');
+      expect(create('월별 매출 차트를 만들어 줘').kind).toBe('chart');
+    });
+
+    it('changes the accent colour of a page for a colour word, and the title otherwise', () => {
+      const page = create('설문 결과를 탭으로 보여 줘');
+      const body = page.content.html as string;
+      const blue = edit({ kind: 'html', title: page.title, body }, '배경 색을 파랗게 해 줘');
+      expect(blue.title).toBe(page.title);
+      expect(blue.content.html).toContain('--accent: #1d4ed8');
+      const retitled = edit({ kind: 'html', title: page.title, body }, '그냥 다듬어 줘');
+      expect(retitled.title).toBe(`${page.title} (수정)`);
+      expect(retitled.content.html).toBe(body);
     });
   });
 

@@ -19,10 +19,13 @@ export default function DeleteArtifact({
   id,
   revision,
   onDeleted,
+  disabled,
 }: {
   id: string;
   revision: number;
   onDeleted: (stillHere: boolean) => void;
+  /** While an AI request is changing the artifact. */
+  disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -56,7 +59,7 @@ export default function DeleteArtifact({
             type="button"
             variant="ghost"
             size="icon"
-            disabled={busy}
+            disabled={busy || disabled}
             aria-label={t('aiArtifact.delete.action')}
             title={t('aiArtifact.delete.action')}
           >

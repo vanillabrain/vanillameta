@@ -52,12 +52,16 @@ vi.mock('@/components/PageTitleBox', () => ({
   ),
 }));
 vi.mock('@/components/button/AddIconButton', () => ({
-  MenuButton: ({ menuList, handleSelect }: any) =>
-    menuList.map((item: any) => (
-      <button key={item.id} onClick={() => handleSelect(item)}>
-        {item.name}
-      </button>
-    )),
+  MenuButton: ({ menuList, handleSelect, title, className }: any) => (
+    <>
+      <button className={className}>{title}</button>
+      {menuList.map((item: any) => (
+        <button key={item.id} onClick={() => handleSelect(item)}>
+          {item.name}
+        </button>
+      ))}
+    </>
+  ),
 }));
 vi.mock('@/seo/Seo', () => ({ default: () => null }));
 vi.mock('./Components/GettingStarted', async importOriginal => {
@@ -236,6 +240,19 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
     ),
   ).toBe(true);
 });
+it('shows creating an AI artifact as the one filled home action, first in reading order', async () => {
+  show();
+  await screen.findByText('Alpha analysis');
+  const create = screen.getByRole('link', { name: 'aiArtifact.new.title' });
+  const add = button('list.addDashboard');
+  const upload = button('fileArtifact.upload');
+  expect(create.getAttribute('href')).toContain('/ai-artifacts/new');
+  expect(create.className).toContain('bg-primary');
+  expect(add.className).not.toContain('bg-primary');
+  expect(upload.className).not.toContain('bg-primary');
+  expect(create.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(add.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
 it('defaults to active, archives with the confirmed organization/version, and restores from the archive', async () => {
   show();
   await screen.findByText('Alpha analysis');
@@ -273,22 +290,22 @@ it('keeps legacy no-organization accounts readable without archive controls', as
   expect(screen.queryByRole('button', { name: / · 보관$/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'Alpha analysis · Studio 열기' })).toBeTruthy();
   click('보관함');
-  await screen.findByText(/조건에 맞는 산출물이 없습니다/);
+  await screen.findByText('보관한 항목이 없습니다.');
   expect(screen.queryByText('Alpha analysis')).toBeNull();
   expect(api.put).not.toHaveBeenCalled();
 });
 it.each(['unknown', '409'])('keeps filters and locks repeat writes after %s until explicit fresh state read', async kind => {
   show();
   await screen.findByText('Alpha analysis');
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'Alpha' } });
-  fireEvent.change(screen.getByLabelText('산출물 유형'), { target: { value: 'analysis' } });
-  fireEvent.change(screen.getByLabelText('산출물 정렬'), { target: { value: 'title' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Alpha' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'analysis' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 정렬'), { target: { value: 'title' } });
   api.put.mockRejectedValueOnce(kind === '409' ? { response: { status: 409 } } : new Error('lost write reply'));
   click('Alpha analysis · 보관');
   await screen.findByRole('alert');
-  expect((screen.getByLabelText('산출물 제목 검색') as HTMLInputElement).value).toBe('Alpha');
-  expect((screen.getByLabelText('산출물 유형') as HTMLSelectElement).value).toBe('analysis');
-  expect((screen.getByLabelText('산출물 정렬') as HTMLSelectElement).value).toBe('title');
+  expect((screen.getByLabelText('아티팩트 제목 검색') as HTMLInputElement).value).toBe('Alpha');
+  expect((screen.getByLabelText('아티팩트 유형') as HTMLSelectElement).value).toBe('analysis');
+  expect((screen.getByLabelText('아티팩트 정렬') as HTMLSelectElement).value).toBe('title');
   expect(button('Alpha analysis · 보관').disabled).toBe(true);
   click('Alpha analysis · 보관');
   expect(api.put).toHaveBeenCalledTimes(1);
@@ -308,12 +325,12 @@ it.each(['unknown', '409'])('keeps filters and locks repeat writes after %s unti
 it('hides stale lists after a failed read while preserving search and recovering explicitly', async () => {
   show();
   await screen.findByText('Alpha analysis');
-  fireEvent.change(screen.getByLabelText('산출물 제목 검색'), { target: { value: 'Alpha' } });
+  fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Alpha' } });
   api.get.mockRejectedValueOnce(new Error('offline'));
   click('목록 다시 읽기');
   await screen.findByRole('alert');
   expect(screen.queryByText('Alpha analysis')).toBeNull();
-  expect((screen.getByLabelText('산출물 제목 검색') as HTMLInputElement).value).toBe('Alpha');
+  expect((screen.getByLabelText('아티팩트 제목 검색') as HTMLInputElement).value).toBe('Alpha');
   click('목록 다시 읽기');
   await screen.findByText('Alpha analysis');
   expect(api.put).not.toHaveBeenCalled();
@@ -1130,7 +1147,7 @@ it('keeps hub controls and report links mounted through visibility checks and cl
   show('/dashboard?artifactKind=report');
   const link = await screen.findByRole('link', { name: '허브 보고서' });
   const grid = button('그리드');
-  const search = screen.getByLabelText('산출물 제목 검색');
+  const search = screen.getByLabelText('아티팩트 제목 검색');
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
   fireEvent(document, new Event('visibilitychange'));
   expect(button('그리드')).toBe(grid);
@@ -1144,7 +1161,7 @@ it('keeps hub controls and report links mounted through visibility checks and cl
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
   fireEvent(document, new Event('visibilitychange'));
   expect(button('그리드')).toBe(grid);
-  expect(screen.getByLabelText('산출물 제목 검색')).toBe(search);
+  expect(screen.getByLabelText('아티팩트 제목 검색')).toBe(search);
   expect(link.isConnected).toBe(true);
   expect(link.closest('[hidden]')).toBeTruthy();
   Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });

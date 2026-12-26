@@ -84,6 +84,8 @@ export default function ArtifactEditor({
   const [asking, setAsking] = useState(false);
   // A page's scripts run when shown, so its preview waits for a press instead of following every key.
   const [ran, setRan] = useState(start.draft);
+  // A paste shows its page at once; typing keeps waiting for a press.
+  const pasted = useRef(false);
   const dirty = title !== start.title || draft !== start.draft;
 
   useEffect(() => {
@@ -97,16 +99,23 @@ export default function ArtifactEditor({
   };
 
   const latest = useDeferredValue(kind === 'html' ? ran : draft);
+  const shownText = latest.kind === 'html' ? latest.text : '';
+  const ranText = ran.kind === 'html' ? ran.text : '';
+  const typedText = draft.kind === 'html' ? draft.text : '';
+  const waiting = kind === 'html' && !shownText.trim() && typedText.trim() !== '';
+  const stale = kind === 'html' && ranText.trim() !== '' && typedText !== ranText;
   const preview = useMemo(() => {
-    const outcome = kind === 'sheet' ? null : contentOf(latest);
+    const outcome = kind === 'sheet' || waiting ? null : contentOf(latest);
     return outcome?.content ? (
       <ArtifactBody artifact={{ kind, content: outcome.content }} reader="member" />
     ) : (
       <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
-        {outcome?.problem && t(`aiArtifact.edit.${outcome.problem.key}`, outcome.problem)}
+        {waiting
+          ? t('aiArtifact.edit.previewWaiting')
+          : outcome?.problem && t(`aiArtifact.edit.${outcome.problem.key}`, outcome.problem)}
       </p>
     );
-  }, [kind, latest, t]);
+  }, [kind, latest, waiting, t]);
 
   const follow = async (run: Promise<string>) => {
     try {
@@ -202,15 +211,32 @@ export default function ArtifactEditor({
               value={draft.text}
               spellCheck={false}
               inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
-              onChange={event => setDraft({ kind: draft.kind, text: event.target.value })}
+              onPaste={() => {
+                pasted.current = true;
+                // A paste that changes nothing has no change event to end it.
+                window.setTimeout(() => (pasted.current = false));
+              }}
+              onChange={event => {
+                const next: Draft = { kind: draft.kind, text: event.target.value };
+                setDraft(next);
+                if (pasted.current && next.kind === 'html') setRan(next);
+                pasted.current = false;
+              }}
             />
             <div className="flex min-w-0 flex-col gap-3">
               <div className="flex min-h-5 items-center justify-between gap-3">
                 <h2 className="text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
                 {draft.kind === 'html' && (
-                  <Button variant="outline" size="sm" onClick={() => setRan(draft)}>
-                    {t('aiArtifact.edit.runPreview')}
-                  </Button>
+                  <div className="flex min-w-0 items-center gap-3">
+                    {stale && (
+                      <span role="status" className="text-xs text-muted-foreground">
+                        {t('aiArtifact.edit.previewStale')}
+                      </span>
+                    )}
+                    <Button variant="outline" size="sm" onClick={() => setRan(draft)}>
+                      {t('aiArtifact.edit.runPreview')}
+                    </Button>
+                  </div>
                 )}
               </div>
               {preview}
