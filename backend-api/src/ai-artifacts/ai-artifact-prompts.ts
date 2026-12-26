@@ -73,7 +73,8 @@ const EDIT_SYSTEM = [
   '',
   ...RULES,
   '',
-  'What you add matches the look of the current artifact. Only when the person asks for a better look or a new design, follow this:',
+  'In an edit, the (example) rule covers only what this edit changes. Add the mark when you now make something up, and take it off when the person gave real data that replaces everything made up. Otherwise the title and the notes stay as they are, even when a mark seems to be missing.',
+  'What you add matches the look of the current artifact. Only when the person asks for a better look or a new design, use the list below, and only for how it looks: the words, numbers and facts stay as they are, and nothing is invented to fill the page.',
   ...QUALITY,
 ].join('\n');
 
