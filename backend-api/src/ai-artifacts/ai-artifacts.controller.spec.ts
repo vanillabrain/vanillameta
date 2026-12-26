@@ -43,6 +43,8 @@ describe('AI artifact routes', () => {
 
   const writer = {
     save: jest.fn().mockResolvedValue({}),
+    restore: jest.fn(),
+    delete: jest.fn(),
     create: jest.fn(),
     edit: jest.fn(),
   };
@@ -178,8 +180,8 @@ describe('AI artifact routes', () => {
       .send({ expectedRevision: 4 })
       .expect(201);
 
-    expect(artifacts.restore).toHaveBeenCalledWith(
-      { actorId: 4 },
+    expect(writer.restore).toHaveBeenCalledWith(
+      { actorId: 4, epoch: 2 },
       { id: 'a1', revision: 2, expectedRevision: 4 },
     );
   });
@@ -205,8 +207,8 @@ describe('AI artifact routes', () => {
   it('deletes with the revision the screen showed', async () => {
     await http().delete('/ai-artifacts/a1?revision=3').expect(200);
 
-    expect(artifacts.delete).toHaveBeenCalledWith(
-      { actorId: 4 },
+    expect(writer.delete).toHaveBeenCalledWith(
+      { actorId: 4, epoch: 2 },
       { id: 'a1', expectedRevision: 3 },
     );
   });

@@ -356,6 +356,21 @@ describe('AI artifact writer', () => {
       });
     });
 
+    it('restores and deletes for an owner, and refuses both once their grade is viewer', async () => {
+      const own = { userId: owner.actorId };
+      const members = db.getRepository(EnterpriseMembership);
+      await writer.save(owner, { id: page, expectedRevision: 1, title: '새 제목' });
+      await members.update(own, { role: 'viewer' });
+      const restore = () => writer.restore(owner, { id: page, revision: 1, expectedRevision: 2 });
+      const remove = () => writer.delete(owner, { id: page, expectedRevision: 3 });
+      await expect(restore()).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(remove()).rejects.toBeInstanceOf(ForbiddenException);
+
+      await members.update(own, { role: 'editor' });
+      await expect(restore()).resolves.toMatchObject({ revision: 3, title: '설문' });
+      await expect(remove()).resolves.toMatchObject({ deleted: true });
+    });
+
     it('sends the picked AI and the earlier requests of the visit along with the new one', async () => {
       await grade('contributor');
       await shareTo('edit');

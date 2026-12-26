@@ -176,6 +176,18 @@ export class AiArtifactWriterService {
     );
   }
 
+  restore(actor: AiArtifactWriteActor, input: Parameters<AiArtifactsService['restore']>[1]) {
+    return this.commit(actor, undefined, manager =>
+      this.artifacts.restore({ actorId: actor.actorId }, input, manager),
+    );
+  }
+
+  delete(actor: AiArtifactWriteActor, input: Parameters<AiArtifactsService['delete']>[1]) {
+    return this.commit(actor, undefined, manager =>
+      this.artifacts.delete({ actorId: actor.actorId }, input, manager),
+    );
+  }
+
   private assertConfigured() {
     if (!aiEnabled()) throw aiNotConfigured();
   }

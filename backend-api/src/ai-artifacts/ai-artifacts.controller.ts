@@ -151,7 +151,8 @@ export class AiArtifactsController {
     @Param('revision') revision: string,
     @Body() body: { expectedRevision?: unknown },
   ) {
-    return this.artifacts.restore(actorOf(req), {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.restore(actor, {
       id,
       revision: Number(revision),
       expectedRevision: body?.expectedRevision,
@@ -203,7 +204,8 @@ export class AiArtifactsController {
     @Param('id') id: string,
     @Query('revision') revision?: string,
   ) {
-    return this.artifacts.delete(actorOf(req), { id, expectedRevision: Number(revision) });
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.delete(actor, { id, expectedRevision: Number(revision) });
   }
 }
 
