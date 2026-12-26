@@ -10,7 +10,8 @@
  *   POST /__control             switch behaviour at runtime (JSON body, every field optional)
  *   GET  /__calls               recorded calls (feature, model, sizes, status, aborted, ...)
  *
- * Modes: normal | delay | stall-silent | http-error | bad-json | truncated | no-usage | slow-then-ok
+ * Modes: normal | delay | stall-silent | http-error | bad-json | truncated | cut-off | no-usage | slow-then-ok
+ * A request with `stream: true` gets the same answer in pieces, `chunkMs` apart.
  *
  * The `normal` answers are built to pass the real validators of the backend. The builders below are
  * pure functions (no server) so that backend-api/src/dashboard-studio/mock-provider-contract.spec.ts can
@@ -27,6 +28,7 @@ export const MODES = [
   'http-error',
   'bad-json',
   'truncated',
+  'cut-off',
   'no-usage',
   'slow-then-ok',
 ];
@@ -397,7 +399,8 @@ export function insightAnswer(userText) {
 
 /** The normal answer for one request: the feature it was recognised as, and the assistant content. */
 const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
-const ARTIFACT_CURRENT = /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
+const ARTIFACT_CURRENT =
+  /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
 const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
 const ARTIFACT_COLOURS = [
   [/파랗|파란|파랑|blue/i, '#1d4ed8'],
@@ -465,11 +468,16 @@ export function artifactAnswer(userText) {
     const [, kind, currentTitle, body] = current;
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
-      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(ARTIFACT_ACCENT, `--accent: ${colour[1]}`)}`;
+      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(
+        ARTIFACT_ACCENT,
+        `--accent: ${colour[1]}`,
+      )}`;
     return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
   }
   if (/문서|회의록/.test(request))
-    return `kind: document\ntitle: ${/회의록/.test(request) ? '회의록' : '문서'} (예시)\n---\n# 회의록 (예시)\n\n## 안건\n- 예시 안건 A\n- 예시 안건 B\n\n## 결정\n- 예시 데이터입니다. 실제 결정이 아닙니다.`;
+    return `kind: document\ntitle: ${
+      /회의록/.test(request) ? '회의록' : '문서'
+    } (예시)\n---\n# 회의록 (예시)\n\n## 안건\n- 예시 안건 A\n- 예시 안건 B\n\n## 결정\n- 예시 데이터입니다. 실제 결정이 아닙니다.`;
   if (/표/.test(request) && !/차트/.test(request))
     return `kind: sheet\ntitle: 표 (예시)\n---\n${JSON.stringify({
       columns: ['항목', '값'],
@@ -586,6 +594,7 @@ function snapshot(state) {
     mode: state.mode,
     delayMs: state.delayMs,
     stallMs: state.stallMs,
+    chunkMs: state.chunkMs,
     status: state.status,
     usageTokens: state.usageTokens,
     slowRemaining: state.slowRemaining,
@@ -620,6 +629,12 @@ async function handleControl(req, res, state) {
       400,
       errorBody('stallMs must be an integer 0..600000', 'invalid_request_error'),
     );
+  if (body.chunkMs !== undefined && !isInt(body.chunkMs, 0, 60000))
+    return sendJson(
+      res,
+      400,
+      errorBody('chunkMs must be an integer 0..60000', 'invalid_request_error'),
+    );
   if (body.status !== undefined && !isInt(body.status, 400, 599))
     return sendJson(
       res,
@@ -649,6 +664,7 @@ async function handleControl(req, res, state) {
   }
   if (body.delayMs !== undefined) state.delayMs = body.delayMs;
   if (body.stallMs !== undefined) state.stallMs = body.stallMs;
+  if (body.chunkMs !== undefined) state.chunkMs = body.chunkMs;
   if (body.status !== undefined) state.status = body.status;
   if (body.usageTokens !== undefined) state.usageTokens = body.usageTokens;
   if (body.clearCalls === true) state.calls.length = 0;
@@ -693,8 +709,6 @@ async function handleCompletion(req, res, state) {
   }
   if (!parsed || !Array.isArray(parsed.messages))
     return reply(400, errorBody('messages array required', 'invalid_request_error'));
-  if (parsed.stream === true)
-    return reply(400, errorBody('mock provider does not stream', 'invalid_request_error'));
 
   const system = textOf(parsed.messages.filter(message => message?.role === 'system'));
   const user = textOf(parsed.messages.filter(message => message?.role === 'user'));
@@ -765,8 +779,44 @@ async function handleCompletion(req, res, state) {
       content,
       completionOverride: state.usageTokens,
     });
-  record.finishReason = finishReason;
-  reply(200, payload);
+  if (parsed.stream !== true && mode === 'cut-off') return res.destroy();
+  record.finishReason = mode === 'cut-off' ? null : finishReason;
+  if (parsed.stream !== true) return reply(200, payload);
+
+  record.status = 200;
+  await sendStream(res, payload, {
+    chunkMs: state.chunkMs,
+    cutOff: mode === 'cut-off',
+    includeUsage: parsed.stream_options?.include_usage === true,
+  });
+  record.durationMs = Date.now() - startedAt;
+}
+
+const PIECE = 24;
+
+/** The answer as server-sent events. `cutOff` closes the connection halfway, without a finish reason. */
+async function sendStream(res, payload, { chunkMs, cutOff, includeUsage }) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  const { usage, choices, ...head } = payload;
+  const [{ message, finish_reason }] = choices;
+  const send = body =>
+    res.write(`data: ${JSON.stringify({ ...head, object: 'chat.completion.chunk', ...body })}\n\n`);
+  const text = cutOff
+    ? message.content.slice(0, Math.floor(message.content.length / 2))
+    : message.content;
+  for (let at = 0; at < text.length; at += PIECE) {
+    if (chunkMs > 0) await waitOrClose(res, chunkMs);
+    if (res.destroyed) return;
+    const delta = { role: 'assistant', content: text.slice(at, at + PIECE) };
+    send({ choices: [{ index: 0, delta, finish_reason: null }] });
+  }
+  if (cutOff) return res.end();
+  send({ choices: [{ index: 0, delta: {}, finish_reason }] });
+  if (usage && includeUsage) send({ choices: [], usage });
+  res.end('data: [DONE]\n\n');
 }
 
 /** The request router. Returns the server; nothing listens until `listen` is called on it. */
@@ -774,6 +824,7 @@ export function createMockProvider({
   mode = 'normal',
   delayMs = 3000,
   stallMs = 120000,
+  chunkMs = 0,
   status = 503,
   usageTokens = null,
   slowCalls = 1,
@@ -782,6 +833,7 @@ export function createMockProvider({
     mode,
     delayMs,
     stallMs,
+    chunkMs,
     status,
     usageTokens,
     slowRemaining: slowCalls,
@@ -813,8 +865,9 @@ export function startServer({
   port = Number(process.env.MOCK_PORT || 4310),
   host = process.env.MOCK_HOST || '127.0.0.1',
   mode = 'normal',
+  chunkMs = Number(process.env.MOCK_CHUNK_MS || 0),
 } = {}) {
-  const provider = createMockProvider({ mode });
+  const provider = createMockProvider({ mode, chunkMs });
   return new Promise((resolve, reject) => {
     provider.server.once('error', reject);
     provider.server.listen(port, host, () => resolve({ ...provider, host, port }));

@@ -6,6 +6,8 @@ export type StreamEvent =
   | { type: 'start' }
   | { type: 'heartbeat' }
   | { type: 'step'; runId: string; status: string; steps: StreamStep[] }
+  | { type: 'draft'; kind: string; title: string }
+  | { type: 'text'; text: string }
   | { type: 'result'; data: unknown }
   | { type: 'error'; status: number; error?: string; message?: string; [detail: string]: unknown };
 
@@ -55,7 +57,7 @@ const eventError = (event: Extract<StreamEvent, { type: 'error' }>) => {
 
 export type PostNdjsonOptions = {
   signal?: AbortSignal;
-  /** Every `start`, `step` and `heartbeat` line; the `result` and `error` lines end the call instead. */
+  /** Every other line; the `result` and `error` lines end the call instead. */
   onEvent?: (event: StreamEvent) => void;
   idleMs?: number;
   fetchImpl?: typeof fetch;

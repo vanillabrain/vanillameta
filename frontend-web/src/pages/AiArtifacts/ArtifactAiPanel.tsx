@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AiChoice, aiChoiceTarget } from '@/api/aiStatus';
-import { aiArtifactService } from '@/api/aiArtifactService';
+import { AiArtifactDraft, aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { cn } from '@/lib/utils';
@@ -36,6 +36,8 @@ export default function ArtifactAiPanel({
   owned,
   onReload,
   onBusyChange,
+  onDraft,
+  writing,
 }: {
   id: string;
   /** The revision on screen; an edit is made on top of it. */
@@ -48,6 +50,9 @@ export default function ArtifactAiPanel({
   /** Reads the artifact again, so the screen shows what is saved. */
   onReload: () => Promise<unknown>;
   onBusyChange: (busy: boolean) => void;
+  /** The answer while it is written, and null when the screen shows the artifact again. */
+  onDraft: (draft: AiArtifactDraft | null) => void;
+  writing: boolean;
 }) {
   const { t } = useTranslation();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -72,7 +77,11 @@ export default function ArtifactAiPanel({
       .slice(-EARLIER);
     try {
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
-      const saved = await aiArtifactService.editByAi(id, revision, instruction, signal, { modelId: ai?.id, earlier });
+      const saved = await aiArtifactService.editByAi(id, revision, instruction, signal, {
+        modelId: ai?.id,
+        earlier,
+        onDraft,
+      });
       add({
         kind: 'saved',
         revision: saved.revision,
@@ -89,6 +98,8 @@ export default function ArtifactAiPanel({
       // A conflict or an unknown result: the screen shows what is saved now. Refused: what is still allowed.
       if (reason.kind !== 'failed' || refused) await onReload();
       return false;
+    } finally {
+      onDraft(null);
     }
   };
 
@@ -183,6 +194,7 @@ export default function ArtifactAiPanel({
         placeholder={t('aiArtifact.ai.editPlaceholder')}
         submit={t('aiArtifact.ai.editSubmit')}
         run={edit}
+        writing={writing}
         hold={undoing}
         onBusyChange={busy => {
           setAsking(busy);

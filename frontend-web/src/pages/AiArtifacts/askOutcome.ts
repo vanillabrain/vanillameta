@@ -15,7 +15,8 @@ const NOTHING_SAVED = ['AI_ANSWER_INVALID', 'AI_MODEL_UNAVAILABLE'];
 export function askFailure(error: unknown, cancelled: boolean): AskFailure {
   if (cancelled) return { kind: 'stopped' };
   const { status } = commentFailure(error);
-  if (status === null) return { kind: 'unknown' };
+  // Below 400 the server did it, and only the answer could not be read.
+  if (status === null || status < 400) return { kind: 'unknown' };
   const refusal = aiRefusalMessage(error);
   if (refusal) return { kind: 'failed', message: refusal };
   const detail = (error as { response?: { data?: { data?: { error?: unknown; message?: unknown } } } })?.response?.data

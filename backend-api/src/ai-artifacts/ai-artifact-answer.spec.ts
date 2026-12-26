@@ -1,4 +1,4 @@
-import { parseArtifactAnswer } from './ai-artifact-answer';
+import { ArtifactDraftEvent, ArtifactDraftReader, parseArtifactAnswer } from './ai-artifact-answer';
 
 const HTML = '<h1>설문</h1>\n<pre>\n```\ncode\n```\n</pre>';
 const html = (html: string) => ({ kind: 'html', title: '설문', content: { html } });
@@ -63,6 +63,43 @@ describe('parseArtifactAnswer', () => {
       `kind: ${kind}\ntitle: 설문\n---\n\`\`\`\`${language}\n${inner}\n\`\`\`\``;
     expect(parseArtifactAnswer(wrapped('document', body, 'markdown'))).toEqual(doc(body));
     expect(parseArtifactAnswer(wrapped('html', HTML, 'html'))).toEqual(html(HTML));
+  });
+
+  describe('while the answer is written', () => {
+    const drafted = (answer: string, size: number) => {
+      const reader = new ArtifactDraftReader();
+      const events: ArtifactDraftEvent[] = [];
+      for (let at = 0; at < answer.length; at += size)
+        events.push(...reader.push(answer.slice(at, at + size)));
+      const text = events.map(event => (event.type === 'text' ? event.text : '')).join('');
+      return { first: events[0], drafts: events.filter(e => e.type === 'draft').length, text };
+    };
+    const head = (kind: string) => `kind: ${kind}\ntitle: 설문\n---\n`;
+
+    it.each([
+      ['plain', `${head('html')}${HTML}`, HTML],
+      ['after a remark', `네, 만들었습니다.\n\n${head('html')}\n${HTML}`, HTML],
+      ['in a fence', `${head('html')}\`\`\`html\n${HTML}`, HTML],
+      ['with Windows line ends', 'kind: html\r\ntitle: 설문\r\n---\r\n<p>\r\n</p>', '<p>\n</p>'],
+    ])('gives the kind, the title and then the body of an answer %s', (_, answer, body) => {
+      for (const size of [1, 2, 3, 7, 50, 10_000])
+        expect(drafted(answer, size)).toEqual({
+          first: { type: 'draft', kind: 'html', title: '설문' },
+          drafts: 1,
+          text: body,
+        });
+    });
+
+    it('keeps a code block that opens a document, but not the fence around the document', () => {
+      const block = '```js\na\n```';
+      expect(drafted(head('document') + block, 1).text).toBe(block);
+      expect(drafted(`${head('document')}\`\`\`markdown\n# 글`, 1).text).toBe('# 글');
+    });
+
+    it('stays silent for an answer without a header or of an unknown kind', () => {
+      expect(drafted('x\n'.repeat(10_000), 100).first).toBeUndefined();
+      expect(drafted(`${head('pdf')}x`, 3).first).toBeUndefined();
+    });
   });
 
   it.each([

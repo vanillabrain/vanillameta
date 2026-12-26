@@ -1,8 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import { get, post } from '@/helpers/apiHelper';
-import { aiArtifactService } from './aiArtifactService';
+import { AiArtifactDraft, aiArtifactService } from './aiArtifactService';
+import { postNdjson } from './ndjsonClient';
 
 vi.mock('@/helpers/apiHelper', () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
+vi.mock('./ndjsonClient', () => ({ postNdjson: vi.fn() }));
 const id = '11111111-1111-4111-8111-111111111111';
 const savedAt = '2026-12-25T00:00:00.000Z';
 
@@ -22,4 +24,32 @@ it('asks to change an open share only, so a closed one is not shared again', asy
     expect.stringContaining(`${id}/shares`),
     { recipientId: 5, permission: 'view', onlyIfOpen: true },
   ]);
+});
+
+const saved = { id, kind: 'html', title: '설문', revision: 1, updatedAt: savedAt };
+
+it('hands over the text so far with each piece, and returns what was saved', async () => {
+  const drafts: AiArtifactDraft[] = [];
+  vi.mocked(postNdjson).mockImplementationOnce(async (_path, _body, options) => {
+    options?.onEvent?.({ type: 'start' } as never);
+    options?.onEvent?.({ type: 'draft', kind: 'html', title: '설문' });
+    options?.onEvent?.({ type: 'text', text: '<p>' });
+    options?.onEvent?.({ type: 'text', text: '가</p>' });
+    return saved;
+  });
+  const onDraft = (draft: AiArtifactDraft) => drafts.push(draft);
+  expect(await aiArtifactService.createByAi('설문', undefined, { modelId: 'm', onDraft })).toEqual(saved);
+  expect(drafts.map(draft => draft.text)).toEqual(['', '<p>', '<p>가</p>']);
+  expect(vi.mocked(postNdjson).mock.calls[0][1]).toEqual({ instruction: '설문', modelId: 'm' });
+});
+
+it('shows nothing of a kind it does not know, and still returns the result', async () => {
+  const onDraft = vi.fn();
+  vi.mocked(postNdjson).mockImplementationOnce(async (_path, _body, options) => {
+    options?.onEvent?.({ type: 'draft', kind: 'video', title: 'x' });
+    options?.onEvent?.({ type: 'text', text: 'x' });
+    return saved;
+  });
+  expect(await aiArtifactService.editByAi(id, 1, '고쳐', undefined, { onDraft })).toEqual(saved);
+  expect(onDraft).not.toHaveBeenCalled();
 });

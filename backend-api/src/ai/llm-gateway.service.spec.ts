@@ -15,6 +15,7 @@ jest.mock('ai', () => {
   }
   return {
     generateText: jest.fn(),
+    streamText: jest.fn(),
     Output: { json: jest.fn(() => ({ kind: 'json' })) },
     APICallError,
     NoObjectGeneratedError,
@@ -24,7 +25,7 @@ jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { BadRequestException, HttpException, ServiceUnavailableException } from '@nestjs/common';
-import { APICallError, NoObjectGeneratedError, Output, generateText } from 'ai';
+import { APICallError, NoObjectGeneratedError, Output, generateText, streamText } from 'ai';
 import { DataSource } from 'typeorm';
 import { AiQuotaService } from '../usage/ai-quota.service';
 import { AiUsageLedger } from '../usage/entities/ai-usage-ledger.entity';
@@ -33,6 +34,7 @@ import { User } from '../user/entities/user.entity';
 import { LlmGateway, llmTimeoutMs } from './llm-gateway.service';
 
 const generate = generateText as unknown as jest.Mock;
+const stream = streamText as unknown as jest.Mock;
 const ENV_KEYS = [
   'AI_PROVIDER',
   'AI_API_KEY',
@@ -76,6 +78,7 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     process.env.QUOTA_DAILY_CALLS = '100';
     process.env.QUOTA_MONTHLY_TOKENS = '10000000';
     generate.mockReset();
+    stream.mockReset();
     (Output.json as jest.Mock).mockClear();
     await db.manager.clear(AiUsageLedger);
     await db.manager.clear(UserQuota);
@@ -297,6 +300,108 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     );
     await expect(ask({ abortSignal: controller.signal })).rejects.toThrow('AbortError');
     expect((await rows())[0].status).toBe('cancelled');
+  });
+
+  describe('an answer that is heard while it is written', () => {
+    // The parts below are what ai 7.0.152 yields for each ending.
+    const written = (...parts: unknown[]) =>
+      stream.mockImplementation(() => ({
+        stream: (async function* () {
+          for (const part of parts) {
+            if (part instanceof Error) throw part;
+            yield part;
+          }
+        })(),
+      }));
+    const text = (value: string) => ({ type: 'text-delta', text: value });
+    const finish = (reason: string, raw: string | undefined, totalUsage = {}) => ({
+      type: 'finish',
+      finishReason: reason,
+      rawFinishReason: raw,
+      totalUsage,
+    });
+    const listen = async (extra: Record<string, unknown> = {}) => {
+      const heard: string[] = [];
+      const asked = ask({ maxOutputTokens: 100, onText: (d: string) => heard.push(d), ...extra });
+      return { heard, result: await asked.catch((error: Error) => error) };
+    };
+
+    it('passes on every piece, returns the whole and settles the real tokens', async () => {
+      written(text('hel'), text('lo'), finish('stop', 'stop', { inputTokens: 7, outputTokens: 2 }));
+      expect(await listen()).toEqual({ heard: ['hel', 'lo'], result: 'hello' });
+      expect(generate).not.toHaveBeenCalled();
+      expect(stream.mock.calls[0][0]).toMatchObject({ system: 'sys', maxRetries: 0 });
+      expect((await rows())[0]).toMatchObject({
+        status: 'ok',
+        inputTokens: 7,
+        outputTokens: 2,
+        usageEstimated: false,
+      });
+    });
+
+    it.each([
+      ['closed without a reason', [finish('interrupted', undefined)], 'LLM_API_ERROR_INCOMPLETE'],
+      ['ended without a finish', [], 'LLM_API_ERROR_INCOMPLETE'],
+      ['reported an error', [{ type: 'error', error: { statusCode: 529 } }], 'LLM_API_ERROR_529'],
+      ['sent an unreadable part', [{ type: 'error', error: 'x' }], 'LLM_API_ERROR_UNKNOWN'],
+    ])('never returns half an answer when the provider %s', async (_, end, code) => {
+      written(text('x'.repeat(40)), ...end);
+      expect((await listen()).result).toEqual(new Error(code));
+      // What was written was paid for.
+      expect((await rows())[0]).toMatchObject({ status: 'error', outputTokens: 10 });
+    });
+
+    it('reports a connection that drops, and an answer cut off at the limit', async () => {
+      written(text('a'), Object.assign(new (APICallError as any)('drop'), { statusCode: 200 }));
+      expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_200'));
+      written(text('a'), finish('length', 'length'));
+      expect((await listen()).result).toEqual(new Error('LLM_OUTPUT_TRUNCATED'));
+    });
+
+    const refused = (statusCode: number, responseBody: string) => ({
+      type: 'error',
+      error: Object.assign(new (APICallError as any)('no'), { statusCode, responseBody }),
+    });
+
+    it('asks once more for the whole when the provider does not stream this model', async () => {
+      written(refused(400, '{"error":{"param":"stream","message":"must be verified to stream"}}'));
+      answer('hello');
+      expect(await listen()).toEqual({ heard: [], result: 'hello' });
+      expect(await rows()).toHaveLength(1);
+      expect((await rows())[0]).toMatchObject({ status: 'ok', outputTokens: 30 });
+    });
+
+    it('does not ask again after any other refusal', async () => {
+      written(refused(400, 'context too long'));
+      expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_400'));
+      written(refused(503, 'stream overloaded'));
+      expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_503'));
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('closes the connection to the provider when it leaves the answer early', async () => {
+      written(text('a'), { type: 'error', error: 'x' });
+      await listen();
+      expect(stream.mock.calls[0][0].abortSignal.aborted).toBe(true);
+    });
+
+    it('records a person who stops halfway as cancelled, with what was written', async () => {
+      const controller = new AbortController();
+      written(text('x'.repeat(40)), { type: 'abort' });
+      const onText = () => controller.abort();
+      const { result } = await listen({ abortSignal: controller.signal, onText });
+      expect(result).toEqual(new Error('LLM_REQUEST_ABORTED'));
+      expect((await rows())[0]).toMatchObject({ status: 'cancelled', outputTokens: 10 });
+    });
+
+    it('asks for the whole at once where nothing can be heard: JSON answers and Codex', async () => {
+      answer('{}');
+      await listen({ jsonMode: true });
+      process.env.AI_PROVIDER = 'codex';
+      await listen();
+      expect(stream).not.toHaveBeenCalled();
+      expect(generate).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('caps AI_TIMEOUT_MS at 180 s and defaults to 120 s', () => {

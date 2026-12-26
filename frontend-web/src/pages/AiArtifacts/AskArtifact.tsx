@@ -27,6 +27,8 @@ type Props = {
   onBusyChange?: (busy: boolean) => void;
   /** Holds sending back while the screen changes the artifact in another way. */
   hold?: boolean;
+  /** The answer has started to come in. */
+  writing?: boolean;
   className?: string;
 };
 
@@ -41,6 +43,7 @@ export default function AskArtifact({
   copy,
   onBusyChange,
   hold,
+  writing,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -174,7 +177,7 @@ export default function AskArtifact({
         {busy && (
           <>
             <p role="status" className="text-sm text-muted-foreground">
-              {t('aiArtifact.ai.running', { seconds })}
+              {t(writing ? 'aiArtifact.ai.running' : 'aiArtifact.ai.waiting', { seconds })}
             </p>
             <Button type="button" variant="outline" onClick={() => controller.current?.abort()}>
               {t('aiArtifact.ai.stop')}

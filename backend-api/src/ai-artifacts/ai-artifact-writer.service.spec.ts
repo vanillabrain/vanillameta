@@ -269,13 +269,28 @@ describe('AI artifact writer', () => {
     await db.getRepository(User).update({ id: 1 }, { authVersion: 0 });
   });
 
+  it('shows the answer while it is written, and asks nobody to listen when nobody does', async () => {
+    generate.mockImplementation(async ({ onText }) => {
+      const whole = answerOf('html', '설문', PAGE);
+      onText?.(whole.slice(0, 30));
+      onText?.(whole.slice(30));
+      return whole;
+    });
+    const events: Array<{ type: string; text?: string }> = [];
+    await writer.create(owner, '설문', { onDraft: event => events.push(event) });
+    expect(events[0]).toEqual({ type: 'draft', kind: 'html', title: '설문' });
+    expect(events.map(event => event.text ?? '').join('')).toBe(PAGE);
+    await writer.create(owner, '설문');
+    expect(generate.mock.calls[1][0].onText).toBeUndefined();
+  });
+
   it('saves nothing when the client went away during the call', async () => {
     const controller = new AbortController();
     generate.mockImplementationOnce(async () => {
       controller.abort();
       return answerOf('html', '설문', PAGE);
     });
-    await expect(writer.create(owner, '페이지', controller.signal)).rejects.toThrow(
+    await expect(writer.create(owner, '페이지', { signal: controller.signal })).rejects.toThrow(
       'LLM_REQUEST_ABORTED',
     );
     expect(await rowsOf()).toHaveLength(0);
