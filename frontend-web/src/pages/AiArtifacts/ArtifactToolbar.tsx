@@ -34,7 +34,12 @@ export default function ArtifactToolbar({ title, children, notice, editing }: Pr
           </Link>
         </Button>
         <div className={cn('min-w-0 flex-1', editing ? 'max-sm:min-w-28' : 'max-sm:basis-[calc(100%-3rem)]')}>{title}</div>
-        <div className={cn('ml-auto flex shrink-0 items-center gap-1.5', !editing && 'max-sm:w-full max-sm:justify-end')}>
+        <div
+          className={cn(
+            'ml-auto flex shrink-0 items-center gap-1.5',
+            !editing && 'max-sm:w-full max-sm:flex-wrap max-sm:justify-end',
+          )}
+        >
           {children}
         </div>
       </div>
