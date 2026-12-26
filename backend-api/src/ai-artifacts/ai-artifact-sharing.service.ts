@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { EntityManager, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
@@ -20,7 +20,7 @@ import { User } from '../user/entities/user.entity';
 import { MEMBER_ROLES, openLinks, openShares } from './ai-artifact-access';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { AiArtifactLink } from './ai-artifact-link.entity';
-import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { MAX_VERSIONS } from './ai-artifacts.service';
@@ -32,7 +32,14 @@ const ADMIN_PAGE = 100;
 
 const idSchema = z.string().uuid();
 const accountId = z.number().int().positive().max(2_147_483_647);
-const shareSchema = z.object({ recipientId: accountId }).strict();
+const permissionSchema = z.enum(['view', 'edit']);
+const shareSchema = z
+  .object({
+    recipientId: accountId,
+    permission: permissionSchema.optional(),
+    onlyIfOpen: z.boolean().default(false),
+  })
+  .strict();
 const peerSchema = z
   .object({
     q: z.string().max(100).default(''),
@@ -185,6 +192,7 @@ export class AiArtifactSharingService {
       .addSelect('a.revision', 'revision')
       .addSelect('a.updatedAt', 'updatedAt')
       .addSelect('o.userId', 'ownerName')
+      .addSelect('s.permission', 'permission')
       .orderBy('a.updatedAt', 'DESC')
       .limit(SHARED_LIMIT)
       .getRawMany();
@@ -214,6 +222,11 @@ export class AiArtifactSharingService {
     const owned = found.ownerId === actorId;
     const row = owned ? found : await this.received(manager, actorId, found.id);
     const owner = await manager.findOneBy(User, { id: row.ownerId });
+    const share = owned
+      ? null
+      : await manager.findOneBy(AiArtifactShare, { artifactId: row.id, recipientId: actorId });
+    const canEdit =
+      (owned || share?.permission === 'edit') && (await this.mayUpdate(manager, actorId));
     return {
       id: row.id,
       kind: row.kind,
@@ -223,20 +236,51 @@ export class AiArtifactSharingService {
       content: row.content,
       ownership: owned ? ('owned' as const) : ('received' as const),
       ownerName: owner?.userId ?? '',
+      /** Who wrote this revision, when it was not the owner. `name` is null for someone who has left. */
+      writer: await this.writerOf(manager, row.ownerId, row.updatedBy),
+      canEdit,
       canShare: owned && (await this.mayUse(manager, row, 'share')),
       canDelete: owned && (await this.mayDelete(manager, actorId)),
     };
+  }
+
+  /** The login ID of whoever wrote a revision; null when the owner wrote it or nobody is recorded. */
+  private async writerOf(
+    manager: EntityManager,
+    ownerId: number,
+    writerId: number | null,
+  ): Promise<{ name: string | null } | null> {
+    if (writerId === null || writerId === ownerId) return null;
+    const writer = await manager.findOneBy(User, { id: writerId });
+    return { name: writer?.userId ?? null };
   }
 
   /** Earlier revisions are the owner's alone: they may hold what was removed before sharing. */
   async versions(actorId: number, rawId: string) {
     const manager = this.manager;
     const artifact = await this.owned(manager, actorId, rawId);
-    const items = await manager.find(AiArtifactVersion, {
+    const rows = await manager.find(AiArtifactVersion, {
       where: { artifactId: artifact.id },
-      select: { revision: true, title: true, savedAt: true },
+      select: { revision: true, title: true, savedAt: true, savedBy: true },
       order: { revision: 'DESC' },
     });
+    const writers = new Map<number, string | null>();
+    const ids = [
+      ...new Set(rows.map(row => row.savedBy).filter((id): id is number => id !== null)),
+    ];
+    if (ids.length)
+      for (const user of await manager.find(User, {
+        where: { id: In(ids) },
+        select: { id: true, userId: true },
+      }))
+        writers.set(user.id, user.userId);
+    const items = rows.map(({ savedBy, ...row }) => ({
+      ...row,
+      writer:
+        savedBy === null || savedBy === artifact.ownerId
+          ? null
+          : { name: writers.get(savedBy) ?? null },
+    }));
     return { items, limit: MAX_VERSIONS };
   }
 
@@ -259,12 +303,26 @@ export class AiArtifactSharingService {
 
   /** The same answer the route guard gives the delete request, so the screen offers only what works. */
   private async mayDelete(manager: EntityManager, actorId: number) {
+    return this.routeAllows(manager, actorId, 'remove', 'DELETE');
+  }
+
+  /** The same answer the route guard gives the update request: the grade decides, not the share. */
+  private async mayUpdate(manager: EntityManager, actorId: number) {
+    return this.routeAllows(manager, actorId, 'update', 'PUT');
+  }
+
+  private async routeAllows(
+    manager: EntityManager,
+    actorId: number,
+    handler: 'remove' | 'update',
+    method: 'DELETE' | 'PUT',
+  ) {
     const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
     return !deniedAccess({
       managed: isManagedMode(),
       controller: 'AiArtifactsController',
-      handler: 'remove',
-      method: 'DELETE',
+      handler,
+      method,
       membership: member ? { role: member.role } : undefined,
     });
   }
@@ -301,8 +359,14 @@ export class AiArtifactSharingService {
       .select('s.recipientId', 'recipientId')
       .addSelect('r.userId', 'userId')
       .addSelect('rm.team', 'team')
+      .addSelect('s.permission', 'permission')
       .orderBy('s.recipientId', 'ASC')
-      .getRawMany<{ recipientId: number; userId: string | null; team: string | null }>();
+      .getRawMany<{
+        recipientId: number;
+        userId: string | null;
+        team: string | null;
+        permission: AiArtifactSharePermission;
+      }>();
     const open = await this.openKeys(manager, [artifact.id]);
     const link = await manager.findOneBy(AiArtifactLink, { artifactId: artifact.id });
     const openLink = await this.openLinkIds(manager, [artifact.id]);
@@ -311,6 +375,7 @@ export class AiArtifactSharingService {
         recipientId: row.recipientId,
         userId: row.userId ?? '',
         team: row.team ?? '',
+        permission: row.permission,
         status: (open.has(`${artifact.id}:${row.recipientId}`)
           ? 'active'
           : 'suspended') as ShareStatus,
@@ -458,20 +523,28 @@ export class AiArtifactSharingService {
     return { items, nextCursor: rows.length > PEER_PAGE ? items[items.length - 1].id : null };
   }
 
+  /**
+   * `permission` is optional: an open share keeps its grade, and a new or renewed one starts at 'view'.
+   * `onlyIfOpen` changes a grade and never shares: 409 when the share was closed meanwhile.
+   */
   async share(actorId: number, rawId: string, body: unknown) {
-    const { recipientId } = parse(shareSchema, body);
+    const { recipientId, permission, onlyIfOpen } = parse(shareSchema, body);
     return metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
-      const shared = await this.addRecipient(manager, artifact, recipientId, {
-        id: actorId,
-        kind: 'user',
-        clientName: null,
-      });
+      const shared = await this.addRecipient(
+        manager,
+        artifact,
+        recipientId,
+        { id: actorId, kind: 'user', clientName: null },
+        permission,
+      );
       if (!shared)
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
-      const { userId, team } = shared;
-      return { recipientId, userId, team, status: 'active' as ShareStatus };
+      if (onlyIfOpen && shared.outcome !== 'already')
+        throw new ConflictException('이미 회수되었거나 중지된 공유입니다.');
+      const { userId, team, permission: granted } = shared;
+      return { recipientId, userId, team, permission: granted, status: 'active' as ShareStatus };
     });
   }
 
@@ -508,12 +581,16 @@ export class AiArtifactSharingService {
     return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
   }
 
-  /** Adds or renews one share on the locked artifact row; null when that person cannot receive it. */
+  /**
+   * Adds or renews one share on the locked artifact row; null when that person cannot receive it.
+   * A change of grade on an open share touches only the grade: no new createdAt, no notice.
+   */
   private async addRecipient(
     manager: EntityManager,
     artifact: AiArtifact,
     recipientId: number,
     actor: NotificationActor,
+    requested?: AiArtifactSharePermission,
   ) {
     const owner = await manager.findOneBy(User, { id: artifact.ownerId, active: true });
     const recipient = await manager.findOneBy(User, { id: recipientId, active: true });
@@ -544,12 +621,21 @@ export class AiArtifactSharingService {
     // A renewed share starts now: what happened while it did not work stays before its date.
     // The notice carries the same timestamp, so it is read only under this share.
     const now = new Date().toISOString();
-    if (outcome !== 'already') {
+    let permission: AiArtifactSharePermission;
+    if (outcome === 'already') {
+      permission = requested ?? existing?.permission ?? 'view';
+      // Written only when it differs: an unchanged share is not touched at all.
+      if (permission !== existing?.permission)
+        await manager.update(AiArtifactShare, key, { permission });
+    } else {
+      // Always written: TypeORM's save leaves an omitted column alone, so 'edit' would survive a renewal.
+      permission = requested ?? 'view';
       await manager.save(AiArtifactShare, {
         ...key,
         ownerAuthVersion,
         recipientAuthVersion,
         createdAt: now,
+        permission,
       });
       await notifyArtifactShared(manager, {
         artifactId: artifact.id,
@@ -559,7 +645,7 @@ export class AiArtifactSharingService {
         now,
       });
     }
-    return { userId: recipient.userId, team: member.team, outcome };
+    return { userId: recipient.userId, team: member.team, outcome, permission };
   }
 
   /** The owner, or an administrator of the artifact's organization. Revoking twice is not an error. */

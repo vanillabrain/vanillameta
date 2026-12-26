@@ -280,4 +280,114 @@ describe('AI artifact writer', () => {
     );
     expect(await rowsOf()).toHaveLength(0);
   });
+
+  describe('edit rights', () => {
+    const contributor = { actorId: 3, epoch: 0 };
+    let page: string;
+    const shareTo = (permission: 'view' | 'edit') =>
+      db.getRepository(AiArtifactShare).save({
+        artifactId: page,
+        recipientId: contributor.actorId,
+        ownerAuthVersion: 0,
+        recipientAuthVersion: 0,
+        createdAt: new Date().toISOString(),
+        permission,
+      });
+    const grade = (role: 'editor' | 'contributor' | 'viewer') =>
+      db.getRepository(EnterpriseMembership).save({
+        userId: contributor.actorId,
+        organizationId: 1,
+        role,
+        team: 'sales',
+      } as never);
+
+    beforeEach(async () => {
+      await db.getRepository(User).save({
+        id: 3,
+        userId: 'contributor',
+        email: 'contributor@x.test',
+        password: 'x',
+        active: true,
+        authVersion: 0,
+      });
+      await db.getRepository(EnterpriseMembership).save([
+        { userId: owner.actorId, organizationId: 1, role: 'editor', team: 'sales' },
+        { userId: other.actorId, organizationId: 1, role: 'editor', team: 'sales' },
+      ] as never);
+      page = (
+        await artifacts.create({ actorId: owner.actorId }, 1, {
+          kind: 'html',
+          title: '설문',
+          content: { html: PAGE },
+        })
+      ).id;
+    });
+
+    it('saves the AI answer of a recipient with edit rights as their own revision', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      answer(answerOf('html', '설문', '<p>고침</p>'));
+
+      await expect(writer.edit(contributor, page, 1, '고쳐 줘')).resolves.toMatchObject({
+        revision: 2,
+      });
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: page })).toMatchObject({
+        updatedBy: contributor.actorId,
+        content: { html: '<p>고침</p>' },
+      });
+      expect(
+        await db
+          .getRepository(AiArtifactVersion)
+          .findOneByOrFail({ artifactId: page, revision: 1 }),
+      ).toMatchObject({ savedBy: owner.actorId });
+    });
+
+    it('refuses a view recipient before any model call', async () => {
+      await grade('contributor');
+      await shareTo('view');
+      const failure = await failureOf(writer.edit(contributor, page, 1, '고쳐 줘'));
+      expect(failure).toBeInstanceOf(NotFoundException);
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it('refuses a viewer with edit rights before any model call', async () => {
+      await grade('viewer');
+      await shareTo('edit');
+      const failure = await failureOf(writer.edit(contributor, page, 1, '고쳐 줘'));
+      expect(failure).toBeInstanceOf(ForbiddenException);
+      expect(generate).not.toHaveBeenCalled();
+      expect(await artifacts.get(owner, page)).toMatchObject({ revision: 1 });
+    });
+
+    it('checks the share again when the answer arrives: a revoke during the call saves nothing', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      generate.mockImplementationOnce(async () => {
+        await db.getRepository(AiArtifactShare).delete({ artifactId: page });
+        return answerOf('html', '설문', '<p>늦은 답</p>');
+      });
+      await expect(writer.edit(contributor, page, 1, '고쳐 줘')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(await artifacts.get(owner, page)).toMatchObject({
+        revision: 1,
+        content: { html: PAGE },
+      });
+    });
+
+    it('checks the grade again when the answer arrives: a downgrade during the call saves nothing', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      generate.mockImplementationOnce(async () => {
+        await db
+          .getRepository(AiArtifactShare)
+          .update({ artifactId: page }, { permission: 'view' });
+        return answerOf('html', '설문', '<p>늦은 답</p>');
+      });
+      await expect(writer.edit(contributor, page, 1, '고쳐 줘')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(await artifacts.get(owner, page)).toMatchObject({ revision: 1 });
+    });
+  });
 });

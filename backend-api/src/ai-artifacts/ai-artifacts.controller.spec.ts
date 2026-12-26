@@ -198,6 +198,8 @@ describe('AI artifact routes', () => {
     expect(artifacts.update).toHaveBeenCalledWith(
       { actorId: 4 },
       { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' } },
+      undefined,
+      'editor',
     );
   });
 

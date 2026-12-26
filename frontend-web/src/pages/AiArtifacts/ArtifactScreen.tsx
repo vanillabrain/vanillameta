@@ -26,15 +26,18 @@ type Props = {
 /** One artifact in one session. The page gives it a key of both, so nothing here outlives either. */
 export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }: Props) {
   const { t, i18n } = useTranslation();
-  const { id, revision, canDelete: canWrite } = artifact;
+  const { id, revision, canEdit } = artifact;
   const owned = artifact.ownership === 'owned';
+  // Versions, restore, share and delete are the owner's; the grade decides the owner's restore and delete.
+  const canRestore = owned && artifact.canDelete;
   const { linked: linkedThread, visit } = useThreadLink();
   const keepAs = draftKey(scope, id);
-  // Unsaved text from an earlier visit opens the editor again.
-  const [editing, setEditing] = useState(() => canWrite && !!keptDraft(keepAs));
+  // Unsaved text from an earlier visit opens the editor again, also after the right to edit was taken away:
+  // saving then says so and keeps the text.
+  const [editing, setEditing] = useState(() => !!keptDraft(keepAs));
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
   const openAi = (useLocation().state as { aiPanel?: boolean } | null)?.aiPanel === true;
-  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi ? 'ai' : null);
+  const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
@@ -127,13 +130,22 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                         <span>{t('aiArtifact.sharedBy', { name: artifact.ownerName })}</span>
                       </>
                     )}
+                    {artifact.writer && (
+                      <>
+                        {' · '}
+                        <span>
+                          {t('aiArtifact.writtenBy', {
+                            name: artifact.writer.name ?? t('aiArtifact.writerLeft'),
+                          })}
+                        </span>
+                      </>
+                    )}
                   </p>
                 </>
               }
             >
               {owned && button('versions', t('aiArtifact.versions.title'), <History />)}
-              {owned &&
-                canWrite &&
+              {canEdit &&
                 history.viewing === null &&
                 button(
                   'ai',
@@ -149,9 +161,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <UserPlus />,
                   <span className="max-sm:hidden">{t('aiArtifact.share.add')}</span>,
                 )}
-              {owned && canWrite && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} disabled={aiBusy} />}
-              {/* Editing, restoring and deleting need the same grade. */}
-              {canWrite && history.viewing === null && (
+              {canRestore && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} disabled={aiBusy} />}
+              {canEdit && history.viewing === null && (
                 <Button
                   disabled={history.restoring || aiBusy}
                   onClick={() => {
@@ -170,7 +181,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               {history.viewing === null ? (
                 <ArtifactBody artifact={artifact} reader="member" />
               ) : (
-                <EarlierVersion history={history} canRestore={canWrite && !aiBusy}>
+                <EarlierVersion history={history} canRestore={canRestore && !aiBusy}>
                   {version => <ArtifactBody key={version.revision} artifact={version} reader="member" />}
                 </EarlierVersion>
               )}
@@ -199,17 +210,24 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
           </Button>
         </div>
         {owned && (
-          <>
-            <div hidden={panel !== 'versions'}>
-              <VersionList history={history} />
-            </div>
-            {panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
-            {canWrite && (
-              <div hidden={panel !== 'ai'}>
-                <ArtifactAiPanel id={id} revision={revision} scope={scope} onReload={onReload} onBusyChange={setAiBusy} />
-              </div>
-            )}
-          </>
+          <div hidden={panel !== 'versions'}>
+            <VersionList history={history} />
+          </div>
+        )}
+        {owned && panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
+        {/* Stays while open after the right to edit is gone: it holds the request and says why it failed. */}
+        {(canEdit || panel === 'ai') && (
+          <div hidden={panel !== 'ai'}>
+            <ArtifactAiPanel
+              id={id}
+              revision={revision}
+              scope={scope}
+              current={{ title: artifact.title, content: artifact.content }}
+              owned={owned}
+              onReload={onReload}
+              onBusyChange={setAiBusy}
+            />
+          </div>
         )}
         <div hidden={panel !== 'comments'}>
           <ArtifactComments

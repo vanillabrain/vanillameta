@@ -19,16 +19,19 @@ export default {
       example3: '지역별 매출을 표로 만들어 줘',
       sentTo: '입력한 내용이 {{model}}에 보내집니다.',
       notConnected: 'AI가 아직 연결되지 않았습니다. 관리자가 설정에서 연결하면 사용할 수 있습니다.',
+      refused: '이 아티팩트를 고칠 권한이 없습니다. 저장하지 않았고 입력은 그대로 두었습니다.',
       failed: '저장하지 않았습니다. 입력은 그대로 두었습니다. 다시 시도해 주세요.',
       conflict: '그사이 다른 변경이 저장되었습니다. 최신 내용을 불러왔습니다. 다시 요청해 주세요.',
       stoppedCreate: '요청을 그만두었습니다. 그 전에 만들어졌다면 목록에 보입니다.',
       stoppedEdit: '요청을 그만두었습니다. 그 전에 저장되었다면 새 버전이 보입니다.',
       unknownCreate: '결과를 확인하지 못했습니다. 목록에서 아티팩트가 만들어졌는지 확인해 주세요.',
       unknownEdit: '결과를 확인하지 못했습니다. 버전 기록에서 저장되었는지 확인해 주세요.',
+      unknownEditShared: '결과를 확인하지 못했습니다. 화면을 새로 고쳐 저장되었는지 확인해 주세요.',
       saved: '버전 {{revision}}에 저장했습니다.',
       undone: '버전 {{revision}} 내용으로 되돌렸습니다.',
       undo: '버전 {{revision}} 내용으로 되돌리기',
       undoFailed: '되돌리지 못했습니다. 버전 기록에서 다시 확인해 주세요.',
+      undoFailedShared: '되돌리지 못했습니다. 화면을 새로 고쳐 다시 확인해 주세요.',
     },
     cannotDraw: '이 내용은 화면에 그릴 수 없습니다.',
     scriptsOff: '이 브라우저에서는 페이지의 버튼과 입력이 동작하지 않습니다. 브라우저를 업데이트하세요.',
@@ -43,6 +46,8 @@ export default {
     chartValues: '차트 값',
     category: '구분',
     sharedBy: '{{name}} 님이 공유',
+    writtenBy: '{{name}} 님이 수정',
+    writerLeft: '탈퇴한 사용자',
     new: {
       manual: '직접 만들기',
       menu: '문서·시트·차트·웹페이지',
@@ -107,6 +112,8 @@ export default {
       pieValues: '원형 차트는 값 열이 하나여야 하고, 음수 없이 합계가 0보다 커야 합니다.',
       conflict:
         '그 사이 다른 곳에서 이 아티팩트가 바뀌었습니다. 한 번 더 저장하면 지금 쓴 내용이 최신이 되고, 바뀐 내용은 버전 기록에 남습니다.',
+      conflictShared:
+        '그 사이 다른 곳에서 이 아티팩트가 바뀌었습니다. 한 번 더 저장하면 지금 쓴 내용이 최신이 되고, 바뀐 내용은 소유자의 버전 기록에 남습니다.',
       refused: '저장할 권한이 없습니다. 쓰던 내용은 그대로 두었습니다.',
       rejected: '저장하지 못했습니다. 쓰던 내용은 그대로 두었습니다.',
       unconfirmed:
@@ -126,6 +133,10 @@ export default {
       notAllowed: '지금 등급으로는 새로 공유할 수 없습니다. 회수는 할 수 있습니다.',
       failed: '처리하지 못했습니다. 다시 시도해 주세요.',
       loadFailed: '공유 상태를 읽지 못했습니다.',
+      view: '보기',
+      edit: '편집',
+      grant: '권한',
+      editWithLink: '공개 링크가 있는 동안 편집 권한이 있는 사람이 고친 내용은 링크로 보는 사람에게도 바로 보입니다.',
     },
     link: {
       title: '회사 밖 링크',
@@ -191,6 +202,7 @@ export default {
       restoreUnconfirmed: '되돌렸는지 확인하지 못했습니다. 화면을 새로고침해 최신 내용을 확인해 주세요.',
       loadFailed: '버전 기록을 불러오지 못했습니다.',
       openFailed: '이 버전을 열 수 없습니다.',
+      writtenBy: '{{name}} 님이 저장',
     },
     delete: {
       dismiss: '닫기',

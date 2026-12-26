@@ -555,7 +555,7 @@ describe('AI artifacts shared through MCP', () => {
     expect(listed.json).toMatchObject({
       id: artifactId,
       revision: 1,
-      recipients: [{ userId: 'mate', team: 'mate-team', status: 'active' }],
+      recipients: [{ userId: 'mate', team: 'mate-team', status: 'active', permission: 'view' }],
       publicLink: null,
       moreCandidates: false,
     });

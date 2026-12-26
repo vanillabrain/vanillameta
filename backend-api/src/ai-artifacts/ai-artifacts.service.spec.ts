@@ -151,6 +151,7 @@ describe('AI artifacts', () => {
         title: 'Draft',
         content: { markdown: '# v1' },
         savedAt: created.updatedAt,
+        savedBy: owner.actorId,
       },
       {
         artifactId: created.id,
@@ -158,6 +159,7 @@ describe('AI artifacts', () => {
         title: 'Draft',
         content: { markdown: '# v2' },
         savedAt: second.updatedAt,
+        savedBy: owner.actorId,
       },
     ]);
   });

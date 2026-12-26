@@ -9,17 +9,24 @@ import { randomUUID } from 'node:crypto';
 import { EntityManager, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { z } from 'zod';
 import { metadataTransaction } from '../common/metadata-work';
+import { sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
+import { editableArtifact } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
 export type AiArtifactActor = { actorId: number };
+/**
+ * Who may write: the owner (MCP, restore, the owner's screen), or the owner and anyone with edit rights
+ * on an open share (the screen's PUT and the AI edit).
+ */
+export type AiArtifactWriteScope = 'owner' | 'editor';
 
 /** How many replaced revisions each artifact keeps; older ones are dropped. */
 export const MAX_VERSIONS = 100;
@@ -81,6 +88,19 @@ export type AiArtifactSummary = {
   updatedAt: string;
 };
 
+/**
+ * Holds the artifact row until the transaction ends, so a share, a deletion or another write on it
+ * happens before or after this one. Not on SQLite, which already runs one write at a time.
+ */
+async function lockArtifact(manager: EntityManager, id: string) {
+  if (manager.connection.options.type === 'sqlite') return;
+  await manager.findOne(AiArtifact, {
+    select: { id: true },
+    where: { id },
+    lock: { mode: 'pessimistic_write' },
+  });
+}
+
 function parse<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
   const result = schema.safeParse(value);
   if (!result.success) {
@@ -127,6 +147,7 @@ export class AiArtifactsService {
       title,
       content: content as Record<string, unknown>,
       revision: 1,
+      updatedBy: actor.actorId,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -145,6 +166,14 @@ export class AiArtifactsService {
       userId: actor.actorId,
     });
     return this.create(actor, member?.organizationId ?? null, input, manager);
+  }
+
+  /** The row an edit may change, with its content: one read, so the content is never older than the share. */
+  async editable(actor: AiArtifactActor, rawId: string): Promise<AiArtifact> {
+    const id = parse(idSchema, rawId, 'id');
+    const row = await editableArtifact(this.repository.manager, actor.actorId, id);
+    if (!row) throw new NotFoundException();
+    return row;
   }
 
   async list(actor: AiArtifactActor) {
@@ -167,23 +196,29 @@ export class AiArtifactsService {
     return { ...this.summary(row), content: row.content };
   }
 
+  /**
+   * Replaces the title and/or content and keeps the replaced revision. The artifact row is locked first,
+   * then the rule for `scope` is read, then the revision is compared; the UPDATE needs only the revision,
+   * so a share revoked or downgraded before the lock was taken is seen here, never after the write.
+   */
   async update(
     actor: AiArtifactActor,
     input: { id: unknown; expectedRevision: unknown; title?: unknown; content?: unknown },
     manager?: EntityManager,
+    scope: AiArtifactWriteScope = 'owner',
   ): Promise<AiArtifactSummary> {
     // The new revision and the one it replaces are written together or not at all.
     if (!manager)
-      return metadataTransaction(this.repository.manager, transaction =>
-        this.update(actor, input, transaction),
+      return sourceWriteTransaction(this.repository.manager, transaction =>
+        this.update(actor, input, transaction, scope),
       );
     const id = parse(idSchema, input.id, 'id');
     const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
-    const current = await this.repo(manager).findOneBy({
-      id,
-      ownerId: actor.actorId,
-      deletedAt: IsNull(),
-    });
+    await lockArtifact(manager, id);
+    const current =
+      scope === 'owner'
+        ? await this.repo(manager).findOneBy({ id, ownerId: actor.actorId, deletedAt: IsNull() })
+        : await editableArtifact(manager, actor.actorId, id);
     if (!current) throw new NotFoundException();
     if (current.revision !== expectedRevision) throw new ConflictException('revision mismatch');
     const title =
@@ -197,13 +232,13 @@ export class AiArtifactsService {
             `${current.kind} content`,
           ) as Record<string, unknown>);
     const updatedAt = new Date().toISOString();
+    const revision = current.revision + 1;
     const result = await this.repo(manager)
       .createQueryBuilder()
       .update()
-      .set({ title, content, revision: current.revision + 1, updatedAt })
-      .where('id = :id AND "ownerId" = :ownerId AND revision = :revision AND "deletedAt" IS NULL', {
+      .set({ title, content, revision, updatedAt, updatedBy: actor.actorId })
+      .where('id = :id AND revision = :revision AND "deletedAt" IS NULL', {
         id,
-        ownerId: actor.actorId,
         revision: expectedRevision,
       })
       .execute();
@@ -215,14 +250,13 @@ export class AiArtifactsService {
       title: current.title,
       content: current.content,
       savedAt: current.updatedAt,
+      savedBy: current.updatedBy,
     });
     await manager.delete(AiArtifactVersion, {
       artifactId: id,
       revision: LessThanOrEqual(current.revision - MAX_VERSIONS),
     });
-    return {
-      ...this.summary({ ...current, title, content, revision: current.revision + 1, updatedAt }),
-    };
+    return this.summary({ ...current, title, content, revision, updatedAt });
   }
 
   /** An earlier revision becomes the newest one. What it replaces is kept, so a restore can be restored. */

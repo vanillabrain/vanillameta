@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { aiArtifactService, AiArtifactPeer } from '@/api/aiArtifactService';
+import { aiArtifactService, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -20,6 +20,8 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
+  // The grade chosen for each person found by a search, before the share is made.
+  const [grants, setGrants] = useState<Record<number, AiArtifactPermission>>({});
   const periodId = useId();
   const shares = useQuery({
     queryKey: ['ai-artifact', scope, id, 'shares'],
@@ -72,7 +74,26 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
     }
   };
   const link = shares.data?.link;
-  const shared = new Set(shares.data?.items.filter(item => item.status === 'active').map(item => item.recipientId));
+  const active = shares.data?.items.filter(item => item.status === 'active') ?? [];
+  const shared = new Set(active.map(item => item.recipientId));
+  // Whichever came second, the warning is shown while both are open.
+  const editWithLink = link?.status === 'active' && active.some(item => item.permission === 'edit');
+  const grantChoice = (
+    label: string,
+    value: AiArtifactPermission,
+    onChange: (value: AiArtifactPermission) => void,
+    disabled: boolean,
+  ) => (
+    <NativeSelect
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={event => onChange(event.target.value as AiArtifactPermission)}
+    >
+      <NativeSelectOption value="view">{t('aiArtifact.share.view')}</NativeSelectOption>
+      <NativeSelectOption value="edit">{t('aiArtifact.share.edit')}</NativeSelectOption>
+    </NativeSelect>
+  );
   return (
     <section aria-label={t('aiArtifact.share.title')} className="flex flex-col gap-3">
       <h2 className="pr-10 text-base leading-8 font-semibold">{t('aiArtifact.share.title')}</h2>
@@ -90,6 +111,13 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
               {item.userId}
               {item.team ? ` · ${item.team}` : ''}
             </span>
+            {item.status === 'active' &&
+              grantChoice(
+                `${item.userId} ${t('aiArtifact.share.grant')}`,
+                item.permission,
+                permission => void change(() => aiArtifactService.changePermission(id, item.recipientId, permission)),
+                busy || !canShare,
+              )}
             {item.status === 'suspended' && (
               <>
                 <span className="text-sm font-medium">{t('aiArtifact.share.suspended')}</span>
@@ -140,12 +168,18 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
                     {peer.userId}
                     {peer.team ? ` · ${peer.team}` : ''}
                   </span>
+                  {grantChoice(
+                    `${peer.userId} ${t('aiArtifact.share.grant')}`,
+                    grants[peer.id] ?? 'view',
+                    permission => setGrants(current => ({ ...current, [peer.id]: permission })),
+                    busy,
+                  )}
                   <Button
                     type="button"
                     size="sm"
                     disabled={busy}
                     aria-label={`${peer.userId} ${t('aiArtifact.share.add')}`}
-                    onClick={() => void change(() => aiArtifactService.share(id, peer.id))}
+                    onClick={() => void change(() => aiArtifactService.share(id, peer.id, grants[peer.id] ?? 'view'))}
                   >
                     {t('aiArtifact.share.add')}
                   </Button>
@@ -170,6 +204,11 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>
         <p className="text-sm text-muted-foreground">{t('aiArtifact.link.hint')}</p>
+        {editWithLink && (
+          <p role="status" className="text-sm font-medium">
+            {t('aiArtifact.share.editWithLink')}
+          </p>
+        )}
         {link && (
           <p className="text-sm">
             {t(`aiArtifact.link.${link.status}`)}

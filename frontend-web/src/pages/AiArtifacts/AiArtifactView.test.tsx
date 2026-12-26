@@ -6,7 +6,7 @@ import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import NewArtifact from './NewArtifact';
-import { draftKey, dropDraft } from './keptDrafts';
+import { draftKey, dropDraft, keepDraft } from './keptDrafts';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { artifactCommentApi } from './artifactCommentApi';
 
@@ -16,6 +16,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     shares: vi.fn(),
     peers: vi.fn(),
     share: vi.fn(),
+    changePermission: vi.fn(),
     revoke: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     restore: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    editByAi: vi.fn(),
   },
 }));
 vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
@@ -87,6 +89,8 @@ it('returns from the viewer to the same filtered hub', async () => {
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    canEdit: false,
+    writer: null,
   });
   show('/ai-artifacts/' + id + '?artifactReturn=' + encodeURIComponent(JSON.stringify(context)));
   await screen.findByRole('heading', { name: 'Alpha briefing' });
@@ -109,6 +113,8 @@ it('shows real chart values as visible rows without replacing supplied series na
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    canEdit: false,
+    writer: null,
     content: {
       chartType: 'bar',
       labels: ['Jan', 'Feb'],
@@ -145,8 +151,10 @@ const briefing = {
   ownerName: 'owner',
   canShare: true,
   canDelete: true,
+  canEdit: true,
+  writer: null,
 };
-const mate = { recipientId: 5, userId: 'mate', team: 'sales', status: 'active' as const };
+const mate = { recipientId: 5, userId: 'mate', team: 'sales', permission: 'view' as const, status: 'active' as const };
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const openPanel = async (name: string) => {
   const button = await screen.findByRole('button', { name });
@@ -163,6 +171,8 @@ it('shows a recipient who shared it and offers no sharing or deletion', async ()
     ownership: 'received',
     canShare: false,
     canDelete: false,
+    canEdit: false,
+    writer: null,
   });
   show('/ai-artifacts/' + id);
   await screen.findByRole('heading', { name: 'Alpha briefing' });
@@ -192,7 +202,7 @@ it('lets the owner find a teammate, share, and revoke', async () => {
   await screen.findByRole('button', { name: 'mate aiArtifact.share.add' });
   expect(aiArtifactService.peers).toHaveBeenCalledWith(id, 'ma', 0);
   click('mate aiArtifact.share.add');
-  await waitFor(() => expect(aiArtifactService.share).toHaveBeenCalledWith(id, 5));
+  await waitFor(() => expect(aiArtifactService.share).toHaveBeenCalledWith(id, 5, 'view'));
 
   fireEvent.click(await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' }));
   await waitFor(() => expect(aiArtifactService.revoke).toHaveBeenCalledWith(id, 5));
@@ -317,7 +327,7 @@ it('lets an owner who may not create a link revoke it, and offers no new one', a
 });
 
 it('offers no deletion to an owner whose role no longer allows it', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false, canDelete: false });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canShare: false, canDelete: false, canEdit: false });
   show('/ai-artifacts/' + id);
   await screen.findByRole('button', { name: 'aiArtifact.share.title' });
 
@@ -522,7 +532,7 @@ it('says there are no earlier revisions yet', async () => {
 });
 
 it('offers no history to someone the artifact was shared with', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received' });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received', canEdit: false });
   show('/ai-artifacts/' + id);
   await screen.findByRole('heading', { name: 'Alpha briefing' });
 
@@ -633,7 +643,7 @@ it.each([
 });
 
 it('offers no restore to an owner who may not write', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false, canEdit: false });
   vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
   vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
   show('/ai-artifacts/' + id);
@@ -704,6 +714,8 @@ it('keeps a typed comment while the artifact is read again after it changed', as
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    canEdit: false,
+    writer: null,
   });
   vi.mocked(aiArtifactService.detail)
     .mockResolvedValueOnce(received(1, 'first text'))
@@ -732,6 +744,8 @@ const receivedDoc = {
   ownerName: 'owner',
   canShare: false,
   canDelete: false,
+  canEdit: false,
+  writer: null,
 };
 const typeThenReadAgain = async (failure: unknown) => {
   vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(receivedDoc).mockRejectedValueOnce(failure);
@@ -930,7 +944,7 @@ it('asks before it drops unsaved text, and not when nothing changed', async () =
 });
 
 it('offers editing only to an owner whose grade can write', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false, canEdit: false });
   show('/ai-artifacts/' + id);
   await screen.findByText('Readable body');
   expect(screen.queryByRole('button', { name: 'aiArtifact.edit.action' })).toBeNull();
@@ -1128,4 +1142,138 @@ it('moves to the next page of rows with Enter', async () => {
   await startEditing();
   fireEvent.keyDown(screen.getByDisplayValue('r50'), { key: 'Enter' });
   expect(document.activeElement).toBe(screen.getByDisplayValue('r51'));
+});
+
+it('tells a recipient that the owner keeps what they are about to save over', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received', ownerName: 'owner' });
+  vi.mocked(aiArtifactService.update).mockRejectedValueOnce(refusal(409));
+  show('/ai-artifacts/' + id);
+  await startEditing();
+  type('aiArtifact.edit.markdown', 'Mine');
+  click('aiArtifact.edit.save');
+
+  await screen.findByText('aiArtifact.edit.conflictShared');
+  expect(screen.queryByText('aiArtifact.edit.conflict')).toBeNull();
+});
+
+it('lets a recipient with edit rights edit and ask the AI, and shows who changed it last', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    ownership: 'received',
+    ownerName: 'owner',
+    writer: { name: 'mate' },
+    canShare: false,
+    canDelete: false,
+    canEdit: true,
+  });
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+
+  expect(screen.getByRole('button', { name: 'aiArtifact.edit.action' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.open' })).toBeTruthy();
+  expect(screen.getByText('aiArtifact.writtenBy')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.versions.title' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.share.title' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
+});
+
+it('takes the edit buttons away once an AI request is refused, and keeps the request in sight', async () => {
+  const received = { ...briefing, ownership: 'received' as const, ownerName: 'owner', canShare: false, canDelete: false };
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce({ ...received, canEdit: true })
+    .mockResolvedValue({ ...received, canEdit: false });
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(404));
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+
+  await screen.findByText('aiArtifact.ai.refused');
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'aiArtifact.edit.action' })).toBeNull());
+  expect((request as HTMLTextAreaElement).isConnected).toBe(true);
+  expect((request as HTMLTextAreaElement).value).toBe('Shorter');
+});
+
+it('changes a person between view and edit in place, without a warning while no link is open', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [mate], link: null })
+    .mockResolvedValue({ items: [{ ...mate, permission: 'edit' as const }], link: null });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.share.title');
+  const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
+
+  fireEvent.change(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' }), {
+    target: { value: 'edit' },
+  });
+  await waitFor(() => expect(aiArtifactService.changePermission).toHaveBeenCalledWith(id, 5, 'edit'));
+  expect(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' })).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.share.editWithLink')).toBeNull();
+});
+
+it('warns about an edit right while a public link is open, whichever of the two came second', async () => {
+  const open = { status: 'active' as const, expiresAt: null, createdAt: '2026-12-01T00:00:00.000Z' };
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  // The link came first; the edit right is given after it.
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [mate], link: open })
+    .mockResolvedValue({ items: [{ ...mate, permission: 'edit' as const }], link: open });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.share.title');
+  const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
+  fireEvent.change(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' }), {
+    target: { value: 'edit' },
+  });
+  expect(await screen.findByText('aiArtifact.share.editWithLink')).toBeTruthy();
+});
+
+it('warns about an open link once an edit right is already given, when the link comes second', async () => {
+  const open = { status: 'active' as const, expiresAt: null, createdAt: '2026-12-01T00:00:00.000Z' };
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.shares)
+    .mockResolvedValueOnce({ items: [{ ...mate, permission: 'edit' as const }], link: null })
+    .mockResolvedValue({ items: [{ ...mate, permission: 'edit' as const }], link: open });
+  vi.mocked(aiArtifactService.createLink).mockResolvedValue({ token: 'x'.repeat(43), expiresAt: null });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.share.title');
+  const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
+  expect(within(panel).queryByText('aiArtifact.share.editWithLink')).toBeNull();
+
+  click('aiArtifact.link.create');
+  expect(await screen.findByText('aiArtifact.share.editWithLink')).toBeTruthy();
+});
+
+it('opens unsaved text after the edit right was taken away, and says so when saving', async () => {
+  keepDraft(draftKey('session-a', id), {
+    title: 'Alpha briefing',
+    draft: { kind: 'document', text: 'Half written' },
+    start: { title: 'Alpha briefing', draft: { kind: 'document', text: 'Readable body' } },
+    base: 2,
+  });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false, canEdit: false });
+  vi.mocked(aiArtifactService.update).mockRejectedValue({ response: { status: 404, data: {} } });
+  show('/ai-artifacts/' + id);
+
+  const box = (await screen.findByLabelText('aiArtifact.edit.markdown')) as HTMLTextAreaElement;
+  expect(box.value).toBe('Half written');
+  click('aiArtifact.edit.save');
+  expect(await screen.findByText('aiArtifact.edit.refused')).toBeTruthy();
+  expect(box.value).toBe('Half written');
+});
+
+it('shows who saved each earlier revision, and nobody for the owner’s own', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue({
+    items: [
+      { revision: 2, title: 'Alpha briefing', savedAt: '2026-11-22T00:00:00.000Z', writer: { name: 'mate' } },
+      { revision: 1, title: 'Alpha briefing', savedAt: '2026-11-21T00:00:00.000Z', writer: null },
+    ],
+    limit: 100,
+  });
+  show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+  await openPanel('aiArtifact.versions.title');
+
+  expect(await screen.findAllByText(/aiArtifact\.versions\.writtenBy/)).toHaveLength(1);
 });

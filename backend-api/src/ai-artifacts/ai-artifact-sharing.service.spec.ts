@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   UnauthorizedException,
@@ -8,7 +9,10 @@ import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { User } from '../user/entities/user.entity';
-import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import {
+  ArtifactCommentNotification,
+  REPORT_COMMENT_ENTITIES,
+} from '../reports/report-comment.entity';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
@@ -331,8 +335,8 @@ describe('AI artifact sharing', () => {
 
     const { items } = await sharing.versions(owner, artifactId);
     expect(items).toEqual([
-      { revision: 2, title: 'Second', savedAt: expect.any(String) },
-      { revision: 1, title: 'Plan', savedAt: expect.any(String) },
+      { revision: 2, title: 'Second', savedAt: expect.any(String), writer: null },
+      { revision: 1, title: 'Plan', savedAt: expect.any(String), writer: null },
     ]);
     await expect(sharing.version(owner, artifactId, '1')).resolves.toEqual({
       revision: 1,
@@ -577,6 +581,216 @@ describe('AI artifact sharing', () => {
 
     it('shows no link to the owner when there is none', async () => {
       await expect(sharing.shares(owner, artifactId)).resolves.toMatchObject({ link: null });
+    });
+  });
+
+  describe('edit rights', () => {
+    const shareAs = (recipientId: number, permission?: 'view' | 'edit') =>
+      sharing.share(owner, artifactId, permission ? { recipientId, permission } : { recipientId });
+    const rowOf = (recipientId: number) =>
+      db.getRepository(AiArtifactShare).findOneByOrFail({ artifactId, recipientId });
+    const notices = () =>
+      db
+        .getRepository(ArtifactCommentNotification)
+        .countBy({ artifactId, event: 'artifact.shared' });
+    /** The screen's PUT: the grade and the share are checked as the route and the service check them. */
+    const put = (actorId: number, expectedRevision: number, patch: Record<string, unknown> = {}) =>
+      artifacts.update(
+        { actorId },
+        { id: artifactId, expectedRevision, title: 'Edited', ...patch },
+        undefined,
+        'editor',
+      );
+
+    it('follows the rules table for the owner, an edit recipient, a view recipient and a stranger', async () => {
+      await shareAs(peer, 'edit');
+      await shareAs(mate, 'view');
+
+      await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({ canEdit: true });
+      await expect(sharing.view(peer, artifactId)).resolves.toMatchObject({
+        canEdit: true,
+        canShare: false,
+        canDelete: false,
+      });
+      await expect(sharing.view(mate, artifactId)).resolves.toMatchObject({ canEdit: false });
+      await expect(sharing.view(admin, artifactId)).rejects.toThrow(NotFoundException);
+
+      await expect(put(peer, 1)).resolves.toMatchObject({ revision: 2, title: 'Edited' });
+      await expect(put(owner, 2)).resolves.toMatchObject({ revision: 3 });
+      await expect(put(mate, 3)).rejects.toThrow(NotFoundException);
+      await expect(put(admin, 3)).rejects.toThrow(NotFoundException);
+
+      await expect(sharing.share(peer, artifactId, { recipientId: loner })).rejects.toThrow(
+        NotFoundException,
+      );
+      await expect(
+        artifacts.delete({ actorId: peer }, { id: artifactId, expectedRevision: 3 }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(sharing.versions(peer, artifactId)).rejects.toThrow(NotFoundException);
+      await expect(sharing.version(peer, artifactId, '1')).rejects.toThrow(NotFoundException);
+      await expect(
+        artifacts.restore({ actorId: peer }, { id: artifactId, revision: 1, expectedRevision: 3 }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('keeps the edit right closed while the share is suspended or revoked', async () => {
+      await shareAs(peer, 'edit');
+      await setUser(peer, { authVersion: 7 });
+
+      await expect(put(peer, 1)).rejects.toThrow(NotFoundException);
+      await expect(sharing.view(peer, artifactId)).rejects.toThrow(NotFoundException);
+
+      await setUser(peer, { authVersion: 0 });
+      await expect(put(peer, 1)).resolves.toMatchObject({ revision: 2 });
+      await sharing.revoke(owner, artifactId, String(peer));
+      await expect(put(peer, 2)).rejects.toThrow(NotFoundException);
+    });
+
+    it('changes the grade of an open share without touching createdAt or writing a notice', async () => {
+      await shareAs(peer, 'view');
+      const before = await rowOf(peer);
+      const noticesBefore = await notices();
+
+      await shareAs(peer, 'edit');
+      expect(await rowOf(peer)).toMatchObject({ permission: 'edit', createdAt: before.createdAt });
+      expect(await notices()).toBe(noticesBefore);
+
+      // Omitted, an open share keeps the grade it has.
+      await shareAs(peer);
+      expect(await rowOf(peer)).toMatchObject({ permission: 'edit', createdAt: before.createdAt });
+      await expect(shareAs(peer, 'view')).resolves.toMatchObject({ permission: 'view' });
+      expect(await notices()).toBe(noticesBefore);
+    });
+
+    it('does not share again when only the grade of a closed share was to change', async () => {
+      const change = () =>
+        sharing.share(owner, artifactId, {
+          recipientId: peer,
+          permission: 'view',
+          onlyIfOpen: true,
+        });
+      await shareAs(peer, 'edit');
+      await expect(change()).resolves.toMatchObject({ permission: 'view' });
+
+      await sharing.revoke(owner, artifactId, String(peer));
+      const noticesBefore = await notices();
+      await expect(change()).rejects.toThrow(ConflictException);
+      await expect(rowOf(peer)).rejects.toThrow();
+      expect(await notices()).toBe(noticesBefore);
+
+      await shareAs(peer, 'edit');
+      await setUser(peer, { authVersion: 9 });
+      const suspended = await rowOf(peer);
+      await expect(change()).rejects.toThrow(ConflictException);
+      expect(await rowOf(peer)).toEqual(suspended);
+      await setUser(peer, { authVersion: 0 });
+    });
+
+    it('starts a new, renewed or MCP share at view', async () => {
+      await shareAs(peer, 'edit');
+      await sharing.revoke(owner, artifactId, String(peer));
+      await shareAs(peer);
+      expect(await rowOf(peer)).toMatchObject({ permission: 'view' });
+
+      await shareAs(peer, 'edit');
+      await setUser(peer, { authVersion: 9 });
+      await shareAs(peer);
+      expect(await rowOf(peer)).toMatchObject({ permission: 'view' });
+
+      await sharing.revoke(owner, artifactId, String(peer));
+      await db.transaction(manager =>
+        sharing.shareByLogin(manager, { id: owner, kind: 'ai', clientName: 'Claude' }, ORG, {
+          id: artifactId,
+          recipientUserIds: ['peer'],
+          expectedRevision: 1,
+        }),
+      );
+      expect(await rowOf(peer)).toMatchObject({ permission: 'view' });
+    });
+
+    it('names who wrote the current revision and each earlier one, and a departed writer by null', async () => {
+      await shareAs(peer, 'edit');
+      await put(peer, 1);
+
+      await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({
+        writer: { name: 'peer' },
+      });
+      await expect(sharing.view(peer, artifactId)).resolves.toMatchObject({
+        writer: { name: 'peer' },
+      });
+      expect((await sharing.versions(owner, artifactId)).items).toEqual([
+        expect.objectContaining({ revision: 1, writer: null }),
+      ]);
+
+      await put(owner, 2);
+      await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({ writer: null });
+      expect((await sharing.versions(owner, artifactId)).items).toEqual([
+        expect.objectContaining({ revision: 2, writer: { name: 'peer' } }),
+        expect.objectContaining({ revision: 1, writer: null }),
+      ]);
+
+      await put(peer, 3);
+      await db.getRepository(EnterpriseMembership).delete({ userId: peer });
+      await db.getRepository(User).delete(peer);
+      await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({
+        writer: { name: null },
+      });
+    });
+
+    it('records the writer on every write: owner, recipient, restore and the MCP update', async () => {
+      await shareAs(peer, 'edit');
+      await put(owner, 1);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId })).toMatchObject({
+        updatedBy: owner,
+      });
+
+      await put(peer, 2);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId })).toMatchObject({
+        updatedBy: peer,
+      });
+      // The revision the recipient replaced is kept with its writer, the owner.
+      expect(
+        await db.getRepository(AiArtifactVersion).findOneByOrFail({ artifactId, revision: 2 }),
+      ).toMatchObject({
+        savedBy: owner,
+      });
+
+      await artifacts.restore(
+        { actorId: owner },
+        { id: artifactId, revision: 1, expectedRevision: 3 },
+      );
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId })).toMatchObject({
+        updatedBy: owner,
+      });
+      expect(
+        await db.getRepository(AiArtifactVersion).findOneByOrFail({ artifactId, revision: 3 }),
+      ).toMatchObject({
+        savedBy: peer,
+      });
+
+      // An MCP update is the owner's own update: the principal's user is recorded.
+      await artifacts.update(
+        { actorId: owner },
+        { id: artifactId, expectedRevision: 4, title: 'Mcp' },
+      );
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId })).toMatchObject({
+        updatedBy: owner,
+        title: 'Mcp',
+      });
+    });
+
+    it('lets a recipient undo their own change with an ordinary save of the earlier text', async () => {
+      await shareAs(peer, 'edit');
+      await put(peer, 1, { title: 'Plan', content: { markdown: '# Plan' } });
+      await put(peer, 2, { title: 'Changed', content: { markdown: '# Changed' } });
+
+      await expect(
+        put(peer, 3, { title: 'Plan', content: { markdown: '# Plan' } }),
+      ).resolves.toMatchObject({ revision: 4, title: 'Plan' });
+      await expect(sharing.view(peer, artifactId)).resolves.toMatchObject({
+        title: 'Plan',
+        content: { markdown: '# Plan' },
+      });
     });
   });
 });

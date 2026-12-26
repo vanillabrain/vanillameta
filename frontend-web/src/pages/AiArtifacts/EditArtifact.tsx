@@ -16,6 +16,7 @@ export default function EditArtifact({ artifact, keepAs, actions, onReload, onCl
   return (
     <ArtifactEditor
       kind={artifact.kind}
+      received={artifact.ownership === 'received'}
       keepAs={keepAs}
       actions={actions}
       initial={{ title: artifact.title, content: artifact.content, revision: artifact.revision }}

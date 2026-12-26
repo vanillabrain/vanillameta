@@ -85,6 +85,7 @@ export class AiArtifactWriterService {
   ): Promise<AiArtifactSummary> {
     const text = instructionOf(instruction);
     this.assertConfigured();
+    await assertMayWrite(this.db.manager, actor.actorId);
     const answer = await this.ask(
       actor,
       'artifact-create',
@@ -107,7 +108,10 @@ export class AiArtifactWriterService {
     const text = instructionOf(instruction);
     const revision = revisionOf(expectedRevision);
     this.assertConfigured();
-    const current = await this.artifacts.get({ actorId: actor.actorId }, id);
+    // A stranger gets the same 404 as for a missing artifact; the grade is checked before the model is asked
+    // and again when the answer is saved.
+    const current = await this.artifacts.editable({ actorId: actor.actorId }, id);
+    await assertMayWrite(this.db.manager, actor.actorId);
     if (current.revision !== revision) throw new ConflictException('revision mismatch');
     // The answer repeats the whole artifact, so one that cannot fit the output is refused before the call.
     if (estimateTokens(artifactBody(current.kind, current.content)) > ARTIFACT_OUTPUT_TOKENS)
@@ -133,6 +137,7 @@ export class AiArtifactWriterService {
           content: answer.content,
         },
         manager,
+        'editor',
       ),
     );
   }

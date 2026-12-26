@@ -12,6 +12,8 @@ export class AiArtifact {
   @Column({ type: 'varchar', length: 200 }) title: string;
   @Column({ type: 'simple-json' }) content: Record<string, unknown>;
   @Column({ type: 'integer' }) revision: number;
+  /** Who wrote the current revision. No foreign key: a departed person is shown as such, not cleared. */
+  @Column({ type: 'integer', nullable: true }) updatedBy: number | null;
   @Column({ type: 'varchar', length: 32 }) createdAt: string;
   @Column({ type: 'varchar', length: 32 }) updatedAt: string;
   @Column({ type: 'varchar', length: 32, nullable: true }) deletedAt: string | null;

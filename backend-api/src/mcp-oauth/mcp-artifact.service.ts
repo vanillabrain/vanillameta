@@ -88,7 +88,12 @@ export class McpArtifactService {
     const peers = await this.sharing.peers(actorId, id, { q: query });
     return {
       ...artifact,
-      recipients: items.map(({ userId, team, status }) => ({ userId, team, status })),
+      recipients: items.map(({ userId, team, status, permission }) => ({
+        userId,
+        team,
+        status,
+        permission,
+      })),
       publicLink: link ? { status: link.status, expiresAt: link.expiresAt } : null,
       candidates: peers.items.map(({ userId, team }) => ({ userId, team })),
       moreCandidates: peers.nextCursor !== null,
