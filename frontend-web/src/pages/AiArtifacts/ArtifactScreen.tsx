@@ -189,7 +189,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   {draft && <DraftPreview draft={draft} />}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
-                  <div className={cn('min-w-0', draft && 'invisible h-0 overflow-hidden')}>
+                  <div className={cn('min-w-0', draft && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
                   </div>
                 </>
