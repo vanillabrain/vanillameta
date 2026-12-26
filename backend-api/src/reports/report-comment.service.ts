@@ -52,7 +52,7 @@ import { ReportSharingService } from './report-sharing.service';
 import {
   canSeeThread,
   managesThread,
-  NotificationEvent,
+  ThreadNotificationEvent,
   notifyThread,
   ThreadViewer,
   ThreadVisibility,
@@ -583,7 +583,7 @@ export class ReportCommentService {
     { manager, access, author, now }: WriteContext,
     actor: ReportActor,
     threadId: string,
-    event: NotificationEvent,
+    event: ThreadNotificationEvent,
     suggestionBaseVersion?: number,
   ) {
     return notifyThread(manager, {

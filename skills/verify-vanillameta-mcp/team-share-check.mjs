@@ -139,7 +139,7 @@ try {
 
   browser = await chromium.launch();
   const mine = await page('guest', 'Admin!@12');
-  await mine.getByRole('button', { name: /댓글 알림, 읽지 않은/ }).first().click();
+  await mine.getByRole('button', { name: /알림, 읽지 않은/ }).first().click();
   const note = mine.getByRole('button').filter({ hasText: title }).first();
   report(await shown(note), 'the owner sees a notification for the comment');
   await note.click();

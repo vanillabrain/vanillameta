@@ -22,7 +22,11 @@ import {
   insertComment,
   threadDetails,
 } from '../reports/artifact-comment-store';
-import { canSeeThread, managesThread, NotificationEvent } from '../reports/comment-notification';
+import {
+  canSeeThread,
+  managesThread,
+  ThreadNotificationEvent,
+} from '../reports/comment-notification';
 import {
   AiProvenance,
   commentReplyRequest,
@@ -55,7 +59,7 @@ type WriteContext = {
   now: string;
 };
 /** `event` is null when the write changed nothing. */
-type Written = { resultId: string; threadId: string; event: NotificationEvent | null };
+type Written = { resultId: string; threadId: string; event: ThreadNotificationEvent | null };
 
 /** Lets the MCP layer re-check its grant, fence the organization and record AI provenance. */
 export type ArtifactCommentOptions = {
