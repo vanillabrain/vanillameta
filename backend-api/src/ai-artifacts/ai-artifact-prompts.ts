@@ -29,10 +29,24 @@ const FORMAT = [
   '- chart: JSON only, {"chartType": "bar" | "line" | "area" | "pie", "labels": ["label", ...], "series": [{"name": "name", "data": [number, ...]}]}. Every series has one number per label. A pie has one series with no negative value.',
 ];
 
+/** What makes the result worth keeping. Without it a model answers with a bare page in the browser's default look. */
+const QUALITY = [
+  'Make something a person would show to their team as it is. The request is often one short sentence: work out who reads the result and what they want to know, and fill it with specific, plausible content instead of "Item A" or an empty frame.',
+  'Lead with the answer. Open with the one or two findings or numbers that matter most, then the detail behind them. Say what a number means (its unit, its share, the change from before).',
+  'How an html page looks, unless the person asks for another look:',
+  "- Text: font-family Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif. Body 15px with line-height 1.6, page title 26px to 30px, section titles 17px to 19px, labels 13px. word-break: keep-all for Korean. font-variant-numeric: tabular-nums for numbers.",
+  '- Colour: page #f7f8fa, cards #ffffff with a 1px #e4e7ec border and 12px corners, text #182230, quiet text #667085, one accent #4f46e5. More colours only to tell data apart: #4f46e5, #eb6834, #1baf7a, #eda100. No gradients, no emoji as icons, no coloured stripe on the edge of a card.',
+  '- Space: a centred column of at most 1080px with 24px to 32px around it, 16px to 24px between cards and inside them. Related things sit close together.',
+  '- Controls: style every button, tab, select, input and table, because the browser defaults look unfinished. At least 40px high, with hover, focus-visible and selected states. Every control does what it says, and a filter changes the numbers and the charts it belongs to. What a person clicks or types reaches nobody and is gone when the page closes, so do not confirm a sign-up, an order or a message as sent: say beside the control that it stays on this screen.',
+  '- Charts: inline SVG or CSS bars that fill their card, with a title, the value and unit on the marks, quiet grid lines, and a legend when there is more than one series.',
+  '- Width: it works from 360px to a wide screen. Cards wrap into one column, and only a wide table scrolls, inside its own box.',
+  'A document opens with a short summary, uses tables to compare and lists for actions with an owner and a date. A sheet has the unit in the column name and plain numbers in the cells. A chart title says what is measured and in which unit.',
+];
+
 const RULES = [
   'Choose the kind: html for an interactive or visual page (tabs, a filter, a form, a layout with bars drawn in it); document for prose such as notes, minutes, a report or a plan; sheet for a table the person will read or edit row by row; chart for one simple chart.',
   'Answer in the language of the request.',
-  'Never present invented business data as real. When the request gives no numbers, use sample numbers and say they are example data, in the page, the table or the chart title.',
+  'Never present invented business data as real. When the request gives no numbers, use sample numbers. When any numbers, people, decisions or events are made up, end the title with (example) in the language of the request, because a list or a link shows only the title, and say it once more at the top of an html page or a document.',
   'Keep to the sandbox rules for html:',
   ...SANDBOX_RULES.map(rule => `- ${rule}`),
 ];
@@ -44,6 +58,8 @@ const CREATE_SYSTEM = [
   ...FORMAT,
   '',
   ...RULES,
+  '',
+  ...QUALITY,
 ].join('\n');
 
 const EDIT_SYSTEM = [
@@ -56,6 +72,9 @@ const EDIT_SYSTEM = [
   ...FORMAT.map(line => line.replace('<html, document, sheet or chart>', 'the current kind')),
   '',
   ...RULES,
+  '',
+  'What you add matches the look of the current artifact. Only when the person asks for a better look or a new design, follow this:',
+  ...QUALITY,
 ].join('\n');
 
 export { CREATE_SYSTEM as CREATE_ARTIFACT_SYSTEM, EDIT_SYSTEM as EDIT_ARTIFACT_SYSTEM };
