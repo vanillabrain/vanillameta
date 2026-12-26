@@ -18,7 +18,14 @@ const treeOf = (markdown: string) =>
 const blobOf = (file: Uint8Array, type: string) => new Blob([file as BlobPart], { type });
 
 /** Made in the browser from what is already on the screen, so it needs no right beyond reading the artifact. */
-export default function ExportArtifact({ artifact }: { artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'> }) {
+export default function ExportArtifact({
+  artifact,
+  disabled,
+}: {
+  artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'>;
+  /** While something else is on the screen: printing prints what is seen. */
+  disabled?: boolean;
+}) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -58,7 +65,7 @@ export default function ExportArtifact({ artifact }: { artifact: Pick<AiArtifact
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy}
+            disabled={busy || disabled}
             aria-label={t('aiArtifact.export.title')}
             title={t('aiArtifact.export.title')}
           >
@@ -67,19 +74,19 @@ export default function ExportArtifact({ artifact }: { artifact: Pick<AiArtifact
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {kind !== 'document' && (
-            <DropdownMenuItem onSelect={() => void save(excel, 'xlsx')}>
+            <DropdownMenuItem disabled={disabled} onSelect={() => void save(excel, 'xlsx')}>
               <FileSpreadsheet />
               {t('aiArtifact.export.excel')}
             </DropdownMenuItem>
           )}
           {kind !== 'sheet' && (
-            <DropdownMenuItem onSelect={() => void save(pptx, 'pptx')}>
+            <DropdownMenuItem disabled={disabled} onSelect={() => void save(pptx, 'pptx')}>
               <Presentation />
               {t('aiArtifact.export.pptx')}
             </DropdownMenuItem>
           )}
           {/* After the menu has closed: the print window stops the page. */}
-          <DropdownMenuItem onSelect={() => void setTimeout(() => window.print(), 200)}>
+          <DropdownMenuItem disabled={disabled} onSelect={() => void setTimeout(() => window.print(), 200)}>
             <Printer />
             {t('aiArtifact.export.pdf')}
           </DropdownMenuItem>

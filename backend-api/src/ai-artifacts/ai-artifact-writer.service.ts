@@ -17,7 +17,13 @@ import { lockSourceActor, sourceWriteTransaction } from '../database/source-writ
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
-import { ParsedArtifactAnswer, artifactBody, parseArtifactAnswer } from './ai-artifact-answer';
+import {
+  ArtifactDraftEvent,
+  ArtifactDraftReader,
+  ParsedArtifactAnswer,
+  artifactBody,
+  parseArtifactAnswer,
+} from './ai-artifact-answer';
 import {
   CREATE_ARTIFACT_SYSTEM,
   EDIT_ARTIFACT_SYSTEM,
@@ -31,6 +37,12 @@ import {
 } from './ai-artifacts.service';
 
 export type AiArtifactWriteActor = { actorId: number; epoch: number };
+
+/** The request that asks: it can end early, and it can hear the answer being written. */
+export type AiArtifactAsk = {
+  signal?: AbortSignal;
+  onDraft?: (event: ArtifactDraftEvent) => void;
+};
 
 /** The output limit of one answer: a whole page, document or table comes back in it. */
 export const ARTIFACT_OUTPUT_TOKENS = LONGEST_ANSWER_TOKENS;
@@ -97,7 +109,7 @@ export class AiArtifactWriterService {
   async create(
     actor: AiArtifactWriteActor,
     instruction: unknown,
-    signal?: AbortSignal,
+    run: AiArtifactAsk = {},
     pickedModel?: unknown,
   ): Promise<AiArtifactSummary> {
     const text = instructionOf(instruction);
@@ -109,10 +121,10 @@ export class AiArtifactWriterService {
       'artifact-create',
       CREATE_ARTIFACT_SYSTEM,
       createArtifactPrompt(text),
-      signal,
+      run,
       modelId,
     );
-    return this.commit(actor, signal, manager =>
+    return this.commit(actor, run.signal, manager =>
       this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager),
     );
   }
@@ -122,7 +134,7 @@ export class AiArtifactWriterService {
     id: string,
     expectedRevision: unknown,
     instruction: unknown,
-    signal?: AbortSignal,
+    run: AiArtifactAsk = {},
     pickedModel?: unknown,
     earlierRequests?: unknown,
   ): Promise<AiArtifactSummary> {
@@ -147,11 +159,11 @@ export class AiArtifactWriterService {
       'artifact-edit',
       EDIT_ARTIFACT_SYSTEM,
       editArtifactPrompt(text, current, earlier),
-      signal,
+      run,
       modelId,
     );
     if (answer.kind !== current.kind) throw invalidAnswer();
-    return this.commit(actor, signal, manager =>
+    return this.commit(actor, run.signal, manager =>
       this.artifacts.update(
         { actorId: actor.actorId },
         {
@@ -197,9 +209,10 @@ export class AiArtifactWriterService {
     feature: string,
     system: string,
     prompt: string,
-    signal?: AbortSignal,
+    { signal, onDraft }: AiArtifactAsk,
     modelId?: string,
   ): Promise<ParsedArtifactAnswer> {
+    const draft = onDraft && new ArtifactDraftReader();
     const raw = await this.gateway.generate({
       system,
       prompt,
@@ -208,6 +221,7 @@ export class AiArtifactWriterService {
       modelId,
       maxOutputTokens: ARTIFACT_OUTPUT_TOKENS,
       defaultTimeoutMs: ARTIFACT_TIMEOUT_MS,
+      onText: draft && (delta => draft.push(delta).forEach(onDraft)),
     });
     const answer = parseArtifactAnswer(raw);
     if (!answer || !aiArtifactContentSchemas[answer.kind].safeParse(answer.content).success)

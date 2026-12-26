@@ -1195,6 +1195,29 @@ it('takes the edit buttons away once an AI request is refused, and keeps the req
   expect((request as HTMLTextAreaElement).value).toBe('Shorter');
 });
 
+it('shows the draft in place of the artifact, and brings the artifact back when nothing was saved', async () => {
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    options?.onDraft?.({ kind: 'html', title: 'New title', text: '<p>being written</p>' });
+    return new Promise((_, reject) => (refuse = reject));
+  });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+
+  expect(await screen.findByText('<p>being written</p>')).toBeInTheDocument();
+  expect(screen.getByText('New title')).toBeInTheDocument();
+  // Printing prints what is on the screen, which is not the artifact now.
+  expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeDisabled();
+
+  refuse(refusal(400));
+  await waitFor(() => expect(screen.queryByText('<p>being written</p>')).toBeNull());
+  expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
+});
+
 const openExports = async () =>
   fireEvent.keyDown(await screen.findByRole('button', { name: 'aiArtifact.export.title' }), { key: 'Enter' });
 const exportsOffered = () => screen.getAllByRole('menuitem').map(item => item.textContent);

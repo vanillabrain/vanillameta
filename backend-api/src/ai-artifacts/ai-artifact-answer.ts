@@ -108,6 +108,52 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
   return { kind: artifactKind, title, content: content as Record<string, unknown> };
 }
 
+export type ArtifactDraftEvent =
+  | { type: 'draft'; kind: AiArtifactKind; title: string }
+  | { type: 'text'; text: string };
+
+/** Characters to look for a header in. Past them the answer is not one that can be shown. */
+const HEADER_WITHIN = 8000;
+
+/**
+ * Turns an answer that is still being written into events for a preview: `draft` when its header is
+ * complete, then the body piece by piece, without a fence that opens it. Only the preview reads this;
+ * what is saved comes from `parseArtifactAnswer` over the whole answer.
+ */
+export class ArtifactDraftReader {
+  private waiting = '';
+  private stage: 'header' | 'first line' | 'body' | 'none' = 'header';
+  private kind: AiArtifactKind;
+
+  push(delta: string): ArtifactDraftEvent[] {
+    const events: ArtifactDraftEvent[] = [];
+    if (this.stage === 'none') return events;
+    this.waiting += delta.replace(/\r/g, '');
+    if (this.stage === 'header') {
+      const header = HEADER.exec(this.waiting);
+      const unknown = header && !KINDS.includes(header[1]);
+      if (unknown || (!header && this.waiting.length > HEADER_WITHIN)) this.stage = 'none';
+      if (!header || unknown) return events;
+      this.kind = header[1] as AiArtifactKind;
+      this.waiting = this.waiting.slice(header.index + header[0].length);
+      this.stage = 'first line';
+      events.push({ type: 'draft', kind: this.kind, title: header[2].trim().slice(0, 200) });
+    }
+    if (this.stage === 'first line') {
+      this.waiting = this.waiting.replace(/^\s*\n/, '');
+      const [line, ...rest] = this.waiting.split('\n');
+      // A line that may still turn out to be a fence waits for its end.
+      if (!rest.length && /^\s*(`|$)/.test(line)) return events;
+      const wraps = this.kind !== 'document' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
+      if (fenceOf(line) && wraps) this.waiting = rest.join('\n');
+      this.stage = 'body';
+    }
+    if (this.waiting) events.push({ type: 'text', text: this.waiting });
+    this.waiting = '';
+    return events;
+  }
+}
+
 /** The body of an artifact as the model writes it back: raw for html and document, JSON otherwise. */
 export function artifactBody(kind: AiArtifactKind, content: Record<string, unknown>): string {
   if (kind === 'html') return String(content.html ?? '');

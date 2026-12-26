@@ -15,7 +15,8 @@ import {
 } from '@nestjs/common';
 import { UserThrottle, UserThrottleGuard } from '../common/throttle/user-throttle.guard';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
-import { cancellable, requestEpoch } from '../ai/ai-caller';
+import { requestEpoch } from '../ai/ai-caller';
+import { serveRun } from '../common/ndjson-stream';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
@@ -87,7 +88,10 @@ export class AiArtifactsController {
     });
   }
 
-  /** The model picks the kind and the title. Saved only when the answer is a valid artifact. */
+  /**
+   * The model picks the kind and the title. Saved only when the answer is a valid artifact. Asked for
+   * `application/x-ndjson`, it also sends the answer while it is written.
+   */
   @UserThrottle('ai')
   @Post('ai')
   createByAi(
@@ -96,8 +100,8 @@ export class AiArtifactsController {
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
-    return cancellable(req, res, signal =>
-      this.writer.create(actor, body?.instruction, signal, body?.modelId),
+    return serveRun(req, res, (signal, onDraft) =>
+      this.writer.create(actor, body?.instruction, { signal, onDraft }, body?.modelId),
     );
   }
 
@@ -116,13 +120,13 @@ export class AiArtifactsController {
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
-    return cancellable(req, res, signal =>
+    return serveRun(req, res, (signal, onDraft) =>
       this.writer.edit(
         actor,
         id,
         body?.expectedRevision,
         body?.instruction,
-        signal,
+        { signal, onDraft },
         body?.modelId,
         body?.earlier,
       ),

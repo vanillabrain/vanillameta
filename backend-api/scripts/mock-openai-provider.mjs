@@ -10,7 +10,8 @@
  *   POST /__control             switch behaviour at runtime (JSON body, every field optional)
  *   GET  /__calls               recorded calls (feature, model, sizes, status, aborted, ...)
  *
- * Modes: normal | delay | stall-silent | http-error | bad-json | truncated | no-usage | slow-then-ok
+ * Modes: normal | delay | stall-silent | http-error | bad-json | truncated | cut-off | no-usage | slow-then-ok
+ * A request with `stream: true` gets the same answer in pieces, `chunkMs` apart.
  *
  * The `normal` answers are built to pass the real validators of the backend. The builders below are
  * pure functions (no server) so that backend-api/src/dashboard-studio/mock-provider-contract.spec.ts can
@@ -27,6 +28,7 @@ export const MODES = [
   'http-error',
   'bad-json',
   'truncated',
+  'cut-off',
   'no-usage',
   'slow-then-ok',
 ];
@@ -397,7 +399,8 @@ export function insightAnswer(userText) {
 
 /** The normal answer for one request: the feature it was recognised as, and the assistant content. */
 const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
-const ARTIFACT_CURRENT = /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
+const ARTIFACT_CURRENT =
+  /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
 const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
 const ARTIFACT_COLOURS = [
   [/파랗|파란|파랑|blue/i, '#1d4ed8'],
@@ -409,44 +412,88 @@ const artifactPage = () => `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>설문 결과 (예시)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>업무환경 만족도 설문 (예시)</title>
 <style>
-  :root { --accent: #2563eb; }
-  body { font-family: system-ui, sans-serif; margin: 24px; color: #111827; }
-  .tabs button { border: 0; padding: 8px 14px; background: #e5e7eb; cursor: pointer; }
-  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; }
-  .panel { display: none; margin-top: 16px; }
-  .panel.active { display: block; }
-  .bar-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
-  .bar { height: 18px; background: var(--accent); border-radius: 3px; }
-  .note { color: #6b7280; font-size: 13px; }
+  :root { --accent: #4f46e5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f7f8fa; color: #182230; word-break: keep-all; font: 15px/1.6 Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif; font-variant-numeric: tabular-nums; }
+  main { display: grid; gap: 16px; max-width: 1080px; margin: 0 auto; padding: 32px 24px; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.3; }
+  h2 { margin: 0 0 16px; font-size: 18px; }
+  p { margin: 0; }
+  .quiet { color: #667085; font-size: 13px; }
+  .bar-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tabs button, select { min-height: 40px; padding: 0 16px; border: 1px solid #e4e7ec; border-radius: 10px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+  .tabs button:hover, select:hover { border-color: var(--accent); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .panel { display: none; gap: 16px; }
+  .panel.active { display: grid; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+  .card { padding: 20px; border: 1px solid #e4e7ec; border-radius: 12px; background: #fff; }
+  .number { font-size: 30px; font-weight: 700; line-height: 1.4; }
+  .bar-row + .bar-row { margin-top: 16px; }
+  .bar-head { display: flex; justify-content: space-between; gap: 12px; }
+  .track { height: 12px; margin-top: 6px; overflow: hidden; border-radius: 6px; background: #eef0f4; }
+  .bar { height: 100%; border-radius: 6px; background: var(--accent); }
+  ul { margin: 0; padding-left: 20px; }
+  li + li { margin-top: 8px; }
 </style>
 </head>
 <body>
-<h1>설문 결과 (예시)</h1>
-<p class="note">예시 데이터입니다. 실제 응답이 아닙니다.</p>
-<label>문항 <select id="filter"><option value="all">전체</option><option value="a">A팀</option><option value="b">B팀</option></select></label>
-<div class="tabs" role="tablist">
-  <button type="button" role="tab" data-tab="score" aria-selected="true">점수</button>
-  <button type="button" role="tab" data-tab="reason" aria-selected="false">이유</button>
-</div>
-<section class="panel active" id="score">
-  <div class="bar-row"><span style="width:64px">만족</span><div class="bar" style="width:220px"></div> 44</div>
-  <div class="bar-row"><span style="width:64px">보통</span><div class="bar" style="width:140px"></div> 28</div>
-  <div class="bar-row"><span style="width:64px">불만족</span><div class="bar" style="width:70px"></div> 14</div>
-</section>
-<section class="panel" id="reason">
-  <ul><li>응답이 빠르다 (예시)</li><li>설명이 쉽다 (예시)</li><li>가격이 부담된다 (예시)</li></ul>
-</section>
+<main>
+  <header>
+    <h1>업무환경 만족도 설문</h1>
+    <p class="quiet">예시 데이터입니다. 실제 응답이 아닙니다. 5점 만점, 2026년 12월 조사</p>
+  </header>
+  <p>전체 응답에서는 유연근무가 4.1점으로 가장 높고, 성장 기회가 3.2점으로 가장 낮습니다. 교육 지원부터 살펴보는 것이 좋습니다.</p>
+  <div class="bar-top">
+    <div class="tabs" role="tablist" aria-label="설문 결과 보기">
+      <button type="button" role="tab" aria-selected="true" data-tab="score">점수</button>
+      <button type="button" role="tab" aria-selected="false" data-tab="reason">이유</button>
+    </div>
+    <label>팀 <select id="filter"><option value="all">전체</option><option value="dev">개발</option><option value="sales">영업</option></select></label>
+  </div>
+  <section class="panel active" id="score">
+    <div class="cards">
+      <div class="card"><p class="quiet">종합 만족도</p><p class="number" data-value="total">3.6점</p><p class="quiet" data-value="change">작년보다 0.2점 상승</p></div>
+      <div class="card"><p class="quiet">응답률</p><p class="number" data-value="rate">85%</p><p class="quiet" data-value="people">150명 중 128명</p></div>
+      <div class="card"><p class="quiet">추천하겠다는 응답</p><p class="number" data-value="recommend">64%</p><p class="quiet">4점 이상으로 답한 비율</p></div>
+    </div>
+    <div class="card">
+      <h2>항목별 점수</h2>
+      <div class="bar-row"><div class="bar-head"><span>유연근무</span><strong>4.1점</strong></div><div class="track"><div class="bar" style="width:82%"></div></div></div>
+      <div class="bar-row"><div class="bar-head"><span>동료와의 협업</span><strong>3.9점</strong></div><div class="track"><div class="bar" style="width:78%"></div></div></div>
+      <div class="bar-row"><div class="bar-head"><span>회의 효율</span><strong>3.3점</strong></div><div class="track"><div class="bar" style="width:66%"></div></div></div>
+      <div class="bar-row"><div class="bar-head"><span>성장 기회</span><strong>3.2점</strong></div><div class="track"><div class="bar" style="width:64%"></div></div></div>
+    </div>
+  </section>
+  <section class="panel" id="reason">
+    <div class="cards">
+      <div class="card"><h2>좋았던 점</h2><ul><li>출근 시간을 고를 수 있습니다. <span class="quiet">31건</span></li><li>팀 사이의 답이 빠릅니다. <span class="quiet">18건</span></li></ul></div>
+      <div class="card"><h2>바라는 점</h2><ul><li>교육비를 쓰는 기준이 분명하면 좋겠습니다. <span class="quiet">27건</span></li><li>안건 없는 회의를 줄이면 좋겠습니다. <span class="quiet">22건</span></li></ul></div>
+    </div>
+  </section>
+</main>
 <script>
-  document.querySelectorAll('[data-tab]').forEach(function (button) {
-    button.addEventListener('click', function () {
-      document.querySelectorAll('[data-tab]').forEach(function (other) {
-        other.setAttribute('aria-selected', String(other === button));
-      });
-      document.querySelectorAll('.panel').forEach(function (panel) {
-        panel.classList.toggle('active', panel.id === button.dataset.tab);
-      });
+  const teams = {
+    all: { total: '3.6점', change: '작년보다 0.2점 상승', rate: '85%', people: '150명 중 128명', recommend: '64%', scores: [4.1, 3.9, 3.3, 3.2] },
+    dev: { total: '3.8점', change: '작년보다 0.3점 상승', rate: '88%', people: '52명 중 46명', recommend: '71%', scores: [4.4, 4.0, 3.4, 3.5] },
+    sales: { total: '3.3점', change: '작년과 같음', rate: '76%', people: '45명 중 34명', recommend: '52%', scores: [3.6, 3.7, 3.1, 2.8] },
+  };
+  const tabs = document.querySelectorAll('[data-tab]');
+  tabs.forEach(tab => tab.addEventListener('click', () => {
+    tabs.forEach(other => other.setAttribute('aria-selected', String(other === tab)));
+    document.querySelectorAll('.panel').forEach(panel => panel.classList.toggle('active', panel.id === tab.dataset.tab));
+  }));
+  document.getElementById('filter').addEventListener('change', event => {
+    const team = teams[event.target.value];
+    document.querySelectorAll('[data-value]').forEach(cell => { cell.textContent = team[cell.dataset.value]; });
+    document.querySelectorAll('.bar-row').forEach((row, index) => {
+      row.querySelector('strong').textContent = team.scores[index].toFixed(1) + '점';
+      row.querySelector('.bar').style.width = team.scores[index] * 20 + '%';
     });
   });
 </script>
@@ -465,11 +512,16 @@ export function artifactAnswer(userText) {
     const [, kind, currentTitle, body] = current;
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
-      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(ARTIFACT_ACCENT, `--accent: ${colour[1]}`)}`;
+      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(
+        ARTIFACT_ACCENT,
+        `--accent: ${colour[1]}`,
+      )}`;
     return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
   }
   if (/문서|회의록/.test(request))
-    return `kind: document\ntitle: ${/회의록/.test(request) ? '회의록' : '문서'} (예시)\n---\n# 회의록 (예시)\n\n## 안건\n- 예시 안건 A\n- 예시 안건 B\n\n## 결정\n- 예시 데이터입니다. 실제 결정이 아닙니다.`;
+    return `kind: document\ntitle: ${
+      /회의록/.test(request) ? '회의록' : '문서'
+    } (예시)\n---\n# 회의록 (예시)\n\n## 안건\n- 예시 안건 A\n- 예시 안건 B\n\n## 결정\n- 예시 데이터입니다. 실제 결정이 아닙니다.`;
   if (/표/.test(request) && !/차트/.test(request))
     return `kind: sheet\ntitle: 표 (예시)\n---\n${JSON.stringify({
       columns: ['항목', '값'],
@@ -586,6 +638,7 @@ function snapshot(state) {
     mode: state.mode,
     delayMs: state.delayMs,
     stallMs: state.stallMs,
+    chunkMs: state.chunkMs,
     status: state.status,
     usageTokens: state.usageTokens,
     slowRemaining: state.slowRemaining,
@@ -620,6 +673,12 @@ async function handleControl(req, res, state) {
       400,
       errorBody('stallMs must be an integer 0..600000', 'invalid_request_error'),
     );
+  if (body.chunkMs !== undefined && !isInt(body.chunkMs, 0, 60000))
+    return sendJson(
+      res,
+      400,
+      errorBody('chunkMs must be an integer 0..60000', 'invalid_request_error'),
+    );
   if (body.status !== undefined && !isInt(body.status, 400, 599))
     return sendJson(
       res,
@@ -649,6 +708,7 @@ async function handleControl(req, res, state) {
   }
   if (body.delayMs !== undefined) state.delayMs = body.delayMs;
   if (body.stallMs !== undefined) state.stallMs = body.stallMs;
+  if (body.chunkMs !== undefined) state.chunkMs = body.chunkMs;
   if (body.status !== undefined) state.status = body.status;
   if (body.usageTokens !== undefined) state.usageTokens = body.usageTokens;
   if (body.clearCalls === true) state.calls.length = 0;
@@ -693,8 +753,6 @@ async function handleCompletion(req, res, state) {
   }
   if (!parsed || !Array.isArray(parsed.messages))
     return reply(400, errorBody('messages array required', 'invalid_request_error'));
-  if (parsed.stream === true)
-    return reply(400, errorBody('mock provider does not stream', 'invalid_request_error'));
 
   const system = textOf(parsed.messages.filter(message => message?.role === 'system'));
   const user = textOf(parsed.messages.filter(message => message?.role === 'user'));
@@ -765,8 +823,44 @@ async function handleCompletion(req, res, state) {
       content,
       completionOverride: state.usageTokens,
     });
-  record.finishReason = finishReason;
-  reply(200, payload);
+  if (parsed.stream !== true && mode === 'cut-off') return res.destroy();
+  record.finishReason = mode === 'cut-off' ? null : finishReason;
+  if (parsed.stream !== true) return reply(200, payload);
+
+  record.status = 200;
+  await sendStream(res, payload, {
+    chunkMs: state.chunkMs,
+    cutOff: mode === 'cut-off',
+    includeUsage: parsed.stream_options?.include_usage === true,
+  });
+  record.durationMs = Date.now() - startedAt;
+}
+
+const PIECE = 24;
+
+/** The answer as server-sent events. `cutOff` closes the connection halfway, without a finish reason. */
+async function sendStream(res, payload, { chunkMs, cutOff, includeUsage }) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  const { usage, choices, ...head } = payload;
+  const [{ message, finish_reason }] = choices;
+  const send = body =>
+    res.write(`data: ${JSON.stringify({ ...head, object: 'chat.completion.chunk', ...body })}\n\n`);
+  const text = cutOff
+    ? message.content.slice(0, Math.floor(message.content.length / 2))
+    : message.content;
+  for (let at = 0; at < text.length; at += PIECE) {
+    if (chunkMs > 0) await waitOrClose(res, chunkMs);
+    if (res.destroyed) return;
+    const delta = { role: 'assistant', content: text.slice(at, at + PIECE) };
+    send({ choices: [{ index: 0, delta, finish_reason: null }] });
+  }
+  if (cutOff) return res.end();
+  send({ choices: [{ index: 0, delta: {}, finish_reason }] });
+  if (usage && includeUsage) send({ choices: [], usage });
+  res.end('data: [DONE]\n\n');
 }
 
 /** The request router. Returns the server; nothing listens until `listen` is called on it. */
@@ -774,6 +868,7 @@ export function createMockProvider({
   mode = 'normal',
   delayMs = 3000,
   stallMs = 120000,
+  chunkMs = 0,
   status = 503,
   usageTokens = null,
   slowCalls = 1,
@@ -782,6 +877,7 @@ export function createMockProvider({
     mode,
     delayMs,
     stallMs,
+    chunkMs,
     status,
     usageTokens,
     slowRemaining: slowCalls,
@@ -813,8 +909,9 @@ export function startServer({
   port = Number(process.env.MOCK_PORT || 4310),
   host = process.env.MOCK_HOST || '127.0.0.1',
   mode = 'normal',
+  chunkMs = Number(process.env.MOCK_CHUNK_MS || 0),
 } = {}) {
-  const provider = createMockProvider({ mode });
+  const provider = createMockProvider({ mode, chunkMs });
   return new Promise((resolve, reject) => {
     provider.server.once('error', reject);
     provider.server.listen(port, host, () => resolve({ ...provider, host, port }));

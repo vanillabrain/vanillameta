@@ -7,7 +7,14 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { APICallError, LanguageModel, NoObjectGeneratedError, Output, generateText } from 'ai';
+import {
+  APICallError,
+  LanguageModel,
+  NoObjectGeneratedError,
+  Output,
+  generateText,
+  streamText,
+} from 'ai';
 import { randomUUID } from 'crypto';
 import { AiQuotaService } from '../usage/ai-quota.service';
 import { estimateTokens, isJson, normalizeJsonOrRaw } from './llm-json';
@@ -37,7 +44,15 @@ export interface LlmRequest {
   defaultTimeoutMs?: number;
   /** The AI the person picked, by its id in `aiChoicesNow`; the default when left out. Never substituted. */
   modelId?: string;
+  /**
+   * Hears a text answer while it is written, for showing it. What counts is still the returned text: an
+   * answer that breaks off is an error here, however much of it was heard. The Codex adapter cannot
+   * stream, so with it nothing is heard.
+   */
+  onText?: (delta: string) => void;
 }
+
+type Usage = { inputTokens?: number; outputTokens?: number };
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const MAX_TIMEOUT_MS = 180_000;
@@ -56,6 +71,38 @@ export const llmTimeoutMs = (
   env: NodeJS.ProcessEnv = process.env,
   fallbackMs = DEFAULT_TIMEOUT_MS,
 ) => positive(env.AI_TIMEOUT_MS, Math.min(fallbackMs, MAX_TIMEOUT_MS), MAX_TIMEOUT_MS);
+
+type CallOptions = Parameters<typeof generateText>[0];
+
+/** Reads one streamed answer to its end. Throws when it did not end the way the provider ends an answer. */
+async function streamAnswer(options: CallOptions, onText: (delta: string) => void) {
+  let end: { finishReason: string; rawFinishReason?: string; totalUsage: Usage } | undefined;
+  // The SDK prints an error it is not given a handler for; this one is thrown below instead.
+  const answer = streamText({ ...options, onError: () => undefined } as Parameters<
+    typeof streamText
+  >[0]);
+  for await (const part of answer.stream) {
+    if (part.type === 'text-delta') onText(part.text);
+    else if (part.type === 'finish') end = part;
+    else if (part.type === 'abort') throw new Error('LLM_REQUEST_ABORTED');
+    else if (part.type === 'error') {
+      if (APICallError.isInstance(part.error)) throw part.error;
+      const { statusCode } = (part.error ?? {}) as { statusCode?: number };
+      throw new Error(`LLM_API_ERROR_${statusCode ?? 'UNKNOWN'}`);
+    }
+  }
+  // A connection that closes halfway is no error to the SDK: only the provider's own reason is missing.
+  if (end?.rawFinishReason === undefined) throw new Error('LLM_API_ERROR_INCOMPLETE');
+  return { usage: end.totalUsage, finishReason: end.finishReason };
+}
+
+/** A provider that answers this model only whole (OpenAI does so for some models of unverified accounts). */
+const refusesStreaming = (error: unknown) =>
+  APICallError.isInstance(error) &&
+  error.statusCode >= 400 &&
+  error.statusCode < 500 &&
+  error.statusCode !== 429 &&
+  /\bstream/i.test(error.responseBody ?? '');
 
 /**
  * The only way the server asks a model anything. Every call, whatever the provider:
@@ -186,7 +233,7 @@ export class LlmGateway implements OnModuleInit {
     let estimated = true;
     let text = '';
     let truncated = false;
-    const settleUsage = (usage?: { inputTokens?: number; outputTokens?: number }) => {
+    const settleUsage = (usage?: Usage) => {
       if (usage && (usage.inputTokens !== undefined || usage.outputTokens !== undefined)) {
         inputTokens = usage.inputTokens ?? 0;
         outputTokens = usage.outputTokens ?? 0;
@@ -200,7 +247,7 @@ export class LlmGateway implements OnModuleInit {
       const signal = request.abortSignal
         ? AbortSignal.any([timeout.signal, request.abortSignal])
         : timeout.signal;
-      const result = await generateText({
+      const options = {
         model: this.modelFor(config, jsonMode),
         system,
         prompt,
@@ -220,12 +267,29 @@ export class LlmGateway implements OnModuleInit {
                   : { openaiCompatible: { reasoningEffort: config.reasoningEffort } },
             }
           : {}),
-      } as Parameters<typeof generateText>[0]);
-      text = result.text;
+      } as CallOptions;
+      const { onText } = request;
+      let result: { usage?: Usage; finishReason?: string } | undefined;
+      if (onText && !jsonMode && config.provider !== 'codex')
+        result = await streamAnswer(options, delta => {
+          text += delta;
+          onText(delta);
+        }).catch(error => {
+          // The same call once more, without the listening: a refusal used no tokens.
+          if (text || !refusesStreaming(error)) throw error;
+          return undefined;
+        });
+      if (!result) {
+        const whole = await generateText(options);
+        text = whole.text;
+        result = whole;
+      }
       truncated = result.finishReason === 'length';
       status = 'ok';
       settleUsage(result.usage);
     } catch (error) {
+      // What was written before a streamed answer broke off was paid for.
+      outputTokens = estimateTokens(text);
       if (NoObjectGeneratedError.isInstance(error)) {
         // With a JSON response format the SDK parses the answer itself and throws when it is not clean
         // JSON (fenced, prose around it, cut off at the output limit). The call succeeded and its tokens
@@ -245,6 +309,8 @@ export class LlmGateway implements OnModuleInit {
       else throw error;
     } finally {
       clearTimeout(timer);
+      // Leaving a stream before its end does not close the connection to the provider; this does.
+      timeout.abort();
       // A ledger failure must not replace the answer, or hide the error, the caller is about to get.
       await this.quota
         .record(caller.userId, callId, {

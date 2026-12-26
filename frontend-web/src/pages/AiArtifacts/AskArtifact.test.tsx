@@ -108,7 +108,7 @@ it('stops a running request from the stop button and says that the person stoppe
   render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
   fireEvent.change(field(), { target: { value: '멈춰 줘' } });
   fireEvent.click(send());
-  expect(await screen.findByRole('status')).toHaveTextContent('aiArtifact.ai.running');
+  expect(await screen.findByRole('status')).toHaveTextContent('aiArtifact.ai.waiting');
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
   expect(signal?.aborted).toBe(true);
   expect(await screen.findByRole('alert')).toHaveTextContent('copy.stopped');

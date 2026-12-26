@@ -72,14 +72,20 @@ function HtmlFrame({ html, reader }: { html: string; reader: Reader }) {
   );
 }
 
+export function DocumentFrame({ children }: React.PropsWithChildren) {
+  return (
+    <article className="@container mx-auto w-full max-w-[840px] min-w-0 rounded-xl border border-border bg-card">
+      <div className="px-5 py-6 @xl:px-14 @xl:py-12">{children}</div>
+    </article>
+  );
+}
+
 function DocumentBody({ content }: { content: Record<string, unknown> }) {
   const { markdown } = documentSchema.parse(content);
   return (
-    <article className="@container mx-auto w-full max-w-[840px] min-w-0 rounded-xl border border-border bg-card">
-      <div className="px-5 py-6 @xl:px-14 @xl:py-12">
-        <ArtifactMarkdown markdown={markdown} />
-      </div>
-    </article>
+    <DocumentFrame>
+      <ArtifactMarkdown markdown={markdown} />
+    </DocumentFrame>
   );
 }
 
