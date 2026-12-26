@@ -42,6 +42,7 @@ describe('AI artifact routes', () => {
   };
 
   const writer = {
+    save: jest.fn().mockResolvedValue({}),
     create: jest.fn(),
     edit: jest.fn(),
   };
@@ -195,11 +196,9 @@ describe('AI artifact routes', () => {
       .expect(200);
 
     expect(artifacts.createOwn).toHaveBeenCalledWith({ actorId: 4 }, made);
-    expect(artifacts.update).toHaveBeenCalledWith(
-      { actorId: 4 },
+    expect(writer.save).toHaveBeenCalledWith(
+      { actorId: 4, epoch: 2 },
       { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' } },
-      undefined,
-      'editor',
     );
   });
 

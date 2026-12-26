@@ -82,8 +82,8 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
 }
 
 /**
- * Asks the model for one new revision of an artifact and saves it only when the answer is a valid
- * artifact. Nothing is kept between requests: the current content is sent again on every edit, and the
+ * Saves for a signed-in person: what they typed, or one new revision that the model wrote, which is
+ * saved only when it is a valid artifact. Nothing is kept between requests: the current content is sent again on every edit, and the
  * client sends the requests it made before in the same visit.
  */
 @Injectable()
@@ -163,6 +163,16 @@ export class AiArtifactWriterService {
         manager,
         'editor',
       ),
+    );
+  }
+
+  /** What a person typed. The request may have waited behind a change of the grade or of the share. */
+  save(
+    actor: AiArtifactWriteActor,
+    input: Parameters<AiArtifactsService['update']>[1],
+  ): Promise<AiArtifactSummary> {
+    return this.commit(actor, undefined, manager =>
+      this.artifacts.update({ actorId: actor.actorId }, input, manager, 'editor'),
     );
   }
 

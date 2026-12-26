@@ -135,12 +135,13 @@ export class AiArtifactsController {
     @Param('id') id: string,
     @Body() body: { expectedRevision?: unknown; title?: unknown; content?: unknown },
   ) {
-    return this.artifacts.update(
-      actorOf(req),
-      { id, expectedRevision: body?.expectedRevision, title: body?.title, content: body?.content },
-      undefined,
-      'editor',
-    );
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.save(actor, {
+      id,
+      expectedRevision: body?.expectedRevision,
+      title: body?.title,
+      content: body?.content,
+    });
   }
 
   @Post(':id/versions/:revision/restore')

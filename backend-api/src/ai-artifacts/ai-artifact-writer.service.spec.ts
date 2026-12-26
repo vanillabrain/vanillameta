@@ -342,6 +342,20 @@ describe('AI artifact writer', () => {
       ).toMatchObject({ savedBy: owner.actorId });
     });
 
+    it('saves what a recipient with edit rights typed, and refuses it once their grade is viewer', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      const typed = (expectedRevision: number) =>
+        writer.save(contributor, { id: page, expectedRevision, title: '새 제목' });
+      await expect(typed(1)).resolves.toMatchObject({ revision: 2, title: '새 제목' });
+
+      await grade('viewer');
+      await expect(typed(2)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id: page })).toMatchObject({
+        revision: 2,
+      });
+    });
+
     it('sends the picked AI and the earlier requests of the visit along with the new one', async () => {
       await grade('contributor');
       await shareTo('edit');

@@ -25,6 +25,7 @@ import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -257,6 +258,35 @@ suite('AI artifact sharing on PostgreSQL', () => {
         title: 'Plan',
       });
       expect(await versions(id)).toBe(0);
+    });
+
+    it('refuses a save that waits behind a change of the grade to viewer', async () => {
+      const id = await artifact();
+      const writer = await editor('writer-grade');
+      await sharing.share(owner, id, { recipientId: writer, permission: 'edit' });
+      // The grade change holds the account row, as enterprise.service.ts does.
+      const commit = await holding(async runner => {
+        await runner.manager.findOne(User, {
+          where: { id: writer },
+          lock: { mode: 'pessimistic_write' },
+        });
+        await runner.manager.update(EnterpriseMembership, { userId: writer }, { role: 'viewer' });
+      });
+
+      const attempt = new AiArtifactWriterService(artifacts, {} as any, db)
+        .save({ actorId: writer, epoch: 0 }, { id, expectedRevision: 1, title: 'late' })
+        .then(
+          () => 'updated',
+          error => error,
+        );
+      await blocked();
+      await commit();
+
+      expect(await attempt).toBeInstanceOf(ForbiddenException);
+      expect(await db.getRepository(AiArtifact).findOneByOrFail({ id })).toMatchObject({
+        revision: 1,
+        title: 'Plan',
+      });
     });
 
     it('refuses an edit that waits behind a downgrade to view', async () => {
