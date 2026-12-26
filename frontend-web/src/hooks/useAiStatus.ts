@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AiStatus, aiStatusLabel, aiStatusNote, loadAiStatus } from '@/api/aiStatus';
+import { AiStatus, aiStatusLabel, aiStatusNote, loadAiStatus, watchAiStatus } from '@/api/aiStatus';
 
 /** The configured model, or null until the server has answered. */
 export function useAiStatus(enabled = true): AiStatus | null {
@@ -11,8 +11,10 @@ export function useAiStatus(enabled = true): AiStatus | null {
     loadAiStatus().then(value => {
       if (alive) setStatus(value);
     });
+    const unwatch = watchAiStatus(setStatus);
     return () => {
       alive = false;
+      unwatch();
     };
   }, [enabled]);
   return status;

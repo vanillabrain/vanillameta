@@ -40,6 +40,7 @@ const KEPT: Record<string, string> = {
   invite_redemption: 'sign-up record',
   ai_usage_ledger: 'AI usage and cost',
   ai_settings: 'who last changed the server AI settings',
+  ai_model: 'who added an AI to the server AI settings',
 
   // Content and history that other people still read.
   artifact_comment: 'shown as written by a person who left',

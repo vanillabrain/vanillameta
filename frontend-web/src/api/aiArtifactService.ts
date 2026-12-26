@@ -108,20 +108,21 @@ export const aiArtifactService = {
     return summarySchema.parse((await post(root, { kind, title, content })).data);
   },
   /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
-  async createByAi(instruction: string, signal?: AbortSignal): Promise<AiArtifactSummary> {
+  async createByAi(instruction: string, signal?: AbortSignal, modelId?: string): Promise<AiArtifactSummary> {
     const config = { signal, timeout: AI_TIMEOUT_MS };
-    return summarySchema.parse((await post(`${root}/ai`, { instruction }, config)).data);
+    return summarySchema.parse((await post(`${root}/ai`, { instruction, modelId }, config)).data);
   },
-  /** One new revision of the artifact, of the same kind. Refused with 409 when it moved past `expectedRevision`. */
+  /** One new revision of the artifact, of the same kind. `earlier`: the requests already saved in this visit. Refused with 409 when it moved past `expectedRevision`. */
   async editByAi(
     id: string,
     expectedRevision: number,
     instruction: string,
     signal?: AbortSignal,
+    options: { modelId?: string; earlier?: string[] } = {},
   ): Promise<AiArtifactSummary> {
     const config = { signal, timeout: AI_TIMEOUT_MS };
     const path = `${artifactPath(id)}/ai`;
-    return summarySchema.parse((await post(path, { instruction, expectedRevision }, config)).data);
+    return summarySchema.parse((await post(path, { instruction, expectedRevision, ...options }, config)).data);
   },
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
   async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {

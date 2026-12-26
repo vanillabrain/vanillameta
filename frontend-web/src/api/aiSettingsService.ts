@@ -1,6 +1,7 @@
 import { del, get, post, put } from '@/helpers/apiHelper';
 
-export type AiSettingsProvider = 'anthropic' | 'openai' | 'openai-compatible';
+export const AI_PROVIDERS = ['anthropic', 'openai', 'openai-compatible'] as const;
+export type AiSettingsProvider = (typeof AI_PROVIDERS)[number];
 
 export type AiTestCategory =
   | 'auth'
@@ -35,6 +36,15 @@ export type AiSettingsView = {
     monthlyTokenLimit: number | null;
   };
   saved: AiSettingsSaved;
+  /** The AIs people may pick besides the default. */
+  models: {
+    id: string;
+    name: string;
+    provider: string;
+    model: string;
+    baseUrl: string | null;
+    usable: boolean;
+  }[];
 };
 
 export type AiSettingsDraft = {
@@ -71,6 +81,12 @@ export const saveAiSettings = (draft: AiSettingsDraft): Promise<AiSettingsView> 
 
 export const clearAiSettings = (): Promise<AiSettingsView> =>
   del('/ai/settings').then(response => unwrap<AiSettingsView>(response));
+
+export const addAiModel = (draft: AiSettingsDraft & { name: string }): Promise<AiSettingsView> =>
+  post('/ai/settings/models', draft).then(response => unwrap<AiSettingsView>(response));
+
+export const removeAiModel = (id: string): Promise<AiSettingsView> =>
+  del(`/ai/settings/models/${encodeURIComponent(id)}`).then(response => unwrap<AiSettingsView>(response));
 
 const LONGER_THAN_SERVER_TEST_TIMEOUT_MS = 20_000;
 

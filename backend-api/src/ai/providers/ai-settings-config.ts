@@ -15,7 +15,12 @@ export type AiSettingsReason =
   | 'base_url_not_allowed'
   | 'monthly_limit'
   | 'api_key'
-  | 'api_key_required';
+  | 'api_key_required'
+  | 'name'
+  | 'name_taken'
+  | 'too_many'
+  | 'default_required'
+  | 'others_remain';
 
 export class AiSettingsError extends Error {
   constructor(

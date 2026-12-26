@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminAiSettings from './AdminAiSettings';
 import * as service from '@/api/aiSettingsService';
@@ -13,6 +13,8 @@ vi.mock('@/api/aiSettingsService', async importOriginal => ({
   saveAiSettings: vi.fn(),
   clearAiSettings: vi.fn(),
   testAiSettings: vi.fn(),
+  addAiModel: vi.fn(),
+  removeAiModel: vi.fn(),
 }));
 
 const empty: service.AiSettingsView = {
@@ -22,6 +24,7 @@ const empty: service.AiSettingsView = {
   configured: false,
   effective: { provider: null, model: null, baseUrl: null, monthlyTokenLimit: null },
   saved: null,
+  models: [],
 };
 const savedClaude: service.AiSettingsView = {
   source: 'settings',
@@ -39,12 +42,16 @@ const savedClaude: service.AiSettingsView = {
     updatedAt: '2026-12-24T00:00:00.000Z',
     updatedBy: 'guest',
   },
+  models: [],
 };
 
 const refusal = (status: number, data: Record<string, unknown>) =>
   Object.assign(new Error('refused'), {
     response: { status, data: { success: false, code: status, data, correlationId: 'c' } },
   });
+
+const refreshed = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('@/api/aiStatus', () => ({ refreshAiStatus: refreshed }));
 
 const modelInput = () => screen.getByLabelText('adminAi.modelLabel') as HTMLInputElement;
 const keyInput = () => screen.getByLabelText('adminAi.keyLabel') as HTMLInputElement;
@@ -159,5 +166,35 @@ describe('AdminAiSettings', () => {
     fireEvent.change(limitInput(), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminAi.test' }));
     expect(await screen.findByText('adminAi.testCategory.auth')).toBeTruthy();
+  });
+
+  it('adds an AI people can choose, with the key of the default when the provider is the same', async () => {
+    const sonnet = { id: 'm1', name: 'Sonnet', provider: 'anthropic', model: 'claude-s', baseUrl: null, usable: true };
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(savedClaude);
+    vi.mocked(service.addAiModel).mockResolvedValue({ ...savedClaude, models: [sonnet] });
+    vi.mocked(service.removeAiModel).mockResolvedValue(savedClaude);
+    render(<AdminAiSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'adminAi.others.add' }));
+    const form = within(await screen.findByRole('form', { name: 'adminAi.others.add' }));
+    expect(form.queryByText('adminAi.others.keyShared')).toBeNull();
+    fireEvent.change(form.getByLabelText('adminAi.providerLabel'), { target: { value: 'anthropic' } });
+    expect(form.getByText('adminAi.others.keyShared')).toBeInTheDocument();
+    fireEvent.change(form.getByLabelText('adminAi.others.name'), { target: { value: ' Sonnet ' } });
+    fireEvent.change(form.getByLabelText('adminAi.modelLabel'), { target: { value: 'claude-s' } });
+    fireEvent.click(form.getByRole('button', { name: 'adminAi.others.add' }));
+    expect(await screen.findByText('Sonnet', { selector: 'p' })).toBeInTheDocument();
+    expect(service.addAiModel).toHaveBeenCalledWith({
+      name: 'Sonnet',
+      provider: 'anthropic',
+      model: 'claude-s',
+      baseUrl: null,
+      monthlyTokenLimit: 1000,
+    });
+    expect(refreshed).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /adminAi.others.remove/ }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'adminAi.others.remove' }));
+    await waitFor(() => expect(service.removeAiModel).toHaveBeenCalledWith('m1'));
+    await waitFor(() => expect(screen.queryByText('Sonnet', { selector: 'p' })).toBeNull());
   });
 });

@@ -10,7 +10,7 @@ import { aiRefusalMessage } from '@/pages/Dashboard/Studio/studioAiMessages';
 export type AskFailure = { kind: 'failed' | 'conflict' | 'stopped' | 'unknown'; message?: string };
 
 /** The server's sentence for a failure whose code says nothing was saved. */
-const NOTHING_SAVED = ['AI_ANSWER_INVALID'];
+const NOTHING_SAVED = ['AI_ANSWER_INVALID', 'AI_MODEL_UNAVAILABLE'];
 
 export function askFailure(error: unknown, cancelled: boolean): AskFailure {
   if (cancelled) return { kind: 'stopped' };

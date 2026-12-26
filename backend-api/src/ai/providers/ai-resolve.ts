@@ -1,21 +1,38 @@
-import { AiProviderConfig, AiStatus, aiProviderConfig, globalMonthlyTokens } from './ai-config';
+import {
+  AiProviderConfig,
+  AiProviderName,
+  AiStatus,
+  aiProviderConfig,
+  globalMonthlyTokens,
+} from './ai-config';
 import { SavedAiFields } from './ai-settings-config';
 
 export const AI_SETTINGS_TTL_MS = 5_000;
 export const AI_SETTINGS_RELOAD_TIMEOUT_MS = 10_000;
 const MAX_OPEN_DB_READS = 2;
 
+/** An AI people may pick besides the default. */
+export interface OtherAi {
+  id: string;
+  name: string;
+  config: AiProviderConfig;
+}
+
 export interface SavedAi {
   fields: SavedAiFields;
   config: AiProviderConfig;
   updatedAt: string;
   updatedBy: string;
+  others?: OtherAi[];
 }
 
 export interface ResolvedAi {
+  /** Changes whenever the default is saved, so a screen that still names the earlier one is refused. */
+  id: string;
   source: 'env' | 'settings';
   config: AiProviderConfig;
   monthlyTokenLimit: number | null;
+  others: OtherAi[];
 }
 
 type SavedLoader = () => Promise<SavedAi | null>;
@@ -97,14 +114,16 @@ export function resolveAi(
     } catch {
       return null;
     }
-    return { source: 'env', config: fromEnv, monthlyTokenLimit: limit };
+    return { id: 'default', source: 'env', config: fromEnv, monthlyTokenLimit: limit, others: [] };
   }
   const value = saved();
   if (!value) return null;
   return {
+    id: `default-${value.updatedAt}`,
     source: 'settings',
     config: value.config,
     monthlyTokenLimit: value.fields.monthlyTokenLimit,
+    others: value.others ?? [],
   };
 }
 
@@ -115,6 +134,30 @@ export function aiStatusNow(): AiStatus {
   return resolved
     ? { configured: true, provider: resolved.config.provider, model: resolved.config.model }
     : { configured: false, provider: null, model: null };
+}
+
+export interface AiChoice {
+  id: string;
+  /** The name an administrator gave it; the default has none. */
+  name: string | null;
+  provider: AiProviderName;
+  model: string;
+}
+
+/** The AIs a person may pick, the default first. Empty when AI is not configured. */
+export function aiChoicesNow(): AiChoice[] {
+  const resolved = resolveAi();
+  if (!resolved) return [];
+  const choice = (id: string, name: string | null, config: AiProviderConfig): AiChoice => ({
+    id,
+    name,
+    provider: config.provider,
+    model: config.model,
+  });
+  return [
+    choice(resolved.id, null, resolved.config),
+    ...resolved.others.map(other => choice(other.id, other.name, other.config)),
+  ];
 }
 
 export function resetSavedAiForTests(): void {

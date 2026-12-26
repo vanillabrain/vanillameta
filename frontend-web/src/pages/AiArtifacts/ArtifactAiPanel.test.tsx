@@ -43,7 +43,10 @@ it('shows the new revision after an edit, and going back restores the one before
 
   send('배경을 파랗게 해 줘');
   expect(await screen.findByText('aiArtifact.ai.saved')).toBeInTheDocument();
-  expect(service.editByAi).toHaveBeenCalledWith(id, 2, '배경을 파랗게 해 줘', expect.any(AbortSignal));
+  expect(service.editByAi).toHaveBeenCalledWith(id, 2, '배경을 파랗게 해 줘', expect.any(AbortSignal), {
+    modelId: undefined,
+    earlier: [],
+  });
   expect(reload).toHaveBeenCalled();
   await waitFor(() => expect(field().value).toBe(''));
 
@@ -58,6 +61,8 @@ it('shows the new revision after an edit, and going back restores the one before
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
   });
   send('제목도 바꿔 줘');
+  await waitFor(() => expect(service.editByAi).toHaveBeenCalledTimes(2));
+  expect(service.editByAi.mock.calls[1][4].earlier).toEqual(['배경을 파랗게 해 줘']);
   const undo = () => screen.getByRole('button', { name: /aiArtifact.ai.undo/ }) as HTMLButtonElement;
   await waitFor(() => expect(undo().disabled).toBe(true));
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
@@ -66,6 +71,9 @@ it('shows the new revision after an edit, and going back restores the one before
   fireEvent.click(undo());
   await waitFor(() => expect(service.restore).toHaveBeenCalledWith(id, 2, 3));
   expect(await screen.findByText('aiArtifact.ai.undone')).toBeInTheDocument();
+  send('글자를 키워 줘');
+  await waitFor(() => expect(service.editByAi).toHaveBeenCalledTimes(3));
+  expect(service.editByAi.mock.calls[2][4].earlier).toEqual([]);
   expect(screen.queryByRole('button', { name: /aiArtifact.ai.undo/ })).toBeNull();
 });
 

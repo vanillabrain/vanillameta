@@ -92,11 +92,13 @@ export class AiArtifactsController {
   @Post('ai')
   createByAi(
     @Req() req: AiArtifactRequest,
-    @Body() body: { instruction?: unknown },
+    @Body() body: { instruction?: unknown; modelId?: unknown },
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
-    return cancellable(req, res, signal => this.writer.create(actor, body?.instruction, signal));
+    return cancellable(req, res, signal =>
+      this.writer.create(actor, body?.instruction, signal, body?.modelId),
+    );
   }
 
   @UserThrottle('ai')
@@ -104,12 +106,26 @@ export class AiArtifactsController {
   editByAi(
     @Req() req: AiArtifactRequest,
     @Param('id') id: string,
-    @Body() body: { instruction?: unknown; expectedRevision?: unknown },
+    @Body()
+    body: {
+      instruction?: unknown;
+      expectedRevision?: unknown;
+      modelId?: unknown;
+      earlier?: unknown;
+    },
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
     return cancellable(req, res, signal =>
-      this.writer.edit(actor, id, body?.expectedRevision, body?.instruction, signal),
+      this.writer.edit(
+        actor,
+        id,
+        body?.expectedRevision,
+        body?.instruction,
+        signal,
+        body?.modelId,
+        body?.earlier,
+      ),
     );
   }
 

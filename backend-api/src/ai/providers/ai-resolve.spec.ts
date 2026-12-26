@@ -31,6 +31,8 @@ describe('resolveAi', () => {
   it('lets the environment win and never reads the saved row', () => {
     const resolved = resolveAi(envAnthropic, neverConsulted);
     expect(resolved).toEqual({
+      id: 'default',
+      others: [],
       source: 'env',
       config: { provider: 'anthropic', model: 'claude-env', apiKey: 'k-env', baseUrl: undefined },
       monthlyTokenLimit: 900,
@@ -45,6 +47,8 @@ describe('resolveAi', () => {
 
   it('uses the saved row when the environment is silent', () => {
     expect(resolveAi({}, () => saved())).toEqual({
+      id: expect.stringMatching(/^default-/),
+      others: [],
       source: 'settings',
       config: {
         provider: 'anthropic',

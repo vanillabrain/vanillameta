@@ -8,7 +8,7 @@ import { AiService } from './ai.service';
 import { callerOf, cancellable, requestEpoch as epoch } from './ai-caller';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { RecommendChartDto } from './dto/recommend-chart.dto';
-import { aiStatusNow } from './providers/ai-resolve';
+import { aiChoicesNow, aiStatusNow } from './providers/ai-resolve';
 import { TextToSqlDto } from './dto/text-to-sql.dto';
 
 @UseGuards(JwtAuthGuard, UserThrottleGuard, SourceOwnershipGuard)
@@ -20,10 +20,10 @@ export class AiController {
     private readonly dashboards: AiDashboardService,
   ) {}
 
-  /** Whether the AI works and which model it asks, so screens say what is really called. No secrets. */
+  /** Whether the AI works, which model it asks and which ones a person may pick. No secrets, no addresses. */
   @Get('status')
   status() {
-    return { status: ResponseStatus.SUCCESS, data: aiStatusNow() };
+    return { status: ResponseStatus.SUCCESS, data: { ...aiStatusNow(), choices: aiChoicesNow() } };
   }
 
   @Get('dashboard-metrics/:id')

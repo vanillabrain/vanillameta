@@ -215,20 +215,21 @@ describe('AI artifact routes', () => {
   it('asks the writer for a new artifact with the signed-in account and its session epoch', async () => {
     await http()
       .post('/ai-artifacts/ai')
-      .send({ instruction: '설문 결과', ownerId: 9 })
+      .send({ instruction: '설문 결과', ownerId: 9, modelId: 'm1' })
       .expect(201);
 
     expect(writer.create).toHaveBeenCalledWith(
       { actorId: 4, epoch: 2 },
       '설문 결과',
       expect.anything(),
+      'm1',
     );
   });
 
   it('asks the writer for a new revision of the artifact in the path, at the revision the screen showed', async () => {
     await http()
       .post('/ai-artifacts/a1/ai')
-      .send({ instruction: '파랗게', expectedRevision: 3, id: 'a2' })
+      .send({ instruction: '파랗게', expectedRevision: 3, id: 'a2', modelId: 'm1', earlier: ['크게'] })
       .expect(201);
 
     expect(writer.edit).toHaveBeenCalledWith(
@@ -237,6 +238,8 @@ describe('AI artifact routes', () => {
       3,
       '파랗게',
       expect.anything(),
+      'm1',
+      ['크게'],
     );
   });
 });

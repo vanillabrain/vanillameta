@@ -1,10 +1,12 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { APICallError, generateText } from 'ai';
+import { randomUUID } from 'crypto';
 import { Repository } from 'typeorm';
 import { decryptConnectionConfig, encryptConnectionConfig } from '../utils/crypto.util';
+import { AiModel } from './entities/ai-model.entity';
 import { AiSettings } from './entities/ai-settings.entity';
-import { AiProviderConfig } from './providers/ai-config';
+import { AiProviderConfig, LONGEST_ANSWER_TOKENS, outputLimit } from './providers/ai-config';
 import {
   AiSettingsError,
   SavedAiFields,
@@ -13,6 +15,7 @@ import {
 } from './providers/ai-settings-config';
 import {
   AI_SETTINGS_TTL_MS,
+  OtherAi,
   SavedAi,
   environmentOwnsAi,
   rememberSavedAi,
@@ -23,8 +26,10 @@ import {
 import { resolveLanguageModel } from './providers/provider-registry';
 
 const SINGLETON_ID = 1;
-const TEST_TIMEOUT_MS = 10_000;
+const TEST_TIMEOUT_MS = 15_000;
 const ENCRYPTED_PREFIX = 'enc:v1:';
+const MAX_MODELS = 10;
+const MAX_NAME_LENGTH = 80;
 
 export type AiTestCategory =
   | 'auth'
@@ -57,6 +62,17 @@ export interface AiSettingsView {
     updatedAt: string;
     updatedBy: string;
   } | null;
+  /** The AIs people may pick besides the default. */
+  models: {
+    id: string;
+    name: string;
+    provider: string;
+    model: string;
+    baseUrl: string | null;
+    usable: boolean;
+    updatedAt: string;
+    updatedBy: string;
+  }[];
 }
 
 export function classifyAiFailure(error: unknown): AiTestCategory {
@@ -88,8 +104,12 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AiSettingsService.name);
   private reloadTimer: ReturnType<typeof setInterval> | undefined;
   private lastUnusable: string | undefined;
+  private readonly unusableModels = new Set<string>();
 
-  constructor(@InjectRepository(AiSettings) private readonly repo: Repository<AiSettings>) {}
+  constructor(
+    @InjectRepository(AiSettings) private readonly repo: Repository<AiSettings>,
+    @InjectRepository(AiModel) private readonly models: Repository<AiModel>,
+  ) {}
 
   async onModuleInit(): Promise<void> {
     setSavedAiLoader(() => this.loadSaved());
@@ -106,7 +126,34 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
 
   private async loadSaved(): Promise<SavedAi | null> {
     const row = await this.repo.findOne({ where: { id: SINGLETON_ID } });
-    return row ? this.usable(row) : null;
+    const saved = row ? this.usable(row) : null;
+    if (!saved) return null;
+    // The default keeps working when the list of the others cannot be read.
+    const others = await this.usableModels().catch(() => []);
+    return { ...saved, others };
+  }
+
+  private modelRows(): Promise<AiModel[]> {
+    return this.models.find({ order: { updatedAt: 'ASC', id: 'ASC' } });
+  }
+
+  /** A row whose key cannot be read is left out, so the rest keep working. */
+  private async usableModels(): Promise<OtherAi[]> {
+    return (await this.modelRows()).flatMap(row => {
+      try {
+        const config = configFromSaved(
+          { provider: row.provider, model: row.model, baseUrl: row.baseUrl, monthlyTokenLimit: 1 },
+          decryptKey(row.apiKeyEncrypted),
+        );
+        this.unusableModels.delete(row.id);
+        return [{ id: row.id, name: row.name, config }];
+      } catch {
+        if (!this.unusableModels.has(row.id))
+          this.logger.warn(`the added AI ${row.id} is not used; remove it and add it again`);
+        this.unusableModels.add(row.id);
+        return [];
+      }
+    });
   }
 
   private usable(row: AiSettings): SavedAi | null {
@@ -162,6 +209,16 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
             updatedBy: row.updatedBy,
           }
         : null,
+      models: (await this.modelRows()).map(other => ({
+        id: other.id,
+        name: other.name,
+        provider: other.provider,
+        model: other.model,
+        baseUrl: other.baseUrl,
+        usable: Boolean(resolved?.others.some(({ id }) => id === other.id)),
+        updatedAt: other.updatedAt,
+        updatedBy: other.updatedBy,
+      })),
     };
   }
 
@@ -186,6 +243,11 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         throw new AiSettingsError('AI_KEY_STORAGE_UNAVAILABLE');
       }
     }
+    // An added AI that took the default's key follows its replacement; the same ciphertext marks the copy.
+    const sameAddress =
+      existing?.provider === input.provider && (existing.baseUrl ?? null) === input.baseUrl;
+    if (sameAddress && existing.apiKeyEncrypted && apiKeyEncrypted !== existing.apiKeyEncrypted)
+      await this.models.update({ apiKeyEncrypted: existing.apiKeyEncrypted }, { apiKeyEncrypted });
     const row = this.repo.create({
       id: SINGLETON_ID,
       provider: input.provider,
@@ -197,12 +259,72 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
       updatedAt: new Date().toISOString(),
     });
     await this.repo.save(row);
-    rememberSavedAi(this.usable(row));
+    rememberSavedAi(await this.loadSaved());
+    return this.view();
+  }
+
+  /**
+   * Adds an AI people may pick. The default comes first: it holds the monthly limit for all of them. A key
+   * left empty is the default's, and only for the same provider and address.
+   */
+  async addModel(body: unknown, actor: string): Promise<AiSettingsView> {
+    if (environmentOwnsAi()) throw new AiSettingsError('AI_ENV_CONFIGURED');
+    const main = await this.repo.findOne({ where: { id: SINGLETON_ID } });
+    if (!main) throw new AiSettingsError('AI_SETTINGS_INVALID', 'default_required');
+    const fields =
+      typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
+    const name = typeof fields.name === 'string' ? fields.name.trim() : '';
+    if (!name || name.length > MAX_NAME_LENGTH)
+      throw new AiSettingsError('AI_SETTINGS_INVALID', 'name');
+    const input = parseAiSettingsInput(
+      { ...fields, monthlyTokenLimit: main.monthlyTokenLimit },
+      { provider: main.provider, baseUrl: main.baseUrl, keySaved: Boolean(main.apiKeyEncrypted) },
+    );
+    const others = await this.modelRows();
+    if (others.length >= MAX_MODELS) throw new AiSettingsError('AI_SETTINGS_INVALID', 'too_many');
+    if (others.some(other => other.name.toLowerCase() === name.toLowerCase()))
+      throw new AiSettingsError('AI_SETTINGS_INVALID', 'name_taken');
+    let apiKeyEncrypted = main.apiKeyEncrypted;
+    if (input.apiKey === undefined) decryptKey(apiKeyEncrypted);
+    else
+      try {
+        apiKeyEncrypted = encryptConnectionConfig(input.apiKey);
+      } catch {
+        throw new AiSettingsError('AI_KEY_STORAGE_UNAVAILABLE');
+      }
+    try {
+      await this.models.insert({
+        id: randomUUID(),
+        name,
+        provider: input.provider,
+        model: input.model,
+        baseUrl: input.baseUrl,
+        apiKeyEncrypted,
+        updatedBy: actor,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      // Somebody else added the same name meanwhile.
+      if (await this.models.findOneBy({ name }))
+        throw new AiSettingsError('AI_SETTINGS_INVALID', 'name_taken');
+      throw error;
+    }
+    rememberSavedAi(await this.loadSaved());
+    return this.view();
+  }
+
+  async removeModel(id: string): Promise<AiSettingsView> {
+    if (environmentOwnsAi()) throw new AiSettingsError('AI_ENV_CONFIGURED');
+    await this.models.delete({ id });
+    rememberSavedAi(await this.loadSaved());
     return this.view();
   }
 
   async clear(): Promise<AiSettingsView> {
     if (environmentOwnsAi()) throw new AiSettingsError('AI_ENV_CONFIGURED');
+    // Their keys would stay behind, saved and out of use.
+    if (await this.models.count())
+      throw new AiSettingsError('AI_SETTINGS_INVALID', 'others_remain');
     await this.repo.delete({ id: SINGLETON_ID });
     rememberSavedAi(null);
     return this.view();
@@ -233,7 +355,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
         model: resolveLanguageModel(config),
         prompt: 'Reply with OK.',
         temperature: 0,
-        maxOutputTokens: 16,
+        // As long as a real artifact request, so a model that refuses that limit fails here, not later.
+        maxOutputTokens: outputLimit(config, LONGEST_ANSWER_TOKENS),
         maxRetries: 0,
         abortSignal: AbortSignal.timeout(TEST_TIMEOUT_MS),
       });
