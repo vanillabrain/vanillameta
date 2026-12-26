@@ -101,7 +101,8 @@ const refusesStreaming = (error: unknown) =>
   APICallError.isInstance(error) &&
   error.statusCode >= 400 &&
   error.statusCode < 500 &&
-  /stream/i.test(error.responseBody ?? '');
+  error.statusCode !== 429 &&
+  /\bstream/i.test(error.responseBody ?? '');
 
 /**
  * The only way the server asks a model anything. Every call, whatever the provider:

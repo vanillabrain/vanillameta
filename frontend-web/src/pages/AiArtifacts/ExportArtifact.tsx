@@ -74,19 +74,19 @@ export default function ExportArtifact({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {kind !== 'document' && (
-            <DropdownMenuItem onSelect={() => void save(excel, 'xlsx')}>
+            <DropdownMenuItem disabled={disabled} onSelect={() => void save(excel, 'xlsx')}>
               <FileSpreadsheet />
               {t('aiArtifact.export.excel')}
             </DropdownMenuItem>
           )}
           {kind !== 'sheet' && (
-            <DropdownMenuItem onSelect={() => void save(pptx, 'pptx')}>
+            <DropdownMenuItem disabled={disabled} onSelect={() => void save(pptx, 'pptx')}>
               <Presentation />
               {t('aiArtifact.export.pptx')}
             </DropdownMenuItem>
           )}
           {/* After the menu has closed: the print window stops the page. */}
-          <DropdownMenuItem onSelect={() => void setTimeout(() => window.print(), 200)}>
+          <DropdownMenuItem disabled={disabled} onSelect={() => void setTimeout(() => window.print(), 200)}>
             <Printer />
             {t('aiArtifact.export.pdf')}
           </DropdownMenuItem>

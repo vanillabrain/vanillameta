@@ -376,6 +376,10 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
       expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_400'));
       written(refused(503, 'stream overloaded'));
       expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_503'));
+      written(refused(400, 'upstream refused the request'));
+      expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_400'));
+      written(refused(429, 'stream rate limit exceeded'));
+      expect((await listen()).result).toEqual(new Error('LLM_API_ERROR_429'));
       expect(generate).not.toHaveBeenCalled();
     });
 
