@@ -204,6 +204,49 @@ describe('AI artifact writer', () => {
     expect(earlier?.content).toEqual({ html: PAGE });
   });
 
+  const swap = (find: string, replace: string) =>
+    answerOf(
+      'html',
+      '설문',
+      `<<<<<<< FIND\n${find}\n======= REPLACE WITH\n${replace}\n>>>>>>> END`,
+    );
+
+  it('makes the changes of a short answer in the current page, with one model call', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    answer(swap('설문 결과', '설문 요약'));
+    await expect(writer.edit(owner, page.id, 1, '제목을 바꿔 줘')).resolves.toMatchObject({
+      revision: 2,
+    });
+    expect(await artifacts.get(owner, page.id)).toMatchObject({
+      content: { html: PAGE.replace('결과', '요약') },
+    });
+    expect(generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks the same AI once more for the whole when the changes do not fit, and then gives up', async () => {
+    answer(answerOf('html', '설문', PAGE));
+    const page = await writer.create(owner, '페이지');
+    generate.mockResolvedValueOnce(swap('없는 글', 'x'));
+    answer(answerOf('html', '설문', '<h1>요약</h1>'));
+    await writer.edit(owner, page.id, 1, '바꿔 줘', undefined, 'picked');
+    const [, first, second] = generate.mock.calls.map(([request]) => request);
+    expect(second.modelId).toBe('picked');
+    expect(second.prompt).toBe(
+      `${first.prompt}\nAnswer with the whole changed artifact, without change blocks.`,
+    );
+    expect(await artifacts.get(owner, page.id)).toMatchObject({
+      revision: 2,
+      content: { html: '<h1>요약</h1>' },
+    });
+
+    answer(swap('없는 글', 'x'));
+    const failure = await failureOf(writer.edit(owner, page.id, 2, '바꿔 줘'));
+    expect(failure.getResponse()).toMatchObject({ error: 'AI_ANSWER_INVALID' });
+    expect(generate).toHaveBeenCalledTimes(5);
+    expect(await artifacts.get(owner, page.id)).toMatchObject({ revision: 2 });
+  });
+
   it('answers 409 before any model call when the revision is not the current one', async () => {
     answer(answerOf('html', '설문', PAGE));
     const page = await writer.create(owner, '페이지');

@@ -502,7 +502,7 @@ const artifactPage = () => `<!DOCTYPE html>
 
 /**
  * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
- * `<current_artifact>` is an edit: the accent colour changes for a colour word, otherwise the title does.
+ * `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), otherwise the title does.
  */
 export function artifactAnswer(userText) {
   const text = String(userText ?? '');
@@ -512,10 +512,9 @@ export function artifactAnswer(userText) {
     const [, kind, currentTitle, body] = current;
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
-      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n${body.replace(
-        ARTIFACT_ACCENT,
-        `--accent: ${colour[1]}`,
-      )}`;
+      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${
+        ARTIFACT_ACCENT.exec(body)[0]
+      }\n======= REPLACE WITH\n--accent: ${colour[1]}\n>>>>>>> END`;
     return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
   }
   if (/문서|회의록/.test(request))

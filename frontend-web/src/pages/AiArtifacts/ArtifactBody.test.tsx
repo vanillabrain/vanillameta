@@ -36,3 +36,16 @@ it('turns the paper only for a table whose words do not fit next to each other',
   expect(wide(sheet(20, 1234))).toBe(true);
   expect(wide(sheet(6, 123456789012345))).toBe(true);
 });
+
+it('groups the digits of amounts, but not of years, ids and codes', () => {
+  const area = draw('sheet', {
+    columns: ['Budget', '회계', '주문번호', 'Year (FY)', 'Paid', 'Note'],
+    rows: [
+      [11000, 2025, 100234, 2026, 2000.5, '12000'],
+      [null, 2026, 100235, 99999, -5380, 7000],
+    ],
+  });
+  const cells = Array.from(area.querySelectorAll('td')).map(cell => cell.textContent);
+  expect(cells.slice(0, 6)).toEqual(['11,000', '2025', '100234', '2026', '2,000.5', '12000']);
+  expect(cells.slice(6)).toEqual(['', '2026', '100235', '99999', '-5,380', '7000']);
+});

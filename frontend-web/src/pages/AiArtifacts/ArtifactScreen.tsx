@@ -45,6 +45,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
   const { draft, show: showDraft } = useAnswerDraft();
+  // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
+  // of which only parts change, because those parts are no text to show.
+  const preview = draft && draft.kind !== 'html' && draft.text ? draft : null;
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -159,7 +162,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!draft} />}
+              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} />}
               {owned &&
                 button(
                   'share',
@@ -186,10 +189,10 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               <VersionOutcome history={history} />
               {history.viewing === null ? (
                 <>
-                  {draft && <DraftPreview draft={draft} />}
+                  {preview && <DraftPreview draft={preview} />}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
-                  <div className={cn('min-w-0', draft && 'invisible h-0 overflow-hidden print:hidden!')}>
+                  <div className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
                   </div>
                 </>

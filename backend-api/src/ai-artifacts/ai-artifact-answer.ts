@@ -75,6 +75,58 @@ function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
   return lines.join('\n').trim();
 }
 
+/** The lines around the parts of a change block. An edit may answer with such blocks instead of a body. */
+export const CHANGE_MARKS = {
+  find: '<<<<<<< FIND',
+  replace: '======= REPLACE WITH',
+  end: '>>>>>>> END',
+} as const;
+
+function startsWithChange(body: string): boolean {
+  const lines = body.trim().split('\n');
+  return (fenceOf(lines[0]) ? lines[1] : lines[0])?.trim() === CHANGE_MARKS.find;
+}
+
+/**
+ * The current text with every change block of the answer made, or null when one cannot be made for sure:
+ * its text is not there exactly once, two blocks overlap, or a block is not finished. Words between the
+ * blocks are passed over.
+ */
+function withChanges(answer: string, current: string): string | null {
+  const changes: Array<{ at: number; end: number; text: string }> = [];
+  let part: 'none' | 'find' | 'replace' = 'none';
+  let find: string[] = [];
+  let replace: string[] = [];
+  for (const line of answer.split('\n')) {
+    const mark = line.trim();
+    if (mark === CHANGE_MARKS.find) {
+      if (part !== 'none') return null;
+      [part, find, replace] = ['find', [], []];
+    } else if (mark === CHANGE_MARKS.replace) {
+      if (part !== 'find') return null;
+      part = 'replace';
+    } else if (mark === CHANGE_MARKS.end) {
+      if (part !== 'replace') return null;
+      part = 'none';
+      const text = find.join('\n');
+      const at = current.indexOf(text);
+      if (!text.trim() || at < 0 || current.indexOf(text, at + 1) >= 0) return null;
+      changes.push({ at, end: at + text.length, text: replace.join('\n') });
+    } else if (part === 'find') find.push(line);
+    else if (part === 'replace') replace.push(line);
+  }
+  if (part !== 'none') return null;
+  changes.sort((a, b) => a.at - b.at);
+  let result = '';
+  let from = 0;
+  for (const change of changes) {
+    if (change.at < from) return null;
+    result += current.slice(from, change.at) + change.text;
+    from = change.end;
+  }
+  return result + current.slice(from);
+}
+
 /**
  * Reads the model's answer: `kind:`, `title:`, a `---` line, then the raw body. The body is not escaped,
  * so HTML and Markdown come through as written. Words before the header, blank lines in it and a fence
@@ -82,22 +134,46 @@ function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
  * The content is not checked against its schema here.
  */
 export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
+  const answer = splitAnswer(raw);
+  return answer && contentOf(answer, unwrapBody(answer.body, answer.kind, answer.outer));
+}
+
+/**
+ * Reads the answer to an edit: a whole artifact as above, or a header with change blocks for the current
+ * body. `unmatched` when the blocks do not fit that body, so that the caller can ask for the whole.
+ */
+export function parseArtifactEdit(
+  raw: string,
+  current: string,
+): ParsedArtifactAnswer | 'unmatched' | null {
+  const answer = splitAnswer(raw);
+  if (!answer || !startsWithChange(answer.body)) return parseArtifactAnswer(raw);
+  const body = withChanges(answer.body, current.replace(/\r\n?/g, '\n'));
+  return body === null ? 'unmatched' : contentOf(answer, body);
+}
+
+type AnswerParts = { kind: AiArtifactKind; title: string; body: string; outer: number };
+
+/** The header, and the text after it as written. `outer`: the backticks of a fence opened before it. */
+function splitAnswer(raw: string): AnswerParts | null {
   const text = raw.replace(/\r\n?/g, '\n');
   const header = HEADER.exec(text);
   if (!header) return null;
   const kind = header[1];
   const title = header[2].trim();
   if (!KINDS.includes(kind) || title.length > 200) return null;
-  const body = unwrapBody(
-    text.slice(header.index + header[0].length),
-    kind as AiArtifactKind,
-    openAfter(text.slice(0, header.index).split('\n')) ?? 0,
-  );
-  if (!body) return null;
-  const artifactKind = kind as AiArtifactKind;
-  if (artifactKind === 'html') return { kind: artifactKind, title, content: { html: body } };
-  if (artifactKind === 'document')
-    return { kind: artifactKind, title, content: { markdown: body } };
+  return {
+    kind: kind as AiArtifactKind,
+    title,
+    body: text.slice(header.index + header[0].length),
+    outer: openAfter(text.slice(0, header.index).split('\n')) ?? 0,
+  };
+}
+
+function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAnswer | null {
+  if (!body.trim()) return null;
+  if (kind === 'html') return { kind, title, content: { html: body } };
+  if (kind === 'document') return { kind, title, content: { markdown: body } };
   let content: unknown;
   try {
     content = JSON.parse(body);
@@ -105,7 +181,7 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
     return null;
   }
   if (!content || typeof content !== 'object' || Array.isArray(content)) return null;
-  return { kind: artifactKind, title, content: content as Record<string, unknown> };
+  return { kind, title, content: content as Record<string, unknown> };
 }
 
 export type ArtifactDraftEvent =
@@ -117,7 +193,8 @@ const HEADER_WITHIN = 8000;
 
 /**
  * Turns an answer that is still being written into events for a preview: `draft` when its header is
- * complete, then the body piece by piece, without a fence that opens it. Only the preview reads this;
+ * complete, then the body piece by piece, without a fence that opens it. Change blocks are not a text to
+ * show, so after the `draft` they give nothing. Only the preview reads this;
  * what is saved comes from `parseArtifactAnswer` over the whole answer.
  */
 export class ArtifactDraftReader {
@@ -142,8 +219,14 @@ export class ArtifactDraftReader {
     if (this.stage === 'first line') {
       this.waiting = this.waiting.replace(/^\s*\n/, '');
       const [line, ...rest] = this.waiting.split('\n');
-      // A line that may still turn out to be a fence waits for its end.
-      if (!rest.length && /^\s*(`|$)/.test(line)) return events;
+      const [text, ...later] = fenceOf(line) ? rest : [line, ...rest];
+      // A line that may still turn out to be a fence or a change block waits for its end.
+      const open = /^\s*(`|$)/.test(text ?? '') || CHANGE_MARKS.find.startsWith(text.trim());
+      if (!later.length && open) return events;
+      if (startsWithChange(this.waiting)) {
+        this.stage = 'none';
+        return events;
+      }
       const wraps = this.kind !== 'document' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
       if (fenceOf(line) && wraps) this.waiting = rest.join('\n');
       this.stage = 'body';
