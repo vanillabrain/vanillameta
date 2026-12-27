@@ -271,14 +271,14 @@ export function replyOf(raw: string): string | null {
 
 /**
  * The answer to a question: the words after `reply:` and no artifact. Null when there is an artifact, or
- * something that was meant as one but cannot be read; that must not pass for an answer. Lines of code after
- * the words are taken for a body without its header, unless the model was `askedAgain` and still answers so.
+ * something that was meant as one but cannot be read; that must not pass for an answer. A separator or lines of
+ * code after the words are taken for a body without its header, unless the model was `askedAgain` and still answers so.
  */
 export function parseReplyOnly(raw: string, askedAgain = false): string | null {
   const text = raw.replace(/\r\n?/g, '\n');
   const meant = /^\s*(kind|title):|<!doctype|<html/im.test(text);
   if (!/^\s*(`{3,}.*\n\s*)?reply:/i.test(text) || meant) return null;
-  if (!askedAgain && /^\s*(\{|<[a-z])/im.test(text)) return null;
+  if (!askedAgain && /^\s*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
   return hasMarks(text) || hasOtherMarks(text) ? null : replyOf(text);
 }
 

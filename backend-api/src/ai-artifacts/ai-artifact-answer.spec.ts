@@ -186,13 +186,19 @@ describe('what the AI says to the person', () => {
       '128명입니다.\n지난달보다 3명 많습니다.',
     );
     expect(parseReplyOnly('```\nreply: 네.\n```')).toBe('네.');
+    expect(parseReplyOnly('reply: 네.\n---\n')).toBe('네.');
     expect(parseReplyOnly('바꿨습니다.')).toBeNull();
     expect(parseReplyOnly(`reply: 바꿨습니다.\n${change('a', 'b')}`)).toBeNull();
     expect(parseReplyOnly('reply: 바꿨습니다.\n<!DOCTYPE html><html></html>')).toBeNull();
     expect(parseReplyOnly('reply: 바꿨습니다.\nkind: html\n<p>x</p>')).toBeNull();
   });
 
-  it.each(['<div>x</div>', '```html\n<div>x</div>\n```', '{"sheets":[]}'])(
+  it.each([
+    '---\n# 주간 보고\n\n- 새 항목',
+    '<div>x</div>',
+    '```html\n<div>x</div>\n```',
+    '{"sheets":[]}',
+  ])(
     'takes %j after the words for a body without its header, until the model says so again',
     body => {
       expect(parseReplyOnly(`reply: 이렇게 합니다.\n${body}`)).toBeNull();

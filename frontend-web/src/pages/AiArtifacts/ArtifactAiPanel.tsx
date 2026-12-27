@@ -79,9 +79,10 @@ export default function ArtifactAiPanel({
     // A read that started before must not put the older list back.
     await queryClient.cancelQueries({ queryKey });
     const known = queryClient.getQueryData<AiArtifactTurn[]>(queryKey);
+    const missed = !known || queryClient.getQueryState(queryKey)?.isInvalidated;
     queryClient.setQueryData(queryKey, update(known ?? []));
     // The earlier turns could not be read before: show this one now and try them again.
-    if (!known) void queryClient.invalidateQueries({ queryKey });
+    if (missed) void queryClient.invalidateQueries({ queryKey });
   };
 
   const send = async (instruction: string, signal: AbortSignal, ai?: AiChoice): Promise<boolean> => {

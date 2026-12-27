@@ -168,6 +168,16 @@ it('shows the answer even when the conversation still cannot be read', async () 
   await waitFor(() => expect(service.turns).toHaveBeenCalledTimes(2));
   expect(await screen.findByText('128명입니다.')).toBeInTheDocument();
   expect(screen.getByText('aiArtifact.ai.loadFailed')).toBeInTheDocument();
+
+  // The next answer must not hide that earlier turns are still missing.
+  const all = [turn(1, '파랗게', 2, '예전 답'), turn(9, '몇 명이야?', null, '128명입니다.'), turn(10, '왜?', null, '새 답')];
+  service.editByAi.mockImplementation(async () => {
+    service.turns.mockResolvedValue(all);
+    return answered(all[2]);
+  });
+  send('왜?');
+  expect(await screen.findByText('예전 답')).toBeInTheDocument();
+  expect(screen.queryByText('aiArtifact.ai.loadFailed')).toBeNull();
 });
 
 it('shows a turn once when a read already brought it', async () => {
