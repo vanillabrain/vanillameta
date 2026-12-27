@@ -116,6 +116,11 @@ function printsWide(columns: string[], rows: Cell[][]) {
   return width > PAPER.width || undefined;
 }
 
+/** Numbers that name something: neither an order nor the year 2026 is an amount. */
+const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|number|no\.?))\s*(\([^)]*\))?$/i;
+const CAMEL_CASE = /(?<=[a-z])(?=(Id|Code|Number|No)$)/;
+const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
+
 function SheetBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
   const { columns, rows } = sheetSchema.parse(content);
@@ -124,13 +129,20 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
     const values = rows.map(row => row[column]).filter(value => value !== null);
     return values.length > 0 && values.every(value => typeof value === 'number');
   });
+  const grouped = columns.map((name, column) => {
+    const values = rows.map(row => row[column]).filter(value => value !== null);
+    return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
+  });
+  const shown = rows.map(row =>
+    row.map((value, column) => (grouped[column] ? amount(value) : value === null ? '' : String(value))),
+  );
   return (
     <div
       className={table.frame}
       role="region"
       tabIndex={0}
       aria-label={t('aiArtifact.new.sheet')}
-      data-print-wide={printsWide(columns, rows as Cell[][])}
+      data-print-wide={printsWide(columns, shown)}
     >
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
@@ -143,7 +155,7 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, rowIndex) => (
+          {shown.map((row, rowIndex) => (
             <tr key={rowIndex} className="group hover:bg-muted/60">
               {columns.map((_, columnIndex) => (
                 <td
@@ -153,7 +165,7 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
                     numeric[columnIndex] ? table.number : 'max-w-md break-words whitespace-pre-wrap',
                   )}
                 >
-                  {row[columnIndex] === null ? '' : String(row[columnIndex])}
+                  {row[columnIndex]}
                 </td>
               ))}
             </tr>

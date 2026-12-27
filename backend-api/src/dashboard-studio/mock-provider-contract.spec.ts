@@ -12,7 +12,7 @@ jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
 jest.mock('./studio.service', () => ({ StudioService: class {} }));
 
 import { assertReadOnlyQuery } from '../utils/query-guard.util';
-import { parseArtifactAnswer } from '../ai-artifacts/ai-artifact-answer';
+import { parseArtifactAnswer, parseArtifactEdit } from '../ai-artifacts/ai-artifact-answer';
 import { aiArtifactContentSchemas } from '../ai-artifacts/ai-artifacts.service';
 import { CREATE_ARTIFACT_SYSTEM, EDIT_ARTIFACT_SYSTEM } from '../ai-artifacts/ai-artifact-prompts';
 import { StudioRunService } from './studio-run.service';
@@ -370,8 +370,7 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
   });
 
   describe('artifact writer (AiArtifactWriterService answers)', () => {
-    const validArtifact = (text: string) => {
-      const parsed = parseArtifactAnswer(text);
+    const validArtifact = (parsed: ReturnType<typeof parseArtifactEdit>) => {
       if (!parsed) throw new Error('the answer does not parse');
       expect(aiArtifactContentSchemas[parsed.kind].safeParse(parsed.content).success).toBe(true);
       return parsed;
@@ -379,11 +378,13 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
     const create = (request: string) => {
       const answer = mock.answerFor(ARTIFACT_CREATE_SYSTEM, `<request>\n${request}\n</request>`);
       expect(answer.feature).toBe('artifact');
-      return validArtifact(answer.content);
+      return validArtifact(parseArtifactAnswer(answer.content));
     };
     const edit = (current: { kind: string; title: string; body: string }, request: string) => {
       const user = `<request>\n${request}\n</request>\n<current_artifact>\nkind: ${current.kind}\ntitle: ${current.title}\n---\n${current.body}\n</current_artifact>`;
-      return validArtifact(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content);
+      return validArtifact(
+        parseArtifactEdit(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content, current),
+      );
     };
 
     it('makes an interactive page with tabs and a filter for a survey request', () => {

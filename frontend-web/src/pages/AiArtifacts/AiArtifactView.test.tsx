@@ -1199,7 +1199,7 @@ it('shows the draft in place of the artifact, and brings the artifact back when 
   let refuse: (cause: unknown) => void = () => undefined;
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
-    options?.onDraft?.({ kind: 'html', title: 'New title', text: '<p>being written</p>' });
+    options?.onDraft?.({ kind: 'document', title: 'New title', text: 'being written' });
     return new Promise((_, reject) => (refuse = reject));
   });
   show('/ai-artifacts/' + id);
@@ -1208,13 +1208,34 @@ it('shows the draft in place of the artifact, and brings the artifact back when 
   fireEvent.change(request, { target: { value: 'Shorter' } });
   click('aiArtifact.ai.editSubmit');
 
-  expect(await screen.findByText('<p>being written</p>')).toBeInTheDocument();
+  expect(await screen.findByText('being written')).toBeInTheDocument();
   expect(screen.getByText('New title')).toBeInTheDocument();
   // Printing prints what is on the screen, which is not the artifact now.
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeDisabled();
 
   refuse(refusal(400));
-  await waitFor(() => expect(screen.queryByText('<p>being written</p>')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('being written')).toBeNull());
+  expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
+});
+
+it.each([
+  ['a page is written again', { kind: 'html' as const, title: 'New title', text: '<p>being written</p>' }],
+  ['only parts of a document change', { kind: 'document' as const, title: 'New title', text: '' }],
+])('leaves the artifact on screen while %s', async (_, draft) => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    options?.onDraft?.(draft);
+    return new Promise(() => undefined);
+  });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+
+  expect(await screen.findByText('aiArtifact.ai.running')).toBeInTheDocument();
+  expect(screen.queryByText('New title')).toBeNull();
+  expect(screen.queryByText('<p>being written</p>')).toBeNull();
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
 });
 

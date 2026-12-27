@@ -23,6 +23,7 @@ import {
   ParsedArtifactAnswer,
   artifactBody,
   parseArtifactAnswer,
+  parseArtifactEdit,
 } from './ai-artifact-answer';
 import {
   CREATE_ARTIFACT_SYSTEM,
@@ -86,6 +87,12 @@ const invalidAnswer = () =>
     message: 'AI 답변이 형식에 맞지 않아 저장하지 않았습니다. 다시 시도해 주세요.',
   });
 
+function validAnswer(answer: ParsedArtifactAnswer | null): ParsedArtifactAnswer {
+  if (!answer || !aiArtifactContentSchemas[answer.kind].safeParse(answer.content).success)
+    throw invalidAnswer();
+  return answer;
+}
+
 /** The grade was checked when the request came in; a change made while the model answered counts too. */
 async function assertMayWrite(manager: EntityManager, userId: number) {
   const member = await manager.findOneBy(EnterpriseMembership, { userId });
@@ -116,13 +123,17 @@ export class AiArtifactWriterService {
     const modelId = modelIdOf(pickedModel);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
-    const answer = await this.ask(
-      actor,
-      'artifact-create',
-      CREATE_ARTIFACT_SYSTEM,
-      createArtifactPrompt(text),
-      run,
-      modelId,
+    const answer = validAnswer(
+      parseArtifactAnswer(
+        await this.ask(
+          actor,
+          'artifact-create',
+          CREATE_ARTIFACT_SYSTEM,
+          createArtifactPrompt(text),
+          run,
+          modelId,
+        ),
+      ),
     );
     return this.commit(actor, run.signal, manager =>
       this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager),
@@ -148,20 +159,28 @@ export class AiArtifactWriterService {
     const current = await this.artifacts.editable({ actorId: actor.actorId }, id);
     await assertMayWrite(this.db.manager, actor.actorId);
     if (current.revision !== revision) throw new ConflictException('revision mismatch');
-    // The answer repeats the whole artifact, so one that cannot fit the output is refused before the call.
-    if (estimateTokens(artifactBody(current.kind, current.content)) > ARTIFACT_OUTPUT_TOKENS)
+    // The answer may repeat the whole artifact, so one that cannot fit the output is refused before the call.
+    const body = artifactBody(current.kind, current.content);
+    if (estimateTokens(body) > ARTIFACT_OUTPUT_TOKENS)
       throw new BadRequestException({
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
-    const answer = await this.ask(
-      actor,
-      'artifact-edit',
-      EDIT_ARTIFACT_SYSTEM,
-      editArtifactPrompt(text, current, earlier),
-      run,
-      modelId,
-    );
+    const askFor = async (whole: boolean) =>
+      parseArtifactEdit(
+        await this.ask(
+          actor,
+          'artifact-edit',
+          EDIT_ARTIFACT_SYSTEM,
+          editArtifactPrompt(text, current, earlier, whole),
+          run,
+          modelId,
+        ),
+        { title: current.title, body },
+        whole,
+      );
+    // Changes that do not fit are never made in part: the same model is asked once more, for the whole.
+    const answer = validAnswer((await askFor(false)) ?? (await askFor(true)));
     if (answer.kind !== current.kind) throw invalidAnswer();
     return this.commit(actor, run.signal, manager =>
       this.artifacts.update(
@@ -204,16 +223,16 @@ export class AiArtifactWriterService {
     if (!aiEnabled()) throw aiNotConfigured();
   }
 
-  private async ask(
+  private ask(
     actor: AiArtifactWriteActor,
     feature: string,
     system: string,
     prompt: string,
     { signal, onDraft }: AiArtifactAsk,
     modelId?: string,
-  ): Promise<ParsedArtifactAnswer> {
+  ): Promise<string> {
     const draft = onDraft && new ArtifactDraftReader();
-    const raw = await this.gateway.generate({
+    return this.gateway.generate({
       system,
       prompt,
       caller: { userId: actor.actorId, epoch: actor.epoch, feature },
@@ -223,10 +242,6 @@ export class AiArtifactWriterService {
       defaultTimeoutMs: ARTIFACT_TIMEOUT_MS,
       onText: draft && (delta => draft.push(delta).forEach(onDraft)),
     });
-    const answer = parseArtifactAnswer(raw);
-    if (!answer || !aiArtifactContentSchemas[answer.kind].safeParse(answer.content).success)
-      throw invalidAnswer();
-    return answer;
   }
 
   /** The actor is checked and the write runs in one transaction, so a lock taken later sees the change. */

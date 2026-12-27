@@ -1,8 +1,169 @@
-import { ArtifactDraftEvent, ArtifactDraftReader, parseArtifactAnswer } from './ai-artifact-answer';
+import {
+  ArtifactDraftEvent,
+  ArtifactDraftReader,
+  parseArtifactAnswer,
+  parseArtifactEdit,
+} from './ai-artifact-answer';
 
 const HTML = '<h1>설문</h1>\n<pre>\n```\ncode\n```\n</pre>';
 const html = (html: string) => ({ kind: 'html', title: '설문', content: { html } });
 const doc = (markdown: string) => ({ kind: 'document', title: '설문', content: { markdown } });
+
+const change = (find: string, replace: string) =>
+  `<<<<<<< FIND\n${find}\n======= REPLACE WITH\n${replace}\n>>>>>>> END`;
+
+describe('parseArtifactEdit', () => {
+  const PAGE = '<style>\n  a { color: red }\n  b { color: red }\n</style>\n<p>$1 요금</p>\n';
+  const edit = (body: string, current = PAGE) =>
+    parseArtifactEdit(`kind: html\ntitle: 설문\n---\n${body}`, { title: '설문', body: current });
+
+  it('makes every change and leaves the rest as it was, down to the spaces', () => {
+    const blocks = [
+      change('<p>$1 요금</p>', "<p>$& $' 무료</p>"),
+      change('  a { color: red }', '  a { color: green }'),
+    ];
+    const made = html(
+      PAGE.replace('a { color: red', 'a { color: green').replace('$1 요금', () => "$& $' 무료"),
+    );
+    expect(edit(blocks.join('\n'))).toEqual(made);
+    expect(edit(`\`\`\`\n${blocks.join('\n\n')}\n\`\`\`\n\n바꿨습니다.`)).toEqual(made);
+    expect(edit(blocks.join('\n').replace(/\n/g, '\r\n'), PAGE.replace(/\n/g, '\r\n'))).toEqual(
+      made,
+    );
+  });
+
+  it('removes a text for an empty replacement', () => {
+    expect(edit('<<<<<<< FIND\n<p>$1 요금</p>\n======= REPLACE WITH\n>>>>>>> END')).toEqual(
+      html(PAGE.replace('<p>$1 요금</p>\n', '')),
+    );
+  });
+
+  it.each([
+    ['is not there', change('<p>없음</p>', 'x')],
+    ['is there twice', change('{ color: red }', 'x')],
+    ['is empty', change('', 'x')],
+    ['fits only for the first block', `${change('<p>$1 요금</p>', 'x')}\n${change('없음', 'x')}`],
+    ['overlaps another', `${change('$1 요금', 'x')}\n${change('<p>$1 요금</p>', 'y')}`],
+    ['is not finished', `${change('$1 요금', 'x')}\n<<<<<<< FIND\n<style>`],
+    ['has no replacement', '<<<<<<< FIND\n<style>\n>>>>>>> END'],
+  ])('makes no change at all when a text %s', (_, body) => {
+    expect(edit(body)).toBeNull();
+  });
+
+  it.each([
+    ['after a remark', (block: string) => `바꾼 곳입니다.\n\n${block}`],
+    ['after a fence and a blank line', (block: string) => `\`\`\`html\n\n${block}\n\`\`\``],
+    ['after a tag', (block: string) => `<body>\n${block}`],
+    ['with a sign too many', (block: string) => block.replace('<<<<<<<', '<<<<<<<<')],
+  ])('makes changes that come %s, and never saves the blocks as the page', (_, around) => {
+    const block = change('<p>$1 요금</p>', '<p>무료</p>');
+    expect(edit(around(block))).toEqual(html(PAGE.replace('$1 요금', '무료')));
+    expect(edit(around(block.replace('\n>>>>>>> END', '')))).toBeNull();
+  });
+
+  it('takes the bare middle mark of a merge conflict, unless it may be a heading', () => {
+    const bare = (find: string) => change(find, '<p>무료</p>').replace(' REPLACE WITH', '');
+    expect(edit(bare('<p>$1 요금</p>'))).toEqual(html(PAGE.replace('$1 요금', '무료')));
+    expect(edit(bare('요금\n======='), '요금\n=======\n글')).toBeNull();
+  });
+
+  it('keeps a table whole when one of its rows is removed', () => {
+    const table = '| a | b |\n|---|---|\n| x | 1 |\n| y | 2 |\n| z | 3 |';
+    const removed = parseArtifactEdit(
+      'kind: document\ntitle: 설문\n---\n<<<<<<< FIND\n| y | 2 |\n======= REPLACE WITH\n\n>>>>>>> END',
+      { title: '설문', body: table },
+    );
+    expect(removed).toEqual(doc(table.replace('| y | 2 |\n', '')));
+  });
+
+  it('takes a header alone as a new title, and asks again when the title is the same', () => {
+    const titled = (title: string) =>
+      parseArtifactEdit(`kind: html\ntitle: ${title}\n---\n`, { title: '설문', body: PAGE });
+    expect(titled('새 제목')).toEqual({ ...html(PAGE), title: '새 제목' });
+    expect(titled('설문')).toBeNull();
+  });
+
+  it.each([
+    ['a remark', '\n제목만 바꿨습니다.'],
+    ['a remark that names a tag', '제목만 바꿨습니다. <title>은 그대로입니다.'],
+    ['the end of a fence and a remark', '```\n\n제목만 바꿨습니다.'],
+    ['marks of another tool', '<<<<<<< SEARCH\n<p>\n=======\n<b>\n>>>>>>> REPLACE'],
+  ])('never saves %s as the page', (_, body) => {
+    expect(edit(body)).toBeNull();
+  });
+
+  it.each(['```', '---'])('takes a header followed by %s alone as a new title', rest => {
+    const answer = `\`\`\`\nkind: html\ntitle: 새 제목\n---\n${rest}`;
+    expect(parseArtifactEdit(answer, { title: '설문', body: PAGE })).toEqual({
+      ...html(PAGE),
+      title: '새 제목',
+    });
+  });
+
+  it('asks again before a document shrinks to a line that is not in it, and then takes it', () => {
+    const current = { title: '설문', body: '# 회의록\n\n' + '- 결정한 내용입니다.\n'.repeat(20) };
+    const answer = 'kind: document\ntitle: 설문\n---\n한 줄 요약입니다.';
+    expect(parseArtifactEdit(answer, current)).toBeNull();
+    expect(parseArtifactEdit(answer, current, true)).toEqual(doc('한 줄 요약입니다.'));
+  });
+
+  it.each([
+    [
+      'after a row',
+      '| x | 1 |\n| y | 2 |',
+      ['| x | 1 |', ''],
+      ['| x | 9 |'],
+      '| x | 9 |\n| y | 2 |',
+    ],
+    [
+      'before a row',
+      '| x | 1 |\n| y | 2 |',
+      ['', '| y | 2 |'],
+      ['| y | 9 |'],
+      '| x | 1 |\n| y | 9 |',
+    ],
+    ['after a removed row', '| x |\n| y |\n\n글', ['| y |', ''], [], '| x |\n\n글'],
+    ['on both sides', '# 가\n\n글', ['# 가', ''], ['# 나', ''], '# 나\n\n글'],
+  ])('joins no lines for a blank line copied %s', (_, body, find, replace, made) => {
+    const block = ['<<<<<<< FIND', ...find, '======= REPLACE WITH', ...replace, '>>>>>>> END'];
+    const answer = `kind: document\ntitle: 설문\n---\n${block.join('\n')}`;
+    expect(parseArtifactEdit(answer, { title: '설문', body })).toEqual(doc(made));
+  });
+
+  it('takes a whole document that now shows a merge conflict, once the whole was asked for', () => {
+    const guide =
+      '# 충돌 풀기\n\n```\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> feature\n```\n\n둘 중 하나를 고릅니다.';
+    const answer = `kind: document\ntitle: 설문\n---\n${guide}`;
+    const current = { title: '설문', body: '# 충돌 풀기' };
+    expect(parseArtifactEdit(answer, current, true)).toEqual(doc(guide));
+  });
+
+  it('makes no part of the changes when one has the marks of another tool', () => {
+    const other = '<<<<<<< SEARCH\n<p>$1 요금</p>\n=======\n<p>무료</p>\n>>>>>>> REPLACE';
+    expect(edit(`${change('color: red', 'color: blue')}\n${other}`)).toBeNull();
+  });
+
+  it('never saves marks as the page, also when the whole was asked for', () => {
+    const answer =
+      'kind: html\ntitle: 설문\n---\n<<<<<<< SEARCH\n<p>a</p>\n=======\n<p>b</p>\n>>>>>>> REPLACE';
+    expect(parseArtifactEdit(answer, { title: '설문', body: PAGE }, true)).toBeNull();
+  });
+
+  it('can still rewrite a text that has such marks itself, once the whole was asked for', () => {
+    const whole = `<pre>\n${change('a', 'b')}\n</pre>`;
+    const current = { title: '설문', body: `<p>x</p>\n${whole}` };
+    const answer = (body: string) => `kind: html\ntitle: 설문\n---\n${body}`;
+    expect(parseArtifactEdit(answer(whole), current)).toBeNull();
+    expect(parseArtifactEdit(answer(whole), current, true)).toEqual(html(whole));
+    expect(parseArtifactEdit(answer(`바꿨습니다.\n${change('<p>x</p>', '')}`), current)).toBeNull();
+  });
+
+  it('still takes a whole artifact, and refuses what is none', () => {
+    expect(edit(HTML)).toEqual(html(HTML));
+    expect(parseArtifactEdit('네, 바꿨습니다.', { title: '설문', body: PAGE })).toBeNull();
+    expect(edit(change(PAGE.trim(), ''))).toBeNull();
+  });
+});
 
 describe('parseArtifactAnswer', () => {
   it.each([
@@ -94,6 +255,16 @@ describe('parseArtifactAnswer', () => {
       const block = '```js\na\n```';
       expect(drafted(head('document') + block, 1).text).toBe(block);
       expect(drafted(`${head('document')}\`\`\`markdown\n# 글`, 1).text).toBe('# 글');
+    });
+
+    it('says what is edited, but shows no change blocks', () => {
+      for (const size of [1, 5, 10_000])
+        for (const body of [change('a', 'b'), `\`\`\`\n${change('a', 'b')}`])
+          expect(drafted(head('html') + body, size)).toEqual({
+            first: { type: 'draft', kind: 'html', title: '설문' },
+            drafts: 1,
+            text: '',
+          });
     });
 
     it('stays silent for an answer without a header or of an unknown kind', () => {
