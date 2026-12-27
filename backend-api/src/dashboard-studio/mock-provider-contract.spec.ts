@@ -383,7 +383,7 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
     const edit = (current: { kind: string; title: string; body: string }, request: string) => {
       const user = `<request>\n${request}\n</request>\n<current_artifact>\nkind: ${current.kind}\ntitle: ${current.title}\n---\n${current.body}\n</current_artifact>`;
       return validArtifact(
-        parseArtifactEdit(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content, current.body),
+        parseArtifactEdit(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content, current),
       );
     };
 

@@ -176,7 +176,7 @@ export class AiArtifactWriterService {
           run,
           modelId,
         ),
-        body,
+        { title: current.title, body },
       );
     let parsed = await askFor(false);
     // Changes that do not fit are never made in part: the same model is asked once more, for the whole.

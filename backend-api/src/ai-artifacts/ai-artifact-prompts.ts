@@ -73,6 +73,7 @@ const CHANGES = [
   CHANGE_MARKS.end,
   '- The FIND lines are copied character by character, with their spaces, and are found in the current artifact exactly once. Take a line more when a line repeats, and no more lines than that.',
   '- One block per place, without overlap. Change every place the request reaches: the style, the script and the text. To add something, find the line next to it and repeat that line in the new text. To remove something, leave the new text empty.',
+  '- When only the title changes, write the three header lines and nothing after them.',
   '2. The whole changed artifact, when the request reaches most of it (a new design, a translation, a rewrite) or when the message asks for the whole.',
   'For sheet and chart always write the whole JSON.',
 ];

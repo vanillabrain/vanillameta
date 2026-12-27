@@ -116,8 +116,8 @@ function printsWide(columns: string[], rows: Cell[][]) {
   return width > PAPER.width || undefined;
 }
 
-/** Numbers that name something: the year 2026 is not "2,026". */
-const NAMES_THINGS = /(연도|년도|번호|코드|\byear|\bid|\bcode|\bno\.?)\s*(\([^)]*\))?$/i;
+/** Numbers that name something: neither an order nor the year 2026 is an amount. */
+const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|no\.?))\s*(\([^)]*\))?$/i;
 const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
 
 function SheetBody({ content }: { content: Record<string, unknown> }) {

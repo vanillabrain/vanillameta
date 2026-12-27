@@ -15,7 +15,7 @@ const change = (find: string, replace: string) =>
 describe('parseArtifactEdit', () => {
   const PAGE = '<style>\n  a { color: red }\n  b { color: red }\n</style>\n<p>$1 요금</p>\n';
   const edit = (body: string, current = PAGE) =>
-    parseArtifactEdit(`kind: html\ntitle: 설문\n---\n${body}`, current);
+    parseArtifactEdit(`kind: html\ntitle: 설문\n---\n${body}`, { title: '설문', body: current });
 
   it('makes every change and leaves the rest as it was, down to the spaces', () => {
     const blocks = [
@@ -34,7 +34,7 @@ describe('parseArtifactEdit', () => {
 
   it('removes a text for an empty replacement', () => {
     expect(edit('<<<<<<< FIND\n<p>$1 요금</p>\n======= REPLACE WITH\n>>>>>>> END')).toEqual(
-      html(PAGE.replace('<p>$1 요금</p>', '')),
+      html(PAGE.replace('<p>$1 요금</p>\n', '')),
     );
   });
 
@@ -50,9 +50,47 @@ describe('parseArtifactEdit', () => {
     expect(edit(body)).toBe('unmatched');
   });
 
+  it.each([
+    ['after a remark', (block: string) => `바꾼 곳입니다.\n\n${block}`],
+    ['after a fence and a blank line', (block: string) => `\`\`\`html\n\n${block}\n\`\`\``],
+    ['after a tag', (block: string) => `<body>\n${block}`],
+    ['with a sign too many', (block: string) => block.replace('<<<<<<<', '<<<<<<<<')],
+  ])('makes changes that come %s, and never saves the blocks as the page', (_, around) => {
+    const block = change('<p>$1 요금</p>', '<p>무료</p>');
+    expect(edit(around(block))).toEqual(html(PAGE.replace('$1 요금', '무료')));
+    expect(edit(around(block.replace('\n>>>>>>> END', '')))).toBe('unmatched');
+  });
+
+  it('takes the bare middle mark of a merge conflict, unless it may be a heading', () => {
+    const bare = (find: string) => change(find, '<p>무료</p>').replace(' REPLACE WITH', '');
+    expect(edit(bare('<p>$1 요금</p>'))).toEqual(html(PAGE.replace('$1 요금', '무료')));
+    expect(edit(bare('요금\n======='), '요금\n=======\n글')).toBe('unmatched');
+  });
+
+  it('keeps a table whole when one of its rows is removed', () => {
+    const table = '| a | b |\n|---|---|\n| x | 1 |\n| y | 2 |\n| z | 3 |';
+    const removed = parseArtifactEdit(
+      'kind: document\ntitle: 설문\n---\n<<<<<<< FIND\n| y | 2 |\n======= REPLACE WITH\n\n>>>>>>> END',
+      { title: '설문', body: table },
+    );
+    expect(removed).toEqual(doc(table.replace('| y | 2 |\n', '')));
+  });
+
+  it('takes a header alone as a new title, and asks again when the title is the same', () => {
+    const titled = (title: string) =>
+      parseArtifactEdit(`kind: html\ntitle: ${title}\n---\n`, { title: '설문', body: PAGE });
+    expect(titled('새 제목')).toEqual({ ...html(PAGE), title: '새 제목' });
+    expect(titled('설문')).toBe('unmatched');
+  });
+
+  it('can still rewrite a text that has such marks itself', () => {
+    const whole = `<pre>\n${change('a', 'b')}\n</pre>`;
+    expect(edit(whole, `<p>x</p>\n${whole}`)).toEqual(html(whole));
+  });
+
   it('still takes a whole artifact, and refuses what is none', () => {
     expect(edit(HTML)).toEqual(html(HTML));
-    expect(parseArtifactEdit('네, 바꿨습니다.', PAGE)).toBeNull();
+    expect(parseArtifactEdit('네, 바꿨습니다.', { title: '설문', body: PAGE })).toBeNull();
     expect(edit(change(PAGE.trim(), ''))).toBeNull();
   });
 });

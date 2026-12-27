@@ -82,15 +82,25 @@ export const CHANGE_MARKS = {
   end: '>>>>>>> END',
 } as const;
 
+/** Which mark a line is, also when the model wrote a sign too many or left a space out. */
+function markOf(line: string): keyof typeof CHANGE_MARKS | null {
+  const mark = /^\s*(?:<{5,} ?(FIND)|={5,} ?(REPLACE) WITH|>{5,} ?(END))\s*$/.exec(line);
+  if (!mark) return null;
+  return mark[1] ? 'find' : mark[2] ? 'replace' : 'end';
+}
+
+const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
+
 function startsWithChange(body: string): boolean {
   const lines = body.trim().split('\n');
-  return (fenceOf(lines[0]) ? lines[1] : lines[0])?.trim() === CHANGE_MARKS.find;
+  return markOf((fenceOf(lines[0]) ? lines[1] : lines[0]) ?? '') === 'find';
 }
 
 /**
  * The current text with every change block of the answer made, or null when one cannot be made for sure:
  * its text is not there exactly once, two blocks overlap, or a block is not finished. Words between the
- * blocks are passed over.
+ * blocks are passed over. Lines that are removed take their line break along: a blank line would end a
+ * Markdown table.
  */
 function withChanges(answer: string, current: string): string | null {
   const changes: Array<{ at: number; end: number; text: string }> = [];
@@ -98,20 +108,29 @@ function withChanges(answer: string, current: string): string | null {
   let find: string[] = [];
   let replace: string[] = [];
   for (const line of answer.split('\n')) {
-    const mark = line.trim();
-    if (mark === CHANGE_MARKS.find) {
+    const mark = markOf(line);
+    if (mark === 'find') {
       if (part !== 'none') return null;
       [part, find, replace] = ['find', [], []];
-    } else if (mark === CHANGE_MARKS.replace) {
+    } else if (mark === 'replace') {
       if (part !== 'find') return null;
       part = 'replace';
-    } else if (mark === CHANGE_MARKS.end) {
+    } else if (mark === 'end') {
+      // Models know the bare mark from merge conflicts. More than one may be a Markdown heading's underline.
+      const bare = part === 'find' ? find.filter(text => text.trim() === '=======') : [];
+      if (bare.length === 1) {
+        replace = find.splice(find.indexOf(bare[0])).slice(1);
+        part = 'replace';
+      }
       if (part !== 'replace') return null;
       part = 'none';
       const text = find.join('\n');
       const at = current.indexOf(text);
       if (!text.trim() || at < 0 || current.indexOf(text, at + 1) >= 0) return null;
-      changes.push({ at, end: at + text.length, text: replace.join('\n') });
+      const made = replace.join('\n');
+      const end = at + text.length;
+      const wholeLines = (at === 0 || current[at - 1] === '\n') && current[end] === '\n';
+      changes.push({ at, end: !made && wholeLines ? end + 1 : end, text: made });
     } else if (part === 'find') find.push(line);
     else if (part === 'replace') replace.push(line);
   }
@@ -140,15 +159,22 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
 
 /**
  * Reads the answer to an edit: a whole artifact as above, or a header with change blocks for the current
- * body. `unmatched` when the blocks do not fit that body, so that the caller can ask for the whole.
+ * body, or the header alone when only the title changes. `unmatched` when that does not fit the current
+ * artifact, so that the caller can ask for the whole. Text with marks in it is never taken for a whole
+ * artifact, unless the current one has such lines itself.
  */
 export function parseArtifactEdit(
   raw: string,
-  current: string,
+  current: { title: string; body: string },
 ): ParsedArtifactAnswer | 'unmatched' | null {
   const answer = splitAnswer(raw);
-  if (!answer || !startsWithChange(answer.body)) return parseArtifactAnswer(raw);
-  const body = withChanges(answer.body, current.replace(/\r\n?/g, '\n'));
+  if (!answer) return null;
+  if (!answer.body.trim())
+    return answer.title === current.title ? 'unmatched' : contentOf(answer, current.body);
+  const before = current.body.replace(/\r\n?/g, '\n');
+  const changes = hasMarks(before) ? startsWithChange(answer.body) : hasMarks(answer.body);
+  if (!changes) return parseArtifactAnswer(raw);
+  const body = withChanges(answer.body, before);
   return body === null ? 'unmatched' : contentOf(answer, body);
 }
 
