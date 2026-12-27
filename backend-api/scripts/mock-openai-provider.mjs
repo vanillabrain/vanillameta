@@ -502,7 +502,7 @@ const artifactPage = () => `<!DOCTYPE html>
 
 /**
  * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
- * `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), otherwise the title does.
+ * `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
  */
 export function artifactAnswer(userText) {
   const text = String(userText ?? '');
@@ -510,9 +510,10 @@ export function artifactAnswer(userText) {
   const current = ARTIFACT_CURRENT.exec(text);
   if (current) {
     const [, kind, currentTitle, body] = current;
+    if (/\?\s*$/.test(request)) return 'reply: 예시 답변입니다. 아티팩트는 고치지 않았습니다.';
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
-      return `kind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${
+      return `reply: 강조 색을 바꿨습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${
         ARTIFACT_ACCENT.exec(body)[0]
       }\n======= REPLACE WITH\n--accent: ${colour[1]}\n>>>>>>> END`;
     return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
@@ -535,7 +536,7 @@ export function artifactAnswer(userText) {
       labels: ['1월', '2월', '3월'],
       series: [{ name: '예시 데이터', data: [120, 95, 140] }],
     })}`;
-  return `kind: html\ntitle: 설문 결과 (예시)\n---\n${artifactPage()}`;
+  return `reply: 예시 숫자로 설문 결과 페이지를 만들었습니다.\nkind: html\ntitle: 설문 결과 (예시)\n---\n${artifactPage()}`;
 }
 
 export function answerFor(system, user) {

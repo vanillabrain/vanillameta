@@ -115,7 +115,6 @@ export class AiArtifactsController {
       instruction?: unknown;
       expectedRevision?: unknown;
       modelId?: unknown;
-      earlier?: unknown;
     },
     @Res({ passthrough: true }) res?,
   ) {
@@ -128,9 +127,26 @@ export class AiArtifactsController {
         body?.instruction,
         { signal, onDraft },
         body?.modelId,
-        body?.earlier,
       ),
     );
+  }
+
+  /** The signed-in person's own requests to the AI about this artifact, and nobody else's. */
+  @Get(':id/ai')
+  @Header('Cache-Control', 'no-store')
+  turns(@Req() req: AiArtifactRequest, @Param('id') id: string) {
+    return this.writer.turns(actorOf(req).actorId, id);
+  }
+
+  @Post(':id/ai/:turnId/undo')
+  undo(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('turnId') turnId: string,
+    @Body() body: { expectedRevision?: unknown },
+  ) {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.undo(actor, id, Number(turnId), body?.expectedRevision);
   }
 
   @Put(':id')

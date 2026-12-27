@@ -17,6 +17,7 @@ import { AddFileLinkEpoch1793660000000 } from './1793660000000-add-file-link-epo
 import { AllowArtifactShareNotice1793670000000 } from './1793670000000-allow-artifact-share-notice';
 import { AddAiArtifactEditShare1793680000000 } from './1793680000000-add-ai-artifact-edit-share';
 import { AddAiModel1793690000000 } from './1793690000000-add-ai-model';
+import { AddAiArtifactTurn1793700000000 } from './1793700000000-add-ai-artifact-turn';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -39,4 +40,5 @@ export const POSTGRES_MIGRATIONS = [
   AllowArtifactShareNotice1793670000000,
   AddAiArtifactEditShare1793680000000,
   AddAiModel1793690000000,
+  AddAiArtifactTurn1793700000000,
 ];

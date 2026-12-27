@@ -3,6 +3,8 @@ import {
   ArtifactDraftReader,
   parseArtifactAnswer,
   parseArtifactEdit,
+  parseReplyOnly,
+  replyOf,
 } from './ai-artifact-answer';
 
 const HTML = '<h1>설문</h1>\n<pre>\n```\ncode\n```\n</pre>';
@@ -162,6 +164,32 @@ describe('parseArtifactEdit', () => {
     expect(edit(HTML)).toEqual(html(HTML));
     expect(parseArtifactEdit('네, 바꿨습니다.', { title: '설문', body: PAGE })).toBeNull();
     expect(edit(change(PAGE.trim(), ''))).toBeNull();
+  });
+});
+
+describe('what the AI says to the person', () => {
+  const artifact = 'kind: html\ntitle: 설문\n---\n<p>x</p>';
+  it.each([
+    ['before the header', `reply: 바꿨습니다.\n${artifact}`, '바꿨습니다.'],
+    ['without the label', `바꿨습니다.\n\n${artifact}`, '바꿨습니다.'],
+    ['in a fenced answer', `\`\`\`\nreply: 바꿨습니다.\n${artifact}\n\`\`\``, '바꿨습니다.'],
+    ['over two lines', `reply: 하나.\n둘.\n${artifact}`, '하나.\n둘.'],
+    ['not at all', artifact, null],
+  ])('is read %s', (_, raw, said) => {
+    expect(replyOf(raw)).toBe(said);
+    expect(parseReplyOnly(raw)).toBeNull();
+    expect(parseArtifactEdit(raw, { title: '설문', body: '<p>y</p>' })).toEqual(html('<p>x</p>'));
+  });
+
+  it('is an answer of its own only when nothing in it was meant as an artifact', () => {
+    expect(parseReplyOnly('reply: 128명입니다.\n지난달보다 3명 많습니다.')).toBe(
+      '128명입니다.\n지난달보다 3명 많습니다.',
+    );
+    expect(parseReplyOnly('```\nreply: 네.\n```')).toBe('네.');
+    expect(parseReplyOnly('바꿨습니다.')).toBeNull();
+    expect(parseReplyOnly(`reply: 바꿨습니다.\n${change('a', 'b')}`)).toBeNull();
+    expect(parseReplyOnly('reply: 바꿨습니다.\n<!DOCTYPE html><html></html>')).toBeNull();
+    expect(parseReplyOnly('reply: 바꿨습니다.\nkind: html\n<p>x</p>')).toBeNull();
   });
 });
 

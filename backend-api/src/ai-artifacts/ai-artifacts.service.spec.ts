@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -20,6 +21,7 @@ describe('AI artifacts', () => {
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
       ],

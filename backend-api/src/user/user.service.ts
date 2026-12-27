@@ -8,6 +8,7 @@ import {
 import { ArtifactCommentNotification } from '../reports/report-comment.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
 import {
@@ -119,8 +120,9 @@ export class UserService {
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
         sample = await untouchedSample(manager, current.id);
         await assertNoHoldings(manager, current.id, sample);
-        // ai_artifact, its shares, earlier revisions and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        // ai_artifact, its shares, earlier revisions, AI conversations and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
+        await manager.delete(AiArtifactTurn, { userId: current.id });
         await manager.delete(ArtifactCommentNotification, {
           recipientId: current.id,
           artifactKind: AI_ARTIFACT_COMMENT_KIND,
@@ -137,6 +139,7 @@ export class UserService {
           await manager.delete(AiArtifactShare, { artifactId: In(ids) });
           await manager.delete(AiArtifactLink, { artifactId: In(ids) });
           await manager.delete(AiArtifactVersion, { artifactId: In(ids) });
+          await manager.delete(AiArtifactTurn, { artifactId: In(ids) });
           await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);

@@ -17,6 +17,8 @@ import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { LlmGateway } from '../ai/llm-gateway.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { MAX_TURNS } from './ai-artifact-conversation';
+import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
@@ -53,6 +55,7 @@ describe('AI artifact writer', () => {
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         User,
         EnterpriseMembership,
@@ -72,7 +75,13 @@ describe('AI artifact writer', () => {
   beforeEach(async () => {
     process.env.AI_PROVIDER = 'openai';
     process.env.AI_API_KEY = 'test-key-not-real';
-    for (const table of [AiArtifactVersion, AiArtifact, EnterpriseMembership, User]) {
+    for (const table of [
+      AiArtifactTurn,
+      AiArtifactVersion,
+      AiArtifact,
+      EnterpriseMembership,
+      User,
+    ]) {
       await db.getRepository(table).clear();
     }
     await db.getRepository(User).save([
@@ -339,6 +348,124 @@ describe('AI artifact writer', () => {
     expect(await rowsOf()).toHaveLength(0);
   });
 
+  describe('conversation', () => {
+    const withReply = (reply: string, body: string) =>
+      `reply: ${reply}\n${answerOf('html', '설문', body)}`;
+
+    it('remembers what was said, from the request that made the artifact on', async () => {
+      answer(withReply('탭 두 개로 만들었습니다.', PAGE));
+      const page = await writer.create(owner, '설문 페이지');
+      expect(page.turn).toMatchObject({
+        instruction: '설문 페이지',
+        reply: '탭 두 개로 만들었습니다.',
+        revision: 1,
+        undone: false,
+      });
+      answer(withReply('파랗게 바꿨습니다.', '<p>파랑</p>'));
+      await writer.edit(owner, page.id, 1, '파랗게 해 줘');
+      await writer.edit(owner, page.id, 2, '조금 더 진하게');
+
+      expect(generate.mock.calls[2][0].prompt).toContain(
+        [
+          '<conversation>',
+          'person: 설문 페이지',
+          'you: 탭 두 개로 만들었습니다. [changed, saved as version 1]',
+          '',
+          'person: 파랗게 해 줘',
+          'you: 파랗게 바꿨습니다. [changed, saved as version 2]',
+          '</conversation>',
+          '<request>',
+          '조금 더 진하게',
+        ].join('\n'),
+      );
+      const { items } = await writer.turns(owner.actorId, page.id);
+      expect(items.map(({ instruction, revision }) => [instruction, revision])).toEqual([
+        ['설문 페이지', 1],
+        ['파랗게 해 줘', 2],
+        ['조금 더 진하게', 3],
+      ]);
+      expect(items[0]).not.toHaveProperty('userId');
+    });
+
+    it('answers a question without a new version, and remembers the answer', async () => {
+      answer(answerOf('html', '설문', PAGE));
+      const page = await writer.create(owner, '페이지');
+      answer('reply: 응답자는 128명입니다.');
+      const answered = await writer.edit(owner, page.id, 1, '응답자가 몇 명이야?');
+      expect(answered).toMatchObject({
+        revision: 1,
+        turn: { reply: '응답자는 128명입니다.', revision: null },
+      });
+      expect(generate).toHaveBeenCalledTimes(2);
+      await writer.edit(owner, page.id, 1, '작년은?');
+      expect(generate.mock.calls[2][0].prompt).toContain(
+        'you: 응답자는 128명입니다. [nothing was changed]',
+      );
+    });
+
+    it('takes a request back once, only while its version is the current one, and tells the AI', async () => {
+      answer(answerOf('html', '설문', PAGE));
+      const page = await writer.create(owner, '페이지');
+      answer(answerOf('html', '설문', '<p>파랑</p>'));
+      const { turn } = await writer.edit(owner, page.id, 1, '파랗게');
+      await expect(writer.undo(owner, page.id, page.turn.id, 2)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await writer.save(owner, { id: page.id, expectedRevision: 2, title: '직접 고침' });
+      await expect(writer.undo(owner, page.id, turn.id, 3)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+
+      const next = await writer.edit(owner, page.id, 3, '더 파랗게');
+      await expect(writer.undo(owner, page.id, next.turn.id, 4)).resolves.toMatchObject({
+        revision: 5,
+        title: '직접 고침',
+      });
+      await expect(writer.undo(owner, page.id, next.turn.id, 5)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await writer.edit(owner, page.id, 5, '초록으로');
+      expect(generate.mock.lastCall[0].prompt).toContain(
+        '[changed, then taken back by the person]',
+      );
+    });
+
+    it('keeps no turn of a request that saved nothing', async () => {
+      answer(answerOf('html', '설문', PAGE));
+      const page = await writer.create(owner, '페이지');
+      answer('바꿨습니다.');
+      await expect(writer.edit(owner, page.id, 1, '바꿔 줘')).rejects.toMatchObject({
+        status: 502,
+      });
+      expect((await writer.turns(owner.actorId, page.id)).items).toHaveLength(1);
+    });
+
+    it('sends the latest turns only, and drops the oldest past the limit', async () => {
+      answer(answerOf('html', '설문', PAGE));
+      const page = await writer.create(owner, '처음');
+      const rows = Array.from({ length: MAX_TURNS }, (_, index) => ({
+        artifactId: page.id,
+        userId: owner.actorId,
+        instruction: `요청 ${index} ${'가'.repeat(2000)}`,
+        reply: null,
+        ai: null,
+        revision: null,
+        createdAt: '',
+      }));
+      await db.getRepository(AiArtifactTurn).insert(rows);
+      answer('reply: 네.');
+      await writer.edit(owner, page.id, 1, '마지막');
+      const { prompt } = generate.mock.lastCall[0];
+      expect(prompt).toContain('요청 99 ');
+      expect(prompt).not.toContain('요청 90 ');
+      expect(prompt.length).toBeLessThan(15_000);
+      const { items } = await writer.turns(owner.actorId, page.id);
+      expect(items).toHaveLength(MAX_TURNS);
+      expect(items[0].instruction).toContain('요청 1 ');
+      expect(items[MAX_TURNS - 1].instruction).toBe('마지막');
+    });
+  });
+
   describe('edit rights', () => {
     const contributor = { actorId: 3, epoch: 0 };
     let page: string;
@@ -429,25 +556,46 @@ describe('AI artifact writer', () => {
       await expect(remove()).resolves.toMatchObject({ deleted: true });
     });
 
-    it('sends the picked AI and the earlier requests of the visit along with the new one', async () => {
+    it('keeps the conversations about one artifact apart: each person and the AI see only their own', async () => {
       await grade('contributor');
       await shareTo('edit');
-      generate.mockResolvedValueOnce(answerOf('html', '설문', '<p>고침</p>'));
-      await writer.edit(contributor, page, 1, '더 진하게', undefined, 'picked', ['파랗게 해 줘']);
-      const [request] = generate.mock.calls[0];
-      expect(request.modelId).toBe('picked');
-      expect(request.prompt).toContain('<earlier_requests>\n- 파랗게 해 줘\n</earlier_requests>');
-      expect(request.prompt).toContain('<request>\n더 진하게\n</request>');
-      const tooMany = writer.edit(
-        contributor,
-        page,
-        2,
-        'x',
-        undefined,
-        'picked',
-        Array(6).fill('x'),
+      answer(`reply: 소유자에게 하는 말\n${answerOf('html', '설문', '<p>1</p>')}`);
+      await writer.edit(owner, page, 1, '소유자의 말');
+      answer(`reply: 받은 사람에게 하는 말\n${answerOf('html', '설문', '<p>2</p>')}`);
+      await writer.edit(contributor, page, 2, '받은 사람의 말');
+
+      expect(generate.mock.calls[1][0].prompt).not.toContain('소유자');
+      const said = async (actorId: number) =>
+        (await writer.turns(actorId, page)).items.map(turn => turn.instruction);
+      expect(await said(owner.actorId)).toEqual(['소유자의 말']);
+      expect(await said(contributor.actorId)).toEqual(['받은 사람의 말']);
+      await expect(writer.turns(other.actorId, page)).rejects.toBeInstanceOf(NotFoundException);
+
+      // Nor can one take back what the other asked for.
+      const [theirs] = (await writer.turns(contributor.actorId, page)).items;
+      await expect(writer.undo(owner, page, theirs.id, 3)).rejects.toBeInstanceOf(
+        NotFoundException,
       );
-      expect(await failureOf(tooMany)).toMatchObject({ status: 400 });
+      await expect(writer.undo(contributor, page, theirs.id, 3)).resolves.toMatchObject({
+        revision: 4,
+      });
+      expect(await artifacts.get(owner, page)).toMatchObject({ content: { html: '<p>1</p>' } });
+
+      await writer.delete(owner, { id: page, expectedRevision: 4 });
+      expect(await db.getRepository(AiArtifactTurn).count()).toBe(0);
+    });
+
+    it('keeps no answer for someone whose right to edit ended during the call', async () => {
+      await grade('contributor');
+      await shareTo('edit');
+      generate.mockImplementationOnce(async () => {
+        await db.getRepository(AiArtifactShare).delete({ artifactId: page });
+        return 'reply: 네, 그렇습니다.';
+      });
+      await expect(writer.edit(contributor, page, 1, '맞아?')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(await db.getRepository(AiArtifactTurn).count()).toBe(0);
     });
 
     it('refuses a view recipient before any model call', async () => {
