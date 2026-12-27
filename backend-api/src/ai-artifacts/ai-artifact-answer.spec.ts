@@ -138,9 +138,24 @@ describe('parseArtifactEdit', () => {
     expect(parseArtifactEdit(answer, current, true)).toEqual(doc(guide));
   });
 
-  it('can still rewrite a text that has such marks itself', () => {
+  it('makes no part of the changes when one has the marks of another tool', () => {
+    const other = '<<<<<<< SEARCH\n<p>$1 요금</p>\n=======\n<p>무료</p>\n>>>>>>> REPLACE';
+    expect(edit(`${change('color: red', 'color: blue')}\n${other}`)).toBeNull();
+  });
+
+  it('never saves marks as the page, also when the whole was asked for', () => {
+    const answer =
+      'kind: html\ntitle: 설문\n---\n<<<<<<< SEARCH\n<p>a</p>\n=======\n<p>b</p>\n>>>>>>> REPLACE';
+    expect(parseArtifactEdit(answer, { title: '설문', body: PAGE }, true)).toBeNull();
+  });
+
+  it('can still rewrite a text that has such marks itself, once the whole was asked for', () => {
     const whole = `<pre>\n${change('a', 'b')}\n</pre>`;
-    expect(edit(whole, `<p>x</p>\n${whole}`)).toEqual(html(whole));
+    const current = { title: '설문', body: `<p>x</p>\n${whole}` };
+    const answer = (body: string) => `kind: html\ntitle: 설문\n---\n${body}`;
+    expect(parseArtifactEdit(answer(whole), current)).toBeNull();
+    expect(parseArtifactEdit(answer(whole), current, true)).toEqual(html(whole));
+    expect(parseArtifactEdit(answer(`바꿨습니다.\n${change('<p>x</p>', '')}`), current)).toBeNull();
   });
 
   it('still takes a whole artifact, and refuses what is none', () => {

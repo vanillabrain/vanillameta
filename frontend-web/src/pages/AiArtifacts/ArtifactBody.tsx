@@ -117,7 +117,8 @@ function printsWide(columns: string[], rows: Cell[][]) {
 }
 
 /** Numbers that name something: neither an order nor the year 2026 is an amount. */
-const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|no\.?))\s*(\([^)]*\))?$/i;
+const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|number|no\.?))\s*(\([^)]*\))?$/i;
+const CAMEL_CASE = /(?<=[a-z])(?=(Id|Code|Number|No)$)/;
 const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
 
 function SheetBody({ content }: { content: Record<string, unknown> }) {
@@ -130,7 +131,7 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
   });
   const grouped = columns.map((name, column) => {
     const values = rows.map(row => row[column]).filter(value => value !== null);
-    return numeric[column] && !NAMES_THINGS.test(name.trim()) && !values.every(isYear);
+    return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
   });
   const shown = rows.map(row =>
     row.map((value, column) => (grouped[column] ? amount(value) : value === null ? '' : String(value))),

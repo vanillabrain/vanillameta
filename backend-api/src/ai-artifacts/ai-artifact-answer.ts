@@ -93,9 +93,10 @@ const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
 /** Such as the marks of a merge conflict, which a model may write instead of the asked ones. */
 const hasOtherMarks = (text: string) => /^\s*(<{7}|>{7})/m.test(text);
 
-function startsWithChange(body: string): boolean {
-  const lines = body.trim().split('\n');
-  return markOf((fenceOf(lines[0]) ? lines[1] : lines[0]) ?? '') === 'find';
+/** The first line that is written, after the fence if there is one. */
+function firstLine(body: string): string {
+  const lines = body.split('\n').filter(line => line.trim());
+  return (lines[0] && fenceOf(lines[0]) ? lines[1] : lines[0]) ?? '';
 }
 
 /**
@@ -119,8 +120,8 @@ function withoutEdgeBlanks(find: string[], replace: string[]): [string[], string
 /**
  * The current text with every change block of the answer made, or null when one cannot be made for sure:
  * its text is not there exactly once, two blocks overlap, or a block is not finished. Words between the
- * blocks are passed over. Lines that are removed take their line break along: a blank line would end a
- * Markdown table.
+ * blocks are passed over, but not marks of another kind: they may be a change too. Lines that are removed
+ * take their line break along: a blank line would end a Markdown table.
  */
 function withChanges(answer: string, current: string): string | null {
   const changes: Array<{ at: number; end: number; text: string }> = [];
@@ -154,6 +155,7 @@ function withChanges(answer: string, current: string): string | null {
       changes.push({ at, end: !made && wholeLines ? end + 1 : end, text: made });
     } else if (part === 'find') find.push(line);
     else if (part === 'replace') replace.push(line);
+    else if (hasOtherMarks(line)) return null;
   }
   if (part !== 'none' || !changes.length) return null;
   changes.sort((a, b) => a.at - b.at);
@@ -190,9 +192,9 @@ function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boole
 /**
  * Reads the answer to an edit: a whole artifact as above, or a header with change blocks for the current
  * body, or the header alone when only the title changes. Null when that does not fit the current
- * artifact, so that the caller can ask for the whole. Text with marks in it is never taken for a whole
- * artifact, unless the current one has such lines itself. `askedWhole`: a very short document is then what
- * the person wanted.
+ * artifact, so that the caller can ask for the whole. Text with marks in it is taken for a whole
+ * artifact only after the whole was asked for (`askedWhole`), and never when it starts with one. A very
+ * short document is then what the person wanted, too.
  */
 export function parseArtifactEdit(
   raw: string,
@@ -205,9 +207,12 @@ export function parseArtifactEdit(
   if (/^[\s`-]*$/.test(answer.body))
     return answer.title === current.title ? null : contentOf(answer, current.body);
   const before = current.body.replace(/\r\n?/g, '\n');
-  const changes = hasMarks(before) ? startsWithChange(answer.body) : hasMarks(answer.body);
-  if (!changes && !askedWhole && hasOtherMarks(answer.body) && !hasOtherMarks(before)) return null;
+  const changes = hasMarks(before)
+    ? markOf(firstLine(answer.body)) === 'find'
+    : hasMarks(answer.body);
   if (!changes) {
+    const doubtful = askedWhole ? firstLine(answer.body) : answer.body;
+    if (hasMarks(doubtful) || hasOtherMarks(doubtful)) return null;
     const whole = parseArtifactAnswer(raw);
     if (!whole || isWhole(whole, before)) return whole;
     return askedWhole && whole.kind === 'document' ? whole : null;
@@ -287,7 +292,7 @@ export class ArtifactDraftReader {
       // A line that may still turn out to be a fence or a change block waits for its end.
       const open = /^\s*(`|$)/.test(text ?? '') || CHANGE_MARKS.find.startsWith(text.trim());
       if (!later.length && open) return events;
-      if (startsWithChange(this.waiting)) {
+      if (markOf(firstLine(this.waiting)) === 'find') {
         this.stage = 'none';
         return events;
       }
