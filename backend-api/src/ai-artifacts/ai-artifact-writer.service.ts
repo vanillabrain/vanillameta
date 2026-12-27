@@ -188,7 +188,7 @@ export class AiArtifactWriterService {
         run,
         modelId,
       );
-      const only = parseReplyOnly(raw);
+      const only = parseReplyOnly(raw, whole);
       if (only) return { reply: only, answer: null };
       const answer = parseArtifactEdit(raw, { title: current.title, body }, whole);
       return answer && { reply: replyOf(raw), answer };

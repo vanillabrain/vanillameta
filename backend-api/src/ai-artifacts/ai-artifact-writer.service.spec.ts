@@ -242,7 +242,7 @@ describe('AI artifact writer', () => {
     const [, first, second] = generate.mock.calls.map(([request]) => request);
     expect(second.modelId).toBe('picked');
     expect(second.prompt).toBe(
-      `${first.prompt}\nAnswer with the whole changed artifact, without change blocks.`,
+      `${first.prompt}\nIf the request asks for a change, answer with the whole changed artifact, without change blocks. If it does not, write only the reply: line.`,
     );
     expect(await artifacts.get(owner, page.id)).toMatchObject({
       revision: 2,
@@ -385,6 +385,19 @@ describe('AI artifact writer', () => {
         ['조금 더 진하게', 3],
       ]);
       expect(items[0]).not.toHaveProperty('userId');
+    });
+
+    it('changes nothing for a question whose first answer was not in the asked form', async () => {
+      answer(answerOf('html', '설문', PAGE));
+      const made = await writer.create(owner, '설문');
+      generate.mockReset();
+      generate.mockResolvedValueOnce('응답자는 128명입니다.');
+      generate.mockResolvedValueOnce('reply: 응답자는 128명입니다.');
+      expect(await writer.edit(owner, made.id, 1, '몇 명이야?')).toMatchObject({
+        revision: 1,
+        turn: { reply: '응답자는 128명입니다.', revision: null },
+      });
+      expect(generate).toHaveBeenCalledTimes(2);
     });
 
     it('answers a question without a new version, and remembers the answer', async () => {

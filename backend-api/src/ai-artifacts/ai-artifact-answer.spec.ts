@@ -191,6 +191,14 @@ describe('what the AI says to the person', () => {
     expect(parseReplyOnly('reply: 바꿨습니다.\n<!DOCTYPE html><html></html>')).toBeNull();
     expect(parseReplyOnly('reply: 바꿨습니다.\nkind: html\n<p>x</p>')).toBeNull();
   });
+
+  it.each(['<div>x</div>', '```html\n<div>x</div>\n```', '{"sheets":[]}'])(
+    'takes %j after the words for a body without its header, until the model says so again',
+    body => {
+      expect(parseReplyOnly(`reply: 이렇게 합니다.\n${body}`)).toBeNull();
+      expect(parseReplyOnly(`reply: 이렇게 합니다.\n${body}`, true)).toContain('이렇게 합니다.');
+    },
+  );
 });
 
 describe('parseArtifactAnswer', () => {

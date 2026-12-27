@@ -159,6 +159,28 @@ it('still takes requests when the earlier conversation cannot be read', async ()
   expect(await screen.findByText('고쳤습니다.')).toBeInTheDocument();
 });
 
+it('shows the answer even when the conversation still cannot be read', async () => {
+  service.turns.mockRejectedValue(new Error('down'));
+  service.editByAi.mockResolvedValue(answered(turn(9, '몇 명이야?', null, '128명입니다.')));
+  show();
+  expect(await screen.findByText('aiArtifact.ai.loadFailed')).toBeInTheDocument();
+  send('몇 명이야?');
+  await waitFor(() => expect(service.turns).toHaveBeenCalledTimes(2));
+  expect(await screen.findByText('128명입니다.')).toBeInTheDocument();
+  expect(screen.getByText('aiArtifact.ai.loadFailed')).toBeInTheDocument();
+});
+
+it('shows a turn once when a read already brought it', async () => {
+  const kept = turn(9, '몇 명이야?', null, '128명입니다.');
+  service.turns.mockResolvedValue([kept]);
+  service.editByAi.mockResolvedValue(answered(kept));
+  show();
+  expect(await screen.findByText('128명입니다.')).toBeInTheDocument();
+  send('다시');
+  await waitFor(() => expect(field().value).toBe(''));
+  expect(screen.getAllByText('128명입니다.')).toHaveLength(1);
+});
+
 it('keeps the request text when the edit is refused, and says why', async () => {
   service.editByAi.mockRejectedValue({
     response: { status: 503, data: { data: { error: 'AI_BUDGET_EXHAUSTED', message: '이번 달 사용량을 모두 썼습니다.' } } },
