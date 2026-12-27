@@ -83,6 +83,52 @@ describe('parseArtifactEdit', () => {
     expect(titled('설문')).toBe('unmatched');
   });
 
+  it.each([
+    ['a remark', '\n제목만 바꿨습니다.'],
+    ['the end of a fence and a remark', '```\n\n제목만 바꿨습니다.'],
+    ['marks of another tool', '<<<<<<< SEARCH\n<p>\n=======\n<b>\n>>>>>>> REPLACE'],
+  ])('never saves %s as the page', (_, body) => {
+    expect(edit(body)).toBe('unmatched');
+  });
+
+  it.each(['```', '---'])('takes a header followed by %s alone as a new title', rest => {
+    const answer = `\`\`\`\nkind: html\ntitle: 새 제목\n---\n${rest}`;
+    expect(parseArtifactEdit(answer, { title: '설문', body: PAGE })).toEqual({
+      ...html(PAGE),
+      title: '새 제목',
+    });
+  });
+
+  it('asks again before a document shrinks to a line that is not in it, and then takes it', () => {
+    const current = { title: '설문', body: '# 회의록\n\n' + '- 결정한 내용입니다.\n'.repeat(20) };
+    const answer = 'kind: document\ntitle: 설문\n---\n한 줄 요약입니다.';
+    expect(parseArtifactEdit(answer, current)).toBe('unmatched');
+    expect(parseArtifactEdit(answer, current, true)).toEqual(doc('한 줄 요약입니다.'));
+  });
+
+  it.each([
+    [
+      'after a row',
+      '| x | 1 |\n| y | 2 |',
+      ['| x | 1 |', ''],
+      ['| x | 9 |'],
+      '| x | 9 |\n| y | 2 |',
+    ],
+    [
+      'before a row',
+      '| x | 1 |\n| y | 2 |',
+      ['', '| y | 2 |'],
+      ['| y | 9 |'],
+      '| x | 1 |\n| y | 9 |',
+    ],
+    ['after a removed row', '| x |\n| y |\n\n글', ['| y |', ''], [], '| x |\n\n글'],
+    ['on both sides', '# 가\n\n글', ['# 가', ''], ['# 나', ''], '# 나\n\n글'],
+  ])('joins no lines for a blank line copied %s', (_, body, find, replace, made) => {
+    const block = ['<<<<<<< FIND', ...find, '======= REPLACE WITH', ...replace, '>>>>>>> END'];
+    const answer = `kind: document\ntitle: 설문\n---\n${block.join('\n')}`;
+    expect(parseArtifactEdit(answer, { title: '설문', body })).toEqual(doc(made));
+  });
+
   it('can still rewrite a text that has such marks itself', () => {
     const whole = `<pre>\n${change('a', 'b')}\n</pre>`;
     expect(edit(whole, `<p>x</p>\n${whole}`)).toEqual(html(whole));

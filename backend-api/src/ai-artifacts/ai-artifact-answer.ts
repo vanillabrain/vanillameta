@@ -89,11 +89,30 @@ function markOf(line: string): keyof typeof CHANGE_MARKS | null {
   return mark[1] ? 'find' : mark[2] ? 'replace' : 'end';
 }
 
-const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
+const hasMarks = (text: string) =>
+  text.split('\n').some(line => markOf(line) || /^\s*(<{7}|>{7})/.test(line));
 
 function startsWithChange(body: string): boolean {
   const lines = body.trim().split('\n');
   return markOf((fenceOf(lines[0]) ? lines[1] : lines[0]) ?? '') === 'find';
+}
+
+/**
+ * Takes the blank lines off both ends of the found text, and as many at most off the new one. A blank line
+ * copied by mistake would match the line break itself, and join two lines.
+ */
+function withoutEdgeBlanks(find: string[], replace: string[]): [string[], string[]] {
+  const blank = (line?: string) => line !== undefined && !line.trim();
+  const [from, to] = [[...find], [...replace]];
+  while (blank(from[0])) {
+    from.shift();
+    if (blank(to[0])) to.shift();
+  }
+  while (blank(from[from.length - 1])) {
+    from.pop();
+    if (blank(to[to.length - 1])) to.pop();
+  }
+  return [from, to];
 }
 
 /**
@@ -124,6 +143,7 @@ function withChanges(answer: string, current: string): string | null {
       }
       if (part !== 'replace') return null;
       part = 'none';
+      [find, replace] = withoutEdgeBlanks(find, replace);
       const text = find.join('\n');
       const at = current.indexOf(text);
       if (!text.trim() || at < 0 || current.indexOf(text, at + 1) >= 0) return null;
@@ -134,7 +154,7 @@ function withChanges(answer: string, current: string): string | null {
     } else if (part === 'find') find.push(line);
     else if (part === 'replace') replace.push(line);
   }
-  if (part !== 'none') return null;
+  if (part !== 'none' || !changes.length) return null;
   changes.sort((a, b) => a.at - b.at);
   let result = '';
   let from = 0;
@@ -157,23 +177,39 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
   return answer && contentOf(answer, unwrapBody(answer.body, answer.kind, answer.outer));
 }
 
+/** Whether a body without change blocks is an artifact, and not a remark such as "only the title changed". */
+function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boolean {
+  if (kind === 'html') return /<[a-z!]/i.test(String(content.html));
+  if (kind !== 'document') return true;
+  const body = String(content.markdown);
+  const lines = new Set(before.split('\n').filter(line => line.trim()));
+  return body.length * 4 > before.length || body.split('\n').some(line => lines.has(line));
+}
+
 /**
  * Reads the answer to an edit: a whole artifact as above, or a header with change blocks for the current
  * body, or the header alone when only the title changes. `unmatched` when that does not fit the current
  * artifact, so that the caller can ask for the whole. Text with marks in it is never taken for a whole
- * artifact, unless the current one has such lines itself.
+ * artifact, unless the current one has such lines itself. `askedWhole`: a very short document is then what
+ * the person wanted.
  */
 export function parseArtifactEdit(
   raw: string,
   current: { title: string; body: string },
+  askedWhole = false,
 ): ParsedArtifactAnswer | 'unmatched' | null {
   const answer = splitAnswer(raw);
   if (!answer) return null;
-  if (!answer.body.trim())
+  // Nothing but the end of a fence or one more separator.
+  if (/^[\s`-]*$/.test(answer.body))
     return answer.title === current.title ? 'unmatched' : contentOf(answer, current.body);
   const before = current.body.replace(/\r\n?/g, '\n');
   const changes = hasMarks(before) ? startsWithChange(answer.body) : hasMarks(answer.body);
-  if (!changes) return parseArtifactAnswer(raw);
+  if (!changes) {
+    const whole = parseArtifactAnswer(raw);
+    if (!whole || isWhole(whole, before)) return whole;
+    return askedWhole && whole.kind === 'document' ? whole : 'unmatched';
+  }
   const body = withChanges(answer.body, before);
   return body === null ? 'unmatched' : contentOf(answer, body);
 }
