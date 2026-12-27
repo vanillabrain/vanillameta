@@ -89,8 +89,9 @@ function markOf(line: string): keyof typeof CHANGE_MARKS | null {
   return mark[1] ? 'find' : mark[2] ? 'replace' : 'end';
 }
 
-const hasMarks = (text: string) =>
-  text.split('\n').some(line => markOf(line) || /^\s*(<{7}|>{7})/.test(line));
+const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
+/** Such as the marks of a merge conflict, which a model may write instead of the asked ones. */
+const hasOtherMarks = (text: string) => /^\s*(<{7}|>{7})/m.test(text);
 
 function startsWithChange(body: string): boolean {
   const lines = body.trim().split('\n');
@@ -179,7 +180,7 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
 
 /** Whether a body without change blocks is an artifact, and not a remark such as "only the title changed". */
 function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boolean {
-  if (kind === 'html') return /<[a-z!]/i.test(String(content.html));
+  if (kind === 'html') return /<\/[a-z]/i.test(String(content.html));
   if (kind !== 'document') return true;
   const body = String(content.markdown);
   const lines = new Set(before.split('\n').filter(line => line.trim()));
@@ -188,7 +189,7 @@ function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boole
 
 /**
  * Reads the answer to an edit: a whole artifact as above, or a header with change blocks for the current
- * body, or the header alone when only the title changes. `unmatched` when that does not fit the current
+ * body, or the header alone when only the title changes. Null when that does not fit the current
  * artifact, so that the caller can ask for the whole. Text with marks in it is never taken for a whole
  * artifact, unless the current one has such lines itself. `askedWhole`: a very short document is then what
  * the person wanted.
@@ -197,21 +198,22 @@ export function parseArtifactEdit(
   raw: string,
   current: { title: string; body: string },
   askedWhole = false,
-): ParsedArtifactAnswer | 'unmatched' | null {
+): ParsedArtifactAnswer | null {
   const answer = splitAnswer(raw);
   if (!answer) return null;
   // Nothing but the end of a fence or one more separator.
   if (/^[\s`-]*$/.test(answer.body))
-    return answer.title === current.title ? 'unmatched' : contentOf(answer, current.body);
+    return answer.title === current.title ? null : contentOf(answer, current.body);
   const before = current.body.replace(/\r\n?/g, '\n');
   const changes = hasMarks(before) ? startsWithChange(answer.body) : hasMarks(answer.body);
+  if (!changes && !askedWhole && hasOtherMarks(answer.body) && !hasOtherMarks(before)) return null;
   if (!changes) {
     const whole = parseArtifactAnswer(raw);
     if (!whole || isWhole(whole, before)) return whole;
-    return askedWhole && whole.kind === 'document' ? whole : 'unmatched';
+    return askedWhole && whole.kind === 'document' ? whole : null;
   }
   const body = withChanges(answer.body, before);
-  return body === null ? 'unmatched' : contentOf(answer, body);
+  return body === null ? null : contentOf(answer, body);
 }
 
 type AnswerParts = { kind: AiArtifactKind; title: string; body: string; outer: number };

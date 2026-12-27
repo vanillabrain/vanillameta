@@ -371,7 +371,7 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
 
   describe('artifact writer (AiArtifactWriterService answers)', () => {
     const validArtifact = (parsed: ReturnType<typeof parseArtifactEdit>) => {
-      if (!parsed || parsed === 'unmatched') throw new Error('the answer does not parse');
+      if (!parsed) throw new Error('the answer does not parse');
       expect(aiArtifactContentSchemas[parsed.kind].safeParse(parsed.content).success).toBe(true);
       return parsed;
     };

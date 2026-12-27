@@ -179,10 +179,8 @@ export class AiArtifactWriterService {
         { title: current.title, body },
         whole,
       );
-    let parsed = await askFor(false);
     // Changes that do not fit are never made in part: the same model is asked once more, for the whole.
-    if (parsed === 'unmatched') parsed = await askFor(true);
-    const answer = validAnswer(parsed === 'unmatched' ? null : parsed);
+    const answer = validAnswer((await askFor(false)) ?? (await askFor(true)));
     if (answer.kind !== current.kind) throw invalidAnswer();
     return this.commit(actor, run.signal, manager =>
       this.artifacts.update(

@@ -47,7 +47,7 @@ describe('parseArtifactEdit', () => {
     ['is not finished', `${change('$1 요금', 'x')}\n<<<<<<< FIND\n<style>`],
     ['has no replacement', '<<<<<<< FIND\n<style>\n>>>>>>> END'],
   ])('makes no change at all when a text %s', (_, body) => {
-    expect(edit(body)).toBe('unmatched');
+    expect(edit(body)).toBeNull();
   });
 
   it.each([
@@ -58,13 +58,13 @@ describe('parseArtifactEdit', () => {
   ])('makes changes that come %s, and never saves the blocks as the page', (_, around) => {
     const block = change('<p>$1 요금</p>', '<p>무료</p>');
     expect(edit(around(block))).toEqual(html(PAGE.replace('$1 요금', '무료')));
-    expect(edit(around(block.replace('\n>>>>>>> END', '')))).toBe('unmatched');
+    expect(edit(around(block.replace('\n>>>>>>> END', '')))).toBeNull();
   });
 
   it('takes the bare middle mark of a merge conflict, unless it may be a heading', () => {
     const bare = (find: string) => change(find, '<p>무료</p>').replace(' REPLACE WITH', '');
     expect(edit(bare('<p>$1 요금</p>'))).toEqual(html(PAGE.replace('$1 요금', '무료')));
-    expect(edit(bare('요금\n======='), '요금\n=======\n글')).toBe('unmatched');
+    expect(edit(bare('요금\n======='), '요금\n=======\n글')).toBeNull();
   });
 
   it('keeps a table whole when one of its rows is removed', () => {
@@ -80,15 +80,16 @@ describe('parseArtifactEdit', () => {
     const titled = (title: string) =>
       parseArtifactEdit(`kind: html\ntitle: ${title}\n---\n`, { title: '설문', body: PAGE });
     expect(titled('새 제목')).toEqual({ ...html(PAGE), title: '새 제목' });
-    expect(titled('설문')).toBe('unmatched');
+    expect(titled('설문')).toBeNull();
   });
 
   it.each([
     ['a remark', '\n제목만 바꿨습니다.'],
+    ['a remark that names a tag', '제목만 바꿨습니다. <title>은 그대로입니다.'],
     ['the end of a fence and a remark', '```\n\n제목만 바꿨습니다.'],
     ['marks of another tool', '<<<<<<< SEARCH\n<p>\n=======\n<b>\n>>>>>>> REPLACE'],
   ])('never saves %s as the page', (_, body) => {
-    expect(edit(body)).toBe('unmatched');
+    expect(edit(body)).toBeNull();
   });
 
   it.each(['```', '---'])('takes a header followed by %s alone as a new title', rest => {
@@ -102,7 +103,7 @@ describe('parseArtifactEdit', () => {
   it('asks again before a document shrinks to a line that is not in it, and then takes it', () => {
     const current = { title: '설문', body: '# 회의록\n\n' + '- 결정한 내용입니다.\n'.repeat(20) };
     const answer = 'kind: document\ntitle: 설문\n---\n한 줄 요약입니다.';
-    expect(parseArtifactEdit(answer, current)).toBe('unmatched');
+    expect(parseArtifactEdit(answer, current)).toBeNull();
     expect(parseArtifactEdit(answer, current, true)).toEqual(doc('한 줄 요약입니다.'));
   });
 
@@ -127,6 +128,14 @@ describe('parseArtifactEdit', () => {
     const block = ['<<<<<<< FIND', ...find, '======= REPLACE WITH', ...replace, '>>>>>>> END'];
     const answer = `kind: document\ntitle: 설문\n---\n${block.join('\n')}`;
     expect(parseArtifactEdit(answer, { title: '설문', body })).toEqual(doc(made));
+  });
+
+  it('takes a whole document that now shows a merge conflict, once the whole was asked for', () => {
+    const guide =
+      '# 충돌 풀기\n\n```\n<<<<<<< HEAD\na\n=======\nb\n>>>>>>> feature\n```\n\n둘 중 하나를 고릅니다.';
+    const answer = `kind: document\ntitle: 설문\n---\n${guide}`;
+    const current = { title: '설문', body: '# 충돌 풀기' };
+    expect(parseArtifactEdit(answer, current, true)).toEqual(doc(guide));
   });
 
   it('can still rewrite a text that has such marks itself', () => {
