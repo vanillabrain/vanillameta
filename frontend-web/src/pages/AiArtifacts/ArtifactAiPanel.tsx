@@ -140,10 +140,11 @@ export default function ArtifactAiPanel({
 
   return (
     <div ref={root} className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-1 pr-10">
-        <h2 className="text-sm font-semibold">{t('aiArtifact.ai.title')}</h2>
-        <p className="text-xs text-muted-foreground">{t('aiArtifact.ai.hint')}</p>
-      </div>
+      {/* Stays at the top, so the close button beside it never covers the conversation. */}
+      <h2 className="sticky -top-5 z-[5] -mx-5 -mt-5 bg-background px-5 pt-5 pb-3 text-sm leading-8 font-semibold">
+        {t('aiArtifact.ai.title')}
+      </h2>
+      <p className="-mt-4 text-xs text-muted-foreground">{t('aiArtifact.ai.hint')}</p>
       {query.isError && (
         <p role="status" className="text-sm text-muted-foreground">
           {t('aiArtifact.ai.loadFailed')}
