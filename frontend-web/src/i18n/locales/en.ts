@@ -37,6 +37,7 @@ export default {
         size: '{{name}} is too large. Files can be up to {{size}} MB.',
         tooMuch: '{{name}} holds too much. Save the part you need as its own file and attach that.',
         empty: 'No text was found in {{name}}. Files that hold only pictures, such as scanned PDFs, cannot be read.',
+        reader: 'What reads {{name}} did not load. Check your connection, reload the page and attach the file again.',
         unreadable: '{{name}} could not be opened. Check whether it is damaged or has a password.',
       },
       notConnected: 'AI is not connected yet. An administrator can connect it in the settings.',
