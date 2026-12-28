@@ -199,8 +199,8 @@ describe('summaryOf', () => {
   });
 
   it.each([[[]], [[['합계', '', 0]]]])('finds nothing left where cents cancel out, in any order: %j', total => {
-    const cents = Array.from({ length: 500 }, (_, at) => ((at * 48_271 * 7_919) % 1_000_003) / 100);
-    const credits = cents.map((_, at) => -cents[(at * 7) % 500]);
+    const cents = Array.from({ length: 500 }, (_, at) => (((at + 1) * 7_919) % 1_000_003) / 100);
+    const credits = cents.map((_, at) => -cents[(at * 17) % 500]);
     const rows = [...cents, ...credits].map((amount, at) => [`전표 ${at}`, at % 2 ? '가' : '나', amount]);
     expect(summaryOf([['전표', '구분', '금액'], ...rows, ...total]).join('\n')).toContain('금액: sum 0, average 0,');
   });
