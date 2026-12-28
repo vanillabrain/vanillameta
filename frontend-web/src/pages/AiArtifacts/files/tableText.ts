@@ -20,6 +20,8 @@ const ONLY_TOTAL = new RegExp(
   `^(?:${TOTAL_WORD})\\s*(?:[([:].*)?$|(?:합\\s*계|총\\s*계|소\\s*계|누\\s*계|월\\s*계|totals?)\\s*(?:[([].*)?:?$`,
   'i',
 );
+/** Stands for the whole table, unless the table repeats it for each part. */
+const OF_ALL = /^(?:총\s*합\s*계|합\s*계|총\s*계|총합|계|전체|전국|전사|(?:grand\s+)?total)\s*(?:[([:].*)?$/i;
 const AVERAGE = /평균|average|avg/i;
 const EXTREME = /최고|최저|최대|최소|max|min/i;
 /** Numbers that name something. Adding them up says nothing. */
@@ -95,6 +97,9 @@ const mayBeTotal = (cell: Cell | undefined) =>
 
 const near = (a: number, b: number, off = 1e-6) => Math.abs(a - b) <= Math.abs(a) * off;
 
+/** Decimals that cancel out leave a trace: 0.1 + 0.2 - 0.3 is not quite 0. */
+const isNothing = (sum: number, min: number, max: number) => Math.abs(sum) <= Math.max(Math.abs(min), Math.abs(max)) * 1e-9;
+
 interface Figures {
   count: number;
   sum: number;
@@ -117,16 +122,19 @@ function agrees(label: string, value: number, { count, sum, min, max }: Figures)
   if (!count) return false;
   if (AVERAGE.test(label)) return near(value, sum / count, 0.01);
   if (EXTREME.test(label)) return value === min || value === max;
-  // Decimals that cancel out leave a trace: 0.1 + 0.2 - 0.3 is not quite 0.
-  return near(value, sum) || (!value && Math.abs(sum) <= Math.max(Math.abs(min), Math.abs(max)) * 1e-9);
+  return near(value, sum) || (!value && isNothing(sum, min, max));
 }
 
+/** A row that adds up the rows from `first` to `last` beside it. */
+type Block = { at: number; first: number; last: number };
+
 /** The rows that add up two or more rows right above or below them, and those rows with them. */
-function addedUp(values: number[]): { sums: number; rows: number; largest: Figures } {
+function addedUp(values: number[]): { sums: number; rows: number; largest: Figures; blocks: Block[] } {
   const negative = values.some(value => value < 0);
   const part = values.map(() => false);
   const longest = Math.min(200, 6e6 / values.length);
   const isSum = values.map(() => false);
+  const blocks: Block[] = [];
   values.forEach((value, at) => {
     if (!value) return;
     const found = [-1, 1].some(step => {
@@ -136,6 +144,7 @@ function addedUp(values: number[]): { sums: number; rows: number; largest: Figur
         if (values[next]) parts += 1;
         if (parts > 1 && near(value, sum)) {
           for (let row = at; row !== next + step; row += step) part[row] = true;
+          blocks.push(step < 0 ? { at, first: next, last: at - 1 } : { at, first: at + 1, last: next });
           return true;
         }
         // Without negative numbers the sum only grows. With them the search has to end somewhere.
@@ -150,6 +159,7 @@ function addedUp(values: number[]): { sums: number; rows: number; largest: Figur
     sums: isSum.filter(Boolean).length,
     rows: part.filter(Boolean).length,
     largest: figuresOf(values.filter(value => value > largestOther)),
+    blocks,
   };
 }
 
@@ -231,7 +241,10 @@ function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): Coun
   const proven = totals.map(() => false);
   const stated = totals.map(() => false);
   const doubtful = totals.some(({ label }) => !ONLY_TOTAL.test(label));
-  const sound = numeric.filter(column => {
+  const labels = totals.map(({ label }) => label);
+  const blocks: Block[] = [];
+  const confirmedBy = new Set<number>();
+  const holds = numeric.filter(column => {
     const numbers = rows.map(row => numberIn(row[column]) ?? 0);
     const given = rows.map(row => numberIn(row[column]) !== null);
     const whole = figuresOf(numbers.filter((_, at) => !maybe[at] && given[at]));
@@ -241,32 +254,54 @@ function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): Coun
     let states = false;
     totals.forEach(({ label, at, above, below }, index) => {
       if (!given[at]) return;
-      // Excel adds up blank cells to 0. That says nothing about the column.
-      const [from, to] = above[0] < above[1] ? above : below;
-      if (!numbers[at] && from < to && !given.slice(from, to).includes(true)) return;
       states = true;
-      stated[index] = true;
-      const block = [above, below].find(([from, to]) =>
-        agrees(label, numbers[at], figuresOf(numbers.slice(from, to).filter((_, row) => given[from + row]))),
+      const wholeOnly = OF_ALL.test(label) && labels.indexOf(label) === labels.lastIndexOf(label);
+      const block = [above, below].find(
+        ([from, to]) =>
+          !wholeOnly && agrees(label, numbers[at], figuresOf(numbers.slice(from, to).filter((_, row) => given[from + row]))),
       );
       const ofAll = agrees(label, numbers[at], whole);
       if (!block && !ofAll) {
+        // Excel adds up blank cells to 0. That says nothing about the column.
+        const [from, to] = above[0] < above[1] ? above : below;
+        if (!numbers[at] && from < to && !given.slice(from, to).includes(true)) return;
+        stated[index] = true;
         contradicted = true;
         return;
       }
+      stated[index] = true;
       proven[index] = true;
       if (EXTREME.test(label)) return;
       if (block) covered.fill(true, block[0], block[1]);
       confirmed = confirmed || (ofAll && ONLY_TOTAL.test(label));
     });
-    if (contradicted) return false;
-    if (confirmed) return true;
-    if (doubtful || (states && rows.some((_, at) => !maybe[at] && numbers[at] && !covered[at]))) return false;
-    return !hidesTotals(numbers.filter((_, at) => !maybe[at] && given[at]));
+    if (confirmed && !contradicted) {
+      confirmedBy.add(column);
+      return true;
+    }
+    const at = rows.map((_, row) => row).filter(row => !maybe[row] && given[row]);
+    const values = at.map(row => numbers[row]);
+    const hides = hidesTotals(values);
+    if (hides)
+      addedUp(values).blocks.forEach(block =>
+        blocks.push({ at: at[block.at], first: at[block.first], last: at[block.last] }),
+      );
+    if (contradicted || hides) return false;
+    return !doubtful && !(states && at.some(row => numbers[row] && !covered[row]));
   });
+  // A row found to be a total in one column is one in the others too, if it adds up the same rows there.
+  const sound = holds.filter(
+    column =>
+      confirmedBy.has(column) ||
+      !blocks.some(({ at, first, last }) => {
+        const value = numberIn(rows[at][column]);
+        const parts = rows.slice(first, last + 1).filter((_, row) => !maybe[first + row]);
+        return !!value && near(value, figuresOf(parts.map(row => numberIn(row[column]) ?? 0)).sum);
+      }),
+  );
   // A row that nothing proves to be a total may be data like any other.
   if (totals.some((_, index) => stated[index] && !proven[index]) || (numeric.length && !sound.length)) return null;
-  return { data, totals: totals.map(({ label }) => label), sound };
+  return { data, totals: labels, sound };
 }
 
 /**
@@ -324,7 +359,8 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
     `[worked out from all ${hiddenRows ? 'visible ' : ''}rows: ${notes.join(', ')}]`,
     ...numeric.map(({ name, column }) => {
       const values = data.map(row => numberIn(row[column])).filter((value): value is number => value !== null);
-      const { sum, min, max } = figuresOf(values);
+      const { sum: added, min, max } = figuresOf(values);
+      const sum = isNothing(added, min, max) ? 0 : added;
       return `${name}: sum ${tidy(sum)}, average ${tidy(sum / values.length)}, min ${min}, max ${max}, ${
         values.length
       } values`;

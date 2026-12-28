@@ -146,6 +146,11 @@ describe('summaryOf', () => {
       null,
     ],
     ['an average joined to a name', '월,수 / 1월,10 / 2월,20 / 3월,35 / 월평균,21.7', 65],
+    [
+      'a grand total that only equals the last part',
+      '지점,담당,반품 / 서울,가,3 / 서울 소계,,3 / 부산,다,3 / 호남,,3 / 합계,,6',
+      6,
+    ],
     ['a division above its teams', '조직,금액 / 영업본부,300 / 1팀,100 / 2팀,200 / 지원본부,90 / 3팀,40 / 4팀,50', 390],
     ['a division above its teams and a total', '조직,금액 / 영업본부,300 / 1팀,100 / 2팀,200 / 합계,300', 300],
     ['a header of two rows', '지역,담당,매출, / 지역,담당,2025,2026 / 서울,가,100,5 / 부산,나,250,6 / 대구,다,300,7', 650],
@@ -165,9 +170,25 @@ describe('summaryOf', () => {
       '지점,담당,매출,반품 / 서울,가,100, / 서울,나,200, / 서울 소계,,300,0 / 부산,다,300,5 / 부산,라,50,7 / 부산 소계,,350,12 / 합계,,650,12',
       '반품: sum 12,',
     ],
-    ['decimals that cancel out', '항목,매출,조정 / a,10,0.1 / b,20,0.2 / c,30,-0.3 / 합계,60,0', '조정: sum '],
+    ['decimals that cancel out', '항목,매출,조정 / a,10,0.1 / b,20,0.2 / c,30,-0.3 / 합계,60,0', '조정: sum 0,'],
   ])('accepts a total of zero over %s', (_, text, sum) => {
     expect(summaryOf(table(text)).join('\n')).toContain(sum);
+  });
+
+  it.each([
+    '지점,담당,매출,반품 / 서울,가,100, / 서울,나,200, / 서울 소계,,300,0 / 부산,다,300,5 / 부산,라,50,7 / 영남,,350,12 / 본부,,650,12',
+    '지점,담당,매출,반품 / 서울,가,100, / 서울 소계,,100,0 / 부산,다,300,11 / 영남,,300,11',
+  ])('is not led by a zero over blank cells to add up totals without a total word: %s', text => {
+    expect(summaryOf(table(text)).join('\n')).not.toContain('반품: sum');
+  });
+
+  it('knows a total in one column by the same rows in another', () => {
+    const text =
+      '지점,담당,반품,매출 / 서울,가,8,259 / 서울,나,,331 / 수도권,,8,590 / 부산,다,,454 / 부산,라,7,244 / 영남,,7,698';
+    expect(summaryOf(table(text))).toEqual([]);
+    // Small numbers that happen to add up say nothing about another column.
+    const plain = '상품,수량,매출 / 가,1,500 / 나,2,910 / 다,3,120 / 라,1,75 / 마,1,333 / 바,2,641';
+    expect(summaryOf(table(plain)).join('\n')).toContain('매출: sum 2579,');
   });
 
   it('keeps every digit of a large whole number', () => {
