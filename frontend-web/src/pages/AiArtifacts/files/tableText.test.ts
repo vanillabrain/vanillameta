@@ -191,6 +191,13 @@ describe('summaryOf', () => {
     expect(summaryOf(table(plain)).join('\n')).toContain('매출: sum 2579,');
   });
 
+  it.each([
+    ['10000000000 / 나,-7000000000 / 다,-2999999995', 5],
+    ['3000000000.5 / 나,-2000000000 / 다,-999999998.25', 2.25],
+  ])('keeps a small difference between large amounts: %s', (amounts, sum) => {
+    expect(summaryOf(table(`구분,금액 / 가,${amounts}`)).join('\n')).toContain(`금액: sum ${sum},`);
+  });
+
   it('keeps every digit of a large whole number', () => {
     const text = summaryOf(table('지역,금액 / 가,123456789012345 / 나,2 / 다,4')).join('\n');
     expect(text).toContain('금액: sum 123456789012351,');

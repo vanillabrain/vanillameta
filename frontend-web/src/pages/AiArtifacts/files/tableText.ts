@@ -98,7 +98,8 @@ const mayBeTotal = (cell: Cell | undefined) =>
 const near = (a: number, b: number, off = 1e-6) => Math.abs(a - b) <= Math.abs(a) * off;
 
 /** Decimals that cancel out leave a trace: 0.1 + 0.2 - 0.3 is not quite 0. */
-const isNothing = (sum: number, min: number, max: number) => Math.abs(sum) <= Math.max(Math.abs(min), Math.abs(max)) * 1e-9;
+const isNothing = ({ count, sum, min, max }: Figures) =>
+  !sum || (!Number.isInteger(sum) && Math.abs(sum) <= count * Number.EPSILON * Math.max(Math.abs(min), Math.abs(max)));
 
 interface Figures {
   count: number;
@@ -118,11 +119,12 @@ function figuresOf(values: number[]): Figures {
 }
 
 /** Whether a row with this label states what these figures come to. */
-function agrees(label: string, value: number, { count, sum, min, max }: Figures): boolean {
+function agrees(label: string, value: number, figures: Figures): boolean {
+  const { count, sum, min, max } = figures;
   if (!count) return false;
   if (AVERAGE.test(label)) return near(value, sum / count, 0.01);
   if (EXTREME.test(label)) return value === min || value === max;
-  return near(value, sum) || (!value && isNothing(sum, min, max));
+  return near(value, sum) || (!value && isNothing(figures));
 }
 
 /** A row that adds up the rows from `first` to `last` beside it. */
@@ -359,8 +361,9 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
     `[worked out from all ${hiddenRows ? 'visible ' : ''}rows: ${notes.join(', ')}]`,
     ...numeric.map(({ name, column }) => {
       const values = data.map(row => numberIn(row[column])).filter((value): value is number => value !== null);
-      const { sum: added, min, max } = figuresOf(values);
-      const sum = isNothing(added, min, max) ? 0 : added;
+      const figures = figuresOf(values);
+      const { min, max } = figures;
+      const sum = isNothing(figures) ? 0 : figures.sum;
       return `${name}: sum ${tidy(sum)}, average ${tidy(sum / values.length)}, min ${min}, max ${max}, ${
         values.length
       } values`;
