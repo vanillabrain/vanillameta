@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { Cell } from '../artifactDraft';
-import { ReadText, numberIn, plainText, tableText, tidy } from './tableText';
+import { ReadText, TOO_MUCH_TEXT, numberIn, plainText, tableText, tidy } from './tableText';
 
 /** A small file can unpack to gigabytes; past this the browser would freeze. */
 const MOST_UNPACKED = 80 * 1024 * 1024;
@@ -15,7 +15,7 @@ function unpack(file: Uint8Array, wanted: RegExp): Parts {
     filter: ({ name, originalSize }) => {
       if (!wanted.test(name)) return false;
       size += originalSize;
-      if (size > MOST_UNPACKED) throw new Error('Too large');
+      if (size > MOST_UNPACKED) throw TOO_MUCH_TEXT;
       return true;
     },
   });
@@ -63,7 +63,7 @@ function shownBy(id: number, code: string | undefined): Shown {
 }
 
 function shownNumber(value: number, shown: Shown, since1904: boolean): Cell {
-  if (shown === 'percent') return `${tidy(value * 100)}%`;
+  if (shown === 'percent') return `${Number((value * 100).toFixed(2))}%`;
   if (shown === 'elapsed') {
     const minutes = Math.round(value * 24 * 60);
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;

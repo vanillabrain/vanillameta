@@ -132,6 +132,16 @@ it.each([
   expect(await readAttachedFile(file)).toBe(problem);
 });
 
+it('refuses a small file that unpacks to more than the browser can take', async () => {
+  // Digits that do not repeat, so the archive is large enough for the size it claims.
+  const digits = Array.from({ length: 60_000 }, (_, at) => (at * 7919) ** 2 % 99_991).join('');
+  const bytes = zipSync({ 'word/document.xml': strToU8(digits) });
+  // The unpacked size as the list at the end of the archive (PK 1 2) gives it.
+  const entry = bytes.findIndex((_, at) => bytes[at] === 0x50 && bytes[at + 1] === 0x4b && bytes[at + 2] === 1);
+  new DataView(bytes.buffer).setUint32(entry + 24, 81 * 1024 * 1024, true);
+  expect(await readAttachedFile(fileOf('a.docx', bytes))).toBe('tooMuch');
+});
+
 it('refuses a file over the size limit without reading it', async () => {
   const file = fileOf('a.xlsx', new Uint8Array(1));
   Object.defineProperty(file, 'size', { value: MAX_FILE_MB * 1024 * 1024 + 1 });

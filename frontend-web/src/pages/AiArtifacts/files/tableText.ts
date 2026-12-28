@@ -3,6 +3,9 @@ import { Cell, cellText } from '../artifactDraft';
 /** What the AI reads of a file. `partial`: the file has more than was sent. `hidden`: something in it was hidden, and left out. */
 export type ReadText = { text: string; partial: boolean; hidden?: boolean };
 
+/** The file holds more than a browser can take apart. */
+export const TOO_MUCH_TEXT = new Error('Too much text');
+
 /** "합 계", "서울 요약" and "East Total", as people, pivot tables and Excel's own subtotals write them. */
 const TOTAL_LABEL =
   /(총\s*합\s*계|합\s*계|총\s*계|소\s*계|누\s*계|총합)\s*:?$|(^|\s)(계|요약|평균|(sub|grand\s*)?total|sum|average)\s*:?$/i;

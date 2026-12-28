@@ -1,4 +1,4 @@
-import { csvRows, plainText, ReadText, tableText } from './tableText';
+import { csvRows, plainText, ReadText, tableText, TOO_MUCH_TEXT } from './tableText';
 
 /** In step with ai-artifact-files.ts on the server, which refuses more. */
 export const MAX_FILES = 3;
@@ -6,7 +6,7 @@ export const MAX_FILE_TEXT = 20_000;
 export const MAX_FILE_MB = 10;
 
 export type AttachedFile = { name: string } & ReadText;
-export type FileProblem = 'type' | 'size' | 'empty' | 'unreadable';
+export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable';
 
 type Reader = (bytes: Uint8Array) => ReadText | Promise<ReadText>;
 
@@ -52,7 +52,7 @@ export async function readAttachedFile(file: File): Promise<AttachedFile | FileP
   try {
     const { text, partial, hidden } = await reader(new Uint8Array(await file.arrayBuffer()));
     return text.trim() ? { name: file.name.normalize('NFC').slice(-200), text, partial, hidden } : 'empty';
-  } catch {
-    return 'unreadable';
+  } catch (cause) {
+    return cause === TOO_MUCH_TEXT ? 'tooMuch' : 'unreadable';
   }
 }

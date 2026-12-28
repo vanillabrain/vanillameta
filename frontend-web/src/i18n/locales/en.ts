@@ -35,6 +35,7 @@ export default {
         count: 'You can attach up to {{count}} files.',
         type: '{{name}} cannot be read. Attach an Excel (xlsx), CSV, Word (docx), PowerPoint (pptx) or text file.',
         size: '{{name}} is too large. Files can be up to {{size}} MB.',
+        tooMuch: '{{name}} holds too much. Save the part you need as its own file and attach that.',
         empty: 'No text was found in {{name}}.',
         unreadable: '{{name}} could not be opened. Check whether it is damaged or has a password.',
       },
