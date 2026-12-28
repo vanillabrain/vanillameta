@@ -9,16 +9,24 @@ export const TOO_MUCH_TEXT = new Error('Too much text');
 /** Words that a total, an average or a highest value may stand under. The numbers have to agree before it counts as one. */
 const TOTAL_WORD =
   '총\\s*합\\s*계|합\\s*계|총\\s*계|소\\s*계|누\\s*계|총합|계|요약|전체|전국|전사|평균|최고|최저|최대|최소|(?:sub|grand)?[\\s-]*totals?|sum|average|avg|max|min';
-const MAYBE_TOTAL = new RegExp(`^(?:${TOTAL_WORD})(?=$|[\\s(:[])|(?:^|\\s)(?:${TOTAL_WORD})\\s*(?:[([].*)?:?$`, 'i');
+/** Korean writes these on to a name: 서울합계, 월평균. */
+const JOINED = '합\\s*계|소\\s*계|총\\s*계|누\\s*계|월\\s*계|평균';
+const MAYBE_TOTAL = new RegExp(
+  `^(?:${TOTAL_WORD})(?=$|[\\s(:[])|(?:(?:^|\\s)(?:${TOTAL_WORD})|${JOINED})\\s*(?:[([].*)?:?$`,
+  'i',
+);
 /** Names nothing but a total. "Lump sum" or "Phone Max" may as well be a thing of its own. */
 const ONLY_TOTAL = new RegExp(
-  `^(?:${TOTAL_WORD})\\s*(?:[([:].*)?$|(?:합\\s*계|총\\s*계|소\\s*계|누\\s*계|totals?)\\s*(?:[([].*)?:?$`,
+  `^(?:${TOTAL_WORD})\\s*(?:[([:].*)?$|(?:합\\s*계|총\\s*계|소\\s*계|누\\s*계|월\\s*계|totals?)\\s*(?:[([].*)?:?$`,
   'i',
 );
 const AVERAGE = /평균|average|avg/i;
 const EXTREME = /최고|최저|최대|최소|max|min/i;
 /** Numbers that name something. Adding them up says nothing. */
 const NAMES_SOMETHING = /(번호|코드|전화|연락처|연도|년도|\bid|\bno\.?|code|year|month|phone|zip)\s*$|^(년|월|일)$/i;
+/** Balances, prices and rates are not added up either. */
+const NOT_ADDED =
+  /(잔액|잔고|누계|단가|가격|평균|비율|비중|[가-힣][율률]|\b(balance|price|rate|ratio|average|avg)|%)\s*(\(.*\))?$/i;
 const DATE = /^(\d{4})[-./](\d{1,2})[-./]\d{1,2}(?!\d)/;
 const MOST_GROUPS = 24;
 const MOST_NUMERIC = 20;
@@ -86,7 +94,6 @@ const mayBeTotal = (cell: Cell | undefined) =>
   typeof cell === 'string' && cell.length <= 40 && MAYBE_TOTAL.test(cell.trim());
 
 const near = (a: number, b: number, off = 1e-6) => Math.abs(a - b) <= Math.abs(a) * off;
-const sumOf = (values: number[]) => values.reduce((all, value) => all + value, 0);
 
 interface Figures {
   count: number;
@@ -113,69 +120,123 @@ function agrees(label: string, value: number, { count, sum, min, max }: Figures)
   return near(value, sum);
 }
 
-/** Whether a table is made of rows that each add up the rows right below them, as a division and its teams. */
-function addsUpBelow(values: number[]): boolean {
-  let at = 0;
-  while (at < values.length) {
-    let next = at + 1;
-    let sum = 0;
-    while (next < values.length && !(next - at > 2 && near(values[at], sum))) {
-      sum += values[next];
-      next += 1;
-    }
-    if (!values[at] || next - at < 3 || !near(values[at], sum)) return false;
-    at = next;
+/** The rows that add up two or more rows right above or below them, and those rows with them. */
+function addedUp(values: number[]): { sums: number; rows: number } {
+  const negative = values.some(value => value < 0);
+  const part = values.map(() => false);
+  let sums = 0;
+  values.forEach((value, at) => {
+    if (!value) return;
+    const found = [-1, 1].some(step => {
+      let [sum, parts] = [0, 0];
+      for (let next = at + step; next >= 0 && next < values.length; next += step) {
+        sum += values[next];
+        if (values[next]) parts += 1;
+        if (parts > 1 && near(value, sum)) {
+          for (let row = at; row !== next + step; row += step) part[row] = true;
+          return true;
+        }
+        // Without negative numbers the sum only grows. With them the search has to end somewhere.
+        if (negative ? parts > 200 : sum > value * 1.001) return false;
+      }
+      return false;
+    });
+    if (found) sums += 1;
+  });
+  return { sums, rows: part.filter(Boolean).length };
+}
+
+/** The same values in an order of no meaning, and the same order every time. */
+function shuffled(values: number[]): number[] {
+  const mixed = [...values];
+  let seed = 1;
+  for (let at = mixed.length - 1; at > 0; at -= 1) {
+    seed = (seed * 16807) % 2147483647;
+    const other = seed % (at + 1);
+    [mixed[at], mixed[other]] = [mixed[other], mixed[at]];
   }
-  return true;
+  return mixed;
+}
+
+/** Whether some of these rows seem to be totals of others, under names that do not say so: 1분기, 수도권. */
+function hidesTotals(values: number[]): boolean {
+  if (values.length < 3) return false;
+  const { sum } = figuresOf(values);
+  if ([values[0], values[values.length - 1]].some(value => value && near(value, sum - value))) return true;
+  const found = addedUp(values);
+  if (found.sums < 2 || found.rows < values.length / 2) return false;
+  if (values.length <= 30) return true;
+  // In a long column of small numbers many rows add up others by chance, in any order.
+  const chance = addedUp(shuffled(values)).sums;
+  return found.sums > chance + 4 * Math.sqrt(chance + 1);
+}
+
+interface Counted {
+  data: Cell[][];
+  totals: string[];
+  /** The numeric columns whose sums hold. */
+  sound: number[];
 }
 
 /**
- * The rows without the totals among them. Null whenever a row looks like a total and its numbers do not
- * agree, or the other way round: a wrong sum would be worse than none.
+ * The rows without the totals among them. A row counts as a total when its label and its numbers say so.
+ * Each column has to hold up by itself, because a wrong sum would be worse than none.
  */
-function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): { data: Cell[][]; totals: string[] } | null {
+function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): Counted | null {
   const maybe = rows.map(row => words.some(column => mayBeTotal(row[column])));
+  if (words.length && rows.some((row, at) => !maybe[at] && words.every(column => isBlank(row[column])))) return null;
   const data = rows.filter((_, at) => !maybe[at]);
-  const valuesOf = (from: Cell[][], column: number) =>
-    from.map(row => numberIn(row[column])).filter((value): value is number => value !== null);
-  const whole = numeric.map(column => valuesOf(data, column));
-  const wholeFigures = whole.map(figuresOf);
-  const totals: string[] = [];
-  let confirmed = false;
-  let doubtful = false;
-
-  for (let at = 0; at < rows.length; at += 1) {
-    if (maybe[at]) {
-      const label = textOf(rows[at][words.find(column => mayBeTotal(rows[at][column])) as number]);
-      let [from, to] = [at, at + 1];
-      while (from > 0 && !maybe[from - 1]) from -= 1;
-      while (to < rows.length && !maybe[to]) to += 1;
-      const [above, below] = [rows.slice(from, at), rows.slice(at + 1, to)];
-      const stated = numeric
-        .map((column, index) => ({ column, index, value: numberIn(rows[at][column]) }))
-        .filter((item): item is { column: number; index: number; value: number } => !!item.value);
-      const ofAll = stated.some(({ value, index }) => agrees(label, value, wholeFigures[index]));
-      const ofBlock = stated.some(({ value, column }) =>
-        [above, below].some(block => agrees(label, value, figuresOf(valuesOf(block, column)))),
-      );
-      if (stated.length && !ofAll && !ofBlock) return null;
-      const certain = ONLY_TOTAL.test(label.trim());
-      confirmed = confirmed || (certain && ofAll && !EXTREME.test(label));
-      doubtful = doubtful || !certain;
-      totals.push(label);
-    } else if (words.length && words.every(column => isBlank(rows[at][column]))) return null;
-  }
-  if (confirmed) return { data, totals };
-  if (doubtful) return null;
-
-  // Nothing confirms the sum, so a row that adds up others under a name of its own must not slip in.
-  const hidesTotal = numeric.some((column, index) => {
-    const values = whole[index];
-    const sum = sumOf(values);
-    const ends = [data[0], data[data.length - 1]].map(row => numberIn(row?.[column]));
-    return values.length > 2 && (ends.some(value => value && near(value, sum - value)) || addsUpBelow(values));
+  const totals: { label: string; at: number; above: [number, number]; below: [number, number] }[] = [];
+  let start = 0;
+  rows.forEach((row, at) => {
+    if (!maybe[at]) return;
+    let to = at + 1;
+    while (to < rows.length && !maybe[to]) to += 1;
+    totals.push({
+      label: textOf(row[words.find(column => mayBeTotal(row[column])) as number]),
+      at,
+      above: [start, at],
+      below: [at + 1, to],
+    });
+    start = at + 1;
   });
-  return hidesTotal ? null : { data, totals };
+
+  const proven = totals.map(() => false);
+  const stated = totals.map(() => false);
+  const doubtful = totals.some(({ label }) => !ONLY_TOTAL.test(label));
+  const sound = numeric.filter(column => {
+    const numbers = rows.map(row => numberIn(row[column]) ?? 0);
+    const given = rows.map(row => numberIn(row[column]) !== null);
+    const whole = figuresOf(numbers.filter((_, at) => !maybe[at] && given[at]));
+    const covered = rows.map(() => false);
+    let confirmed = false;
+    let contradicted = false;
+    let states = false;
+    totals.forEach(({ label, at, above, below }, index) => {
+      if (!numbers[at]) return;
+      states = true;
+      stated[index] = true;
+      const block = [above, below].find(([from, to]) =>
+        agrees(label, numbers[at], figuresOf(numbers.slice(from, to).filter((_, row) => given[from + row]))),
+      );
+      const ofAll = agrees(label, numbers[at], whole);
+      if (!block && !ofAll) {
+        contradicted = true;
+        return;
+      }
+      proven[index] = true;
+      if (EXTREME.test(label)) return;
+      if (block) covered.fill(true, block[0], block[1]);
+      confirmed = confirmed || (ofAll && ONLY_TOTAL.test(label));
+    });
+    if (contradicted) return false;
+    if (confirmed) return true;
+    if (doubtful || (states && rows.some((_, at) => !maybe[at] && numbers[at] && !covered[at]))) return false;
+    return !hidesTotals(numbers.filter((_, at) => !maybe[at] && given[at]));
+  });
+  // A row that nothing proves to be a total may be data like any other.
+  if (totals.some((_, index) => stated[index] && !proven[index]) || (numeric.length && !sound.length)) return null;
+  return { data, totals: totals.map(({ label }) => label), sound };
 }
 
 /**
@@ -199,14 +260,16 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
     return cells.length > 1 && cells.every(cell => numberIn(cell) !== null);
   });
   if (holdsNumbers.some(({ name, column }) => !name && column > 0)) return [];
-  const numeric = holdsNumbers.filter(({ name }) => name && !NAMES_SOMETHING.test(name));
+  const addable = holdsNumbers.filter(({ name }) => name && !NAMES_SOMETHING.test(name) && !NOT_ADDED.test(name));
   const found = withoutTotals(
     below,
-    numeric.map(({ column }) => column),
+    addable.map(({ column }) => column),
     columns.filter(item => !holdsNumbers.includes(item)).map(({ column }) => column),
   );
   if (!found || found.data.length < 3) return [];
-  const { data, totals } = found;
+  const { data, totals, sound } = found;
+  const numeric = addable.filter(({ column }) => sound.includes(column));
+  const unsound = addable.filter(item => !numeric.includes(item));
   const mixed = columns.filter(({ name, column }) => {
     const cells = cellsOf(column);
     const numbers = cells.filter(cell => numberIn(cell) !== null).length;
@@ -235,6 +298,9 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
       } values`;
     }),
   ];
+  if (unsound.length) {
+    lines.push(`no totals, because rows seem to add up other rows: ${unsound.map(({ name }) => name).join(', ')}`);
+  }
   if (mixed.length) lines.push(`no totals, because some cells are not numbers: ${mixed.map(({ name }) => name).join(', ')}`);
   for (const { name, groups } of grouped) {
     const by = (amount: (row: Cell[]) => number) => {

@@ -103,13 +103,89 @@ describe('summaryOf', () => {
       'Contract,Type,Amount / A,Unit,500 / B,Lump sum,500 / C,Unit,100 / D,Unit,250',
       1350,
     ],
+    [
+      'a total under an unknown word and an average',
+      '지점,매출,달성률 / 강남,100,97 / 종로,200,99 / 부산,300,98 / 전 지점,600,98 / 평균,200,98',
+      600,
+    ],
+    [
+      'quarters after their months',
+      '월,매출 / 1월,10 / 2월,20 / 3월,30 / 1분기,60 / 4월,40 / 5월,50 / 6월,60 / 2분기,150',
+      210,
+    ],
+    [
+      'quarters, half years and a year',
+      '기간,매출 / 1분기,10 / 2분기,40 / 상반기,50 / 3분기,90 / 4분기,70 / 하반기,160 / 연간,210',
+      210,
+    ],
+    [
+      'regions of a country',
+      '지역,수 / 대한민국,600 / 수도권,200 / 서울,90 / 경기,110 / 영남권,400 / 부산,150 / 대구,250',
+      600,
+    ],
+    [
+      'a budget of three levels',
+      '과목,금액 / 경상비,700 / 인건비,500 / 급여,300 / 상여,200 / 물건비,200 / 임차료,150 / 소모품,50 / 사업비,300 / 행사,180 / 홍보,120',
+      1000,
+    ],
+    ['an invoice with tax', '항목,금액 / 볼트,400 / 너트,600 / 공급가액,1000 / 부가세,100 / 총액,1100', 1100],
+    ['a cash book by month', '적요,금액 / 가,40 / 나,60 / 월계,100 / 다,150 / 라,50 / 월계,200', 300],
+    [
+      'subtotals joined to a name',
+      '지역,담당,금액 / 서울,가,100 / 서울,나,200 / 서울계,,300 / 부산,다,300 / 부산,라,50 / 부산계,,350',
+      650,
+    ],
+    [
+      'totals joined to a name',
+      '지역,담당,금액 / 서울,가,100 / 서울,나,200 / 서울합계,,300 / 부산,다,300 / 부산,라,50 / 부산합계,,350',
+      650,
+    ],
+    [
+      'income, spending and what is left',
+      '항목,금액 / 급여,3500 / 이자,500 / 수입합계,4000 / 월세,900 / 식비,600 / 지출합계,1500 / 잔액,2500',
+      null,
+    ],
+    ['an average joined to a name', '월,수 / 1월,10 / 2월,20 / 3월,35 / 월평균,21.7', 65],
     ['a division above its teams', '조직,금액 / 영업본부,300 / 1팀,100 / 2팀,200 / 지원본부,90 / 3팀,40 / 4팀,50', 390],
     ['a division above its teams and a total', '조직,금액 / 영업본부,300 / 1팀,100 / 2팀,200 / 합계,300', 300],
     ['a header of two rows', '지역,담당,매출, / 지역,담당,2025,2026 / 서울,가,100,5 / 부산,나,250,6 / 대구,다,300,7', 650],
     ['two rows of names without merged cells', '지역,매출, / ,2025,2026 / 서울,100,5 / 부산,250,6 / 대구,300,7', 650],
   ])('gives the right sum of %s, or none', (_, text, right) => {
     const sum = /: sum ([\d.]+)/.exec(summaryOf(table(text)).join('\n'))?.[1];
-    expect([undefined, String(right)]).toContain(sum);
+    if (sum !== undefined) expect(sum).toBe(String(right));
+  });
+
+  it('trusts each column for itself', () => {
+    const budget =
+      '과목,예산,건수 / 인건비,600, / 급여,400,3 / 상여,200,1 / 운영비,400, / 임차료,300,4 / 소모품,100,2 / 합계,1000,10';
+    for (const text of [budget, budget.replace('합계,1000,10', '합계,,10')]) {
+      const lines = summaryOf(table(text)).join('\n');
+      expect(lines).toContain('건수: sum 10,');
+      expect(lines).toContain('no totals, because rows seem to add up other rows: 예산');
+      expect(lines).not.toContain('예산: sum');
+    }
+  });
+
+  it.each([5, 20, 1000])('still adds up a long plain column of numbers up to %i', most => {
+    let seed = 7;
+    const next = () => (seed = (seed * 48271) % 2147483647);
+    const rows: Cell[][] = Array.from({ length: 5000 }, (_, at) => [`품목 ${at}`, 1 + (next() % most)]);
+    const sum = rows.reduce((all, row) => all + (row[1] as number), 0);
+    expect(summaryOf([['품목', '수량'], ...rows]).join('\n')).toContain(`수량: sum ${sum},`);
+  });
+
+  it('finds subtotals under names of their own in a long column of small numbers', () => {
+    const rows = Array.from({ length: 300 }, (_, group) => {
+      const parts = Array.from({ length: 6 }, (__, at) => 1 + ((group * 7 + at * at * 3) % 9));
+      return [...parts.map((part, at) => [`${group}-${at}`, part]), [`부서 ${group}`, parts.reduce((a, b) => a + b, 0)]];
+    }).flat();
+    expect(summaryOf([['조직', '인원'], ...rows]).join('\n')).not.toContain('sum');
+  });
+
+  it('does not add up balances, prices and rates', () => {
+    const text = summaryOf(table('일자,입금,잔액,단가 / 가,10,10,5 / 나,25,35,5 / 다,40,75,6 / 라,8,83,7')).join('\n');
+    expect(text).toContain('입금: sum 83,');
+    expect(text).not.toMatch(/잔액|단가/);
   });
 
   it('does not take a ditto mark for a group', () => {
