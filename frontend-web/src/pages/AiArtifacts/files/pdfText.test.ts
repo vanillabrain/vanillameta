@@ -200,6 +200,18 @@ describe('pageText', () => {
     );
   });
 
+  it('does not name the last row of a grid after the heading that follows it', () => {
+    const names = [words('예산', 20, 100), words('승인 금액', 20, 40)];
+    const rows = [line([20, 80, 120, 94], '100'), line([20, 62, 120, 78], '200')];
+    expect(pageText(names, rows)).toContain(`${filled}- under "예산": 100\n- at an unknown place: 200`);
+  });
+
+  it('gives what the form itself says about a line', () => {
+    const names = [words('다음 항목', 20, 60)];
+    const text = pageText(names, [line([20, 80, 120, 94], '3', { alternativeText: '자녀 나이' })]);
+    expect(text).toContain(`${filled}- described as "자녀 나이": 3`);
+  });
+
   it('trusts a name with a colon whatever stands around it', () => {
     const names = [words('아래를 채워 주세요', 20, 100, 200), words('이름:', 20, 80), words('안내', 60, 64)];
     expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toBe('아래를 채워 주세요\n이름: 서울\n안내');

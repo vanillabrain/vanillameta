@@ -188,8 +188,8 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
   // Text that runs up the margin names nothing.
   const upright = pieces.filter(({ transform }) => Math.abs(transform[1]) < 0.01);
   const names = upright.filter(isName);
-  const quote = (found: Piece[]) => {
-    const name = linesOf(found).replace(/\s+/g, ' ');
+  const quote = (found: Piece[] | string) => {
+    const name = (typeof found === 'string' ? found : linesOf(found)).replace(/\s+/g, ' ').trim();
     return `"${name.length > 120 ? `${name.slice(0, 120)}…` : name}"`;
   };
 
@@ -209,17 +209,20 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
     const free = names.filter(piece => !others.some(other => isIn(piece, other)));
     const over = namesBeyond(1, free, rect, others);
     const under = namesBeyond(-1, free, rect, others);
+    const described = field.alternativeText?.trim();
+    // In the last row of a grid the words below belong to what comes next.
+    const stacked = others.some(([l, b, r]) => l < rect[2] && r > rect[0] && b >= rect[3] - 2 && b - rect[3] < 10);
+    const isCaption = under.gap <= 2 * over.gap && (before || over.found.length > 0 || !(stacked || described));
     const places = [
+      ...(described ? [`described as ${quote(described)}`] : []),
       ...(before ? [`next to ${quote([before])}`] : []),
       ...(over.found.length ? [`under ${quote(over.found)}`] : []),
-      // Words much farther below than those above belong to what comes next.
-      ...(under.found.length && !(under.gap > 2 * over.gap) ? [`above ${quote(under.found)}`] : []),
+      ...(under.found.length && isCaption ? [`above ${quote(under.found)}`] : []),
     ];
-    if (before && (places.length === 1 || /[:：]\s*$/.test(before.str))) {
+    if (before && (places.length === (described ? 2 : 1) || /[:：]\s*$/.test(before.str))) {
       const x = Math.max(rect[0], xOf(before) + before.width);
       all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), rect[2] - rect[0], before.height));
     } else if (places.length) listed.push(`${places.join(' and ')}: ${words}`);
-    else if (field.alternativeText) listed.push(`"${field.alternativeText}": ${words}`);
     else if (words !== '[empty]') listed.push(`at an unknown place: ${words}`);
   });
   const text = linesOf(all);
