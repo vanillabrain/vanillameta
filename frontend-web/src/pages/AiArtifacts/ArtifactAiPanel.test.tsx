@@ -6,7 +6,8 @@ import ArtifactAiPanel from './ArtifactAiPanel';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { revision?: number }) => (values?.revision ? `${key} ${values.revision}` : key),
+    t: (key: string, values?: { revision?: number; names?: string }) =>
+      [key, values?.revision, values?.names].filter(Boolean).join(' '),
   }),
 }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'scope' }));
@@ -256,5 +257,8 @@ it('names the files a request was sent with', async () => {
   service.turns.mockResolvedValue([{ ...turn(1, '표로', 2), files: ['매출.xlsx', 'b.csv'] }, turn(2, '더 크게', 3)]);
   show();
   expect(await screen.findByText('더 크게')).toBeTruthy();
-  expect(screen.getAllByText(/aiArtifact.ai.attached/)).toHaveLength(1);
+  const named = screen.getAllByText(/aiArtifact.ai.attached/);
+  expect(named).toHaveLength(1);
+  expect(named[0].textContent).toContain('매출.xlsx, b.csv');
+  expect(named[0].closest('li')?.textContent).toContain('표로');
 });

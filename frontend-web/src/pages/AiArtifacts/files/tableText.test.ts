@@ -155,6 +155,15 @@ describe('summaryOf', () => {
     if (sum !== undefined) expect(sum).toBe(String(right));
   });
 
+  it('gives no sum when a total says zero and the rows do not', () => {
+    expect(summaryOf(table('지역,금액 / 가,100 / 나,250 / 다,400 / 합계,0'))).toEqual([]);
+  });
+
+  it('keeps every digit of a large whole number', () => {
+    const text = summaryOf(table('지역,금액 / 가,123456789012345 / 나,2 / 다,4')).join('\n');
+    expect(text).toContain('금액: sum 123456789012351,');
+  });
+
   it('trusts each column for itself', () => {
     const budget =
       '과목,예산,건수 / 인건비,600, / 급여,400,3 / 상여,200,1 / 운영비,400, / 임차료,300,4 / 소모품,100,2 / 합계,1000,10';
@@ -342,4 +351,11 @@ describe('csvRows', () => {
   ])('finds the separator of %j', (text, cells) => {
     expect(csvRows(text)[2]).toEqual(cells);
   });
+});
+
+it('sends the start of a first row that is too long by itself', () => {
+  const { text, partial } = tableText([['가'.repeat(21_000)]], 20_000);
+  expect(partial).toBe(true);
+  expect(text.length).toBeLessThanOrEqual(20_000);
+  expect(text).toMatch(/a part of row 1 of 1]\n가{1000}/);
 });

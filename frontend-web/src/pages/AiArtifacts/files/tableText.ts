@@ -48,7 +48,7 @@ export function numberIn(cell: Cell | undefined): number | null {
 }
 
 /** Binary fractions leave 0.30000000000000004 behind. */
-export const tidy = (value: number) => Number(value.toPrecision(14));
+export const tidy = (value: number) => (Number.isInteger(value) ? value : Number(value.toPrecision(14)));
 
 /** A year, or a date that Excel shows as a month. */
 const isPeriod = (cell: Cell | undefined) => /^(19|20)\d\d$/.test(textOf(cell)) || DATE.test(textOf(cell));
@@ -239,7 +239,7 @@ function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): Coun
     let contradicted = false;
     let states = false;
     totals.forEach(({ label, at, above, below }, index) => {
-      if (!numbers[at]) return;
+      if (!given[at]) return;
       states = true;
       stated[index] = true;
       const block = [above, below].find(([from, to]) =>
@@ -374,6 +374,10 @@ export function tableText(source: Cell[][], limit: number, hiddenRows = 0): Read
   while (count < lines.length && size + lines[count].length + 1 <= room) {
     size += lines[count].length + 1;
     count += 1;
+  }
+  if (!count) {
+    const note = `[only the beginning is given: a part of row 1 of ${lines.length}]`;
+    return { text: `${kept}${note}\n${lines[0].slice(0, room).replace(/[\ud800-\udbff]$/, '')}`, partial: true };
   }
   const note = `[only the beginning is given: rows 1 to ${count} of ${lines.length}]`;
   return { text: `${kept}${note}\n${lines.slice(0, count).join('\n')}`, partial: true };
