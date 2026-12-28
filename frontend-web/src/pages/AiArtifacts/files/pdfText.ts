@@ -69,6 +69,8 @@ type Annotation = {
   checkBox?: boolean;
   radioButton?: boolean;
   fieldName?: string;
+  fieldType?: string;
+  alternativeText?: string;
   fieldValue?: unknown;
   defaultFieldValue?: unknown;
   exportValue?: string;
@@ -93,37 +95,103 @@ function tickOf(field: Annotation, fields: Annotation[]): string {
   return chosen ? '[ ]' : '[?]';
 }
 
-function wordsOf(field: Annotation, fields: Annotation[]): string {
-  if (field.hidden || field.password || (field.annotationFlags ?? 0) & HIDDEN_OR_NOT_VIEWED) return '';
-  if (field.subtype === 'FreeText') return field.contentsObj?.str ?? '';
-  if (field.subtype !== 'Widget') return '';
-  if (field.checkBox || field.radioButton) return tickOf(field, fields);
-  return [field.fieldValue]
+const isTick = (field: Annotation) => field.subtype === 'Widget' && (field.checkBox || field.radioButton);
+
+const isShown = (field: Annotation) =>
+  !field.hidden && !field.password && !((field.annotationFlags ?? 0) & HIDDEN_OR_NOT_VIEWED);
+
+/** What stands in a line to fill in, a choice or a note. Null for what is none of them. */
+function wordsOf(field: Annotation): string | null {
+  if (field.subtype === 'FreeText') return field.contentsObj?.str.trim() || null;
+  if (field.subtype !== 'Widget' || !['Tx', 'Ch'].includes(field.fieldType ?? '')) return null;
+  const words = [field.fieldValue]
     .flat()
     .filter((value): value is string => typeof value === 'string')
     .map(value => field.options?.find(option => option.exportValue === value)?.displayValue ?? value)
     .join(', ');
+  return words.trim() || '[empty]';
 }
 
-/** The pieces of a page with what was filled in: next to the words beside it, or else at the end. */
-export function withFields(pieces: Piece[], fields: Annotation[]): Piece[] {
+const xOf = (piece: Piece) => piece.transform[4];
+const yOf = (piece: Piece) => piece.transform[5];
+const pieceAt = (str: string, x: number, y: number, width: number, height: number): Piece => ({
+  str,
+  transform: [1, 0, 0, 1, x, y],
+  width,
+  height,
+});
+
+/** The box and the words of its choice: the nearest on its line, after it if there are any. */
+function withTicks(pieces: Piece[], fields: Annotation[]): Piece[] {
   const all = [...pieces];
-  fields.forEach(field => {
-    const words = wordsOf(field, fields);
-    if (!words.trim()) return;
+  fields.filter(isTick).forEach(field => {
     const [left, bottom, right, top] = field.rect;
-    const beside = all.filter(({ str, transform }) => str.trim() && transform[5] >= bottom - 3 && transform[5] <= top);
-    const before = beside.filter(piece => piece.transform[4] < left).sort((a, b) => b.transform[4] - a.transform[4])[0];
-    const after = beside.filter(piece => piece.transform[4] >= left).sort((a, b) => a.transform[4] - b.transform[4])[0];
-    // The name of a box to tick comes after it, that of a line to fill in comes before it.
-    const isBox = field.checkBox || field.radioButton;
-    const next = isBox ? after ?? before : before ?? after;
-    const y = next ? next.transform[5] : bottom;
-    const piece = { str: words, transform: [1, 0, 0, 1, left, y], width: right - left, height: next?.height || 10 };
-    if (next) all.splice(all.indexOf(next) + (next === before ? 1 : 0), 0, piece);
-    else all.push(piece);
+    const beside = all.filter(piece => piece.str.trim() && yOf(piece) >= bottom - 3 && yOf(piece) <= top);
+    const before = beside.filter(piece => xOf(piece) < left).sort((a, b) => xOf(b) - xOf(a))[0];
+    const after = beside.filter(piece => xOf(piece) >= left).sort((a, b) => xOf(a) - xOf(b))[0];
+    const next = after ?? before;
+    const tick = pieceAt(tickOf(field, fields), left, next ? yOf(next) : bottom, right - left, next?.height || 10);
+    if (next) all.splice(all.indexOf(next) + (next === before ? 1 : 0), 0, tick);
+    else all.push(tick);
   });
   return all;
+}
+
+/**
+ * The lines of a page with what was filled in. A value stands next to its name only when the name ends right
+ * before it. Many forms print the name above the line or inside the box, and a value next to the wrong name
+ * looks as true as any other, so the rest is listed after the page with the words it was found at.
+ */
+export function pageText(pieces: Piece[], annotations: Annotation[]): string {
+  const shown = annotations.filter(isShown);
+  const lines = shown.filter(field => !isTick(field) && wordsOf(field) !== null);
+  // Text that runs up the margin names nothing, and neither does a line drawn with underscores.
+  const names = pieces.filter(({ str, transform }) => str.replace(/[\s_.:·…-]/g, '') && Math.abs(transform[1]) < 0.01);
+  const isIn = (piece: Piece, [left, bottom, right, top]: number[]) =>
+    yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) < right && xOf(piece) + piece.width > left + 2;
+  const quote = (found: Piece[]) => `"${linesOf(found).replace(/\s+/g, ' ')}"`;
+
+  const all = withTicks(pieces, shown);
+  const listed: string[] = [];
+  lines.forEach(field => {
+    const words = (wordsOf(field) ?? '').replace(/\s+/g, ' ');
+    const [left, bottom, right, top] = field.rect;
+    const others = lines.filter(other => other !== field);
+    const inside = names.filter(piece => isIn(piece, field.rect));
+    if (inside.length) {
+      listed.push(`in ${quote(inside)}: ${words}`);
+      return;
+    }
+    const nearest = names
+      .filter(piece => yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) + piece.width <= left + 2)
+      .sort((a, b) => xOf(b) - xOf(a))[0];
+    const before =
+      nearest &&
+      left - xOf(nearest) - nearest.width <= 2 * (nearest.height || 10) &&
+      !others.some(({ rect }) => isIn(nearest, rect))
+        ? nearest
+        : null;
+    const above = names.filter(
+      piece =>
+        yOf(piece) > top &&
+        yOf(piece) - top <= 3 * (piece.height || 10) &&
+        xOf(piece) < right &&
+        xOf(piece) + piece.width > left &&
+        // A name with another line to fill in below it belongs to that one.
+        !others.some(({ rect }) => rect[1] >= top - 2 && rect[1] < yOf(piece) && rect[0] < right && rect[2] > left),
+    );
+    const lowest = Math.min(...above.map(yOf));
+    const under = above.length ? `under ${quote(above.filter(piece => yOf(piece) - lowest < 3))}` : '';
+    if (before && under) listed.push(`next to ${quote([before])} and ${under}: ${words}`);
+    else if (before) {
+      const x = Math.max(left, xOf(before) + before.width);
+      all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), right - left, before.height));
+    } else if (under) listed.push(`${under}: ${words}`);
+    else if (field.alternativeText) listed.push(`"${field.alternativeText}": ${words}`);
+    else if (words !== '[empty]') listed.push(`at an unknown place: ${words}`);
+  });
+  const text = linesOf(all);
+  return listed.length ? `${text}\n\n[filled in on this page]\n${listed.map(line => `- ${line}`).join('\n')}`.trim() : text;
 }
 
 async function readPages(bytes: Uint8Array, limit: number, port: Worker): Promise<ReadText> {
@@ -156,7 +224,7 @@ async function readPages(bytes: Uint8Array, limit: number, port: Worker): Promis
     const [{ items }, fields] = await Promise.all([sheet.getTextContent(), sheet.getAnnotations()]);
     if (mapsMissing) throw READER_NOT_LOADED;
     const pieces = items.filter((item): item is Extract<typeof item, Piece> => 'str' in item);
-    const text = legible(linesOf(withFields(pieces, fields)));
+    const text = legible(pageText(pieces, fields));
     found = found || text !== '';
     pages.push(`## Page ${page}\n${text || '[nothing to read on this page; it may be a picture]'}`);
     size += pages[pages.length - 1].length + 2;

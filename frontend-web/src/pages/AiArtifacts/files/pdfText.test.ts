@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { legible, linesOf, pdfText, withFields } from './pdfText';
+import { legible, linesOf, pageText, pdfText } from './pdfText';
 import { READER_NOT_LOADED, TOO_MUCH_TEXT } from './tableText';
 
 const { terminated, reader } = vi.hoisted(() => ({
@@ -150,42 +150,96 @@ it('marks letters that a font does not name, but not a bullet, and leaves out a 
   expect(legible('\ue001\ue002 \ufffd 1')).toBe('');
 });
 
-describe('withFields', () => {
-  const words = (str: string, x: number, y: number) => ({ str, transform: [10, 0, 0, 10, x, y], width: 30, height: 10 });
-  const box = { subtype: 'Widget', rect: [0, 98, 10, 110], checkBox: true, exportValue: 'Yes' };
-  const read = (...fields: Parameters<typeof withFields>[1]) =>
-    linesOf(withFields([words('이름', 20, 100), words('부서', 20, 80), words('끝', 20, 60)], fields));
+describe('pageText', () => {
+  type Field = Parameters<typeof pageText>[1][number];
+  const words = (str: string, x: number, y: number, width = 30) => ({
+    str,
+    transform: [10, 0, 0, 10, x, y],
+    width,
+    height: 10,
+  });
+  const line = (rect: number[], fieldValue: unknown = '', more: Partial<Field> = {}): Field => ({
+    subtype: 'Widget',
+    fieldType: 'Tx',
+    rect,
+    fieldValue,
+    ...more,
+  });
+  const filled = '\n\n[filled in on this page]\n';
 
-  it('puts what was filled in next to its name, and a tick before it', () => {
-    const line = { subtype: 'Widget', rect: [60, 78, 160, 92], fieldValue: '영업\n2팀' };
-    expect(read(line, { ...box, fieldValue: 'Yes' })).toBe('[x] 이름\n부서 영업 2팀\n끝');
-    expect(read({ ...box, fieldValue: 'Off' })).toContain('[ ] 이름');
+  it('puts a value next to a name that ends right before it, and shows a line left empty', () => {
+    const names = [words('이름', 20, 100), words('부서', 20, 80), words('끝', 20, 60)];
+    expect(pageText(names, [line([60, 78, 160, 92], '영업\n2팀'), line([60, 98, 160, 112])])).toBe(
+      '이름 [empty]\n부서 영업 2팀\n끝',
+    );
   });
 
-  it('does not call a box empty when the file contradicts itself', () => {
-    expect(read({ ...box, fieldValue: 'Off', defaultFieldValue: 'Yes' })).toContain('[?] 이름');
-    const radio = { subtype: 'Widget', radioButton: true, fieldName: 'r', fieldValue: 'b' };
-    const first = { ...radio, rect: [0, 98, 10, 110], buttonValue: 'a' };
+  it('names the words above a line, and not those of another column', () => {
+    const names = [words('예산', 20, 100), words('지출', 220, 100), words('비고', 400, 82)];
+    expect(pageText(names, [line([20, 80, 120, 94]), line([220, 80, 320, 94], '1,200')])).toBe(
+      `예산\t지출\n비고${filled}- under "예산": [empty]\n- under "지출": 1,200`,
+    );
+  });
+
+  it('names the words inside a box', () => {
+    const names = [words('예산', 22, 100), words('지출', 122, 100)];
+    expect(pageText(names, [line([20, 90, 120, 114]), line([120, 90, 220, 114], '1,200')])).toBe(
+      `예산\t지출${filled}- in "예산": [empty]\n- in "지출": 1,200`,
+    );
+  });
+
+  it('gives both names when one is beside the line and another above it', () => {
+    const names = [words('인적 사항', 20, 80), words('주소', 70, 100)];
+    expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toContain('- next to "인적 사항" and under "주소": 서울');
+  });
+
+  it('does not choose between two names written as one', () => {
+    const names = [words('소계: ____ 세금: ____', 20, 100, 200)];
+    const text = pageText(names, [line([50, 98, 100, 112], '1,200'), line([160, 98, 210, 112])]);
+    expect(text).toContain('- in "소계: ____ 세금: ____": 1,200\n- in "소계: ____ 세금: ____": [empty]');
+  });
+
+  it('does not borrow a name that is far away, belongs to another line or runs up the margin', () => {
+    const margin = { ...words('참고', 40, 80), transform: [0, 10, -10, 0, 40, 80] };
+    const names = [words('이름', 20, 100), margin, words('다른 단', 300, 40)];
+    const text = pageText(names, [
+      line([60, 98, 160, 112], '가'),
+      line([60, 78, 160, 92], '나'),
+      line([60, 38, 160, 52], '다'),
+    ]);
+    expect(text).toContain('이름 가');
+    expect(text).toContain('- at an unknown place: 나\n- at an unknown place: 다');
+  });
+
+  it('puts a tick before its words, and does not call a box empty when the file contradicts itself', () => {
+    const names = [words('이름', 20, 100), words('부서', 20, 80)];
+    const box: Field = { subtype: 'Widget', fieldType: 'Btn', rect: [0, 98, 10, 110], checkBox: true, exportValue: 'Yes' };
+    expect(pageText(names, [{ ...box, fieldValue: 'Yes' }])).toBe('[x] 이름\n부서');
+    expect(pageText(names, [{ ...box, fieldValue: 'Off' }])).toContain('[ ] 이름');
+    expect(pageText(names, [{ ...box, fieldValue: 'Off', defaultFieldValue: 'Yes' }])).toContain('[?] 이름');
+    const radio: Field = { ...box, checkBox: false, radioButton: true, fieldName: 'r', fieldValue: 'b' };
+    const first = { ...radio, buttonValue: 'a' };
     const second = { ...radio, rect: [0, 78, 10, 90], buttonValue: 'b' };
-    expect(read(first, second)).toBe('[ ] 이름\n[x] 부서\n끝');
-    expect(read(first)).toContain('[?] 이름');
+    expect(pageText(names, [first, second])).toBe('[ ] 이름\n[x] 부서');
+    expect(pageText(names, [first])).toContain('[?] 이름');
   });
 
   it('shows the words of a choice, and a note typed on the page', () => {
     const options = [{ exportValue: '1', displayValue: '서울' }];
-    expect(read({ subtype: 'Widget', rect: [60, 78, 160, 92], fieldValue: ['1'], options })).toContain('부서 서울');
-    const note = { subtype: 'FreeText', rect: [20, 10, 90, 22], contentsObj: { str: '확인함' } };
-    expect(read(note)).toMatch(/끝\n+확인함$/);
+    const names = [words('지역', 20, 80)];
+    expect(pageText(names, [line([60, 78, 160, 92], ['1'], { fieldType: 'Ch', options })])).toBe('지역 서울');
+    const note = { subtype: 'FreeText', rect: [60, 78, 160, 92], contentsObj: { str: '확인함' } };
+    expect(pageText(names, [note])).toBe('지역 확인함');
   });
 
   it('leaves out what the page does not show', () => {
-    const line = { subtype: 'Widget', rect: [60, 78, 160, 92], fieldValue: '비밀' };
+    const secret = line([60, 78, 160, 92], '비밀');
     const hidden = [
-      { ...line, password: true },
-      { ...line, hidden: true },
-      { ...line, annotationFlags: 2 },
+      { ...secret, password: true },
+      { ...secret, hidden: true },
+      { ...secret, annotationFlags: 2 },
     ];
-    expect(read(...hidden, { ...line, subtype: 'Popup' })).not.toContain('비밀');
+    expect(pageText([words('암호', 20, 80)], [...hidden, { ...secret, subtype: 'Popup' }])).toBe('암호');
   });
 });
 
