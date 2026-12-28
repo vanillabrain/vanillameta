@@ -97,10 +97,6 @@ const mayBeTotal = (cell: Cell | undefined) =>
 
 const near = (a: number, b: number, off = 1e-6) => Math.abs(a - b) <= Math.abs(a) * off;
 
-/** Decimals that cancel out leave a trace: 0.1 + 0.2 - 0.3 is not quite 0. */
-const isNothing = ({ count, sum, min, max }: Figures) =>
-  !sum || (!Number.isInteger(sum) && Math.abs(sum) <= count * Number.EPSILON * Math.max(Math.abs(min), Math.abs(max)));
-
 interface Figures {
   count: number;
   sum: number;
@@ -108,23 +104,29 @@ interface Figures {
   max: number;
 }
 
+/** Keeps what each addition rounds off, so that the sum does not depend on the order of the rows. */
 function figuresOf(values: number[]): Figures {
-  let [sum, min, max] = [0, Infinity, -Infinity];
+  let [sum, lost, min, max] = [0, 0, Infinity, -Infinity];
   values.forEach(value => {
-    sum += value;
+    const next = sum + value;
+    lost += Math.abs(sum) >= Math.abs(value) ? sum - next + value : value - next + sum;
+    sum = next;
     min = Math.min(min, value);
     max = Math.max(max, value);
   });
+  sum += lost;
+  // Decimals that cancel out still leave a trace: 0.1 + 0.2 - 0.3 is not quite 0.
+  const trace = values.length * Number.EPSILON * Math.max(Math.abs(min), Math.abs(max));
+  if (!Number.isInteger(sum) && Math.abs(sum) <= trace) sum = 0;
   return { count: values.length, sum, min, max };
 }
 
 /** Whether a row with this label states what these figures come to. */
-function agrees(label: string, value: number, figures: Figures): boolean {
-  const { count, sum, min, max } = figures;
+function agrees(label: string, value: number, { count, sum, min, max }: Figures): boolean {
   if (!count) return false;
   if (AVERAGE.test(label)) return near(value, sum / count, 0.01);
   if (EXTREME.test(label)) return value === min || value === max;
-  return near(value, sum) || (!value && isNothing(figures));
+  return near(value, sum);
 }
 
 /** A row that adds up the rows from `first` to `last` beside it. */
@@ -361,9 +363,7 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
     `[worked out from all ${hiddenRows ? 'visible ' : ''}rows: ${notes.join(', ')}]`,
     ...numeric.map(({ name, column }) => {
       const values = data.map(row => numberIn(row[column])).filter((value): value is number => value !== null);
-      const figures = figuresOf(values);
-      const { min, max } = figures;
-      const sum = isNothing(figures) ? 0 : figures.sum;
+      const { sum, min, max } = figuresOf(values);
       return `${name}: sum ${tidy(sum)}, average ${tidy(sum / values.length)}, min ${min}, max ${max}, ${
         values.length
       } values`;
@@ -375,10 +375,14 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
   if (mixed.length) lines.push(`no totals, because some cells are not numbers: ${mixed.map(({ name }) => name).join(', ')}`);
   for (const { name, groups } of grouped) {
     const by = (amount: (row: Cell[]) => number) => {
-      const sums = new Map<string, number>();
-      groups.forEach((group, row) => sums.set(group, (sums.get(group) ?? 0) + amount(data[row])));
-      return Array.from(sums)
-        .map(([group, sum]) => `${group} ${tidy(sum)}`)
+      const amounts = new Map<string, number[]>();
+      groups.forEach((group, row) => {
+        const values = amounts.get(group);
+        if (values) values.push(amount(data[row]));
+        else amounts.set(group, [amount(data[row])]);
+      });
+      return Array.from(amounts)
+        .map(([group, values]) => `${group} ${tidy(figuresOf(values).sum)}`)
         .join('; ');
     };
     lines.push(`rows by ${name}: ${by(() => 1)}`);

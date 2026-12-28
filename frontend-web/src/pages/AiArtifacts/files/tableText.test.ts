@@ -198,6 +198,18 @@ describe('summaryOf', () => {
     expect(summaryOf(table(`구분,금액 / 가,${amounts}`)).join('\n')).toContain(`금액: sum ${sum},`);
   });
 
+  it.each([[[]], [[['합계', '', 0]]]])('finds nothing left where cents cancel out, in any order: %j', total => {
+    const cents = Array.from({ length: 500 }, (_, at) => ((at * 48_271 * 7_919) % 1_000_003) / 100);
+    const credits = cents.map((_, at) => -cents[(at * 7) % 500]);
+    const rows = [...cents, ...credits].map((amount, at) => [`전표 ${at}`, at % 2 ? '가' : '나', amount]);
+    expect(summaryOf([['전표', '구분', '금액'], ...rows, ...total]).join('\n')).toContain('금액: sum 0, average 0,');
+  });
+
+  it('adds up each group without a trace', () => {
+    const text = '구분,금액 / 가,0.1 / 가,0.2 / 가,-0.3 / 나,5 / 나,6 / 나,8';
+    expect(summaryOf(table(text)).join('\n')).toContain('sum of 금액 by 구분: 가 0; 나 19');
+  });
+
   it('keeps every digit of a large whole number', () => {
     const text = summaryOf(table('지역,금액 / 가,123456789012345 / 나,2 / 다,4')).join('\n');
     expect(text).toContain('금액: sum 123456789012351,');
