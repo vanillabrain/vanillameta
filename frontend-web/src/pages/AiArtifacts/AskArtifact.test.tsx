@@ -213,7 +213,7 @@ it('sends what it read of the attached files, keeps them after a failure and dro
 
 it('says which file it cannot read and attaches the others, up to the limit', async () => {
   render(<AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} />);
-  pick(textFile('a.pdf', 'x'), textFile('1.txt', '1'), textFile('2.txt', '2'), textFile('3.txt', '3'));
+  pick(textFile('a.hwp', 'x'), textFile('1.txt', '1'), textFile('2.txt', '2'), textFile('3.txt', '3'));
   expect(await screen.findByText('2.txt')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toBe('aiArtifact.ai.file.countaiArtifact.ai.file.type');
   expect(screen.queryByText('3.txt')).toBeNull();

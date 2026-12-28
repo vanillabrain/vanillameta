@@ -124,7 +124,7 @@ describe('a text file', () => {
 });
 
 it.each([
-  ['type', fileOf('a.pdf', new Uint8Array([1]))],
+  ['type', fileOf('a.hwp', new Uint8Array([1]))],
   ['type', fileOf('xlsx', new Uint8Array([1]))],
   ['empty', fileOf('a.txt', strToU8(' \n'))],
   ['unreadable', fileOf('a.xlsx', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]))],

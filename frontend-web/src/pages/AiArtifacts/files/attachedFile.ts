@@ -33,6 +33,7 @@ const READERS: Record<string, Reader> = {
   tsv: bytes => tableText(csvRows(decode(bytes), '\t'), MAX_FILE_TEXT),
   docx: async bytes => (await import('./officeText')).wordText(bytes, MAX_FILE_TEXT),
   pptx: async bytes => (await import('./officeText')).slidesText(bytes, MAX_FILE_TEXT),
+  pdf: async bytes => (await import('./pdfText')).pdfText(bytes, MAX_FILE_TEXT),
   txt: plain,
   md: plain,
   json: plain,
