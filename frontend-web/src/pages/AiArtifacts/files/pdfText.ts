@@ -137,56 +137,88 @@ function withTicks(pieces: Piece[], fields: Annotation[]): Piece[] {
   return all;
 }
 
+/** Whether a piece holds words. A line drawn with underscores and a row of dots do not. */
+const isName = ({ str }: Piece) => str.replace(/[\s_.:·…-]/g, '') !== '';
+
+const isIn = (piece: Piece, [left, bottom, right, top]: number[]) =>
+  yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) < right && xOf(piece) + piece.width > left + 2;
+
+/** The words that end right before a place, or lead up to it with dots. */
+function nameBefore(pieces: Piece[], [left, bottom, , top]: number[]): Piece | undefined {
+  const line = pieces
+    .filter(
+      piece => piece.str.trim() && yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) + piece.width <= left + 2,
+    )
+    .sort((a, b) => xOf(b) - xOf(a));
+  let edge = left;
+  for (const piece of line) {
+    if (edge - xOf(piece) - piece.width > 2 * (piece.height || 10)) return undefined;
+    if (isName(piece)) return piece;
+    edge = xOf(piece);
+  }
+  return undefined;
+}
+
+/** The nearest words over (1) or under (-1) a place with no other line to fill in between, and how far they are. */
+function namesBeyond(way: 1 | -1, names: Piece[], [left, bottom, right, top]: number[], others: number[][]) {
+  const gapOf = (piece: Piece) => (way > 0 ? yOf(piece) - top : bottom - yOf(piece) - piece.height);
+  const inReach = names.filter(
+    piece =>
+      (way > 0 ? yOf(piece) > top : yOf(piece) < bottom - 3) &&
+      gapOf(piece) <= 3 * (piece.height || 10) &&
+      xOf(piece) < right &&
+      xOf(piece) + piece.width > left &&
+      !others.some(
+        ([l, b, r, t]) =>
+          l < right && r > left && (way > 0 ? b >= top - 2 && b < yOf(piece) : t <= bottom + 2 && t > yOf(piece)),
+      ),
+  );
+  const gap = Math.min(...inReach.map(gapOf));
+  return { gap: Math.max(gap, 1), found: inReach.filter(piece => gapOf(piece) - gap < 3) };
+}
+
 /**
- * The lines of a page with what was filled in. A value stands next to its name only when the name ends right
- * before it. Many forms print the name above the line or inside the box, and a value next to the wrong name
- * looks as true as any other, so the rest is listed after the page with the words it was found at.
+ * The lines of a page with what was filled in. Forms print the name of a line before, over, under or inside
+ * it, and a value next to the wrong name looks as true as any other. So it stands next to a name only when
+ * no other could be meant. The rest is listed after the page with every name that could be.
  */
 export function pageText(pieces: Piece[], annotations: Annotation[]): string {
   const shown = annotations.filter(isShown);
   const lines = shown.filter(field => !isTick(field) && wordsOf(field) !== null);
-  // Text that runs up the margin names nothing, and neither does a line drawn with underscores.
-  const names = pieces.filter(({ str, transform }) => str.replace(/[\s_.:·…-]/g, '') && Math.abs(transform[1]) < 0.01);
-  const isIn = (piece: Piece, [left, bottom, right, top]: number[]) =>
-    yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) < right && xOf(piece) + piece.width > left + 2;
-  const quote = (found: Piece[]) => `"${linesOf(found).replace(/\s+/g, ' ')}"`;
+  // Text that runs up the margin names nothing.
+  const upright = pieces.filter(({ transform }) => Math.abs(transform[1]) < 0.01);
+  const names = upright.filter(isName);
+  const quote = (found: Piece[]) => {
+    const name = linesOf(found).replace(/\s+/g, ' ');
+    return `"${name.length > 120 ? `${name.slice(0, 120)}…` : name}"`;
+  };
 
   const all = withTicks(pieces, shown);
   const listed: string[] = [];
   lines.forEach(field => {
     const words = (wordsOf(field) ?? '').replace(/\s+/g, ' ');
-    const [left, bottom, right, top] = field.rect;
-    const others = lines.filter(other => other !== field);
-    const inside = names.filter(piece => isIn(piece, field.rect));
+    const { rect } = field;
+    const others = lines.filter(other => other !== field).map(other => other.rect);
+    const inside = names.filter(piece => isIn(piece, rect));
     if (inside.length) {
       listed.push(`in ${quote(inside)}: ${words}`);
       return;
     }
-    const nearest = names
-      .filter(piece => yOf(piece) >= bottom - 3 && yOf(piece) <= top && xOf(piece) + piece.width <= left + 2)
-      .sort((a, b) => xOf(b) - xOf(a))[0];
-    const before =
-      nearest &&
-      left - xOf(nearest) - nearest.width <= 2 * (nearest.height || 10) &&
-      !others.some(({ rect }) => isIn(nearest, rect))
-        ? nearest
-        : null;
-    const above = names.filter(
-      piece =>
-        yOf(piece) > top &&
-        yOf(piece) - top <= 3 * (piece.height || 10) &&
-        xOf(piece) < right &&
-        xOf(piece) + piece.width > left &&
-        // A name with another line to fill in below it belongs to that one.
-        !others.some(({ rect }) => rect[1] >= top - 2 && rect[1] < yOf(piece) && rect[0] < right && rect[2] > left),
-    );
-    const lowest = Math.min(...above.map(yOf));
-    const under = above.length ? `under ${quote(above.filter(piece => yOf(piece) - lowest < 3))}` : '';
-    if (before && under) listed.push(`next to ${quote([before])} and ${under}: ${words}`);
-    else if (before) {
-      const x = Math.max(left, xOf(before) + before.width);
-      all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), right - left, before.height));
-    } else if (under) listed.push(`${under}: ${words}`);
+    const beside = nameBefore(upright, rect);
+    const before = beside && !others.some(other => isIn(beside, other)) ? beside : undefined;
+    const free = names.filter(piece => !others.some(other => isIn(piece, other)));
+    const over = namesBeyond(1, free, rect, others);
+    const under = namesBeyond(-1, free, rect, others);
+    const places = [
+      ...(before ? [`next to ${quote([before])}`] : []),
+      ...(over.found.length ? [`under ${quote(over.found)}`] : []),
+      // Words much farther below than those above belong to what comes next.
+      ...(under.found.length && !(under.gap > 2 * over.gap) ? [`above ${quote(under.found)}`] : []),
+    ];
+    if (before && (places.length === 1 || /[:：]\s*$/.test(before.str))) {
+      const x = Math.max(rect[0], xOf(before) + before.width);
+      all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), rect[2] - rect[0], before.height));
+    } else if (places.length) listed.push(`${places.join(' and ')}: ${words}`);
     else if (field.alternativeText) listed.push(`"${field.alternativeText}": ${words}`);
     else if (words !== '[empty]') listed.push(`at an unknown place: ${words}`);
   });

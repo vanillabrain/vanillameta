@@ -193,6 +193,23 @@ describe('pageText', () => {
     expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toContain('- next to "인적 사항" and under "주소": 서울');
   });
 
+  it('gives both names when the line stands between two, as over a caption', () => {
+    const names = [words('신청인', 20, 80), words('보증인', 20, 40)];
+    expect(pageText(names, [line([20, 92, 160, 106], '김'), line([20, 52, 160, 66], '이')])).toContain(
+      `${filled}- above "신청인": 김\n- under "신청인" and above "보증인": 이`,
+    );
+  });
+
+  it('trusts a name with a colon whatever stands around it', () => {
+    const names = [words('아래를 채워 주세요', 20, 100, 200), words('이름:', 20, 80), words('안내', 60, 64)];
+    expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toBe('아래를 채워 주세요\n이름: 서울\n안내');
+  });
+
+  it('follows a row of dots to the name it leads from', () => {
+    const names = [words('분류', 20, 80), words('. . . . .', 50, 80, 100)];
+    expect(pageText(names, [line([152, 78, 180, 92], 'C')])).toMatch(/^분류\s+C\s+\. \. \. \. \.$/);
+  });
+
   it('does not choose between two names written as one', () => {
     const names = [words('소계: ____ 세금: ____', 20, 100, 200)];
     const text = pageText(names, [line([50, 98, 100, 112], '1,200'), line([160, 98, 210, 112])]);
