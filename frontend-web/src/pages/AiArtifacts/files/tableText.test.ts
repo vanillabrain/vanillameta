@@ -174,6 +174,18 @@ describe('summaryOf', () => {
     expect(summaryOf([['품목', '수량'], ...rows]).join('\n')).toContain(`수량: sum ${sum},`);
   });
 
+  it.each([
+    [4, 7, 1000],
+    [2, 15, 1000],
+    [8, 9, 1],
+  ])('finds %i departments above their %i teams', (departments, teams, unit) => {
+    const rows = Array.from({ length: departments }, (_, group) => {
+      const parts = Array.from({ length: teams }, (__, at) => unit * (1 + ((group * 37 + at * 53) % 97)));
+      return [[`본부${group}`, parts.reduce((a, b) => a + b, 0)], ...parts.map((part, at) => [`팀${group}-${at}`, part])];
+    }).flat();
+    expect(summaryOf([['부서', '비용'], ...rows]).join('\n')).not.toContain('sum');
+  });
+
   it('finds subtotals under names of their own in a long column of small numbers', () => {
     const rows = Array.from({ length: 300 }, (_, group) => {
       const parts = Array.from({ length: 6 }, (__, at) => 1 + ((group * 7 + at * at * 3) % 9));

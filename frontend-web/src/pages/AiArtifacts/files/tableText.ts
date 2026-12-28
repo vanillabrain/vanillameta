@@ -26,7 +26,7 @@ const EXTREME = /최고|최저|최대|최소|max|min/i;
 const NAMES_SOMETHING = /(번호|코드|전화|연락처|연도|년도|\bid|\bno\.?|code|year|month|phone|zip)\s*$|^(년|월|일)$/i;
 /** Balances, prices and rates are not added up either. */
 const NOT_ADDED =
-  /(잔액|잔고|누계|단가|가격|평균|비율|비중|[가-힣][율률]|\b(balance|price|rate|ratio|average|avg)|%)\s*(\(.*\))?$/i;
+  /(잔액|잔고|누계|누적|단가|가격|평균|비율|비중|[가-힣][율률]|\b(balance|price|rate|ratio|average|avg)|%)\s*(\(.*\))?$|^누적/i;
 const DATE = /^(\d{4})[-./](\d{1,2})[-./]\d{1,2}(?!\d)/;
 const MOST_GROUPS = 24;
 const MOST_NUMERIC = 20;
@@ -121,10 +121,11 @@ function agrees(label: string, value: number, { count, sum, min, max }: Figures)
 }
 
 /** The rows that add up two or more rows right above or below them, and those rows with them. */
-function addedUp(values: number[]): { sums: number; rows: number } {
+function addedUp(values: number[]): { sums: number; rows: number; largest: number } {
   const negative = values.some(value => value < 0);
   const part = values.map(() => false);
-  let sums = 0;
+  const longest = Math.min(200, 2e6 / values.length);
+  const isSum = values.map(() => false);
   values.forEach((value, at) => {
     if (!value) return;
     const found = [-1, 1].some(step => {
@@ -137,13 +138,18 @@ function addedUp(values: number[]): { sums: number; rows: number } {
           return true;
         }
         // Without negative numbers the sum only grows. With them the search has to end somewhere.
-        if (negative ? parts > 200 : sum > value * 1.001) return false;
+        if (negative ? parts > longest : sum > value * 1.001) return false;
       }
       return false;
     });
-    if (found) sums += 1;
+    isSum[at] = found;
   });
-  return { sums, rows: part.filter(Boolean).length };
+  const { max: largestOther } = figuresOf(values.filter((_, at) => !isSum[at]));
+  return {
+    sums: isSum.filter(Boolean).length,
+    rows: part.filter(Boolean).length,
+    largest: values.filter(value => value > largestOther).length,
+  };
 }
 
 /** The same values in an order of no meaning, and the same order every time. */
@@ -168,7 +174,9 @@ function hidesTotals(values: number[]): boolean {
   if (values.length <= 30) return true;
   // In a long column of small numbers many rows add up others by chance, in any order.
   const chance = addedUp(shuffled(values)).sums;
-  return found.sums > chance + 4 * Math.sqrt(chance + 1);
+  if (found.sums > (chance ? chance + 4 * Math.sqrt(chance + 1) : 1)) return true;
+  // Totals are the largest numbers of their column. By chance the largest are not all sums of others.
+  return found.largest > 3;
 }
 
 interface Counted {
@@ -260,7 +268,9 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
     return cells.length > 1 && cells.every(cell => numberIn(cell) !== null);
   });
   if (holdsNumbers.some(({ name, column }) => !name && column > 0)) return [];
-  const addable = holdsNumbers.filter(({ name }) => name && !NAMES_SOMETHING.test(name) && !NOT_ADDED.test(name));
+  const addable = holdsNumbers
+    .filter(({ name }) => name && !NAMES_SOMETHING.test(name) && !NOT_ADDED.test(name))
+    .slice(0, MOST_NUMERIC);
   const found = withoutTotals(
     below,
     addable.map(({ column }) => column),
@@ -290,7 +300,7 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
   ];
   const lines = [
     `[worked out from all ${hiddenRows ? 'visible ' : ''}rows: ${notes.join(', ')}]`,
-    ...numeric.slice(0, MOST_NUMERIC).map(({ name, column }) => {
+    ...numeric.map(({ name, column }) => {
       const values = data.map(row => numberIn(row[column])).filter((value): value is number => value !== null);
       const { sum, min, max } = figuresOf(values);
       return `${name}: sum ${tidy(sum)}, average ${tidy(sum / values.length)}, min ${min}, max ${max}, ${
@@ -311,9 +321,7 @@ export function summaryOf(rows: Cell[][], hiddenRows = 0): string[] {
         .join('; ');
     };
     lines.push(`rows by ${name}: ${by(() => 1)}`);
-    numeric
-      .slice(0, MOST_NUMERIC)
-      .forEach(item => lines.push(`sum of ${item.name} by ${name}: ${by(row => numberIn(row[item.column]) ?? 0)}`));
+    numeric.forEach(item => lines.push(`sum of ${item.name} by ${name}: ${by(row => numberIn(row[item.column]) ?? 0)}`));
   }
   let size = 0;
   const kept = lines.filter(line => {
