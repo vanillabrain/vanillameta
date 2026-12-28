@@ -26,7 +26,7 @@ const EXTREME = /최고|최저|최대|최소|max|min/i;
 const NAMES_SOMETHING = /(번호|코드|전화|연락처|연도|년도|\bid|\bno\.?|code|year|month|phone|zip)\s*$|^(년|월|일)$/i;
 /** Balances, prices and rates are not added up either. */
 const NOT_ADDED =
-  /(잔액|잔고|누계|누적|단가|가격|평균|비율|비중|[가-힣][율률]|\b(balance|price|rate|ratio|average|avg)|%)\s*(\(.*\))?$|^누적/i;
+  /(잔액|잔고|누계|단가|가격|평균|비율|비중|[가-힣][율률]|\b(balance|price|rate|ratio|average|avg)|%)\s*(\(.*\))?$|누적/i;
 const DATE = /^(\d{4})[-./](\d{1,2})[-./]\d{1,2}(?!\d)/;
 const MOST_GROUPS = 24;
 const MOST_NUMERIC = 20;
@@ -121,10 +121,10 @@ function agrees(label: string, value: number, { count, sum, min, max }: Figures)
 }
 
 /** The rows that add up two or more rows right above or below them, and those rows with them. */
-function addedUp(values: number[]): { sums: number; rows: number; largest: number } {
+function addedUp(values: number[]): { sums: number; rows: number; largest: Figures } {
   const negative = values.some(value => value < 0);
   const part = values.map(() => false);
-  const longest = Math.min(200, 2e6 / values.length);
+  const longest = Math.min(200, 6e6 / values.length);
   const isSum = values.map(() => false);
   values.forEach((value, at) => {
     if (!value) return;
@@ -148,7 +148,7 @@ function addedUp(values: number[]): { sums: number; rows: number; largest: numbe
   return {
     sums: isSum.filter(Boolean).length,
     rows: part.filter(Boolean).length,
-    largest: values.filter(value => value > largestOther).length,
+    largest: figuresOf(values.filter(value => value > largestOther)),
   };
 }
 
@@ -175,8 +175,8 @@ function hidesTotals(values: number[]): boolean {
   // In a long column of small numbers many rows add up others by chance, in any order.
   const chance = addedUp(shuffled(values)).sums;
   if (found.sums > (chance ? chance + 4 * Math.sqrt(chance + 1) : 1)) return true;
-  // Totals are the largest numbers of their column. By chance the largest are not all sums of others.
-  return found.largest > 3;
+  // Totals are the largest numbers of their column and hold about half of it. A few 2s among many 1s do not.
+  return found.largest.count > 1 && found.largest.sum > sum * 0.3;
 }
 
 interface Counted {

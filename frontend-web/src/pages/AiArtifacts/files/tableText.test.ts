@@ -177,6 +177,8 @@ describe('summaryOf', () => {
   it.each([
     [4, 7, 1000],
     [2, 15, 1000],
+    [2, 15, 1],
+    [3, 12, 1],
     [8, 9, 1],
   ])('finds %i departments above their %i teams', (departments, teams, unit) => {
     const rows = Array.from({ length: departments }, (_, group) => {
@@ -184,6 +186,17 @@ describe('summaryOf', () => {
       return [[`본부${group}`, parts.reduce((a, b) => a + b, 0)], ...parts.map((part, at) => [`팀${group}-${at}`, part])];
     }).flat();
     expect(summaryOf([['부서', '비용'], ...rows]).join('\n')).not.toContain('sum');
+  });
+
+  it('adds up how many were ordered, mostly one at a time', () => {
+    let seed = 3;
+    const next = () => (seed = (seed * 48271) % 2147483647) % 100;
+    const rows: Cell[][] = Array.from({ length: 200 }, (_, at) => {
+      const chance = next();
+      return [`주문 ${at}`, chance < 70 ? 1 : chance < 92 ? 2 : 3];
+    });
+    const sum = rows.reduce((all, row) => all + (row[1] as number), 0);
+    expect(summaryOf([['주문', '수량'], ...rows]).join('\n')).toContain(`수량: sum ${sum},`);
   });
 
   it('finds subtotals under names of their own in a long column of small numbers', () => {
