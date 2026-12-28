@@ -63,7 +63,7 @@ function shownBy(id: number, code: string | undefined): Shown {
 }
 
 function shownNumber(value: number, shown: Shown, since1904: boolean): Cell {
-  if (shown === 'percent') return `${Number((value * 100).toPrecision(6))}%`;
+  if (shown === 'percent') return `${Number((value * 100).toFixed(6))}%`;
   if (shown === 'elapsed') {
     const minutes = Math.round(value * 24 * 60);
     return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;

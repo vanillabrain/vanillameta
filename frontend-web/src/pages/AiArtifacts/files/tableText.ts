@@ -117,7 +117,8 @@ function agrees(label: string, value: number, { count, sum, min, max }: Figures)
   if (!count) return false;
   if (AVERAGE.test(label)) return near(value, sum / count, 0.01);
   if (EXTREME.test(label)) return value === min || value === max;
-  return near(value, sum);
+  // Decimals that cancel out leave a trace: 0.1 + 0.2 - 0.3 is not quite 0.
+  return near(value, sum) || (!value && Math.abs(sum) <= Math.max(Math.abs(min), Math.abs(max)) * 1e-9);
 }
 
 /** The rows that add up two or more rows right above or below them, and those rows with them. */
@@ -240,6 +241,9 @@ function withoutTotals(rows: Cell[][], numeric: number[], words: number[]): Coun
     let states = false;
     totals.forEach(({ label, at, above, below }, index) => {
       if (!given[at]) return;
+      // Excel adds up blank cells to 0. That says nothing about the column.
+      const [from, to] = above[0] < above[1] ? above : below;
+      if (!numbers[at] && from < to && !given.slice(from, to).includes(true)) return;
       states = true;
       stated[index] = true;
       const block = [above, below].find(([from, to]) =>

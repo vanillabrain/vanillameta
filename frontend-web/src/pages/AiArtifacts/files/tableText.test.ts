@@ -159,6 +159,17 @@ describe('summaryOf', () => {
     expect(summaryOf(table('지역,금액 / 가,100 / 나,250 / 다,400 / 합계,0'))).toEqual([]);
   });
 
+  it.each([
+    [
+      'blank cells',
+      '지점,담당,매출,반품 / 서울,가,100, / 서울,나,200, / 서울 소계,,300,0 / 부산,다,300,5 / 부산,라,50,7 / 부산 소계,,350,12 / 합계,,650,12',
+      '반품: sum 12,',
+    ],
+    ['decimals that cancel out', '항목,매출,조정 / a,10,0.1 / b,20,0.2 / c,30,-0.3 / 합계,60,0', '조정: sum '],
+  ])('accepts a total of zero over %s', (_, text, sum) => {
+    expect(summaryOf(table(text)).join('\n')).toContain(sum);
+  });
+
   it('keeps every digit of a large whole number', () => {
     const text = summaryOf(table('지역,금액 / 가,123456789012345 / 나,2 / 다,4')).join('\n');
     expect(text).toContain('금액: sum 123456789012351,');
