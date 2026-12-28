@@ -66,7 +66,7 @@ describe('an Excel file', () => {
       text('A1', '지역') + text('B1', '연봉') + text('C1', '금액') + text('D1', '비고'),
       text('A2', '서울') + '<c r="B2"><v>9999</v></c><c r="C2"><v>100</v></c>',
       '<c r="B3"><v>9999</v></c><c r="C3"><v>250</v></c><c r="D3"><f>A1</f></c>',
-      text('A4', '부산') + '<c r="C4"><v>400</v></c>',
+      text('A4', '부산') + '<c r="C4"><v>400</v></c><c r="D4"><f>A1</f><v></v></c><c r="E4" t="str"><f>A1</f><v></v></c>',
     ].map((cells, at) => `<row r="${at + 1}">${cells}</row>`);
     const parts = workbook([rows.join('')], '<sheet name="A" r:id="r1"/>');
     const sheet = 'xl/worksheets/sheet1.xml' as keyof typeof parts;
@@ -78,6 +78,7 @@ describe('an Excel file', () => {
     expect(got.text).not.toMatch(/9999|연봉/);
     expect(got.text).toContain('sum of 금액 by 지역: 서울 350; 부산 400');
     expect(got.text).toContain('서울\t\t250\t(not calculated)');
+    expect(got.text).toMatch(/부산\t\t400\t\(not calculated\)$/);
   });
 });
 

@@ -118,7 +118,8 @@ export function excelText(file: Uint8Array, limit: number): ReadText {
     const type = cell.getAttribute('t');
     if (type === 'inlineStr') return richText(cell);
     const value = children(cell, 'v')[0]?.textContent ?? '';
-    if (value === '') return children(cell, 'f').length && !children(cell, 'v').length ? '(not calculated)' : null;
+    // Excel keeps the result of a formula; other programs may leave it out. An empty text (str) is a result.
+    if (value === '') return children(cell, 'f').length && type !== 'str' ? '(not calculated)' : null;
     if (type === 's') return words[Number(value)] ?? null;
     if (type === 'b') return value === '1';
     if (type === 'str' || type === 'e' || type === 'd') return value;
