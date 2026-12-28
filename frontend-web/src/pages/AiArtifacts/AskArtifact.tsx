@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Paperclip, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -8,6 +9,10 @@ import { AiChoice, aiChoiceTarget, aiStatusLabel, refreshAiStatus } from '@/api/
 import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
 import { AskFailure, askFailure } from './askOutcome';
+import { AttachedFile, FILE_TYPES, MAX_FILES, MAX_FILE_MB, readAttachedFile } from './files/attachedFile';
+
+/** What goes to the server of a file that was picked. */
+export type SentFile = Pick<AttachedFile, 'name' | 'text'>;
 
 const PICKED_AI = 'vanillameta:picked-ai';
 
@@ -15,8 +20,8 @@ type Props = {
   label: string;
   placeholder: string;
   submit: string;
-  /** Sends the text. Resolves true when the request is done (the text is then cleared); false keeps the text. A throw keeps it too and shows why. */
-  run: (instruction: string, signal: AbortSignal, ai?: AiChoice) => Promise<boolean>;
+  /** Sends the text. Resolves true when the request is done (the text and the files are then cleared); false keeps them. A throw keeps it too and shows why. */
+  run: (instruction: string, signal: AbortSignal, ai?: AiChoice, files?: SentFile[]) => Promise<boolean>;
   /** Example requests; picking one fills the text. */
   examples?: string[];
   /** Nothing at all when the AI is not connected, instead of a line about it. */
@@ -50,6 +55,10 @@ export default function AskArtifact({
   const status = useAiStatus();
   const id = useId();
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<AttachedFile[]>([]);
+  const [reading, setReading] = useState(false);
+  const [refused, setRefused] = useState<string[]>([]);
+  const picker = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
@@ -83,20 +92,53 @@ export default function AskArtifact({
 
   if (off && quietWhenOff) return null;
 
+  const attach = async (picked: File[]) => {
+    if (!picked.length || busy || reading || off) return;
+    setReading(true);
+    setRefused([]);
+    const problems: string[] = [];
+    const read: AttachedFile[] = [];
+    const room = MAX_FILES - files.length;
+    if (picked.length > room) problems.push(t('aiArtifact.ai.file.count', { count: MAX_FILES }));
+    try {
+      // One after another: reading a large workbook takes much memory.
+      for (const file of picked.slice(0, room)) {
+        // eslint-disable-next-line no-await-in-loop
+        const result = await readAttachedFile(file);
+        if (typeof result === 'string')
+          problems.push(t(`aiArtifact.ai.file.${result}`, { name: file.name, size: MAX_FILE_MB }));
+        else read.push(result);
+      }
+    } finally {
+      setFiles(known => [...known, ...read]);
+      setRefused(problems);
+      setReading(false);
+    }
+  };
+
   const send = async () => {
     const instruction = text.trim();
-    if (!instruction || busy || off || hold) return;
+    if (!instruction || busy || reading || off || hold) return;
     const current = new AbortController();
     controller.current = current;
     setBusy(true);
     setSeconds(0);
     setFailure(null);
+    setRefused([]);
     let done = false;
     try {
       // While the AIs are unknown the remembered one is still asked for; the server refuses it if it is gone.
       const target = ai ?? (picked ? { id: picked, name: null, provider: null, model: null } : undefined);
-      done = await run(instruction, current.signal, target);
-      if (done) setText('');
+      done = await run(
+        instruction,
+        current.signal,
+        target,
+        files.length ? files.map(({ name, text: words }) => ({ name, text: words })) : undefined,
+      );
+      if (done) {
+        setText('');
+        setFiles([]);
+      }
     } catch (cause) {
       const reason = askFailure(cause, current.signal.aborted);
       setFailure(reason.message ?? copy[reason.kind]);
@@ -117,7 +159,18 @@ export default function AskArtifact({
   };
 
   return (
-    <div className={cn('flex min-w-0 flex-col gap-2', className)}>
+    <div
+      className={cn('flex min-w-0 flex-col gap-2', className)}
+      onDragOver={event => {
+        if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+      }}
+      onDrop={event => {
+        if (!event.dataTransfer.types.includes('Files')) return;
+        // Otherwise the browser leaves the page and opens the file.
+        event.preventDefault();
+        void attach(Array.from(event.dataTransfer.files));
+      }}
+    >
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
@@ -132,6 +185,46 @@ export default function AskArtifact({
         disabled={off}
         className="min-h-16 w-full min-w-0 bg-background"
       />
+      {files.length > 0 && (
+        <ul aria-label={t('aiArtifact.ai.file.list')} className="flex min-w-0 flex-col gap-1">
+          {files.map((file, index) => (
+            <li
+              // The same file may be attached twice, so its place tells it apart.
+              key={`${index}:${file.name}`}
+              className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background py-1 pr-1 pl-3 text-sm"
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block truncate" title={file.name}>
+                  {file.name}
+                </span>
+                {file.partial && (
+                  <span className="block text-xs text-muted-foreground">{t('aiArtifact.ai.file.partial')}</span>
+                )}
+                {file.hidden && (
+                  <span className="block text-xs text-muted-foreground">{t('aiArtifact.ai.file.hidden')}</span>
+                )}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={busy}
+                aria-label={t('aiArtifact.ai.file.remove', { name: file.name })}
+                onClick={() => setFiles(known => known.filter(item => item !== file))}
+              >
+                <X aria-hidden />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {refused.length > 0 && (
+        <div role="alert" className="flex min-w-0 flex-col gap-1 text-sm break-words text-destructive">
+          {refused.map(message => (
+            <p key={message}>{message}</p>
+          ))}
+        </div>
+      )}
       {examples && examples.length > 0 && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">{t('aiArtifact.ai.examples')}</span>
@@ -171,8 +264,30 @@ export default function AskArtifact({
             </NativeSelect>
           </>
         )}
-        <Button type="button" disabled={busy || off || hold || !text.trim()} onClick={() => void send()}>
+        <Button type="button" disabled={busy || reading || off || hold || !text.trim()} onClick={() => void send()}>
           {submit}
+        </Button>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          accept={FILE_TYPES}
+          aria-label={t('aiArtifact.ai.file.attach')}
+          onChange={event => {
+            void attach(Array.from(event.target.files ?? []));
+            // Picking the same file again must count as a change.
+            event.target.value = '';
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy || reading || off || files.length >= MAX_FILES}
+          onClick={() => picker.current?.click()}
+        >
+          <Paperclip aria-hidden />
+          {t(reading ? 'aiArtifact.ai.file.reading' : 'aiArtifact.ai.file.attach')}
         </Button>
         {busy && (
           <>
@@ -191,7 +306,9 @@ export default function AskArtifact({
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {t('aiArtifact.ai.sentTo', { model: ai ? aiChoiceTarget(ai) : aiStatusLabel(status) })}
+          {t(files.length ? 'aiArtifact.ai.sentToWithFiles' : 'aiArtifact.ai.sentTo', {
+            model: ai ? aiChoiceTarget(ai) : aiStatusLabel(status),
+          })}
         </p>
       )}
       {failure && (

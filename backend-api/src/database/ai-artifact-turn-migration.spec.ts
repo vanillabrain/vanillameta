@@ -1,6 +1,7 @@
-import { DataSource, Table } from 'typeorm';
+import { DataSource, Table, TableColumn } from 'typeorm';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AddAiArtifactTurn1793700000000 } from '../migrations/postgres/1793700000000-add-ai-artifact-turn';
+import { AddAiArtifactTurnFiles1793710000000 } from '../migrations/postgres/1793710000000-add-ai-artifact-turn-files';
 
 describe('ai_artifact_turn PostgreSQL migration', () => {
   it('creates the columns and keys that the entity declares', async () => {
@@ -10,8 +11,13 @@ describe('ai_artifact_turn PostgreSQL migration', () => {
       createTable: jest.fn(async (table: Table) => {
         tables.push(table);
       }),
+      hasColumn: jest.fn(async () => false),
+      addColumn: jest.fn(async (_table: string, column: TableColumn) => {
+        tables[0].addColumn(column);
+      }),
     };
     await new AddAiArtifactTurn1793700000000().up(runner as never);
+    await new AddAiArtifactTurnFiles1793710000000().up(runner as never);
     const db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',

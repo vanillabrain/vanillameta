@@ -26,7 +26,7 @@ it('asks to change an open share only, so a closed one is not shared again', asy
   ]);
 });
 
-const turn = { id: 7, instruction: '설문', reply: null, ai: 'GPT', revision: 1, undone: false };
+const turn = { id: 7, instruction: '설문', reply: null, ai: 'GPT', revision: 1, undone: false, files: null };
 const saved = { id, kind: 'html', title: '설문', revision: 1, updatedAt: savedAt, turn };
 
 it('hands over the text so far with each piece, and returns what was saved', async () => {
@@ -39,9 +39,10 @@ it('hands over the text so far with each piece, and returns what was saved', asy
     return saved;
   });
   const onDraft = (draft: AiArtifactDraft) => drafts.push(draft);
-  expect(await aiArtifactService.createByAi('설문', undefined, { modelId: 'm', onDraft })).toEqual(saved);
+  const files = [{ name: 'a.csv', text: '1' }];
+  expect(await aiArtifactService.createByAi('설문', undefined, { modelId: 'm', files, onDraft })).toEqual(saved);
   expect(drafts.map(draft => draft.text)).toEqual(['', '<p>', '<p>가</p>']);
-  expect(vi.mocked(postNdjson).mock.calls[0][1]).toEqual({ instruction: '설문', modelId: 'm' });
+  expect(vi.mocked(postNdjson).mock.calls[0][1]).toEqual({ instruction: '설문', modelId: 'm', files });
 });
 
 it('shows nothing of a kind it does not know, and still returns the result', async () => {

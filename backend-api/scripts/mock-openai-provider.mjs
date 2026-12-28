@@ -401,6 +401,7 @@ export function insightAnswer(userText) {
 const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
 const ARTIFACT_CURRENT =
   /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
+const ARTIFACT_FILE = /<file name=("(?:[^"\\]|\\.)*")>\n([\s\S]*?)\n<\/file>/g;
 const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
 const ARTIFACT_COLOURS = [
   [/파랗|파란|파랑|blue/i, '#1d4ed8'],
@@ -502,12 +503,17 @@ const artifactPage = () => `<!DOCTYPE html>
 
 /**
  * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
- * `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
+ * attached files gives a document that shows what was read of them. One with `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
  */
 export function artifactAnswer(userText) {
   const text = String(userText ?? '');
   const request = ARTIFACT_REQUEST.exec(text)?.[1] ?? text;
   const current = ARTIFACT_CURRENT.exec(text);
+  const files = [...text.matchAll(ARTIFACT_FILE)];
+  if (files.length && !current)
+    return `reply: 첨부한 파일로 문서를 만들었습니다.\nkind: document\ntitle: 첨부 파일 내용\n---\n${files
+      .map(([, name, body]) => `## ${JSON.parse(name)}\n\n\`\`\`\n${body}\n\`\`\``)
+      .join('\n\n')}`;
   if (current) {
     const [, kind, currentTitle, body] = current;
     if (/\?\s*$/.test(request)) return 'reply: 예시 답변입니다. 아티팩트는 고치지 않았습니다.';

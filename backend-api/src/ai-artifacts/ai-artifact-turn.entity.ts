@@ -20,4 +20,6 @@ export class AiArtifactTurn {
   /** The person took the change back. */
   @Column({ type: 'boolean', default: false }) undone: boolean;
   @Column({ type: 'varchar', length: 32 }) createdAt: string;
+  /** The names of the files sent along; what was in them is not kept. */
+  @Column({ type: 'simple-json', nullable: true }) files: string[] | null;
 }
