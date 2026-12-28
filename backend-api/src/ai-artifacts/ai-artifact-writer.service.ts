@@ -35,6 +35,7 @@ import {
   createArtifactPrompt,
   editArtifactPrompt,
 } from './ai-artifact-prompts';
+import { AttachedFile, filesOf } from './ai-artifact-files';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import {
@@ -108,6 +109,8 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
     throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
 }
 
+const namesOf = (files: AttachedFile[]) => (files.length ? files.map(({ name }) => name) : null);
+
 const whose = ({ actorId: userId }: AiArtifactWriteActor, artifactId: string) => ({
   artifactId,
   userId,
@@ -131,9 +134,11 @@ export class AiArtifactWriterService {
     instruction: unknown,
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
+    attached?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const modelId = modelIdOf(pickedModel);
+    const files = filesOf(attached);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
     const ai = aiNameOf(modelId);
@@ -141,14 +146,20 @@ export class AiArtifactWriterService {
       actor,
       'artifact-create',
       CREATE_ARTIFACT_SYSTEM,
-      createArtifactPrompt(text),
+      createArtifactPrompt(text, files),
       run,
       modelId,
     );
     const answer = validAnswer(parseArtifactAnswer(raw));
     return this.commit(actor, run.signal, async manager => {
       const made = await this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager);
-      const turn = { instruction: text, reply: replyOf(raw), ai, revision: made.revision };
+      const turn = {
+        instruction: text,
+        reply: replyOf(raw),
+        ai,
+        revision: made.revision,
+        files: namesOf(files),
+      };
       return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
     });
   }
@@ -160,10 +171,12 @@ export class AiArtifactWriterService {
     instruction: unknown,
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
+    attached?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const revision = positiveOf(expectedRevision, 'expectedRevision');
     const modelId = modelIdOf(pickedModel);
+    const files = filesOf(attached);
     this.assertConfigured();
     // A stranger gets the same 404 as for a missing artifact; the grade is checked before the model is asked
     // and again when the answer is saved.
@@ -184,7 +197,7 @@ export class AiArtifactWriterService {
         actor,
         'artifact-edit',
         EDIT_ARTIFACT_SYSTEM,
-        editArtifactPrompt(text, current, conversation, whole),
+        editArtifactPrompt(text, current, conversation, whole, files),
         run,
         modelId,
       );
@@ -219,6 +232,7 @@ export class AiArtifactWriterService {
         reply: said.reply,
         ai,
         revision: answer ? saved.revision : null,
+        files: namesOf(files),
       };
       return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
     });

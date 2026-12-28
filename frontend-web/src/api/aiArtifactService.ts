@@ -42,6 +42,8 @@ const turnSchema = z.object({
   ai: z.string().nullable(),
   revision: z.number().int().positive().nullable(),
   undone: z.boolean(),
+  /** The names of the files sent along. */
+  files: z.array(z.string()).nullable(),
 });
 const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
@@ -105,6 +107,8 @@ const AI_TIMEOUT_MS = 190_000;
 /** An answer the AI is still writing: what it makes, and the text so far. */
 export type AiArtifactDraft = { kind: AiArtifactKind; title: string; text: string };
 type OnDraft = (draft: AiArtifactDraft) => void;
+/** `files`: what the browser read out of them; the files themselves are not sent. */
+type AskOptions = { modelId?: string; files?: { name: string; text: string }[]; onDraft?: OnDraft };
 
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
@@ -148,7 +152,7 @@ export const aiArtifactService = {
   async createByAi(
     instruction: string,
     signal?: AbortSignal,
-    { onDraft, ...options }: { modelId?: string; onDraft?: OnDraft } = {},
+    { onDraft, ...options }: AskOptions = {},
   ): Promise<AiArtifactAnswered> {
     return askAi(`${root}/ai`, { instruction, ...options }, signal, onDraft);
   },
@@ -158,7 +162,7 @@ export const aiArtifactService = {
     expectedRevision: number,
     instruction: string,
     signal?: AbortSignal,
-    { onDraft, ...options }: { modelId?: string; onDraft?: OnDraft } = {},
+    { onDraft, ...options }: AskOptions = {},
   ): Promise<AiArtifactAnswered> {
     return askAi(`${artifactPath(id)}/ai`, { instruction, expectedRevision, ...options }, signal, onDraft);
   },

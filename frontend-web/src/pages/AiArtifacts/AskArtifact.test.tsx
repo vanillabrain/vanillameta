@@ -33,7 +33,7 @@ it('sends on Enter, keeps Shift+Enter as a new line, and clears the text after a
   expect(run).not.toHaveBeenCalled();
   fireEvent.keyDown(field(), { key: 'Enter' });
   await waitFor(() => expect(field().value).toBe(''));
-  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal), undefined);
+  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal), undefined, undefined);
 });
 
 it('does not send on the Enter that ends an IME composition', () => {
@@ -151,7 +151,7 @@ it('sends to the AI a person picked and remembers it, until that AI is gone', as
   fireEvent.change(select(), { target: { value: 'g' } });
   fireEvent.change(field(), { target: { value: '표' } });
   fireEvent.click(send());
-  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), gpt));
+  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), gpt, undefined));
   first.unmount();
   const second = box();
   expect(select().value).toBe('g');
@@ -181,5 +181,46 @@ it('still asks for the remembered AI while the list of AIs could not be read', a
   render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
   fireEvent.change(field(), { target: { value: '표' } });
   fireEvent.click(send());
-  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' })));
+  await waitFor(() =>
+    expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' }), undefined),
+  );
+});
+
+const textFile = (name: string, text: string) => {
+  const file = new File([text], name);
+  file.arrayBuffer = async () => new TextEncoder().encode(text).buffer as ArrayBuffer;
+  return file;
+};
+const pick = (...files: File[]) =>
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, { target: { files } });
+
+it('sends what it read of the attached files, keeps them after a failure and drops them once it is done', async () => {
+  const run = vi.fn(async () => false);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  pick(textFile('메모.txt', '서울 59'), textFile('b.md', 'b'));
+  expect(await screen.findByText('메모.txt')).toBeTruthy();
+  expect(screen.getByText('aiArtifact.ai.sentToWithFiles')).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('button', { name: 'aiArtifact.ai.file.remove' })[1]);
+  fireEvent.change(field(), { target: { value: '표로' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(send().hasAttribute('disabled')).toBe(false));
+  expect(run).toHaveBeenCalledWith('표로', expect.any(AbortSignal), undefined, [{ name: '메모.txt', text: '서울 59' }]);
+  expect(screen.getByText('메모.txt')).toBeTruthy();
+  run.mockResolvedValue(true);
+  fireEvent.click(send());
+  await waitFor(() => expect(screen.queryByText('메모.txt')).toBeNull());
+});
+
+it('says which file it cannot read and attaches the others, up to the limit', async () => {
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} />);
+  pick(textFile('a.pdf', 'x'), textFile('1.txt', '1'), textFile('2.txt', '2'), textFile('3.txt', '3'));
+  expect(await screen.findByText('2.txt')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toBe('aiArtifact.ai.file.countaiArtifact.ai.file.type');
+  expect(screen.queryByText('3.txt')).toBeNull();
+});
+
+it('takes files dropped on the form', async () => {
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} />);
+  fireEvent.drop(field(), { dataTransfer: { types: ['Files'], files: [textFile('drop.txt', 'd')] } });
+  expect(await screen.findByText('drop.txt')).toBeTruthy();
 });

@@ -218,7 +218,7 @@ describe('AI artifact routes', () => {
   it('asks the writer for a new artifact with the signed-in account and its session epoch', async () => {
     await http()
       .post('/ai-artifacts/ai')
-      .send({ instruction: '설문 결과', ownerId: 9, modelId: 'm1' })
+      .send({ instruction: '설문 결과', ownerId: 9, modelId: 'm1', files: ['f'] })
       .expect(201);
 
     expect(writer.create).toHaveBeenCalledWith(
@@ -226,6 +226,7 @@ describe('AI artifact routes', () => {
       '설문 결과',
       expect.anything(),
       'm1',
+      ['f'],
     );
   });
 
@@ -264,6 +265,7 @@ describe('AI artifact routes', () => {
         expectedRevision: 3,
         id: 'a2',
         modelId: 'm1',
+        files: ['f'],
       })
       .expect(201);
 
@@ -274,6 +276,7 @@ describe('AI artifact routes', () => {
       '파랗게',
       expect.anything(),
       'm1',
+      ['f'],
     );
   });
 

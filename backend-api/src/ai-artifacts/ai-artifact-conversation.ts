@@ -18,6 +18,7 @@ const view = (turn: AiArtifactTurn): AiArtifactTurnView => ({
   revision: turn.revision,
   undone: turn.undone,
   createdAt: turn.createdAt,
+  files: turn.files,
 });
 
 /** This person's own turns about the artifact, oldest first. */
@@ -37,7 +38,7 @@ export async function ownTurns(
 export async function addTurn(
   manager: EntityManager,
   { artifactId, userId }: Whose,
-  turn: Pick<AiArtifactTurn, 'instruction' | 'reply' | 'ai' | 'revision'>,
+  turn: Pick<AiArtifactTurn, 'instruction' | 'reply' | 'ai' | 'revision' | 'files'>,
 ): Promise<AiArtifactTurnView> {
   const saved = await manager.save(AiArtifactTurn, {
     ...turn,
@@ -73,6 +74,7 @@ export async function conversationFor(manager: EntityManager, whose: Whose): Pro
   for (const turn of turns.reverse()) {
     const text = [
       `person: ${turn.instruction}`,
+      ...(turn.files ? [`[sent with files: ${turn.files.join(', ')}]`] : []),
       `you: ${turn.reply ?? ''} [${outcomeOf(turn)}]`,
     ].join('\n');
     left -= text.length;

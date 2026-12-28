@@ -7,7 +7,7 @@ import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import AskArtifact from './AskArtifact';
+import AskArtifact, { SentFile } from './AskArtifact';
 import { AskFailure, askFailure } from './askOutcome';
 
 /** What went wrong last. It is not part of the conversation: the server keeps no turn of it. */
@@ -85,12 +85,13 @@ export default function ArtifactAiPanel({
     if (missed) void queryClient.invalidateQueries({ queryKey });
   };
 
-  const send = async (instruction: string, signal: AbortSignal, ai?: AiChoice): Promise<boolean> => {
+  const send = async (instruction: string, signal: AbortSignal, ai?: AiChoice, files?: SentFile[]): Promise<boolean> => {
     setTrouble(null);
     try {
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
       const { turn } = await aiArtifactService.editByAi(id, revision, instruction, signal, {
         modelId: ai?.id,
+        files,
         onDraft,
       });
       await change(list => [...list.filter(item => item.id !== turn.id), turn]);
@@ -159,6 +160,11 @@ export default function ArtifactAiPanel({
               <p className="max-w-[90%] self-end rounded-2xl rounded-br-sm bg-secondary px-3 py-2 break-words whitespace-pre-wrap">
                 {turn.instruction}
               </p>
+              {turn.files && (
+                <p className="max-w-[90%] self-end text-xs break-all text-muted-foreground">
+                  {t('aiArtifact.ai.attached', { names: turn.files.join(', ') })}
+                </p>
+              )}
               {turn.reply && <p className="leading-6 break-words whitespace-pre-wrap">{turn.reply}</p>}
               <p className="text-xs break-words text-muted-foreground">
                 {turn.ai && `${turn.ai} · `}
