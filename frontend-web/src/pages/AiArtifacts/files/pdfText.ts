@@ -137,6 +137,8 @@ function withTicks(pieces: Piece[], fields: Annotation[]): Piece[] {
   return all;
 }
 
+const bare = (text: string) => text.replace(/[\s_.:：·…,;()*'"’“”-]/g, '').toLowerCase();
+
 /** Whether a piece holds words. A line drawn with underscores and a row of dots do not. */
 const isName = ({ str }: Piece) => str.replace(/[\s_.:·…-]/g, '') !== '';
 
@@ -219,7 +221,9 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
       ...(over.found.length ? [`under ${quote(over.found)}`] : []),
       ...(under.found.length && isCaption ? [`above ${quote(under.found)}`] : []),
     ];
-    if (before && (places.length === (described ? 2 : 1) || /[:：]\s*$/.test(before.str))) {
+    // What the form says about the line can contradict the name printed before it.
+    const agrees = before && (!described || bare(described).includes(bare(before.str)));
+    if (before && agrees && (places.length === (described ? 2 : 1) || /[:：]\s*$/.test(before.str))) {
       const x = Math.max(rect[0], xOf(before) + before.width);
       all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), rect[2] - rect[0], before.height));
     } else if (places.length) listed.push(`${places.join(' and ')}: ${words}`);

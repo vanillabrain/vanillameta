@@ -212,6 +212,13 @@ describe('pageText', () => {
     expect(text).toContain(`${filled}- described as "자녀 나이": 3`);
   });
 
+  it.each(['개월', '개월:'])('does not hide what the form says when the name before the line is another: %s', name => {
+    const text = pageText([words(name, 20, 80)], [line([55, 78, 160, 92], '3', { alternativeText: '햇수' })]);
+    expect(text).toBe(`${name}${filled}- described as "햇수" and next to "${name}": 3`);
+    const same = pageText([words(name, 20, 80)], [line([55, 78, 160, 92], '3', { alternativeText: '남은 개월 수' })]);
+    expect(same).toBe(`${name} 3`);
+  });
+
   it('trusts a name with a colon whatever stands around it', () => {
     const names = [words('아래를 채워 주세요', 20, 100, 200), words('이름:', 20, 80), words('안내', 60, 64)];
     expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toBe('아래를 채워 주세요\n이름: 서울\n안내');
