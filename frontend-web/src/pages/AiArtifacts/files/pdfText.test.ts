@@ -219,6 +219,17 @@ describe('pageText', () => {
     expect(same).toBe(`${name} 3`);
   });
 
+  it('does not take a mark on its own for a name that agrees with the form', () => {
+    const pieces = [words('개월', 20, 80, 20), words('):', 42, 80, 8)];
+    const text = pageText(pieces, [line([55, 78, 160, 92], '3', { alternativeText: '햇수' })]);
+    expect(text).toBe(`개월 ):${filled}- described as "햇수" and next to "):": 3`);
+  });
+
+  it('gives what the form says about a line with words printed inside it', () => {
+    const text = pageText([words('개월', 60, 80)], [line([55, 78, 160, 92], '3', { alternativeText: '햇수' })]);
+    expect(text).toBe(`개월${filled}- described as "햇수" and in "개월": 3`);
+  });
+
   it('trusts a name with a colon whatever stands around it', () => {
     const names = [words('아래를 채워 주세요', 20, 100, 200), words('이름:', 20, 80), words('안내', 60, 64)];
     expect(pageText(names, [line([55, 78, 260, 92], '서울')])).toBe('아래를 채워 주세요\n이름: 서울\n안내');

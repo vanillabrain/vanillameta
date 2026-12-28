@@ -201,9 +201,10 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
     const words = (wordsOf(field) ?? '').replace(/\s+/g, ' ');
     const { rect } = field;
     const others = lines.filter(other => other !== field).map(other => other.rect);
+    const described = field.alternativeText?.trim();
     const inside = names.filter(piece => isIn(piece, rect));
     if (inside.length) {
-      listed.push(`in ${quote(inside)}: ${words}`);
+      listed.push(`${described ? `described as ${quote(described)} and ` : ''}in ${quote(inside)}: ${words}`);
       return;
     }
     const beside = nameBefore(upright, rect);
@@ -211,7 +212,6 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
     const free = names.filter(piece => !others.some(other => isIn(piece, other)));
     const over = namesBeyond(1, free, rect, others);
     const under = namesBeyond(-1, free, rect, others);
-    const described = field.alternativeText?.trim();
     // In the last row of a grid the words below belong to what comes next.
     const stacked = others.some(([l, b, r]) => l < rect[2] && r > rect[0] && b >= rect[3] - 2 && b - rect[3] < 10);
     const isCaption = under.gap <= 2 * over.gap && (before || over.found.length > 0 || !(stacked || described));
@@ -222,7 +222,8 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
       ...(under.found.length && isCaption ? [`above ${quote(under.found)}`] : []),
     ];
     // What the form says about the line can contradict the name printed before it.
-    const agrees = before && (!described || bare(described).includes(bare(before.str)));
+    const printed = before ? bare(before.str) : '';
+    const agrees = !described || (printed !== '' && bare(described).includes(printed));
     if (before && agrees && (places.length === (described ? 2 : 1) || /[:：]\s*$/.test(before.str))) {
       const x = Math.max(rect[0], xOf(before) + before.width);
       all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), rect[2] - rect[0], before.height));
