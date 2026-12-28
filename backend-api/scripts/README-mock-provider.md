@@ -122,8 +122,9 @@ Recognised by a distinctive fragment of the backend system prompt:
   without `<current_artifact>` is a create: a request with `문서` or `회의록` gives a document, `표` a sheet,
   `차트` a chart (bar), and anything else an html page with tabs, a filter and bars, labelled as example
   data. A request with `<current_artifact>` is an edit: a colour word (`파랗`, `초록`, `빨갛`) changes the
-  `--accent` colour of an html page to blue, green or red with a change block and keeps the title; any other edit keeps the body
-  and adds ` (수정)` to the title.
+  `--accent` colour of an html page to blue, green or red with a change block and keeps the title; a request that
+  ends in `?` gets a `reply:` line only, so nothing changes; any other edit keeps the body and adds
+  ` (수정)` to the title.
 
 Any other system prompt returns `{"error":"mock-provider: unrecognised feature"}`, which the backend
 rejects, so an unexpected feature fails loudly.

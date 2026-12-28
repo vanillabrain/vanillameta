@@ -18,6 +18,7 @@ import {
 import { editableArtifact } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
@@ -119,7 +120,7 @@ export class AiArtifactsService {
     return manager ? manager.getRepository(AiArtifact) : this.repository;
   }
 
-  private summary(row: AiArtifact): AiArtifactSummary {
+  summary(row: AiArtifact): AiArtifactSummary {
     return {
       id: row.id,
       kind: row.kind,
@@ -168,10 +169,18 @@ export class AiArtifactsService {
     return this.create(actor, member?.organizationId ?? null, input, manager);
   }
 
-  /** The row an edit may change, with its content: one read, so the content is never older than the share. */
-  async editable(actor: AiArtifactActor, rawId: string): Promise<AiArtifact> {
+  /**
+   * The row an edit may change, with its content: one read, so the content is never older than the share.
+   * In a transaction the artifact stays as it is, and is not deleted, until the end.
+   */
+  async editable(
+    actor: AiArtifactActor,
+    rawId: string,
+    manager?: EntityManager,
+  ): Promise<AiArtifact> {
     const id = parse(idSchema, rawId, 'id');
-    const row = await editableArtifact(this.repository.manager, actor.actorId, id);
+    if (manager) await lockArtifact(manager, id);
+    const row = await editableArtifact(manager ?? this.repository.manager, actor.actorId, id);
     if (!row) throw new NotFoundException();
     return row;
   }
@@ -288,7 +297,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row, its shares, earlier revisions and comments go together, from MCP or from the screen.
+    // The row, its shares, earlier revisions, AI conversations and comments go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -314,6 +323,7 @@ export class AiArtifactsService {
     await manager.delete(AiArtifactShare, { artifactId: id });
     await manager.delete(AiArtifactLink, { artifactId: id });
     await manager.delete(AiArtifactVersion, { artifactId: id });
+    await manager.delete(AiArtifactTurn, { artifactId: id });
     await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
   }

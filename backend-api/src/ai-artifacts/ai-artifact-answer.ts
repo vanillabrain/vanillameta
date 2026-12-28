@@ -253,6 +253,35 @@ function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAn
   return { kind, title, content: content as Record<string, unknown> };
 }
 
+/** What the model says to the person is cut here, long before it could be an artifact of its own. */
+const LONGEST_REPLY = 4000;
+
+/** The words to the person before the header, or null when there are none. */
+export function replyOf(raw: string): string | null {
+  const text = raw.replace(/\r\n?/g, '\n');
+  const said = text
+    .slice(0, HEADER.exec(text)?.index ?? text.length)
+    .split('\n')
+    .filter(line => !fenceOf(line) && !/^\s*---\s*$/.test(line))
+    .join('\n')
+    .replace(/^\s*reply:/i, '')
+    .trim();
+  return said ? said.slice(0, LONGEST_REPLY) : null;
+}
+
+/**
+ * The answer to a question: the words after `reply:` and no artifact. Null when there is an artifact, or
+ * something that was meant as one but cannot be read; that must not pass for an answer. A separator or lines of
+ * code after the words are taken for a body without its header, unless the model was `askedAgain` and still answers so.
+ */
+export function parseReplyOnly(raw: string, askedAgain = false): string | null {
+  const text = raw.replace(/\r\n?/g, '\n');
+  const meant = /^\s*(kind|title):|<!doctype|<html/im.test(text);
+  if (!/^\s*(`{3,}.*\n\s*)?reply:/i.test(text) || meant) return null;
+  if (!askedAgain && /^\s*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
+  return hasMarks(text) || hasOtherMarks(text) ? null : replyOf(text);
+}
+
 export type ArtifactDraftEvent =
   | { type: 'draft'; kind: AiArtifactKind; title: string }
   | { type: 'text'; text: string };

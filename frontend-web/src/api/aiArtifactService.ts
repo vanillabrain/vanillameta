@@ -34,6 +34,16 @@ const versionSchema = versionSummarySchema.extend({
   content: z.record(z.unknown()),
 });
 const accountId = z.number().int().positive();
+/** One of this person's requests to the AI. `revision`: what it saved; null when the AI only answered. */
+const turnSchema = z.object({
+  id: z.number().int().positive(),
+  instruction: z.string(),
+  reply: z.string().nullable(),
+  ai: z.string().nullable(),
+  revision: z.number().int().positive().nullable(),
+  undone: z.boolean(),
+});
+const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
 const shareSchema = z.object({
   recipientId: accountId,
@@ -70,6 +80,8 @@ const publicArtifactSchema = z.object({
 });
 
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
+export type AiArtifactTurn = z.infer<typeof turnSchema>;
+export type AiArtifactAnswered = z.infer<typeof answeredSchema>;
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
 export type AiArtifactVersion = z.infer<typeof versionSchema>;
@@ -97,7 +109,7 @@ type OnDraft = (draft: AiArtifactDraft) => void;
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
 /** The whole wait is allowed to be silent: a proxy that holds the stream back only takes the preview away. */
-async function askAi(path: string, body: object, signal?: AbortSignal, onDraft?: OnDraft): Promise<AiArtifactSummary> {
+async function askAi(path: string, body: object, signal?: AbortSignal, onDraft?: OnDraft): Promise<AiArtifactAnswered> {
   let draft: AiArtifactDraft | undefined;
   const saved = await postNdjson(path, body, {
     signal,
@@ -111,7 +123,7 @@ async function askAi(path: string, body: object, signal?: AbortSignal, onDraft?:
       if (draft) onDraft?.(draft);
     },
   });
-  return summarySchema.parse(saved);
+  return answeredSchema.parse(saved);
 }
 
 export const aiArtifactService = {
@@ -137,18 +149,27 @@ export const aiArtifactService = {
     instruction: string,
     signal?: AbortSignal,
     { onDraft, ...options }: { modelId?: string; onDraft?: OnDraft } = {},
-  ): Promise<AiArtifactSummary> {
+  ): Promise<AiArtifactAnswered> {
     return askAi(`${root}/ai`, { instruction, ...options }, signal, onDraft);
   },
-  /** One new revision of the artifact, of the same kind. `earlier`: the requests already saved in this visit. Refused with 409 when it moved past `expectedRevision`. */
+  /** One new revision of the artifact, or only an answer: then the revision stays. The server knows what was said before. Refused with 409 when the artifact moved past `expectedRevision`. */
   async editByAi(
     id: string,
     expectedRevision: number,
     instruction: string,
     signal?: AbortSignal,
-    { onDraft, ...options }: { modelId?: string; earlier?: string[]; onDraft?: OnDraft } = {},
-  ): Promise<AiArtifactSummary> {
+    { onDraft, ...options }: { modelId?: string; onDraft?: OnDraft } = {},
+  ): Promise<AiArtifactAnswered> {
     return askAi(`${artifactPath(id)}/ai`, { instruction, expectedRevision, ...options }, signal, onDraft);
+  },
+  /** This person's own conversation with the AI about the artifact, oldest first. */
+  async turns(id: string, signal?: AbortSignal): Promise<AiArtifactTurn[]> {
+    const response = await get(`${artifactPath(id)}/ai`, undefined, { signal });
+    return z.object({ items: z.array(turnSchema) }).parse(response.data).items;
+  },
+  /** Takes back what one request changed. Refused with 409 when the artifact moved past it. */
+  async undoTurn(id: string, turnId: number, expectedRevision: number): Promise<void> {
+    await post(`${artifactPath(id)}/ai/${turnSchema.shape.id.parse(turnId)}/undo`, { expectedRevision }, once);
   },
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
   async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {

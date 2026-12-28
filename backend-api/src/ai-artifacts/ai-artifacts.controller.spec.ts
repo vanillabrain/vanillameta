@@ -47,6 +47,8 @@ describe('AI artifact routes', () => {
     delete: jest.fn(),
     create: jest.fn(),
     edit: jest.fn(),
+    turns: jest.fn(),
+    undo: jest.fn(),
   };
 
   const comments = {
@@ -262,7 +264,6 @@ describe('AI artifact routes', () => {
         expectedRevision: 3,
         id: 'a2',
         modelId: 'm1',
-        earlier: ['크게'],
       })
       .expect(201);
 
@@ -273,7 +274,16 @@ describe('AI artifact routes', () => {
       '파랗게',
       expect.anything(),
       'm1',
-      ['크게'],
     );
+  });
+
+  it('reads and takes back requests to the AI for the signed-in account', async () => {
+    await http()
+      .get('/ai-artifacts/a1/ai?userId=9')
+      .expect('Cache-Control', 'no-store')
+      .expect(200);
+    await http().post('/ai-artifacts/a1/ai/7/undo').send({ expectedRevision: 3 }).expect(201);
+    expect(writer.turns).toHaveBeenCalledWith(4, 'a1');
+    expect(writer.undo).toHaveBeenCalledWith({ actorId: 4, epoch: 2 }, 'a1', 7, 3);
   });
 });

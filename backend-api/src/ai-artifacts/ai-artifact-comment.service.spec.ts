@@ -19,6 +19,7 @@ import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
+import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -80,6 +81,7 @@ describe('AI artifact comments', () => {
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
       ],

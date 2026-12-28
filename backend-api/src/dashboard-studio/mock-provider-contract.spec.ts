@@ -12,7 +12,11 @@ jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
 jest.mock('./studio.service', () => ({ StudioService: class {} }));
 
 import { assertReadOnlyQuery } from '../utils/query-guard.util';
-import { parseArtifactAnswer, parseArtifactEdit } from '../ai-artifacts/ai-artifact-answer';
+import {
+  parseArtifactAnswer,
+  parseArtifactEdit,
+  parseReplyOnly,
+} from '../ai-artifacts/ai-artifact-answer';
 import { aiArtifactContentSchemas } from '../ai-artifacts/ai-artifacts.service';
 import { CREATE_ARTIFACT_SYSTEM, EDIT_ARTIFACT_SYSTEM } from '../ai-artifacts/ai-artifact-prompts';
 import { StudioRunService } from './studio-run.service';
@@ -399,6 +403,12 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
       expect(create('이번 주 회의록을 정리해 줘').kind).toBe('document');
       expect(create('지역별 매출을 표로 만들어 줘').kind).toBe('sheet');
       expect(create('월별 매출 차트를 만들어 줘').kind).toBe('chart');
+    });
+
+    it('answers a question without an artifact', () => {
+      const user =
+        '<request>\n응답자가 몇 명이야?\n</request>\n<current_artifact>\nkind: html\ntitle: x\n---\n<p>x</p>\n</current_artifact>';
+      expect(parseReplyOnly(mock.answerFor(ARTIFACT_EDIT_SYSTEM, user).content)).toBeTruthy();
     });
 
     it('changes the accent colour of a page for a colour word, and the title otherwise', () => {

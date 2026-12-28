@@ -27,6 +27,7 @@ import {
 } from '../reports/report-comment.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
@@ -103,6 +104,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
@@ -260,6 +262,32 @@ describe('UserService.deleteUser and AI artifacts', () => {
         row.recipientId,
       ]),
     ).toEqual([['other-live', 999]]);
+  });
+
+  it('removes what the deleted account asked the AI, and what others asked about its artifacts', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    const turn = (artifactId: string, userId: number) => ({
+      artifactId,
+      userId,
+      instruction: '바꿔 줘',
+      createdAt: '',
+    });
+    await db
+      .getRepository(AiArtifactTurn)
+      .insert([
+        turn('own-live', leaving),
+        turn('own-live', staying),
+        turn('other-live', leaving),
+        turn('other-live', staying),
+      ]);
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+    expect(
+      (await db.getRepository(AiArtifactTurn).find()).map(row => [row.artifactId, row.userId]),
+    ).toEqual([['other-live', staying]]);
   });
 
   it('removes the earlier revisions of the deleted account artifacts, trashed ones included', async () => {
@@ -462,6 +490,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         EnterpriseMembership,
         AiArtifact,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,

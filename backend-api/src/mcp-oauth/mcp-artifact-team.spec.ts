@@ -13,6 +13,7 @@ import { ArtifactCommentThread, REPORT_COMMENT_ENTITIES } from '../reports/repor
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
+import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
@@ -162,6 +163,7 @@ describe('AI artifacts shared through MCP', () => {
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
+        AiArtifactTurn,
         AiArtifactVersion,
         ...REPORT_COMMENT_ENTITIES,
       ],

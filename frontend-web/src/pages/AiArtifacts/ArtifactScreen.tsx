@@ -240,7 +240,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               id={id}
               revision={revision}
               scope={scope}
-              current={{ title: artifact.title, content: artifact.content }}
+              open={panel === 'ai'}
               owned={owned}
               onReload={onReload}
               onBusyChange={setAiBusy}

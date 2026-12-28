@@ -27,6 +27,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     create: vi.fn(),
     update: vi.fn(),
     editByAi: vi.fn(),
+    turns: vi.fn(async () => []),
   },
 }));
 vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));

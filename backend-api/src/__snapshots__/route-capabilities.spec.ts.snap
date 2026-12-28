@@ -47,6 +47,7 @@ Array [
   "POST /access/waitlist -> public",
   "POST /ai-artifacts -> write",
   "POST /ai-artifacts/:id/ai -> write",
+  "POST /ai-artifacts/:id/ai/:turnId/undo -> write",
   "POST /ai-artifacts/:id/comments -> comment",
   "POST /ai-artifacts/:id/comments/:threadId/replies -> comment",
   "POST /ai-artifacts/:id/comments/:threadId/status -> comment",

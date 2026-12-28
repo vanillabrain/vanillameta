@@ -4,6 +4,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
@@ -12,7 +13,7 @@ import { aiNotConfigured } from '../ai/ai-caller';
 import { LlmGateway } from '../ai/llm-gateway.service';
 import { estimateTokens } from '../ai/llm-json';
 import { LONGEST_ANSWER_TOKENS } from '../ai/providers/ai-config';
-import { aiEnabled } from '../ai/providers/ai-resolve';
+import { aiChoicesNow, aiEnabled } from '../ai/providers/ai-resolve';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { roleAllows } from '../enterprise/role-capabilities';
@@ -24,18 +25,26 @@ import {
   artifactBody,
   parseArtifactAnswer,
   parseArtifactEdit,
+  parseReplyOnly,
+  replyOf,
 } from './ai-artifact-answer';
+import { AiArtifactTurnView, addTurn, conversationFor, ownTurns } from './ai-artifact-conversation';
 import {
   CREATE_ARTIFACT_SYSTEM,
   EDIT_ARTIFACT_SYSTEM,
   createArtifactPrompt,
   editArtifactPrompt,
 } from './ai-artifact-prompts';
+import { AiArtifactTurn } from './ai-artifact-turn.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import {
   AiArtifactSummary,
   AiArtifactsService,
   aiArtifactContentSchemas,
 } from './ai-artifacts.service';
+
+/** The artifact as it is after a request to the AI, and the turn that was kept of it. */
+export type AiArtifactAnswered = AiArtifactSummary & { turn: AiArtifactTurnView };
 
 export type AiArtifactWriteActor = { actorId: number; epoch: number };
 
@@ -52,8 +61,7 @@ const ARTIFACT_TIMEOUT_MS = 180_000;
 
 const instructionSchema = z.string().trim().min(1).max(4000);
 const modelIdSchema = z.string().min(1).max(64).optional();
-const earlierSchema = z.array(instructionSchema).max(5).optional();
-const revisionSchema = z.number().int().positive();
+const positiveSchema = z.number().int().positive();
 
 function instructionOf(value: unknown): string {
   const result = instructionSchema.safeParse(value);
@@ -68,17 +76,17 @@ function modelIdOf(value: unknown): string | undefined {
   return result.data;
 }
 
-function earlierOf(value: unknown): string[] {
-  const result = earlierSchema.safeParse(value);
-  if (!result.success) throw new BadRequestException('earlier: at most 5 requests are allowed');
-  return result.data ?? [];
+function positiveOf(value: unknown, name: string): number {
+  const result = positiveSchema.safeParse(value);
+  if (!result.success) throw new BadRequestException(`${name}: a positive integer is needed`);
+  return result.data;
 }
 
-function revisionOf(value: unknown): number {
-  const result = revisionSchema.safeParse(value);
-  if (!result.success)
-    throw new BadRequestException('expectedRevision: a positive integer is needed');
-  return result.data;
+/** The name the AI is picked by, read before the call: the settings may change while it answers. */
+function aiNameOf(modelId: string | undefined): string | null {
+  const choices = aiChoicesNow();
+  const choice = modelId ? choices.find(({ id }) => id === modelId) : choices[0];
+  return choice ? choice.name ?? choice.model : null;
 }
 
 const invalidAnswer = () =>
@@ -100,10 +108,15 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
     throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
 }
 
+const whose = ({ actorId: userId }: AiArtifactWriteActor, artifactId: string) => ({
+  artifactId,
+  userId,
+});
+
 /**
  * Saves for a signed-in person: what they typed, or one new revision that the model wrote, which is
- * saved only when it is a valid artifact. Nothing is kept between requests: the current content is sent again on every edit, and the
- * client sends the requests it made before in the same visit.
+ * saved only when it is a valid artifact. Each answered request is kept as a turn, together with the
+ * revision it made; the current content and the person's own latest turns are sent on every edit.
  */
 @Injectable()
 export class AiArtifactWriterService {
@@ -118,26 +131,26 @@ export class AiArtifactWriterService {
     instruction: unknown,
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
-  ): Promise<AiArtifactSummary> {
+  ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const modelId = modelIdOf(pickedModel);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
-    const answer = validAnswer(
-      parseArtifactAnswer(
-        await this.ask(
-          actor,
-          'artifact-create',
-          CREATE_ARTIFACT_SYSTEM,
-          createArtifactPrompt(text),
-          run,
-          modelId,
-        ),
-      ),
+    const ai = aiNameOf(modelId);
+    const raw = await this.ask(
+      actor,
+      'artifact-create',
+      CREATE_ARTIFACT_SYSTEM,
+      createArtifactPrompt(text),
+      run,
+      modelId,
     );
-    return this.commit(actor, run.signal, manager =>
-      this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager),
-    );
+    const answer = validAnswer(parseArtifactAnswer(raw));
+    return this.commit(actor, run.signal, async manager => {
+      const made = await this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager);
+      const turn = { instruction: text, reply: replyOf(raw), ai, revision: made.revision };
+      return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
+    });
   }
 
   async edit(
@@ -147,12 +160,10 @@ export class AiArtifactWriterService {
     instruction: unknown,
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
-    earlierRequests?: unknown,
-  ): Promise<AiArtifactSummary> {
+  ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
-    const revision = revisionOf(expectedRevision);
+    const revision = positiveOf(expectedRevision, 'expectedRevision');
     const modelId = modelIdOf(pickedModel);
-    const earlier = earlierOf(earlierRequests);
     this.assertConfigured();
     // A stranger gets the same 404 as for a missing artifact; the grade is checked before the model is asked
     // and again when the answer is saved.
@@ -166,35 +177,98 @@ export class AiArtifactWriterService {
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
-    const askFor = async (whole: boolean) =>
-      parseArtifactEdit(
-        await this.ask(
-          actor,
-          'artifact-edit',
-          EDIT_ARTIFACT_SYSTEM,
-          editArtifactPrompt(text, current, earlier, whole),
-          run,
-          modelId,
-        ),
-        { title: current.title, body },
-        whole,
+    const conversation = await conversationFor(this.db.manager, whose(actor, current.id));
+    const ai = aiNameOf(modelId);
+    const askFor = async (whole: boolean) => {
+      const raw = await this.ask(
+        actor,
+        'artifact-edit',
+        EDIT_ARTIFACT_SYSTEM,
+        editArtifactPrompt(text, current, conversation, whole),
+        run,
+        modelId,
       );
+      const only = parseReplyOnly(raw, whole);
+      if (only) return { reply: only, answer: null };
+      const answer = parseArtifactEdit(raw, { title: current.title, body }, whole);
+      return answer && { reply: replyOf(raw), answer };
+    };
     // Changes that do not fit are never made in part: the same model is asked once more, for the whole.
-    const answer = validAnswer((await askFor(false)) ?? (await askFor(true)));
-    if (answer.kind !== current.kind) throw invalidAnswer();
-    return this.commit(actor, run.signal, manager =>
-      this.artifacts.update(
-        { actorId: actor.actorId },
+    const said = (await askFor(false)) ?? (await askFor(true));
+    if (!said) throw invalidAnswer();
+    const answer = said.answer && validAnswer(said.answer);
+    if (answer && answer.kind !== current.kind) throw invalidAnswer();
+    return this.commit(actor, run.signal, async manager => {
+      const scope = { actorId: actor.actorId };
+      // An answer without a change is kept too, for someone who may still edit.
+      const saved = answer
+        ? await this.artifacts.update(
+            scope,
+            {
+              id: current.id,
+              expectedRevision: revision,
+              title: answer.title,
+              content: answer.content,
+            },
+            manager,
+            'editor',
+          )
+        : this.artifacts.summary(await this.artifacts.editable(scope, current.id, manager));
+      const turn = {
+        instruction: text,
+        reply: said.reply,
+        ai,
+        revision: answer ? saved.revision : null,
+      };
+      return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
+    });
+  }
+
+  /** The person's own conversation about an artifact they may edit. */
+  async turns(actorId: number, id: string): Promise<{ items: AiArtifactTurnView[] }> {
+    const { id: artifactId } = await this.artifacts.editable({ actorId }, id);
+    return { items: await ownTurns(this.db.manager, { artifactId, userId: actorId }) };
+  }
+
+  /**
+   * Takes back what one request changed, while its revision is still the current one: a later change would
+   * be lost with it. The content from before becomes a new revision.
+   */
+  undo(
+    actor: AiArtifactWriteActor,
+    id: string,
+    rawTurnId: unknown,
+    expectedRevision: unknown,
+  ): Promise<AiArtifactSummary> {
+    const turnId = positiveOf(rawTurnId, 'turnId');
+    const revision = positiveOf(expectedRevision, 'expectedRevision');
+    return this.commit(actor, undefined, async manager => {
+      const scope = { actorId: actor.actorId };
+      const { id: artifactId } = await this.artifacts.editable(scope, id, manager);
+      const turn = await manager.findOneBy(AiArtifactTurn, {
+        ...whose(actor, artifactId),
+        id: turnId,
+        undone: false,
+      });
+      const before =
+        turn?.revision &&
+        (await manager.findOneBy(AiArtifactVersion, { artifactId, revision: turn.revision - 1 }));
+      if (!before) throw new NotFoundException();
+      if (turn.revision !== revision) throw new ConflictException('revision mismatch');
+      const saved = await this.artifacts.update(
+        scope,
         {
-          id: current.id,
+          id: artifactId,
           expectedRevision: revision,
-          title: answer.title,
-          content: answer.content,
+          title: before.title,
+          content: before.content,
         },
         manager,
         'editor',
-      ),
-    );
+      );
+      await manager.update(AiArtifactTurn, turnId, { undone: true });
+      return saved;
+    });
   }
 
   /** What a person typed. The request may have waited behind a change of the grade or of the share. */
