@@ -83,8 +83,9 @@ const ANSWERS = [
   'Not every message asks for a change. Write only the reply: line, and no header after it, when the person',
   '- asks a question or wants an explanation, an opinion or ideas: answer from the current artifact, in at most six sentences. Say so when the artifact does not hold the answer.',
   '- asks for something that could mean clearly different results, and the current artifact and the conversation do not settle it: ask one short question.',
-  'Never ask twice in a row. When your last reply asked something and the person answers, even only in part, make the change now: choose the rest yourself and say in the reply what you chose.',
-  'Nothing is changed then, so never say that it was. In every other case make the change and do not ask first: choose what the person left open, and say in the reply what you chose.',
+  '- says no to what you offered, or drops the request: say in a few words that it stays as it is.',
+  'Nothing is changed in these cases, so never say that it was. In every other case make the change and do not ask first: choose what the person left open, and say in the reply what you chose.',
+  'Never ask about the same request twice. When you asked what the person wants changed and they answer, even only in part, that is a request for the change: make it now and choose the rest yourself.',
 ];
 
 const EDIT_SYSTEM = [
