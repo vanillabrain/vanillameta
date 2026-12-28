@@ -188,6 +188,24 @@ describe('summaryOf', () => {
     expect(summaryOf([['부서', '비용'], ...rows]).join('\n')).not.toContain('sum');
   });
 
+  it.each(['below', 'above'])('finds a subtotal %s each product when few of them stand out', side => {
+    let seed = 11;
+    const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    // Mostly small quantities and now and then a large one.
+    const quantity = () => Math.ceil(1 / (1 - next() * 0.98));
+    for (let round = 0; round < 40; round += 1) {
+      const rows = Array.from({ length: 30 }, (_, product) => {
+        const parts = Array.from({ length: 2 + Math.floor(next() * 7) }, (__, at): Cell[] => [
+          `${product}-${at}`,
+          quantity(),
+        ]);
+        const total: Cell[] = [`상품 ${product}`, parts.reduce((all, part) => all + (part[1] as number), 0)];
+        return side === 'below' ? [...parts, total] : [total, ...parts];
+      }).flat();
+      expect(summaryOf([['상품', '수량'], ...rows]).join('\n')).not.toContain('sum');
+    }
+  });
+
   it('adds up how many were ordered, mostly one at a time', () => {
     let seed = 3;
     const next = () => (seed = (seed * 48271) % 2147483647) % 100;

@@ -152,6 +152,24 @@ function addedUp(values: number[]): { sums: number; rows: number; largest: Figur
   };
 }
 
+/**
+ * Whether the column is nothing but blocks of two or more rows, each with its sum below. The first or last row
+ * may stand outside. Such a layout does not come about by chance, however small the numbers are.
+ */
+function isInBlocks(values: number[]): boolean {
+  // Where a block may begin: at the top, after one row, or where another block ends.
+  const begins = [true, true, ...values.slice(1).map(() => false)];
+  values.forEach((value, at) => {
+    let [sum, parts] = [0, 0];
+    for (let first = at - 1; value > 0 && first >= 0 && values[first] >= 0 && sum <= value * 1.001; first -= 1) {
+      sum += values[first];
+      if (values[first]) parts += 1;
+      if (parts > 1 && near(value, sum) && begins[first]) begins[at + 1] = true;
+    }
+  });
+  return begins[values.length] || begins[values.length - 1];
+}
+
 /** The same values in an order of no meaning, and the same order every time. */
 function shuffled(values: number[]): number[] {
   const mixed = [...values];
@@ -171,7 +189,7 @@ function hidesTotals(values: number[]): boolean {
   if ([values[0], values[values.length - 1]].some(value => value && near(value, sum - value))) return true;
   const found = addedUp(values);
   if (found.sums < 2 || found.rows < values.length / 2) return false;
-  if (values.length <= 30) return true;
+  if (values.length <= 30 || isInBlocks(values) || isInBlocks([...values].reverse())) return true;
   // In a long column of small numbers many rows add up others by chance, in any order.
   const chance = addedUp(shuffled(values)).sums;
   if (found.sums > (chance ? chance + 4 * Math.sqrt(chance + 1) : 1)) return true;
