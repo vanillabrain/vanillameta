@@ -1240,6 +1240,68 @@ it.each([
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
 });
 
+const mark = (node: Node | null) => {
+  const selection = document.getSelection() as Selection;
+  selection.removeAllRanges();
+  if (node) selection.selectAllChildren(node);
+  document.dispatchEvent(new Event('selectionchange'));
+};
+
+it('offers a marked part to the AI, and only the press of the person takes it into the request', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, content: { markdown: 'First\n\nSecond\n\nThird' } });
+  show('/ai-artifacts/' + id);
+  mark(await screen.findByText('Second'));
+  const offer = await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' });
+  expect(screen.queryByText('aiArtifact.ai.selected')).toBeNull();
+  // A press must not take the mark away before the click.
+  expect(fireEvent.mouseDown(offer)).toBe(false);
+  fireEvent.click(offer);
+  expect(await screen.findByText('aiArtifact.ai.selected')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeNull();
+
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(400));
+  fireEvent.change(screen.getByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+  const selected = vi.mocked(aiArtifactService.editByAi).mock.calls[0][4]?.selected;
+  expect(selected?.text).toBe('Second');
+  expect(selected?.before).toContain('First');
+  expect(selected?.after).toContain('Third');
+});
+
+it('takes the offer away with the mark, and makes none to someone who may only look', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id);
+  mark(await screen.findByText('Readable body'));
+  await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' });
+  mark(null);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeNull());
+  cleanup();
+
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canEdit: false });
+  show('/ai-artifacts/' + id);
+  mark(await screen.findByText('Readable body'));
+  await act(() => new Promise(resolve => setTimeout(resolve, 400)));
+  expect(screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeNull();
+});
+
+it('hears of a mark in a web page only from its own frame, and only in the known shape', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>x</p>' } });
+  const { container } = show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Alpha briefing' });
+  const frame = container.querySelector('iframe') as HTMLIFrameElement;
+  const hear = (data: unknown, source: Window | null) =>
+    act(() => void window.dispatchEvent(new MessageEvent('message', { data, source })));
+  const selected = { text: 'Second', before: '', after: '' };
+  hear({ selected }, window);
+  hear({ selected: { text: 7 } }, frame.contentWindow);
+  expect(screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeNull();
+  hear({ selected }, frame.contentWindow);
+  expect(await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeInTheDocument();
+  hear({ selected: null }, frame.contentWindow);
+  expect(screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' })).toBeNull();
+});
+
 const openExports = async () =>
   fireEvent.keyDown(await screen.findByRole('button', { name: 'aiArtifact.export.title' }), { key: 'Enter' });
 const exportsOffered = () => screen.getAllByRole('menuitem').map(item => item.textContent);

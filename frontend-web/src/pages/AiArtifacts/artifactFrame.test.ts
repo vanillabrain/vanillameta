@@ -127,6 +127,11 @@ it('runs no scripts in a link page without Trusted Types, even when the probe is
   expect(posted).toEqual([{ scriptsOff: true }]);
 });
 
+it('tells what is marked in a member page only, and leaves nothing of that in a public one', async () => {
+  expect((await member('<p>x</p>')).frame?.srcdoc).toContain('selectionchange');
+  expect((await publicly('<p>x</p>')).frame?.srcdoc).not.toContain('selectionchange');
+});
+
 it('starts no frame and no link from the markup', async () => {
   const page = new DOMParser().parseFromString(
     (await member('<IFRAME srcdoc="x"></IFRAME><link rel="preconnect" href="https://example.com">')).frame?.srcdoc ?? '',

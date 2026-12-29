@@ -6,8 +6,8 @@ import ArtifactAiPanel from './ArtifactAiPanel';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { revision?: number; names?: string }) =>
-      [key, values?.revision, values?.names].filter(Boolean).join(' '),
+    t: (key: string, values?: { revision?: number; names?: string; text?: string }) =>
+      [key, values?.revision, values?.names, values?.text].filter(Boolean).join(' '),
   }),
 }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'scope' }));
@@ -33,6 +33,7 @@ const turn = (turnId: number, instruction: string, revision: number | null, repl
   revision,
   undone: false,
   files: null as string[] | null,
+  selected: null as string | null,
 });
 const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) => ({
   id,
@@ -59,6 +60,8 @@ const panel = (props: Partial<React.ComponentProps<typeof ArtifactAiPanel>> = {}
     onBusyChange={busy}
     onDraft={draft}
     writing={false}
+    about={null}
+    onAboutChange={vi.fn()}
     {...props}
   />
 );
@@ -261,4 +264,28 @@ it('names the files a request was sent with', async () => {
   expect(named).toHaveLength(1);
   expect(named[0].textContent).toContain('매출.xlsx, b.csv');
   expect(named[0].closest('li')?.textContent).toContain('표로');
+});
+
+it('sends the marked part with the request, and lets go of it only once it is answered', async () => {
+  const about = { text: '서울 59', before: '지역 ', after: ' 부산' };
+  const onAboutChange = vi.fn();
+  service.editByAi.mockRejectedValueOnce(new Error('network'));
+  show({ about, onAboutChange });
+  expect(screen.getByText('서울 59')).toBeInTheDocument();
+  send('이걸 고쳐 줘');
+  await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
+  expect(service.editByAi.mock.calls[0][4]).toMatchObject({ selected: about });
+  expect(onAboutChange).not.toHaveBeenCalled();
+
+  answers({ ...turn(1, '이걸 고쳐 줘', 3), selected: '서울 59' });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.editSubmit' }));
+  expect(await screen.findByText('aiArtifact.ai.selectedOf 서울 59')).toBeInTheDocument();
+  expect(onAboutChange).toHaveBeenCalledWith(null);
+});
+
+it('lets the person take the marked part out of the request', () => {
+  const onAboutChange = vi.fn();
+  show({ about: { text: '서울 59', before: '', after: '' }, onAboutChange });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.selectedRemove' }));
+  expect(onAboutChange).toHaveBeenCalledWith(null);
 });

@@ -27,18 +27,22 @@ export function filesOf(value: unknown): AttachedFile[] {
   return result.data as AttachedFile[];
 }
 
-/** The files as the model reads them. A file cannot close its own block or open another one. */
+/** Text in a block of a prompt, which cannot close its own block or open another one. */
+export const asData = (text: string): string =>
+  text.replace(
+    /<(?=\/?\s*(files?|request|current_artifact|conversation|selected|before|part|after)\b)/gi,
+    '&lt;',
+  );
+
+/** The files as the model reads them. */
 export function filesBlock(files: AttachedFile[]): string[] {
   if (!files.length) return [];
   return [
     '<files>',
-    ...files.map(({ name, text }) => {
-      const body = text.replace(
-        /<(?=\/?\s*(files?|request|current_artifact|conversation)\b)/gi,
-        '&lt;',
-      );
-      return `<file name=${JSON.stringify(name.replace(/[<>]/g, ' '))}>\n${body}\n</file>`;
-    }),
+    ...files.map(
+      ({ name, text }) =>
+        `<file name=${JSON.stringify(name.replace(/[<>]/g, ' '))}>\n${asData(text)}\n</file>`,
+    ),
     '</files>',
   ];
 }

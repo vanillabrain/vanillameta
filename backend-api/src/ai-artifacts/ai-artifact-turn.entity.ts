@@ -22,4 +22,6 @@ export class AiArtifactTurn {
   @Column({ type: 'varchar', length: 32 }) createdAt: string;
   /** The names of the files sent along; what was in them is not kept. */
   @Column({ type: 'simple-json', nullable: true }) files: string[] | null;
+  /** The start of the part of the artifact that the request was about, when the person marked one. */
+  @Column({ type: 'text', nullable: true }) selected: string | null;
 }

@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import AskArtifact, { SentFile } from './AskArtifact';
 import { AskFailure, askFailure } from './askOutcome';
+import { SelectedPart } from './selectedPart';
 
 /** What went wrong last. It is not part of the conversation: the server keeps no turn of it. */
 type Trouble = { instruction?: string; kind: AskFailure['kind']; message: string };
@@ -27,6 +28,8 @@ export default function ArtifactAiPanel({
   onBusyChange,
   onDraft,
   writing,
+  about,
+  onAboutChange,
 }: {
   id: string;
   /** The revision on screen; an edit is made on top of it. */
@@ -42,6 +45,9 @@ export default function ArtifactAiPanel({
   /** The answer while it is written, and null when the screen shows the artifact again. */
   onDraft: (draft: AiArtifactDraft | null) => void;
   writing: boolean;
+  /** The part of the artifact the next request is about. */
+  about: SelectedPart | null;
+  onAboutChange: (part: SelectedPart | null) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -92,8 +98,10 @@ export default function ArtifactAiPanel({
       const { turn } = await aiArtifactService.editByAi(id, revision, instruction, signal, {
         modelId: ai?.id,
         files,
+        selected: about ?? undefined,
         onDraft,
       });
+      onAboutChange(null);
       await change(list => [...list.filter(item => item.id !== turn.id), turn]);
       if (turn.revision !== null) await onReload();
       return true;
@@ -160,6 +168,11 @@ export default function ArtifactAiPanel({
               <p className="max-w-[90%] self-end rounded-2xl rounded-br-sm bg-secondary px-3 py-2 break-words whitespace-pre-wrap">
                 {turn.instruction}
               </p>
+              {turn.selected && (
+                <p className="line-clamp-2 max-w-[90%] self-end text-xs break-words text-muted-foreground">
+                  {t('aiArtifact.ai.selectedOf', { text: turn.selected })}
+                </p>
+              )}
               {turn.files && (
                 <p className="max-w-[90%] self-end text-xs break-all text-muted-foreground">
                   {t('aiArtifact.ai.attached', { names: turn.files.join(', ') })}
@@ -200,6 +213,8 @@ export default function ArtifactAiPanel({
         submit={t('aiArtifact.ai.editSubmit')}
         run={send}
         writing={writing}
+        about={about?.text}
+        onAboutRemove={() => onAboutChange(null)}
         hold={undoing}
         onBusyChange={busy => {
           setAsking(busy);

@@ -25,6 +25,10 @@ export default {
       sentTo: 'What you type is sent to {{model}}.',
       sentToWithFiles: 'What you type and the text of the attached files are sent to {{model}}.',
       attached: 'Attached: {{names}}',
+      selected: 'Selected part',
+      selectedAsk: 'Edit the selection with AI',
+      selectedRemove: 'Remove the selected part',
+      selectedOf: 'Selected part: {{text}}',
       file: {
         attach: 'Attach files',
         reading: 'Reading files…',

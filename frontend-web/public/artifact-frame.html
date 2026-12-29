@@ -14,7 +14,8 @@
   A link opened without sign-in posts { publicArtifact, allowlisted } and runs scripts only when the app has read the
   header (allowlisted) and the probe below is refused, so the browser applies it. A failed probe alone may be a lost
   request. Anything else runs with an empty sandbox and answers { scriptsOff: true }.
-  A member's page (posted as { artifact }) runs wherever Trusted Types exists, as before.
+  A member's page (posted as { artifact }) runs wherever Trusted Types exists, as before. It also tells the app what the
+  person marks in it, as { selected }. The page can make that up, so the app only offers it to the person.
 -->
 <html lang="en">
   <head>
@@ -272,6 +273,41 @@
         document.currentScript.remove();
       }
 
+      /** Runs in a member's page. The same steps as wordsAround in selectedPart.ts. */
+      function tellSelection() {
+        'use strict';
+        const AROUND = 300;
+        const wordsAround = (node, offset, step) => {
+          const back = step === 'previousNode';
+          const own = node.nodeType === Node.TEXT_NODE ? node.data : '';
+          let words = back ? own.slice(0, offset) : own.slice(offset);
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          walker.currentNode = node;
+          while (words.length < AROUND && walker[step]()) {
+            const { data, parentNode } = walker.currentNode;
+            if (/^(?:script|style)$/i.test(parentNode.nodeName)) continue;
+            words = back ? `${data} ${words}` : `${words} ${data}`;
+          }
+          return back ? words.slice(-AROUND) : words.slice(0, AROUND);
+        };
+        let timer;
+        document.addEventListener('selectionchange', () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            const selection = getSelection();
+            const text = selection.isCollapsed ? '' : selection.toString();
+            const range = text.trim() && selection.getRangeAt(0);
+            const selected = range && {
+              text,
+              before: wordsAround(range.startContainer, range.startOffset, 'previousNode'),
+              after: wordsAround(range.endContainer, range.endOffset, 'nextNode'),
+            };
+            parent.postMessage({ selected: selected || null }, '*');
+          }, 200);
+        });
+        document.currentScript.remove();
+      }
+
       const head =
         // Sections (#id) resolve against the document and not against this page.
         '<base href="about:srcdoc">' +
@@ -288,17 +324,20 @@
        * <link> becomes <basefont>, an old element that does nothing. Like <link> it is empty and allowed in the head.
        * After any other name the browser ends the head and puts the whole page inside that element.
        */
-      function pageOf(html) {
+      function pageOf(html, telling) {
         const doctype = /^[\t\n\f\r ]*<!doctype[\t\n\f\r ][^>]*>/i.exec(html)?.[0] ?? '';
         const rest = html.slice(doctype.length);
         const safe = rest
           .replace(/(<\/?)link(?=[\t\n\f\r \/>])/gi, '$1basefont')
           .replace(/(<\/?)(?=(?:iframe|model)[\t\n\f\r \/>])/gi, '$1blocked-')
           .replace(/shadowrootmode/gi, 'data-$&');
-        return doctype + head + safe;
+        return doctype + head + (telling ? `<script>(${tellSelection})()<\/script>` : '') + safe;
       }
 
+      let content = null;
       addEventListener('message', async event => {
+        if (content && event.source === content.contentWindow && event.data?.selected !== undefined)
+          parent.postMessage({ selected: event.data.selected }, '*');
         if (event.source !== parent) return;
         const member = typeof event.data?.artifact === 'string';
         const html = member ? event.data.artifact : event.data?.publicArtifact;
@@ -307,8 +346,9 @@
         const frame = document.createElement('iframe');
         frame.title = 'content';
         frame.setAttribute('sandbox', runs ? 'allow-scripts allow-forms' : '');
-        frame.srcdoc = pageOf(html);
+        frame.srcdoc = pageOf(html, member);
         document.body.replaceChildren(frame);
+        content = member ? frame : null;
         if (!runs) parent.postMessage({ scriptsOff: true }, '*');
       });
     </script>

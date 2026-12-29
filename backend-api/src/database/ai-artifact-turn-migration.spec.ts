@@ -2,6 +2,7 @@ import { DataSource, Table, TableColumn } from 'typeorm';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AddAiArtifactTurn1793700000000 } from '../migrations/postgres/1793700000000-add-ai-artifact-turn';
 import { AddAiArtifactTurnFiles1793710000000 } from '../migrations/postgres/1793710000000-add-ai-artifact-turn-files';
+import { AddAiArtifactTurnSelected1793720000000 } from '../migrations/postgres/1793720000000-add-ai-artifact-turn-selected';
 
 describe('ai_artifact_turn PostgreSQL migration', () => {
   it('creates the columns and keys that the entity declares', async () => {
@@ -18,6 +19,7 @@ describe('ai_artifact_turn PostgreSQL migration', () => {
     };
     await new AddAiArtifactTurn1793700000000().up(runner as never);
     await new AddAiArtifactTurnFiles1793710000000().up(runner as never);
+    await new AddAiArtifactTurnSelected1793720000000().up(runner as never);
     const db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',

@@ -116,6 +116,7 @@ export class AiArtifactsController {
       expectedRevision?: unknown;
       modelId?: unknown;
       files?: unknown;
+      selected?: unknown;
     },
     @Res({ passthrough: true }) res?,
   ) {
@@ -129,6 +130,7 @@ export class AiArtifactsController {
         { signal, onDraft },
         body?.modelId,
         body?.files,
+        body?.selected,
       ),
     );
   }

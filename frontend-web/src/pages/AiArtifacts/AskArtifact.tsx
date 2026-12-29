@@ -34,6 +34,9 @@ type Props = {
   hold?: boolean;
   /** The answer has started to come in. */
   writing?: boolean;
+  /** The marked words that the request is about. */
+  about?: string;
+  onAboutRemove?: () => void;
   className?: string;
 };
 
@@ -49,6 +52,8 @@ export default function AskArtifact({
   onBusyChange,
   hold,
   writing,
+  about,
+  onAboutRemove,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -59,6 +64,10 @@ export default function AskArtifact({
   const [reading, setReading] = useState(false);
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  const request = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (about) request.current?.focus({ preventScroll: true });
+  }, [about]);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
@@ -174,7 +183,26 @@ export default function AskArtifact({
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
+      {about && (
+        <div className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-background py-1 pr-1 pl-3 text-sm">
+          <p className="min-w-0 flex-1 py-1">
+            <span className="block text-xs text-muted-foreground">{t('aiArtifact.ai.selected')}</span>
+            <span className="line-clamp-2 break-words">{about}</span>
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy}
+            aria-label={t('aiArtifact.ai.selectedRemove')}
+            onClick={onAboutRemove}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+      )}
       <Textarea
+        ref={request}
         id={id}
         value={text}
         onChange={event => setText(event.target.value)}
