@@ -3,6 +3,7 @@
 -- matched: rows the measure is about. total: rows it is measured against.
 
 -- Of the changes the AI saved to an artifact that already existed, those the person took back.
+-- Deleting an artifact deletes its turns, so results thrown away whole are missing here.
 -- Revision 1 is the creation, which has nothing to go back to.
 SELECT 'ai_change_undone' AS measure,
        substr("createdAt", 1, 7) AS month,
@@ -15,7 +16,7 @@ GROUP BY substr("createdAt", 1, 7)
 UNION ALL
 
 -- Of the AI calls for artifacts that ran to an end, those that failed. A cancelled call and one refused by
--- a quota are not failures of the AI, and a reserved one has not ended.
+-- a quota are not failures of the AI, and a reserved one has not ended. A call cut off by a server restart is recorded as an error.
 SELECT 'ai_call_failed',
        substr(CAST("createdAt" AS varchar(32)), 1, 7),
        sum(CASE WHEN status = 'error' THEN 1 ELSE 0 END),

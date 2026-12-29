@@ -2,7 +2,7 @@
 
 ## 판단 기준
 
-- 무엇을 할지, 범위와 우선순위를 정할 때: [project-goals](skills/project-goals/SKILL.md). 아래 항목의 "최우선"과 다르면 이 문서를 따른다.
+- 무엇을 할지, 범위와 우선순위를 정할 때: [project-goals](skills/project-goals/SKILL.md). 아래의 "최우선", "최신 제품 우선순위", "최상위 목표"나 거기서 가리키는 전략 문서와 다르면 project-goals를 따른다.
 - 제품 동작의 선택지를 고를 때: [design-principles](skills/design-principles/SKILL.md).
 - 효과나 가능 여부가 불확실할 때: [empirical-research](skills/empirical-research/SKILL.md). 지난 결과는 `docs/research/`에 있다.
 
