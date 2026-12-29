@@ -195,6 +195,7 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
     return `"${name.length > 120 ? `${name.slice(0, 120)}…` : name}"`;
   };
 
+  const free = names.filter(piece => !lines.some(({ rect }) => isIn(piece, rect)));
   const all = withTicks(pieces, shown);
   const listed: string[] = [];
   lines.forEach(field => {
@@ -209,7 +210,6 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
     }
     const beside = nameBefore(upright, rect);
     const before = beside && !others.some(other => isIn(beside, other)) ? beside : undefined;
-    const free = names.filter(piece => !others.some(other => isIn(piece, other)));
     const over = namesBeyond(1, free, rect, others);
     const under = namesBeyond(-1, free, rect, others);
     // In the last row of a grid the words below belong to what comes next.
@@ -221,9 +221,8 @@ export function pageText(pieces: Piece[], annotations: Annotation[]): string {
       ...(over.found.length ? [`under ${quote(over.found)}`] : []),
       ...(under.found.length && isCaption ? [`above ${quote(under.found)}`] : []),
     ];
-    // What the form says about the line can contradict the name printed before it.
-    const printed = before ? bare(before.str) : '';
-    const agrees = !described || (printed !== '' && bare(described).includes(printed));
+    // What the form says about the line can contradict the name printed before it, as Subtotal does Total.
+    const agrees = !described || (before && bare(described) !== '' && bare(described) === bare(before.str));
     if (before && agrees && (places.length === (described ? 2 : 1) || /[:：]\s*$/.test(before.str))) {
       const x = Math.max(rect[0], xOf(before) + before.width);
       all.splice(all.indexOf(before) + 1, 0, pieceAt(words, x, yOf(before), rect[2] - rect[0], before.height));
@@ -255,7 +254,9 @@ async function readPages(bytes: Uint8Array, limit: number, port: Worker): Promis
   }).promise;
   const pages: string[] = [];
   let size = 0;
-  let found = false;
+  let read = 0;
+  // The first of the pages without words that were just read, which are named together.
+  let blankFrom = 0;
   for (let page = 1; page <= file.numPages && size <= limit; page += 1) {
     // One page after another: reading stops as soon as there is enough.
     // eslint-disable-next-line no-await-in-loop
@@ -265,20 +266,37 @@ async function readPages(bytes: Uint8Array, limit: number, port: Worker): Promis
     if (mapsMissing) throw READER_NOT_LOADED;
     const pieces = items.filter((item): item is Extract<typeof item, Piece> => 'str' in item);
     const text = legible(pageText(pieces, fields));
-    found = found || text !== '';
-    pages.push(`## Page ${page}\n${text || '[nothing to read on this page; it may be a picture]'}`);
-    size += pages[pages.length - 1].length + 2;
+    if (text) {
+      pages.push(`## Page ${page}\n${text}`);
+      size += pages[pages.length - 1].length + 2;
+      blankFrom = 0;
+    } else {
+      if (blankFrom) pages.pop();
+      else blankFrom = page;
+      const which = blankFrom < page ? `Pages ${blankFrom}-${page}` : `Page ${page}`;
+      pages.push(`## ${which}\n[nothing to read here; it may be a picture]`);
+    }
+    read = page;
   }
-  if (!found) return { text: '', partial: false };
+  if (blankFrom === 1) return { text: '', partial: false };
   const whole = pages.join('\n\n');
-  if (whole.length <= limit && pages.length === file.numPages) return { text: whole, partial: false };
+  if (whole.length <= limit && read === file.numPages) return { text: whole, partial: false };
   const note = `[only the beginning is given; the file has ${file.numPages} pages]\n`;
   return { text: note + whole.slice(0, limit - note.length).replace(/[\ud800-\udbff]$/, ''), partial: true };
 }
 
+/** A browser can refuse to start a worker at all. */
+function startReader(): Worker {
+  try {
+    return new PdfWorker();
+  } catch {
+    throw READER_NOT_LOADED;
+  }
+}
+
 /** The words of a PDF page by page, as many as fit. A page that is a picture has none, and is named as such. */
 export async function pdfText(bytes: Uint8Array, limit: number): Promise<ReadText> {
-  const port = new PdfWorker();
+  const port = startReader();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // A reader that does not load, breaks down or is kept busy never answers.
   const givenUp = new Promise<never>((_, reject) => {

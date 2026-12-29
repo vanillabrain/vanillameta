@@ -6,7 +6,7 @@ import { READER_NOT_LOADED, TOO_MUCH_TEXT } from './tableText';
 
 const { terminated, reader } = vi.hoisted(() => ({
   terminated: vi.fn(),
-  reader: { does: 'read' as 'read' | 'break' | 'hang' },
+  reader: { does: 'read' as 'read' | 'break' | 'hang' | 'blocked' },
 }));
 
 // The same reader as in a browser, at the other end of a channel instead of in a worker.
@@ -14,6 +14,7 @@ vi.mock('pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker', async () => {
   const { WorkerMessageHandler } = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs' as string);
   return {
     default: function InChannel() {
+      if (reader.does === 'blocked') throw new DOMException('Blocked', 'SecurityError');
       const { port1, port2 } = new MessageChannel();
       if (reader.does === 'read') WorkerMessageHandler.initializeFromPort(port2);
       if (reader.does === 'break') setTimeout(() => (port1 as unknown as Worker).onerror?.(new ErrorEvent('error')));
@@ -107,7 +108,7 @@ describe('pdfText', () => {
   it('finds nothing in a file of pictures, and names a page without words among others', async () => {
     expect(await pdfText(pdf(['0 0 100 100 re f']), 20_000)).toEqual({ text: '', partial: false });
     const { text } = await pdfText(pdf([write(50, 700, '(Words)'), '0 0 100 100 re f']), 20_000);
-    expect(text).toContain('## Page 2\n[nothing to read on this page');
+    expect(text).toContain('## Page 2\n[nothing to read here');
   });
 
   it('stops at the limit and says that this is only the beginning', async () => {
@@ -133,6 +134,19 @@ describe('a reader that does not answer', () => {
   it('is given up when it does not load', async () => {
     reader.does = 'break';
     await expect(pdfText(pdf([]), 20_000)).rejects.toBe(READER_NOT_LOADED);
+  });
+
+  it('says that the reader did not load when the browser does not let it start', async () => {
+    reader.does = 'blocked';
+    await expect(pdfText(pdf([]), 20_000)).rejects.toBe(READER_NOT_LOADED);
+  });
+
+  it('reads the words behind many pages of pictures', async () => {
+    const { text, partial } = await pdfText(pdf(['', '', '', 'BT /F 12 Tf 50 700 Td (Behind) Tj ET', '']), 150);
+    expect(text).toBe(
+      '## Pages 1-3\n[nothing to read here; it may be a picture]\n\n## Page 4\nBehind\n\n## Page 5\n[nothing to read here; it may be a picture]',
+    );
+    expect(partial).toBe(false);
   });
 
   it('is stopped after half a minute', async () => {
@@ -215,8 +229,13 @@ describe('pageText', () => {
   it.each(['개월', '개월:'])('does not hide what the form says when the name before the line is another: %s', name => {
     const text = pageText([words(name, 20, 80)], [line([55, 78, 160, 92], '3', { alternativeText: '햇수' })]);
     expect(text).toBe(`${name}${filled}- described as "햇수" and next to "${name}": 3`);
-    const same = pageText([words(name, 20, 80)], [line([55, 78, 160, 92], '3', { alternativeText: '남은 개월 수' })]);
+    const same = pageText([words(name, 20, 80)], [line([55, 78, 160, 92], '3', { alternativeText: ' 개월 ' })]);
     expect(same).toBe(`${name} 3`);
+  });
+
+  it('keeps what the form says when it only holds the printed name', () => {
+    const text = pageText([words('Total:', 20, 80)], [line([55, 78, 160, 92], '300', { alternativeText: 'Subtotal' })]);
+    expect(text).toBe(`Total:${filled}- described as "Subtotal" and next to "Total:": 300`);
   });
 
   it('does not take a mark on its own for a name that agrees with the form', () => {
