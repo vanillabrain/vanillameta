@@ -455,6 +455,7 @@ describe('remote MCP tools/list per scope', () => {
     expect(create).toContain('links to a section of the page (#id) work');
     expect(create).toContain('When links to other sites must open, use a document');
     expect(create).toContain('200,000 characters');
+    expect(create).toContain("vanillameta.metric(id, {by: 'column name'})");
     expect(tools.find(tool => tool.name === 'vm_update_artifact').description).toContain(
       '200,000 characters',
     );

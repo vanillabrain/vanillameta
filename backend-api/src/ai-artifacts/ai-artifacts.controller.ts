@@ -96,12 +96,20 @@ export class AiArtifactsController {
   @Post('ai')
   createByAi(
     @Req() req: AiArtifactRequest,
-    @Body() body: { instruction?: unknown; modelId?: unknown; files?: unknown },
+    @Body()
+    body: { instruction?: unknown; modelId?: unknown; files?: unknown; metricSource?: unknown },
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
     return serveRun(req, res, (signal, onDraft) =>
-      this.writer.create(actor, body?.instruction, { signal, onDraft }, body?.modelId, body?.files),
+      this.writer.create(
+        actor,
+        body?.instruction,
+        { signal, onDraft },
+        body?.modelId,
+        body?.files,
+        body?.metricSource,
+      ),
     );
   }
 
@@ -117,6 +125,7 @@ export class AiArtifactsController {
       modelId?: unknown;
       files?: unknown;
       selected?: unknown;
+      metricSource?: unknown;
     },
     @Res({ passthrough: true }) res?,
   ) {
@@ -131,6 +140,7 @@ export class AiArtifactsController {
         body?.modelId,
         body?.files,
         body?.selected,
+        body?.metricSource,
       ),
     );
   }

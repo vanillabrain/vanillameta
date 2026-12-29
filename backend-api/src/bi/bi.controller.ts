@@ -36,6 +36,25 @@ export class BiController {
   @Get('metrics') async metrics(@Query('sourceId') sourceId: string, @Req() req) {
     return this.success(await this.bi.metrics(sourceId, this.actor(req)));
   }
+  @Get('metric-sources') async metricSources(@Req() req) {
+    return this.success(await this.bi.metricSources(this.actor(req)));
+  }
+  @Header('Cache-Control', 'no-store')
+  @Get('metrics/:id/values')
+  async metricValues(
+    @Param('id') id: string,
+    @Query() { by, per }: { by?: unknown; per?: unknown },
+    @Req() req,
+  ) {
+    return this.success(
+      await this.bi.metricValues(
+        id,
+        { by, per },
+        this.actor(req),
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
+    );
+  }
   @Header('Cache-Control', 'no-store')
   @Post('business-basis')
   async businessBasis(@Body() body: unknown, @Req() req) {

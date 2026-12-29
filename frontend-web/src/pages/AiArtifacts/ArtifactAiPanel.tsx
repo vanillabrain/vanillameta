@@ -7,7 +7,7 @@ import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import AskArtifact, { SentFile } from './AskArtifact';
+import AskArtifact, { AskExtras } from './AskArtifact';
 import { AskFailure, askFailure } from './askOutcome';
 import { SelectedPart } from './selectedPart';
 
@@ -94,13 +94,13 @@ export default function ArtifactAiPanel({
     if (missed) void queryClient.invalidateQueries({ queryKey });
   };
 
-  const send = async (instruction: string, signal: AbortSignal, ai?: AiChoice, files?: SentFile[]): Promise<boolean> => {
+  const send = async (instruction: string, signal: AbortSignal, ai?: AiChoice, extras?: AskExtras): Promise<boolean> => {
     setTrouble(null);
     try {
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
       const { turn } = await aiArtifactService.editByAi(id, revision, instruction, signal, {
         modelId: ai?.id,
-        files,
+        ...extras,
         selected: about ?? undefined,
         onDraft,
       });

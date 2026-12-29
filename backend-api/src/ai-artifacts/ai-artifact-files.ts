@@ -30,7 +30,7 @@ export function filesOf(value: unknown): AttachedFile[] {
 /** Text in a block of a prompt, which cannot close its own block or open another one. */
 export const asData = (text: string): string =>
   text.replace(
-    /<(?=\/?\s*(files?|request|current_artifact|conversation|selected|before|part|after)\b)/gi,
+    /<(?=\/?\s*(files?|metrics|request|current_artifact|conversation|selected|before|part|after)\b)/gi,
     '&lt;',
   );
 

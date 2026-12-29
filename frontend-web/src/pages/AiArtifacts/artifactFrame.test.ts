@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 
 const file = readFileSync('public/artifact-frame.html', 'utf8');
 const CHROMIUM_152 = [{ brand: 'Chromium', version: '152' }];
@@ -205,4 +205,56 @@ it('takes a page only from the app around it', async () => {
   expect((await run({ artifact: '<p>x</p>' }, { fromParent: false })).frame).toBeNull();
   expect((await run({ publicArtifact: '<p>x</p>', allowlisted: true }, { fromParent: false })).frame).toBeNull();
   expect((await run(1)).frame).toBeNull();
+});
+
+const askedBy = async (page: Awaited<ReturnType<typeof run>>, from = page.frame?.contentWindow) => {
+  const metric = { ask: 1, id: 7, by: 'region' };
+  page.window.dispatchEvent(new page.window.MessageEvent('message', { data: { metric }, source: from as never }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  return page.posted;
+};
+
+it('passes a question about a metric on, and says that the page is sealed only when the probe was refused', async () => {
+  const metric = { ask: 1, id: 7, by: 'region' };
+  expect(await askedBy(await member('<p>x</p>'))).toEqual([{ metric, sealed: true }]);
+  expect(await askedBy(await publicly('<p>x</p>'))).toEqual([{ metric, sealed: true }]);
+  expect(await askedBy(await member('<p>x</p>', { probe: 'connected' }))).toEqual([{ metric, sealed: false }]);
+  expect(await askedBy(await member('<p>x</p>', { brands: null }))).toEqual([{ metric, sealed: false }]);
+});
+
+it('gives the answer to the page only when it comes from the app', async () => {
+  const page = await member('<p>x</p>');
+  const got: unknown[] = [];
+  Object.assign(page.frame?.contentWindow as Window, { postMessage: (data: unknown) => void got.push(data) });
+  const answer = (source: unknown) =>
+    page.window.dispatchEvent(
+      new page.window.MessageEvent('message', { data: { metricAnswer: { ask: 1 } }, source: source as never }),
+    );
+  answer(null);
+  answer(page.frame?.contentWindow);
+  expect(got).toEqual([]);
+  answer(page.window.parent);
+  expect(got).toEqual([{ metricAnswer: { ask: 1 } }]);
+});
+
+it('gives the page vanillameta.metric, which ends with the values or with the reason', async () => {
+  const script = /<script>(\(function askForMetrics[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const { window } = new JSDOM('', { runScripts: 'outside-only' });
+  const said: unknown[] = [];
+  Object.assign(window, { postMessage: (data: unknown) => void said.push(data) });
+  Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
+  window.eval(script ?? '');
+  const total = window.eval('vanillameta.metric(7)');
+  const monthly = window.eval("vanillameta.metric(7, { by: 'day', per: 'month' })");
+  expect(said).toEqual([
+    { metric: { ask: 1, id: 7, by: undefined, per: undefined } },
+    { metric: { ask: 2, id: 7, by: 'day', per: 'month' } },
+  ]);
+  const answer = (metricAnswer: unknown, source: unknown = window) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data: { metricAnswer }, source: source as never }));
+  answer({ ask: 1, data: 'forged' }, null);
+  answer({ ask: 2, error: 'no access' });
+  answer({ ask: 1, data: { rows: [{ value: 5 }] } });
+  await expect(total).resolves.toEqual({ rows: [{ value: 5 }] });
+  await expect(monthly).rejects.toMatchObject({ message: 'no access' });
 });

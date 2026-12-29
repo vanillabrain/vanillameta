@@ -9,6 +9,7 @@ import { amount, chartOption, chartSchema } from './chartOption';
 import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
 import { ems } from './artifactSlides';
+import { useArtifactMetrics } from './artifactMetrics';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { sheetSchema } from './sheetSchema';
 
@@ -43,12 +44,23 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
   const [scriptsOff, setScriptsOff] = useState(false);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const metrics = useArtifactMetrics(reader === 'member', allowlisted);
+  const answer = useRef(metrics.answer);
+  answer.current = metrics.answer;
+  const gave = useRef(false);
   useEffect(() => {
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) return;
+      const page = frame.current?.contentWindow;
+      if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
       const part = partFromFrame(event.data);
-      if (part !== undefined) select.current?.(part);
+      // The words around the mark are not shown to the person, and they could hold a number the page has read.
+      if (part !== undefined) select.current?.(part && gave.current ? { ...part, before: '', after: '' } : part);
+      if (event.data?.metric !== undefined)
+        void answer.current(event.data).then(metricAnswer => {
+          if (metricAnswer.data) gave.current = true;
+          page.postMessage({ metricAnswer }, '*');
+        });
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
@@ -60,6 +72,16 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
           {t(reader === 'public' ? 'aiArtifact.public.scriptsOff' : 'aiArtifact.scriptsOff')}
         </p>
       )}
+      {metrics.read.length > 0 && (
+        <p className="text-sm break-words text-muted-foreground">
+          {t('aiArtifact.metrics.read', { names: metrics.read.join(', ') })}
+        </p>
+      )}
+      {metrics.problems.map(problem => (
+        <p key={problem} role="status" className="text-sm break-words text-muted-foreground">
+          {problem}
+        </p>
+      ))}
       <iframe
         ref={frame}
         title="artifact"

@@ -302,6 +302,48 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     });
   });
 
+  it('gives the value of a metric to whoever may read its source, computed as a dashboard block is', async () => {
+    const ask = (actor: number, by = {}) => bi.metricValues('1', by, actor, 0);
+    await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await bi.metricSources(GRANTEE)).toEqual([]);
+    await grant();
+    expect(await bi.metricSources(GRANTEE)).toEqual([{ id: 1, name: 'Owner source' }]);
+    expect(await ask(GRANTEE)).toEqual({
+      label: 'Revenue',
+      unit: null,
+      decimalPlaces: 0,
+      rows: [{ value: 311 }],
+      complete: true,
+    });
+    const byRegion = (await ask(GRANTEE, { by: 'region' })).rows;
+    expect(byRegion).toHaveLength(5);
+    expect(byRegion[0]).toEqual({ name: 'A', value: 120 });
+    expect(byRegion).toContainEqual({ name: null, value: 36 });
+    expect((await ask(OWNER, { by: 'day' })).rows).toEqual([
+      { name: '2026-01-01', value: 66 },
+      { name: '2026-01-02', value: 60 },
+      { name: '2026-01-03', value: 110 },
+      { name: '2026-01-04', value: 75 },
+    ]);
+    expect((await ask(OWNER, { by: 'day', per: 'month' })).rows).toEqual([
+      { name: '2026-01-01', value: 311 },
+    ]);
+    await expect(ask(OUTSIDER)).rejects.toBeInstanceOf(ForbiddenException);
+    await db.getRepository(EnterpriseResourceGrant).clear();
+    await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it.each([
+    { by: 'no such column' },
+    { by: 'region" FROM uploaded_data; --' },
+    { by: ['region'] },
+    { by: 'region', per: 'month' },
+    { by: 'day', per: "month', day); --" },
+    { per: 'month' },
+  ])('refuses a grouping that the source does not have: %j', async by => {
+    await expect(bi.metricValues(1, by, OWNER, 0)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('requires the separate export right and denies it again after a CAS revocation', async () => {
     await grant();
     const query = exploreQuery(await revisionFor(GRANTEE));

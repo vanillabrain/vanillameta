@@ -1,6 +1,6 @@
 import { DATE_FORMATS, stringType } from './business-variable';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
@@ -25,7 +25,7 @@ import { ConnectionService } from '../connection/connection.service';
 import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { sourceRevision } from './source-revision';
 import { decryptConnectionConfig } from '../utils/crypto.util';
-import { compileMetricWidget } from './structured-widget';
+import { METRIC_PERIODS, MetricPeriod, compileMetricWidget } from './structured-widget';
 import { metricFields } from './metric-expression';
 import { metricExpression } from './metric-expression';
 import {
@@ -66,6 +66,15 @@ export type EditorAiResponse = {
   targetCandidates?: any;
   changes?: any;
   preview?: any;
+};
+
+/** `rows` is one row without a name when the metric is not grouped. `complete`: no group was cut off. */
+export type MetricValues = {
+  label: string;
+  unit: string | null;
+  decimalPlaces: number;
+  rows: { name?: string | null; value: number | null }[];
+  complete: boolean;
 };
 
 @Injectable()
@@ -627,6 +636,7 @@ export class BiService {
     actor: number,
     frozenDimension?: { businessBasis?: BusinessBasis; rootBusinessBasis?: BusinessBasis },
     authVersion?: number,
+    per?: MetricPeriod,
   ) {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const profile = await this.profile(body?.sourceId, actor);
@@ -728,6 +738,7 @@ export class BiService {
       body.dimension,
       title,
       dimensionBasis,
+      per,
     );
     const draft = {
       ...(rootBasis ? { businessBasis: rootBasis } : {}),
@@ -758,13 +769,79 @@ export class BiService {
       this.previewSnapshot(body, actor, authVersion),
     );
   }
-  private async previewSnapshot(body: any, actor: number, authVersion?: number) {
+  /** Sources this person may read that have a saved metric. */
+  async metricSources(actor: number): Promise<{ id: number; name: string }[]> {
+    const sources = (await this.sources(actor)).filter(({ engine }) => engine === 'duckdb');
+    if (!sources.length) return [];
+    const saved = await this.db.getRepository(Metric).find({
+      where: { databaseId: In(sources.map(({ id }) => id)), useYn: 'Y', definition: Not(IsNull()) },
+      select: { id: true, databaseId: true },
+    });
+    const having = new Set(saved.map(({ databaseId }) => databaseId));
+    return sources.filter(({ id }) => having.has(id)).map(({ id, name }) => ({ id, name }));
+  }
+  /**
+   * The value of a saved metric now, for a page that knows only its id. Whoever looks is `actor`: the source
+   * is read with their rights and computed as a dashboard block is.
+   */
+  async metricValues(
+    id: unknown,
+    { by, per }: { by?: unknown; per?: unknown },
+    actor: number,
+    authVersion?: number,
+  ): Promise<MetricValues> {
+    const metricId = this.access.id(id);
+    if (by !== undefined && (typeof by !== 'string' || !by))
+      throw new BadRequestException('by: a column name is needed');
+    if (per !== undefined && !METRIC_PERIODS.includes(per as MetricPeriod))
+      throw new BadRequestException(`per: one of ${METRIC_PERIODS.join(', ')} is needed`);
+    if (per !== undefined && by === undefined)
+      throw new BadRequestException('per: a date column in by is needed');
+    await this.access.assert('metric', metricId, actor, 'read');
+    const { databaseId: sourceId } = await this.db
+      .getRepository(Metric)
+      .findOne({ where: { id: metricId } });
+    const line =
+      by !== undefined &&
+      (per !== undefined ||
+        (await this.profile(sourceId, actor)).columns.some(
+          ({ name, temporal }) => name === by && temporal,
+        ));
+    const chart = by === undefined ? 'number' : line ? 'line' : 'bar';
+    const { rows, metric, complete, limit } = await this.connection.withDuckDBSnapshot(
+      this.access.id(sourceId),
+      () =>
+        this.previewSnapshot(
+          { sourceId, metricId, chart, dimension: by, title: 'metric' },
+          actor,
+          authVersion,
+          per as MetricPeriod | undefined,
+        ),
+    );
+    return {
+      label: metric.label,
+      unit: metric.unit || null,
+      decimalPlaces: metric.decimalPlaces,
+      rows: rows.map(({ dimension, value }) => ({
+        ...(by === undefined ? {} : { name: dimension === null ? null : String(dimension) }),
+        value: value === null ? null : Number(value),
+      })),
+      complete: complete || rows.length < limit,
+    };
+  }
+  private async previewSnapshot(
+    body: any,
+    actor: number,
+    authVersion?: number,
+    per?: MetricPeriod,
+  ) {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const { draft, snapshot, profile, definition } = await this.prepare(
       body,
       actor,
       undefined,
       authVersion,
+      per,
     );
     let rows: any, queryError: unknown;
     try {

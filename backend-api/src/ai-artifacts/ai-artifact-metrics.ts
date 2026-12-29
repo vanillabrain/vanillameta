@@ -1,0 +1,49 @@
+import { BadRequestException } from '@nestjs/common';
+import type { BiService } from '../bi/bi.service';
+import { asData } from './ai-artifact-files';
+
+/**
+ * How an html artifact reads a saved metric. The web app answers the call (artifactMetrics.ts), and both the AI in
+ * the app and the one behind MCP are told about it in these words.
+ */
+export const METRIC_CALL = [
+  "An html page can show live numbers of the company: await vanillameta.metric(id) in its script gives {label, unit, decimalPlaces, rows: [{value}], complete}, and vanillameta.metric(id, {by: 'column name'}) gives one row {name, value} per value of that column, the largest first, or by date when it is a date column.",
+  "With a date column, add per: 'day', 'week', 'month', 'quarter' or 'year', as in {by: 'order date', per: 'month'}: each name is then the first day of the period as YYYY-MM-DD.",
+  'The numbers are read each time the page opens, with the rights of the person who looks. A name or a value can be null. At most 500 rows come back, and complete is false when some were cut off: say so on the page. A page can ask for at most 30 different things.',
+  'The call fails, with the reason in error.message, for a person without access to the data, behind a public link and in a browser other than a current Chrome or Edge. Show that message in the place of the number, and show that a number is loading until it is there.',
+  'Never write a number of such a metric into the page as text or as a fallback, and never make one up.',
+].join(' ');
+
+const MAX_METRICS = 100;
+
+const typeOf = ({ numeric, temporal }: { numeric?: boolean; temporal?: boolean }) =>
+  temporal ? 'date' : numeric ? 'number' : 'text';
+
+/** The names of what one source can answer, for the prompt. No value of the data goes to the model. */
+export async function metricsBlock(
+  bi: BiService,
+  sourceId: unknown,
+  actor: number,
+): Promise<string[]> {
+  if (sourceId === undefined) return [];
+  const [metrics, profile] = await Promise.all([
+    bi.metrics(sourceId, actor),
+    bi.profile(sourceId, actor),
+  ]);
+  if (!metrics.length)
+    throw new BadRequestException({
+      error: 'NO_SAVED_METRIC',
+      message: '이 데이터에는 저장한 지표가 없습니다.',
+    });
+  const catalog = {
+    source: profile.name,
+    metrics: metrics.slice(0, MAX_METRICS).map(({ id, label, definition }) => ({
+      id,
+      label,
+      unit: definition.unit || undefined,
+      aggregation: definition.aggregation,
+    })),
+    columns: profile.columns.map(column => ({ name: column.name, type: typeOf(column) })),
+  };
+  return [`<metrics>\n${asData(JSON.stringify(catalog))}\n</metrics>`];
+}

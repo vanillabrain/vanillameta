@@ -60,6 +60,7 @@ export class McpReadService {
   async describe(principal: McpPrincipal, id: number) {
     await this.source(principal, id);
     const profile = await this.bi.profile(id, principal.actorId);
+    const metrics = await this.bi.metrics(id, principal.actorId);
     await this.source(principal, id);
     return {
       sourceId: id,
@@ -74,6 +75,12 @@ export class McpReadService {
         type: column.type,
         numeric: column.numeric === true,
         temporal: column.temporal === true,
+      })),
+      metrics: metrics.map(({ id: metricId, label, definition }) => ({
+        id: metricId,
+        label,
+        unit: definition.unit || null,
+        aggregation: definition.aggregation,
       })),
     };
   }
