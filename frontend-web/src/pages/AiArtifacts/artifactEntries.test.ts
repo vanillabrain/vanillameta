@@ -93,6 +93,22 @@ it.each([
   expect(await say(save)).toEqual(reason(expected));
 });
 
+it('sends a waiting save but no waiting read after the page was closed', async () => {
+  let end: () => void = () => undefined;
+  api.put.mockImplementationOnce(() => new Promise(resolve => (end = () => resolve({ data: {} }))));
+  const { result, unmount } = renderHook(() =>
+    useArtifactEntries({ id: ID, html: PAGE, signedIn: true, allowlisted: async () => true }),
+  );
+  const { answer } = result.current;
+  const all = [save, read, save].map(entry => answer({ entry, pressed: true, sealed: true }, false));
+  await vi.waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+  unmount();
+  end();
+  await Promise.all(all);
+  expect(api.put).toHaveBeenCalledTimes(2);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
 it('reads after the save before it has ended', async () => {
   let end: () => void = () => undefined;
   api.put.mockImplementation(() => new Promise(resolve => (end = () => resolve({ data: {} }))));

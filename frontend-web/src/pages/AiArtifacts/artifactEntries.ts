@@ -54,9 +54,18 @@ export function useArtifactEntries({
   const header = useRef<Promise<boolean>>();
   // One after the other, so a read after a save holds what was saved.
   const last = useRef<Promise<unknown>>(Promise.resolve());
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
 
   const run = (artifact: string, { act, list, value, key }: z.infer<typeof askSchema>) => {
     const done = last.current.then((): Promise<unknown> => {
+      // A save still goes out: the person may leave right after the press.
+      if (act === 'read' && closed.current) return Promise.reject(new Error('The page was closed.'));
       if (act === 'read') return aiArtifactService.entries(artifact, list);
       if (act === 'save') return aiArtifactService.saveEntry(artifact, { list, key, value });
       return aiArtifactService.removeEntry(artifact, { list, key });

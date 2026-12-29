@@ -293,11 +293,11 @@ it('gives the page entries, save and remove', async () => {
   Object.assign(window, { postMessage: (data: unknown) => void said.push(data) });
   Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
   window.eval(script ?? '');
-  const saved = window.eval("vanillameta.save('votes', { a: 1 }, 'k')");
+  const saved = window.eval("vanillameta.save('votes', { a: 1 }, 3)");
   void window.eval("vanillameta.entries('votes')");
   void window.eval("vanillameta.remove('votes')");
   expect(said).toEqual([
-    { entry: { ask: 1, act: 'save', list: 'votes', value: { a: 1 }, key: 'k' } },
+    { entry: { ask: 1, act: 'save', list: 'votes', value: { a: 1 }, key: '3' } },
     { entry: { ask: 2, act: 'read', list: 'votes' } },
     { entry: { ask: 3, act: 'remove', list: 'votes', key: undefined } },
   ]);

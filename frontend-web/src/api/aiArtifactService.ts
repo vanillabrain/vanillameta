@@ -127,7 +127,7 @@ type AskOptions = {
 /** `selected`: the part of the artifact the person marked, with the words around it. */
 type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
 
-/** What someone saved through an html artifact. `by` is null for someone who has left. */
+/** What someone saved through an html artifact. `by` is null when the account is gone. */
 const entrySchema = z.object({
   key: z.string(),
   value: z.unknown(),

@@ -331,9 +331,11 @@
             waiting.set(ask, { resolve, reject });
           });
         const metric = (id, { by, per } = {}) => askFor('metric', { id, by, per });
-        const entries = list => askFor('entry', { act: 'read', list });
-        const save = (list, value, key) => askFor('entry', { act: 'save', list, value, key });
-        const remove = (list, key) => askFor('entry', { act: 'remove', list, key });
+        // Pages often count their items, and the server takes names as text.
+        const text = name => (typeof name === 'number' ? String(name) : name);
+        const entries = list => askFor('entry', { act: 'read', list: text(list) });
+        const save = (list, value, key) => askFor('entry', { act: 'save', list: text(list), value, key: text(key) });
+        const remove = (list, key) => askFor('entry', { act: 'remove', list: text(list), key: text(key) });
         addEventListener('message', event => {
           const answer = event.source === parent && (event.data?.metricAnswer ?? event.data?.entryAnswer);
           const asked = answer && waiting.get(answer.ask);
