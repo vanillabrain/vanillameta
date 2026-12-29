@@ -15,6 +15,7 @@ import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
 import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
+import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
@@ -44,6 +45,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
+  // What is marked in the artifact now, and the part that the person took into the request.
+  const [marked, setMarked] = useState<SelectedPart | null>(null);
+  const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
@@ -56,6 +60,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
     if (linkedThread) setPanel('comments');
   }
   const history = useVersionHistory({ id, revision, scope, enabled: owned, onChanged: onReload });
+  useEffect(() => setMarked(null), [revision, editing, history.viewing]);
   const comments = useArtifactComments(id, scope);
   const open = comments.data?.threads.filter(thread => thread.status === 'open').length ?? 0;
 
@@ -193,8 +198,28 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
                   <div className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
-                    <ArtifactBody artifact={artifact} reader="member" title={artifact.title} />
+                    <ArtifactBody
+                      artifact={artifact}
+                      reader="member"
+                      title={artifact.title}
+                      onSelect={canEdit ? setMarked : undefined}
+                    />
                   </div>
+                  {canEdit && marked && !preview && !aiBusy && (
+                    <Button
+                      className="sticky bottom-4 z-20 self-center shadow-lg print:hidden"
+                      // A press would take the mark away before the click.
+                      onMouseDown={event => event.preventDefault()}
+                      onClick={() => {
+                        setAbout({ part: marked, revision });
+                        setMarked(null);
+                        setPanel('ai');
+                      }}
+                    >
+                      <Sparkles />
+                      {t('aiArtifact.ai.selectedAsk')}
+                    </Button>
+                  )}
                 </>
               ) : (
                 <EarlierVersion history={history} canRestore={canRestore && !aiBusy}>
@@ -245,6 +270,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               onReload={onReload}
               onBusyChange={setAiBusy}
               onDraft={showDraft}
+              about={about?.part ?? null}
+              aboutOutdated={!!about && about.revision !== revision}
+              onAboutRemove={() => setAbout(null)}
               writing={!!draft}
             />
           </div>

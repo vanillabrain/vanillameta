@@ -26,7 +26,7 @@ it('asks to change an open share only, so a closed one is not shared again', asy
   ]);
 });
 
-const turn = { id: 7, instruction: '설문', reply: null, ai: 'GPT', revision: 1, undone: false, files: null };
+const turn = { id: 7, instruction: '설문', reply: null, ai: 'GPT', revision: 1, undone: false, files: null, selected: null };
 const saved = { id, kind: 'html', title: '설문', revision: 1, updatedAt: savedAt, turn };
 
 it('hands over the text so far with each piece, and returns what was saved', async () => {

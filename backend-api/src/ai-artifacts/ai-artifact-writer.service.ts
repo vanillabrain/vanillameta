@@ -36,6 +36,7 @@ import {
   editArtifactPrompt,
 } from './ai-artifact-prompts';
 import { AttachedFile, filesOf } from './ai-artifact-files';
+import { keptPart, selectionOf } from './ai-artifact-selection';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import {
@@ -159,6 +160,7 @@ export class AiArtifactWriterService {
         ai,
         revision: made.revision,
         files: namesOf(files),
+        selected: null,
       };
       return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
     });
@@ -172,8 +174,10 @@ export class AiArtifactWriterService {
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
     attached?: unknown,
+    marked?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
+    const selected = selectionOf(marked);
     const revision = positiveOf(expectedRevision, 'expectedRevision');
     const modelId = modelIdOf(pickedModel);
     const files = filesOf(attached);
@@ -197,7 +201,7 @@ export class AiArtifactWriterService {
         actor,
         'artifact-edit',
         EDIT_ARTIFACT_SYSTEM,
-        editArtifactPrompt(text, current, conversation, whole, files),
+        editArtifactPrompt(text, current, { conversation, whole, files, selected }),
         run,
         modelId,
       );
@@ -233,6 +237,7 @@ export class AiArtifactWriterService {
         ai,
         revision: answer ? saved.revision : null,
         files: namesOf(files),
+        selected: selected ? keptPart(selected) : null,
       };
       return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
     });

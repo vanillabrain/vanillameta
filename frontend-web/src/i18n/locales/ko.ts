@@ -25,6 +25,11 @@ export default {
       sentTo: '입력한 내용이 {{model}}에 보내집니다.',
       sentToWithFiles: '입력한 내용과 첨부한 파일에서 읽은 글이 {{model}}에 보내집니다.',
       attached: '첨부: {{names}}',
+      selected: '선택한 부분',
+      selectedAsk: '선택한 부분 AI로 고치기',
+      selectedRemove: '선택한 부분 빼기',
+      selectedOf: '선택한 부분: {{text}}',
+      selectedOutdated: '그사이 내용이 바뀌었습니다. 다시 선택하거나 빼 주세요.',
       file: {
         attach: '파일 첨부',
         reading: '파일 읽는 중…',

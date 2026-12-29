@@ -402,6 +402,7 @@ const ARTIFACT_REQUEST = /<request>\n([\s\S]*?)\n<\/request>/;
 const ARTIFACT_CURRENT =
   /<current_artifact>\nkind: (\w+)\ntitle: ([^\n]*)\n---\n([\s\S]*)\n<\/current_artifact>/;
 const ARTIFACT_FILE = /<file name=("(?:[^"\\]|\\.)*")>\n([\s\S]*?)\n<\/file>/g;
+const ARTIFACT_PART = /<part>([\s\S]*?)<\/part>/;
 const ARTIFACT_ACCENT = /--accent:\s*#[0-9a-fA-F]{3,6}/;
 const ARTIFACT_COLOURS = [
   [/파랗|파란|파랑|blue/i, '#1d4ed8'],
@@ -503,7 +504,7 @@ const artifactPage = () => `<!DOCTYPE html>
 
 /**
  * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
- * attached files gives a document that shows what was read of them. One with `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
+ * attached files gives a document that shows what was read of them. A marked part that stands in the artifact as it is gets " (고침)" after it. One with `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
  */
 export function artifactAnswer(userText) {
   const text = String(userText ?? '');
@@ -517,6 +518,16 @@ export function artifactAnswer(userText) {
   if (current) {
     const [, kind, currentTitle, body] = current;
     if (/\?\s*$/.test(request)) return 'reply: 예시 답변입니다. 아티팩트는 고치지 않았습니다.';
+    const part = ARTIFACT_PART.exec(text)?.[1];
+    if (part !== undefined) {
+      const line = body.split('\n').find(each => each.includes(part));
+      return line === undefined
+        ? 'reply: 선택한 부분을 찾지 못했습니다. 어느 곳인지 알려 주세요.'
+        : `reply: 선택한 부분만 고쳤습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${line}\n======= REPLACE WITH\n${line.replace(
+            part,
+            () => `${part} (고침)`,
+          )}\n>>>>>>> END`;
+    }
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
       return `reply: 강조 색을 바꿨습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${

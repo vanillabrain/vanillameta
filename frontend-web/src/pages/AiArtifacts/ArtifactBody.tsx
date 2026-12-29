@@ -9,12 +9,14 @@ import { amount, chartOption, chartSchema } from './chartOption';
 import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
 import { ems } from './artifactSlides';
+import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { sheetSchema } from './sheetSchema';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
 
 type Reader = 'member' | 'public';
+type OnSelect = (part: SelectedPart | null) => void;
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -30,18 +32,23 @@ const allowlisted = () =>
   );
 
 /** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
-function HtmlBody({ content, reader }: { content: Record<string, unknown>; reader: Reader }) {
+function HtmlBody({ content, ...rest }: { content: Record<string, unknown>; reader: Reader; onSelect?: OnSelect }) {
   const { html } = htmlSchema.parse(content);
-  return <HtmlFrame key={html} html={html} reader={reader} />;
+  return <HtmlFrame key={html} html={html} {...rest} />;
 }
 
-function HtmlFrame({ html, reader }: { html: string; reader: Reader }) {
+function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; onSelect?: OnSelect }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptsOff, setScriptsOff] = useState(false);
+  const select = useRef(onSelect);
+  select.current = onSelect;
   useEffect(() => {
     const listen = (event: MessageEvent) => {
-      if (event.source === frame.current?.contentWindow && event.data?.scriptsOff === true) setScriptsOff(true);
+      if (event.source !== frame.current?.contentWindow) return;
+      if (event.data?.scriptsOff === true) setScriptsOff(true);
+      const part = partFromFrame(event.data);
+      if (part !== undefined) select.current?.(part);
     };
     window.addEventListener('message', listen);
     return () => window.removeEventListener('message', listen);
@@ -230,8 +237,15 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, reader }: { artifact: Pick<AiArtifactDetail, 'kind' | 'content'>; reader: Reader }) {
-  if (artifact.kind === 'html') return <HtmlBody content={artifact.content} reader={reader} />;
+function Content({
+  artifact,
+  ...rest
+}: {
+  artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
+  reader: Reader;
+  onSelect?: OnSelect;
+}) {
+  if (artifact.kind === 'html') return <HtmlBody content={artifact.content} {...rest} />;
   if (artifact.kind === 'document') return <DocumentBody content={artifact.content} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
   return <ChartBody content={artifact.content} />;
@@ -242,14 +256,19 @@ export default function ArtifactBody({
   artifact,
   reader,
   title,
+  onSelect,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
   reader: Reader;
   /** Printed above the content, because the bar that shows it on the screen is not printed. */
   title?: string;
+  /** Hears what the person marks in the content, and null once nothing is marked. */
+  onSelect?: OnSelect;
 }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
+  const shown = useRef<HTMLDivElement>(null);
+  useSelectedPart(shown, !!onSelect && artifact.kind !== 'html', part => onSelect?.(part));
   const body = (
     <ChartErrorBoundary
       resetKey={artifact.content}
@@ -260,13 +279,13 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} />
+      <Content artifact={artifact} reader={reader} onSelect={onSelect} />
     </ChartErrorBoundary>
   );
   // A web page runs in a frame, which prints only what is in sight.
   if (artifact.kind === 'html') return body;
   return (
-    <div data-print-area className="flex min-w-0 flex-col">
+    <div ref={shown} data-print-area className="flex min-w-0 flex-col">
       {/* A document that starts with its own title needs no second one. */}
       {title && !(typeof source === 'string' && /^\s*# /.test(source)) && (
         <p className="hidden pb-4 text-2xl font-semibold print:block">{title}</p>

@@ -266,6 +266,7 @@ describe('AI artifact routes', () => {
         id: 'a2',
         modelId: 'm1',
         files: ['f'],
+        selected: { text: 's' },
       })
       .expect(201);
 
@@ -277,6 +278,7 @@ describe('AI artifact routes', () => {
       expect.anything(),
       'm1',
       ['f'],
+      { text: 's' },
     );
   });
 

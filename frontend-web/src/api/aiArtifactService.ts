@@ -44,6 +44,8 @@ const turnSchema = z.object({
   undone: z.boolean(),
   /** The names of the files sent along. */
   files: z.array(z.string()).nullable(),
+  /** The start of the part of the artifact that the request was about. */
+  selected: z.string().nullable(),
 });
 const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
@@ -109,6 +111,8 @@ export type AiArtifactDraft = { kind: AiArtifactKind; title: string; text: strin
 type OnDraft = (draft: AiArtifactDraft) => void;
 /** `files`: what the browser read out of them; the files themselves are not sent. */
 type AskOptions = { modelId?: string; files?: { name: string; text: string }[]; onDraft?: OnDraft };
+/** `selected`: the part of the artifact the person marked, with the words around it. */
+type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
 
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
@@ -162,7 +166,7 @@ export const aiArtifactService = {
     expectedRevision: number,
     instruction: string,
     signal?: AbortSignal,
-    { onDraft, ...options }: AskOptions = {},
+    { onDraft, ...options }: EditOptions = {},
   ): Promise<AiArtifactAnswered> {
     return askAi(`${artifactPath(id)}/ai`, { instruction, expectedRevision, ...options }, signal, onDraft);
   },

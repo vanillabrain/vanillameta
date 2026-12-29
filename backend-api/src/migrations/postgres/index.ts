@@ -19,6 +19,7 @@ import { AddAiArtifactEditShare1793680000000 } from './1793680000000-add-ai-arti
 import { AddAiModel1793690000000 } from './1793690000000-add-ai-model';
 import { AddAiArtifactTurn1793700000000 } from './1793700000000-add-ai-artifact-turn';
 import { AddAiArtifactTurnFiles1793710000000 } from './1793710000000-add-ai-artifact-turn-files';
+import { AddAiArtifactTurnSelected1793720000000 } from './1793720000000-add-ai-artifact-turn-selected';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -43,4 +44,5 @@ export const POSTGRES_MIGRATIONS = [
   AddAiModel1793690000000,
   AddAiArtifactTurn1793700000000,
   AddAiArtifactTurnFiles1793710000000,
+  AddAiArtifactTurnSelected1793720000000,
 ];

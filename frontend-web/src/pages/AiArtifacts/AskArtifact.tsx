@@ -34,6 +34,11 @@ type Props = {
   hold?: boolean;
   /** The answer has started to come in. */
   writing?: boolean;
+  /** The marked words that the request is about. */
+  about?: string;
+  /** They are from an earlier version, so nothing is sent until they are marked again or taken out. */
+  aboutOutdated?: boolean;
+  onAboutRemove?: () => void;
   className?: string;
 };
 
@@ -47,11 +52,15 @@ export default function AskArtifact({
   quietWhenOff,
   copy,
   onBusyChange,
-  hold,
+  hold: held,
   writing,
+  about,
+  aboutOutdated,
+  onAboutRemove,
   className,
 }: Props) {
   const { t } = useTranslation();
+  const hold = held || (!!about && aboutOutdated);
   const status = useAiStatus();
   const id = useId();
   const [text, setText] = useState('');
@@ -59,6 +68,10 @@ export default function AskArtifact({
   const [reading, setReading] = useState(false);
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
+  const request = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (about) request.current?.focus({ preventScroll: true });
+  }, [about]);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
@@ -174,7 +187,32 @@ export default function AskArtifact({
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
+      {about && (
+        <div className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-background py-1 pr-1 pl-3 text-sm">
+          <p className="min-w-0 flex-1 py-1">
+            <span className="block text-xs text-muted-foreground">{t('aiArtifact.ai.selected')}</span>
+            {/* All of it is shown: a web page can say itself what is marked in it. */}
+            <span className="block max-h-20 overflow-y-auto break-words whitespace-pre-line">{about}</span>
+            {aboutOutdated && !busy && (
+              <span role="status" className="block text-destructive">
+                {t('aiArtifact.ai.selectedOutdated')}
+              </span>
+            )}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={busy}
+            aria-label={t('aiArtifact.ai.selectedRemove')}
+            onClick={onAboutRemove}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+      )}
       <Textarea
+        ref={request}
         id={id}
         value={text}
         onChange={event => setText(event.target.value)}

@@ -1,3 +1,4 @@
+import { asData } from './ai-artifact-files';
 import { EntityManager, LessThanOrEqual } from 'typeorm';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 
@@ -19,6 +20,7 @@ const view = (turn: AiArtifactTurn): AiArtifactTurnView => ({
   undone: turn.undone,
   createdAt: turn.createdAt,
   files: turn.files,
+  selected: turn.selected,
 });
 
 /** This person's own turns about the artifact, oldest first. */
@@ -38,7 +40,7 @@ export async function ownTurns(
 export async function addTurn(
   manager: EntityManager,
   { artifactId, userId }: Whose,
-  turn: Pick<AiArtifactTurn, 'instruction' | 'reply' | 'ai' | 'revision' | 'files'>,
+  turn: Pick<AiArtifactTurn, 'instruction' | 'reply' | 'ai' | 'revision' | 'files' | 'selected'>,
 ): Promise<AiArtifactTurnView> {
   const saved = await manager.save(AiArtifactTurn, {
     ...turn,
@@ -74,6 +76,7 @@ export async function conversationFor(manager: EntityManager, whose: Whose): Pro
   for (const turn of turns.reverse()) {
     const text = [
       `person: ${turn.instruction}`,
+      ...(turn.selected ? [`[about this part: ${asData(JSON.stringify(turn.selected))}]`] : []),
       ...(turn.files ? [`[sent with files: ${turn.files.join(', ')}]`] : []),
       `you: ${turn.reply ?? ''} [${outcomeOf(turn)}]`,
     ].join('\n');
