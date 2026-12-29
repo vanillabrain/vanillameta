@@ -1,5 +1,7 @@
 # 외부 초대 베타 출시 계획
 
+> 2026-12-29부터 사내 팀이 먼저이고 이 계획은 그다음이다. [프로젝트 목표](../goals.md)를 따른다.
+
 전략: [docs/strategy/external-beta.md](../strategy/external-beta.md). 모든 작업은 `develop`에서 진행하고, 마일스톤마다 증빙을 `docs/testing/`에 남긴다.
 
 ## 마일스톤

@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Read the table at the end of `AGENTS.md` first: mistakes that have repeated in this repository, and the check that stops each one.
 
+Before choosing what to build or how it should behave, read `docs/goals.md` and `docs/principles.md`. When the effect of an idea is uncertain, test it small first and record it in `docs/experiments.md`.
+
 ## Project Overview
 
 **VanillaMeta** is an enterprise Business Intelligence (BI) web application for data exploration and visualization. It provides a no-code interface for creating 50+ chart types, building dashboards, managing database connections, and executing SQL queries. Supports 10+ SQL databases including PostgreSQL, MySQL, MariaDB, SQLServer, SQLite, Oracle, Redshift, BigQuery, Snowflake, and CockroachDB.
@@ -15,7 +17,7 @@ This is a **monorepo** with multiple services:
 ### 1. Backend API (`backend-api/`)
 - **Framework**: NestJS 9.x with TypeORM
 - **Database**: TypeORM with support for 10+ SQL databases
-- **Deployment**: AWS Lambda (serverless) via Serverless Framework
+- **Deployment**: single VM with Docker Compose. The AWS Lambda path (`serverless.yml`) is legacy and due for removal
 - **Key Modules**:
   - `auth/` - JWT-based authentication with passport strategy
   - `connection/` - Database connection management
@@ -187,7 +189,9 @@ Both backend and frontend use strict TypeScript configuration:
 
 ## Deployment
 
-### Backend (AWS Lambda)
+### Backend (AWS Lambda, legacy)
+
+Due for removal. The current deployment is a single VM with Docker Compose; see `AGENTS.md`.
 
 ```bash
 cd backend-api

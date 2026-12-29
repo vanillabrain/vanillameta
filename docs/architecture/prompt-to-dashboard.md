@@ -1,6 +1,6 @@
 # Prompt To Dashboard 통합 설계
 
-목표 설계이며 현재 구현 완료나 DB migration을 뜻하지 않는다. 제품 계약은 [최상위 목표](../strategy/prompt-to-dashboard.md), 요구사항은 FR-007~012, 수용 흐름은 UC-005/TC-005를 따른다. 기존 Nest/React/MUI/ECharts, DuckDB worker, 메타데이터 DB 및 API를 재사용한다.
+목표 설계이며 현재 구현 완료나 DB migration을 뜻하지 않는다. 제품 계약은 [대시보드 제품 목표](../strategy/prompt-to-dashboard.md), 요구사항은 FR-007~012, 수용 흐름은 UC-005/TC-005를 따른다. 기존 Nest/React/MUI/ECharts, DuckDB worker, 메타데이터 DB 및 API를 재사용한다.
 
 ## 책임과 정의
 
