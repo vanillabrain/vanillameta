@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Read the table at the end of `AGENTS.md` first: mistakes that have repeated in this repository, and the check that stops each one.
 
-Before choosing what to build or how it should behave, read `skills/project-goals/SKILL.md` and `skills/design-principles/SKILL.md`. When the effect of an idea is uncertain, follow `skills/empirical-research/SKILL.md`.
+Before choosing what to build or how it should behave, read `docs/goals.md` and `docs/principles.md`. When the effect of an idea is uncertain, test it small first and record it in `docs/experiments.md`.
 
 ## Project Overview
 

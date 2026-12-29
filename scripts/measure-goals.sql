@@ -1,4 +1,4 @@
--- Totals for the goals in SKILL.md, by month (UTC). Reads only, and returns no text a person wrote.
+-- Totals for the goals in docs/goals.md, by month (UTC). Reads only, and returns no text a person wrote.
 -- Runs unchanged on PostgreSQL and on the local SQLite file.
 -- matched: rows the measure is about. total: rows it is measured against.
 
