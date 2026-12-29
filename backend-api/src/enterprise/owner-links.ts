@@ -273,12 +273,17 @@ const aiArtifactLinks: LinkRule = {
     const byId = new Map(artifacts.map(artifact => [artifact.id, artifact]));
     const links: AiArtifactLink[] = [];
     for (const part of batches([...byId.keys()]))
-      links.push(...(await manager.find(AiArtifactLink, { where: { artifactId: In(part) } })));
+      links.push(
+        ...(await manager.find(AiArtifactLink, {
+          where: { artifactId: In(part) },
+          select: { artifactId: true, title: true, expiresAt: true, ownerAuthVersion: true },
+        })),
+      );
     return links.map(link => {
       const artifact = byId.get(link.artifactId);
       return {
         key: link.artifactId,
-        title: artifact?.title ?? '',
+        title: link.title ?? artifact?.title ?? '',
         expiresAt: link.expiresAt,
         open: !artifact?.deletedAt && (!link.expiresAt || ahead(link.expiresAt, now)),
         publisherId: ownerId,

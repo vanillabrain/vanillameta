@@ -575,7 +575,11 @@ describe('AI artifacts shared through MCP', () => {
       await sharer()
     ).call('vm_list_artifact_shares', { id: artifactId, query: '' });
 
-    expect(listed.json.publicLink).toEqual({ status: 'active', expiresAt: null });
+    expect(listed.json.publicLink).toEqual({
+      status: 'active',
+      expiresAt: null,
+      revision: 1,
+    });
     expect(listed.text).not.toContain(token);
     await sharing.revokeLink(owner, artifactId);
     const revoked = await (

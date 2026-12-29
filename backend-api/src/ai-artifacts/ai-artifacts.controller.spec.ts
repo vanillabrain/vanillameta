@@ -37,6 +37,7 @@ describe('AI artifact routes', () => {
     version: jest.fn(),
     createLink: jest.fn(),
     revokeLink: jest.fn(),
+    publishLink: jest.fn(),
     adminLinks: jest.fn(),
     readLink: jest.fn(),
   };
@@ -103,9 +104,11 @@ describe('AI artifact routes', () => {
 
   it('makes and revokes the public link for the signed-in owner with the session it signed in with', async () => {
     await http().post('/ai-artifacts/a1/link').send({ expiresAt: null }).expect(201);
+    await http().post('/ai-artifacts/a1/link/publish').send({ expectedRevision: 3 }).expect(201);
     await http().delete('/ai-artifacts/a1/link').expect(200);
 
     expect(sharing.createLink).toHaveBeenCalledWith(4, 2, 'a1', { expiresAt: null });
+    expect(sharing.publishLink).toHaveBeenCalledWith(4, 2, 'a1', { expectedRevision: 3 });
     expect(sharing.revokeLink).toHaveBeenCalledWith(4, 'a1');
   });
 
@@ -133,6 +136,7 @@ describe('AI artifact routes', () => {
 
     await http().get('/ai-artifact-link').expect(404);
     await http().post('/ai-artifacts/a1/link').send({ expiresAt: null }).expect(403);
+    await http().post('/ai-artifacts/a1/link/publish').send({ expectedRevision: 1 }).expect(403);
     await http().get('/ai-artifacts/admin/links').expect(403);
     expect(sharing.readLink).toHaveBeenCalledWith(undefined);
     expect(sharing.createLink).not.toHaveBeenCalled();

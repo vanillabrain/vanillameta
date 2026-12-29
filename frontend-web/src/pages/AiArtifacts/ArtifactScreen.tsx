@@ -135,6 +135,14 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                   </h1>
                   <p className="truncate text-xs text-muted-foreground">
                     {t('aiArtifact.revision')} {revision}
+                    {artifact.publishedRevision !== null && artifact.publishedRevision !== revision && (
+                      <>
+                        {' · '}
+                        <span className="font-medium text-foreground">
+                          {t('aiArtifact.link.shows', { revision: artifact.publishedRevision })}
+                        </span>
+                      </>
+                    )}
                     {' · '}
                     {t('aiArtifact.updated', { at: new Date(artifact.updatedAt).toLocaleString(i18n?.language) })}
                     {!owned && (
@@ -257,7 +265,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             <VersionList history={history} />
           </div>
         )}
-        {owned && panel === 'share' && <SharePanel id={id} canShare={artifact.canShare} scope={scope} />}
+        {owned && panel === 'share' && (
+          <SharePanel id={id} revision={revision} canShare={artifact.canShare} scope={scope} onReload={onReload} />
+        )}
         {/* Stays while open after the right to edit is gone: it holds the request and says why it failed. */}
         {(canEdit || panel === 'ai') && (
           <div hidden={panel !== 'ai'}>

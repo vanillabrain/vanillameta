@@ -217,6 +217,16 @@ export class AiArtifactsController {
     );
   }
 
+  @Post(':id/link/publish')
+  publishLink(@Req() req: AiArtifactRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.sharing.publishLink(
+      actorOf(req).actorId,
+      req.user.accessKeyData.authVersion ?? 0,
+      id,
+      body,
+    );
+  }
+
   @Delete(':id/link')
   revokeLink(@Req() req: AiArtifactRequest, @Param('id') id: string) {
     return this.sharing.revokeLink(actorOf(req).actorId, id);

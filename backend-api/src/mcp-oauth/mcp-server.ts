@@ -772,7 +772,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. Everyone who can open it sees the update at once, by a share or by its public link. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
+          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
         inputSchema: z
           .object({
             id: uuid(),
@@ -928,7 +928,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_list_artifact_shares',
       {
         description:
-          'Owner only: list who an AI artifact you own is shared with (login ID, team, status, and permission: view or edit) and its current revision. publicLink tells whether anyone with its link can open it without signing in. ' +
+          'Owner only: list who an AI artifact you own is shared with (login ID, team, status, and permission: view or edit) and its current revision. publicLink tells whether anyone with its link can open it without signing in, and which revision they see. ' +
           'candidates lists up to 20 active members of the same organization matching query (login ID or team). ' +
           ARTIFACT_SHARE_UNTRUSTED,
         inputSchema: z

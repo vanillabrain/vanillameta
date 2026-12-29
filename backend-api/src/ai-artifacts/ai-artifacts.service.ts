@@ -15,7 +15,7 @@ import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
-import { editableArtifact } from './ai-artifact-access';
+import { editableArtifact, holdPublished } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
@@ -261,6 +261,7 @@ export class AiArtifactsService {
       savedAt: current.updatedAt,
       savedBy: current.updatedBy,
     });
+    await holdPublished(manager, current);
     await manager.delete(AiArtifactVersion, {
       artifactId: id,
       revision: LessThanOrEqual(current.revision - MAX_VERSIONS),

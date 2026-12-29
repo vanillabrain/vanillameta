@@ -1,4 +1,4 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager, IsNull } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { ENTERPRISE_ROLES, LEGACY_MEMBER_ROLE, roleAllows } from '../enterprise/role-capabilities';
 import { User } from '../user/entities/user.entity';
@@ -56,6 +56,29 @@ export function editableArtifact(
     .andWhere(`(x.ownerId = :actorId OR EXISTS (${open.getQuery()}))`)
     .setParameters({ ...open.getParameters(), actorId })
     .getOne();
+}
+
+/**
+ * What a link shows, for a query that joins the link as `l` and its artifact as `a`. A link that holds
+ * nothing shows the current revision, because nothing was saved since it was published.
+ */
+export const publishedColumns = {
+  revision: 'COALESCE(l.revision, a.revision)',
+  title: 'COALESCE(l.title, a.title)',
+  content: 'COALESCE(l.content, a.content)',
+};
+
+/**
+ * Keeps the link on the published revision when `replaced` stops being the current one. The caller holds
+ * the artifact row, so publishing and saving happen one after the other.
+ */
+export async function holdPublished(manager: EntityManager, replaced: AiArtifact) {
+  const { id, revision, title, content } = replaced;
+  await manager.update(
+    AiArtifactLink,
+    { artifactId: id, revision: IsNull() },
+    { revision, title, content: content as never },
+  );
 }
 
 export function openLinks(manager: EntityManager) {

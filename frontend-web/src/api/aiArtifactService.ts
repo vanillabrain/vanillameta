@@ -22,6 +22,8 @@ const detailSchema = summarySchema.extend({
   canEdit: z.boolean(),
   canShare: z.boolean(),
   canDelete: z.boolean(),
+  /** What people with the public link see; null without an open link, and for anyone but the owner. */
+  publishedRevision: z.number().int().positive().nullable(),
 });
 const versionSummarySchema = z.object({
   revision: z.number().int().positive(),
@@ -67,7 +69,12 @@ const adminShareSchema = z.object({
   status: statusSchema,
 });
 const linkStatusSchema = z.enum(['active', 'expired', 'suspended']);
-const linkSchema = z.object({ status: linkStatusSchema, expiresAt: z.string().nullable(), createdAt: z.string() });
+const linkSchema = z.object({
+  status: linkStatusSchema,
+  expiresAt: z.string().nullable(),
+  createdAt: z.string(),
+  revision: z.number().int().positive(),
+});
 const adminLinkSchema = z.object({
   artifactId: z.string().uuid(),
   title: z.string(),
@@ -202,9 +209,14 @@ export const aiArtifactService = {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z.object({ items: z.array(shareSchema), link: linkSchema.nullable() }).parse(response.data);
   },
-  async createLink(id: string, expiresAt: string | null) {
-    const response = await post(`${artifactPath(id)}/link`, { expiresAt }, once);
+  /** `expectedRevision`: what the owner is looking at; 409 when somebody saved another one meanwhile. */
+  async createLink(id: string, expiresAt: string | null, expectedRevision: number) {
+    const response = await post(`${artifactPath(id)}/link`, { expiresAt, expectedRevision }, once);
     return createdLinkSchema.parse(response.data);
+  },
+  /** Shows this revision on the link that is already out. */
+  async publishLink(id: string, expectedRevision: number): Promise<void> {
+    await post(`${artifactPath(id)}/link/publish`, { expectedRevision }, once);
   },
   async revokeLink(id: string): Promise<void> {
     await del(`${artifactPath(id)}/link`, once);

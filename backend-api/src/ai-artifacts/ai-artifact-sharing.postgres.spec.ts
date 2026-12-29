@@ -513,6 +513,29 @@ suite('AI artifact sharing on PostgreSQL', () => {
     expect(await sharing.shares(owner, id)).toMatchObject({ link: null });
   });
 
+  it('publishes and saves one after the other, so the link never shows a revision nobody published', async () => {
+    const id = await artifact();
+    const { token } = await sharing.createLink(owner, 0, id, { expiresAt: null });
+    const before = await sharing.readLink(token);
+    const save = (expectedRevision: number, title: string) =>
+      artifacts.update({ actorId: owner }, { id, expectedRevision, title });
+    await save(1, 'Second');
+    expect(await sharing.readLink(token)).toStrictEqual(before);
+
+    const [published, saved] = await Promise.allSettled([
+      sharing.publishLink(owner, 0, id, { expectedRevision: 2 }),
+      save(2, 'Third'),
+    ]);
+    expect(saved.status).toBe('fulfilled');
+    expect(await sharing.readLink(token)).toMatchObject({
+      title: published.status === 'fulfilled' ? 'Second' : before.title,
+    });
+    expect(await sharing.view(owner, id)).toMatchObject({
+      revision: 3,
+      publishedRevision: published.status === 'fulfilled' ? 2 : 1,
+    });
+  });
+
   it('makes no link while a change of grade that takes publish away is under way', async () => {
     const id = await artifact();
     const commit = await holding(runner =>
