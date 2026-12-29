@@ -1,5 +1,11 @@
 # VanillaMeta — 개발자/에이전트 가이드
 
+## 판단 기준
+
+- 무엇을 할지, 범위와 우선순위를 정할 때: [project-goals](skills/project-goals/SKILL.md). 아래 항목의 "최우선"과 다르면 이 문서를 따른다.
+- 제품 동작의 선택지를 고를 때: [design-principles](skills/design-principles/SKILL.md).
+- 효과나 가능 여부가 불확실할 때: [empirical-research](skills/empirical-research/SKILL.md). 지난 결과는 `docs/research/`에 있다.
+
 ## 세션 시작 핵심 지침
 
 - **PostgreSQL 17 메타데이터(2026-10-31, 최우선):** `NODE_ENV=local`의 SQLite 단위 테스트를 제외하면 메타데이터 DB는 PostgreSQL 17이다. [전환 계획](docs/plans/postgres-metadata-cutover.md)에 따라 PostgreSQL 전용 migration은 `backend-api/src/migrations/postgres/`만 사용하고 `PostgresBaseline1793500000000`을 기록한다. [실제 런타임 검증](docs/testing/postgres-metadata.md)은 PG 17.11 bootstrap·재실행 멱등성·Nest/Artifact 여정·`pg_dump` 복원·MySQL 이관을 확인했다. production bootstrap은 `data-source.ts`의 entity 목록에서 스키마를 동기화하므로 `mcp-oauth.entities.ts`처럼 `*.entity` glob에 걸리지 않는 entity 파일을 새로 만들면 이 목록에 명시해야 한다. 원시 SQL의 camelCase 식별자는 PostgreSQL에서 소문자로 folding되므로 반드시 인용한다. 기존 `*mysql*.spec.ts`와 `docs/testing/*mysql*`의 MySQL 결과는 역사 증빙이며 PostgreSQL 수용 증거가 아니다. 메타데이터 잠금·오류·모니터링을 수정할 때 SQLite 분기만 보고 끝내지 말고 PostgreSQL `FOR UPDATE`, SQLSTATE, `timezone`/timestamp, `bigint` hydration을 함께 검증한다. 고객 데이터 소스의 MySQL 지원은 별개다.
