@@ -119,6 +119,7 @@ Array [
   "POST /bi/export-jobs/:id/run -> export",
   "POST /bi/formulas/preview -> read",
   "POST /bi/metrics -> write",
+  "POST /bi/metrics/values -> read",
   "POST /bi/organizations -> service",
   "POST /bi/organizations/:orgId/dashboards/:dashboardId/policy -> service",
   "POST /bi/organizations/:orgId/dashboards/:dashboardId/reports -> write",
