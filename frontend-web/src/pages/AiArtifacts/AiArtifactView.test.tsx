@@ -20,6 +20,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     revoke: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
+    publishLink: vi.fn(),
     remove: vi.fn(),
     versions: vi.fn(),
     version: vi.fn(),
@@ -90,6 +91,7 @@ it('returns from the viewer to the same filtered hub', async () => {
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    publishedRevision: null,
     canEdit: false,
     writer: null,
   });
@@ -114,6 +116,7 @@ it('shows real chart values as visible rows without replacing supplied series na
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    publishedRevision: null,
     canEdit: false,
     writer: null,
     content: {
@@ -152,6 +155,7 @@ const briefing = {
   ownerName: 'owner',
   canShare: true,
   canDelete: true,
+  publishedRevision: null,
   canEdit: true,
   writer: null,
 };
@@ -172,6 +176,7 @@ it('shows a recipient who shared it and offers no sharing or deletion', async ()
     ownership: 'received',
     canShare: false,
     canDelete: false,
+    publishedRevision: null,
     canEdit: false,
     writer: null,
   });
@@ -221,10 +226,11 @@ it('keeps revocation available to an owner who may no longer share', async () =>
   expect(screen.queryByLabelText('aiArtifact.share.search')).toBeNull();
 });
 
-const link = (status: 'active' | 'expired' | 'suspended', expiresAt: string | null = null) => ({
+const link = (status: 'active' | 'expired' | 'suspended', expiresAt: string | null = null, revision = 2) => ({
   status,
   expiresAt,
   createdAt: '2026-12-01T00:00:00.000Z',
+  revision,
 });
 const openShares = async () => {
   await openPanel('aiArtifact.share.title');
@@ -247,7 +253,7 @@ it('makes a link, shows its address once, and is gone when the panel opens again
     name: 'aiArtifact.link.title',
   })) as HTMLInputElement;
   expect(address.value).toMatch(/\/share\/ai-artifacts#tok-1$/);
-  expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, expect.any(String));
+  expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, expect.any(String), 2);
   fireEvent.click(within(panel).getByRole('button', { name: 'aiArtifact.link.copy' }));
   await screen.findByText('aiArtifact.link.copied');
   expect(writeText).toHaveBeenCalledWith(address.value);
@@ -255,7 +261,7 @@ it('makes a link, shows its address once, and is gone when the panel opens again
   click('aiArtifact.closePanel');
   await openShares();
   expect(screen.queryByRole('textbox', { name: 'aiArtifact.link.title' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'aiArtifact.link.replace' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'aiArtifact.link.replace' })).toBeTruthy();
   Reflect.deleteProperty(navigator, 'clipboard');
 });
 
@@ -268,7 +274,7 @@ it('makes a link that never ends when no end is chosen', async () => {
   fireEvent.change(within(panel).getByLabelText('aiArtifact.link.period'), { target: { value: 'forever' } });
   click('aiArtifact.link.create');
 
-  await waitFor(() => expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, null));
+  await waitFor(() => expect(aiArtifactService.createLink).toHaveBeenCalledWith(id, null, 2));
 });
 
 it('sends a link that ends in 30 days by default', async () => {
@@ -715,6 +721,7 @@ it('keeps a typed comment while the artifact is read again after it changed', as
     ownerName: 'owner',
     canShare: false,
     canDelete: false,
+    publishedRevision: null,
     canEdit: false,
     writer: null,
   });
@@ -745,6 +752,7 @@ const receivedDoc = {
   ownerName: 'owner',
   canShare: false,
   canDelete: false,
+  publishedRevision: null,
   canEdit: false,
   writer: null,
 };
@@ -1165,6 +1173,7 @@ it('lets a recipient with edit rights edit and ask the AI, and shows who changed
     writer: { name: 'mate' },
     canShare: false,
     canDelete: false,
+    publishedRevision: null,
     canEdit: true,
   });
   show('/ai-artifacts/' + id);
@@ -1429,7 +1438,7 @@ it('offers no file for a web page', async () => {
   expect(screen.queryByRole('button', { name: 'aiArtifact.export.title' })).toBeNull();
 });
 
-it('changes a person between view and edit in place, without a warning while no link is open', async () => {
+it('changes a person between view and edit in place', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   vi.mocked(aiArtifactService.shares)
     .mockResolvedValueOnce({ items: [mate], link: null })
@@ -1443,39 +1452,109 @@ it('changes a person between view and edit in place, without a warning while no 
   });
   await waitFor(() => expect(aiArtifactService.changePermission).toHaveBeenCalledWith(id, 5, 'edit'));
   expect(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' })).toBeTruthy();
-  expect(screen.queryByText('aiArtifact.share.editWithLink')).toBeNull();
 });
 
-it('warns about an edit right while a public link is open, whichever of the two came second', async () => {
-  const open = { status: 'active' as const, expiresAt: null, createdAt: '2026-12-01T00:00:00.000Z' };
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  // The link came first; the edit right is given after it.
+it('says which version the link shows, publishes the one on the screen, and then says nothing', async () => {
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce({ ...briefing, revision: 3, publishedRevision: 2 })
+    .mockResolvedValue({ ...briefing, revision: 3, publishedRevision: 3 });
   vi.mocked(aiArtifactService.shares)
-    .mockResolvedValueOnce({ items: [mate], link: open })
-    .mockResolvedValue({ items: [{ ...mate, permission: 'edit' as const }], link: open });
+    .mockResolvedValueOnce({ items: [], link: link('active', null, 2) })
+    .mockResolvedValue({ items: [], link: link('active', null, 3) });
+  vi.mocked(aiArtifactService.publishLink).mockResolvedValue(undefined);
   show('/ai-artifacts/' + id);
-  await openPanel('aiArtifact.share.title');
-  const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
-  fireEvent.change(await within(panel).findByRole('combobox', { name: 'mate aiArtifact.share.grant' }), {
-    target: { value: 'edit' },
+  expect(await screen.findByText('aiArtifact.link.shows')).toBeTruthy();
+  const panel = await openShares();
+  expect(await within(panel).findByText('aiArtifact.link.outdated')).toBeTruthy();
+
+  click('aiArtifact.link.publish');
+  await waitFor(() => expect(aiArtifactService.publishLink).toHaveBeenCalledWith(id, 3));
+  await waitFor(() => expect(screen.queryByText('aiArtifact.link.outdated')).toBeNull());
+  await waitFor(() => expect(screen.queryByText('aiArtifact.link.shows')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.publish' })).toBeNull();
+});
+
+it('goes back to the latest version when sharing opens, because that is what publishing sends', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3, publishedRevision: 2 });
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  expect(await screen.findByText('Old body')).toBeTruthy();
+
+  await openShares();
+  expect(await screen.findByText('Readable body')).toBeTruthy();
+  expect(screen.queryByText('Old body')).toBeNull();
+});
+
+it.each(['before', 'after'])('publishes nothing while an AI draft covers the page, sharing opened %s it', async when => {
+  let draft: () => void = () => undefined;
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3, publishedRevision: 2 });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    draft = () => options?.onDraft?.({ kind: 'document', title: 'New title', text: 'being written' });
+    return new Promise((_, reject) => (refuse = reject));
   });
-  expect(await screen.findByText('aiArtifact.share.editWithLink')).toBeTruthy();
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), {
+    target: { value: 'Shorter' },
+  });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+  if (when === 'before') await openShares();
+  act(() => draft());
+  if (when === 'after') await openShares();
+
+  await screen.findByText('being written');
+  expect(await screen.findByRole('button', { name: 'aiArtifact.link.publish' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.replace' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.revoke' })).toBeEnabled();
+
+  act(() => refuse(refusal(400)));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.link.publish' })).toBeEnabled());
 });
 
-it('warns about an open link once an edit right is already given, when the link comes second', async () => {
-  const open = { status: 'active' as const, expiresAt: null, createdAt: '2026-12-01T00:00:00.000Z' };
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  vi.mocked(aiArtifactService.shares)
-    .mockResolvedValueOnce({ items: [{ ...mate, permission: 'edit' as const }], link: null })
-    .mockResolvedValue({ items: [{ ...mate, permission: 'edit' as const }], link: open });
-  vi.mocked(aiArtifactService.createLink).mockResolvedValue({ token: 'x'.repeat(43), expiresAt: null });
+it('asks to look again when somebody saved meanwhile, and then publishes what is on the screen', async () => {
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce({ ...briefing, revision: 3, publishedRevision: 2 })
+    .mockResolvedValue({ ...briefing, revision: 4, publishedRevision: 2 });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  vi.mocked(aiArtifactService.publishLink)
+    .mockRejectedValueOnce({ response: { status: 409, data: {} } })
+    .mockResolvedValue(undefined);
   show('/ai-artifacts/' + id);
-  await openPanel('aiArtifact.share.title');
-  const panel = await screen.findByRole('region', { name: 'aiArtifact.share.title' });
-  expect(within(panel).queryByText('aiArtifact.share.editWithLink')).toBeNull();
+  await openShares();
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.link.publish' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.link.changed');
 
-  click('aiArtifact.link.create');
-  expect(await screen.findByText('aiArtifact.share.editWithLink')).toBeTruthy();
+  await screen.findByText(/aiArtifact\.revision 4/);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'aiArtifact.link.publish' })).toHaveProperty('disabled', false),
+  );
+  click('aiArtifact.link.publish');
+  await waitFor(() => expect(aiArtifactService.publishLink).toHaveBeenLastCalledWith(id, 4));
+});
+
+it('offers no publishing on a link that does not open, or without the grade for it', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3 });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('expired', null, 2) });
+  const { unmount } = show('/ai-artifacts/' + id);
+  await openShares();
+  await screen.findByText('aiArtifact.link.expired');
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.publish' })).toBeNull();
+  // The link that would replace it shows another version than the old one did.
+  expect(screen.getByText(/aiArtifact\.link\.publishes/)).toBeTruthy();
+  unmount();
+
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3, canShare: false });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  show('/ai-artifacts/' + id);
+  await openShares();
+  await screen.findByText('aiArtifact.link.outdated');
+  expect(screen.queryByRole('button', { name: 'aiArtifact.link.publish' })).toBeNull();
 });
 
 it('opens unsaved text after the edit right was taken away, and says so when saving', async () => {

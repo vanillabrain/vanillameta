@@ -1,6 +1,7 @@
-import { DataSource, Table } from 'typeorm';
+import { DataSource, Table, TableColumn } from 'typeorm';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AddAiArtifactLink1793650000000 } from '../migrations/postgres/1793650000000-add-ai-artifact-link';
+import { AddAiArtifactLinkPublished1793730000000 } from '../migrations/postgres/1793730000000-add-ai-artifact-link-published';
 
 describe('ai_artifact_link PostgreSQL migration', () => {
   it('creates the columns, nullability, key and unique token index that the entity declares', async () => {
@@ -10,8 +11,13 @@ describe('ai_artifact_link PostgreSQL migration', () => {
       createTable: jest.fn(async (table: Table) => {
         tables.push(table);
       }),
+      hasColumn: jest.fn(async () => false),
+      addColumn: jest.fn(async (_table: string, column: TableColumn) => {
+        tables[0].addColumn(column);
+      }),
     };
     await new AddAiArtifactLink1793650000000().up(runner as never);
+    await new AddAiArtifactLinkPublished1793730000000().up(runner as never);
     const db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',
@@ -44,5 +50,11 @@ describe('ai_artifact_link PostgreSQL migration', () => {
     const runner = { hasTable: jest.fn(async () => true), createTable: jest.fn() };
     await new AddAiArtifactLink1793650000000().up(runner as never);
     expect(runner.createTable).not.toHaveBeenCalled();
+  });
+
+  it('adds no column twice', async () => {
+    const runner = { hasColumn: jest.fn(async () => true), addColumn: jest.fn() };
+    await new AddAiArtifactLinkPublished1793730000000().up(runner as never);
+    expect(runner.addColumn).not.toHaveBeenCalled();
   });
 });

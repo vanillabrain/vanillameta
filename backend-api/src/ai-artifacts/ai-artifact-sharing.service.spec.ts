@@ -393,7 +393,7 @@ describe('AI artifact sharing', () => {
     const closed = (token: string) =>
       expect(sharing.readLink(token)).rejects.toBeInstanceOf(NotFoundException);
 
-    it('opens for anyone holding the token, with only kind, title and content, and shows the edits at once', async () => {
+    it('opens for anyone holding the token, with only kind, title and content, and keeps the published revision', async () => {
       const { token } = await make();
       expect(token).toMatch(TOKEN);
 
@@ -403,11 +403,106 @@ describe('AI artifact sharing', () => {
         content: { markdown: '# Plan' },
       });
       await revise(1, '# two', 'Plan two');
+      await revise(2, '# three', 'Plan three');
+      expect(await sharing.readLink(token)).toStrictEqual({
+        kind: 'document',
+        title: 'Plan',
+        content: { markdown: '# Plan' },
+      });
+      expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ revision: 1 });
+      expect(await sharing.view(owner, artifactId)).toMatchObject({
+        revision: 3,
+        publishedRevision: 1,
+      });
+    });
+
+    it('keeps the published revision when a colleague with edit rights saves, and tells only the owner', async () => {
+      await setMember(mate, { role: 'editor' as any });
+      await sharing.share(owner, artifactId, { recipientId: mate, permission: 'edit' });
+      const { token } = await make();
+      await artifacts.update(
+        { actorId: mate },
+        { id: artifactId, expectedRevision: 1, content: { markdown: '# theirs' } },
+        undefined,
+        'editor',
+      );
+
+      expect(await sharing.readLink(token)).toMatchObject({ content: { markdown: '# Plan' } });
+      expect(await sharing.view(mate, artifactId)).toMatchObject({ publishedRevision: null });
+      expect((await sharing.adminLinks(admin)).items).toEqual([
+        expect.objectContaining({ title: 'Plan' }),
+      ]);
+    });
+
+    it('keeps the published revision after the version history dropped it, and after a restore', async () => {
+      const { token } = await make();
+      await revise(1, '# two', 'Plan two');
+      await revise(2, '# three', 'Plan three');
+      await db.getRepository(AiArtifactVersion).delete({ artifactId, revision: 1 });
+      await artifacts.restore(
+        { actorId: owner },
+        { id: artifactId, revision: 2, expectedRevision: 3 },
+      );
+      expect(await sharing.readLink(token)).toMatchObject({ title: 'Plan' });
+    });
+
+    it('publishes the current revision on the same address, and the next save leaves that one there', async () => {
+      const { token, expiresAt } = await make();
+      await revise(1, '# two', 'Plan two');
+
+      await expect(
+        sharing.publishLink(owner, 0, artifactId, { expectedRevision: 2 }),
+      ).resolves.toEqual({ revision: 2 });
+      expect(await sharing.readLink(token)).toMatchObject({ title: 'Plan two' });
+      await revise(2, '# three', 'Plan three');
       expect(await sharing.readLink(token)).toStrictEqual({
         kind: 'document',
         title: 'Plan two',
         content: { markdown: '# two' },
       });
+      expect((await sharing.shares(owner, artifactId)).link).toMatchObject({
+        revision: 2,
+        expiresAt,
+      });
+    });
+
+    it('publishes nothing that the owner has not seen', async () => {
+      await revise(1, '# two', 'Plan two');
+      const stale = { expiresAt: null, expectedRevision: 1 };
+      await expect(sharing.createLink(owner, 0, artifactId, stale)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(await links().count()).toBe(0);
+
+      const { token } = await make();
+      await revise(2, '# three', 'Plan three');
+      await expect(
+        sharing.publishLink(owner, 0, artifactId, { expectedRevision: 2 }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      for (const body of [undefined, {}, { expectedRevision: 0 }, { expectedRevision: '3' }])
+        await expect(sharing.publishLink(owner, 0, artifactId, body)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      expect(await sharing.readLink(token)).toMatchObject({ title: 'Plan two' });
+    });
+
+    it('lets only the owner with a publishing grade and this session publish again, and needs a link', async () => {
+      const now = { expectedRevision: 1 };
+      await expect(sharing.publishLink(owner, 0, artifactId, now)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await make();
+      for (const actor of [mate, admin, outsider])
+        await expect(sharing.publishLink(actor, 0, artifactId, now)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      await expect(sharing.publishLink(owner, 1, artifactId, now)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await setMember(owner, { role: 'contributor' as any });
+      await expect(sharing.publishLink(owner, 0, artifactId, now)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
 
     it('stores only the SHA-256 of the token, so the token is nowhere in the database', async () => {
@@ -562,6 +657,7 @@ describe('AI artifact sharing', () => {
       expect((await sharing.shares(owner, artifactId)).link).toEqual({
         status: 'active',
         expiresAt,
+        revision: 1,
         createdAt: expect.any(String),
       });
 

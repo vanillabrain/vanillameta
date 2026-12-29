@@ -7,6 +7,7 @@ import { StudioPublication } from '../dashboard-studio/entities/studio-publicati
 import { ArtifactFile } from '../artifacts/artifact.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
+import { publishedColumns } from '../ai-artifacts/ai-artifact-access';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
@@ -266,25 +267,30 @@ const aiArtifactLinks: LinkRule = {
   kind: 'ai_artifact',
   closedBy: ['grade'],
   async candidates(manager, ownerId, _loss, now) {
-    const artifacts = await manager.find(AiArtifact, {
-      where: { ownerId },
-      select: { id: true, title: true, deletedAt: true },
-    });
-    const byId = new Map(artifacts.map(artifact => [artifact.id, artifact]));
-    const links: AiArtifactLink[] = [];
-    for (const part of batches([...byId.keys()]))
-      links.push(...(await manager.find(AiArtifactLink, { where: { artifactId: In(part) } })));
-    return links.map(link => {
-      const artifact = byId.get(link.artifactId);
-      return {
-        key: link.artifactId,
-        title: artifact?.title ?? '',
-        expiresAt: link.expiresAt,
-        open: !artifact?.deletedAt && (!link.expiresAt || ahead(link.expiresAt, now)),
-        publisherId: ownerId,
-        epoch: link.ownerAuthVersion,
-      };
-    });
+    const links = await manager
+      .createQueryBuilder(AiArtifactLink, 'l')
+      .innerJoin(AiArtifact, 'a', 'a.id = l.artifactId')
+      .where('a.ownerId = :ownerId', { ownerId })
+      .select('l.artifactId', 'artifactId')
+      .addSelect(publishedColumns.title, 'title')
+      .addSelect('l.expiresAt', 'expiresAt')
+      .addSelect('l.ownerAuthVersion', 'epoch')
+      .addSelect('a.deletedAt', 'deletedAt')
+      .getRawMany<{
+        artifactId: string;
+        title: string;
+        expiresAt: string | null;
+        epoch: number;
+        deletedAt: string | null;
+      }>();
+    return links.map(link => ({
+      key: link.artifactId,
+      title: link.title,
+      expiresAt: link.expiresAt,
+      open: !link.deletedAt && (!link.expiresAt || ahead(link.expiresAt, now)),
+      publisherId: ownerId,
+      epoch: link.epoch,
+    }));
   },
   async close(manager, links) {
     for (const part of keyBatches(links))

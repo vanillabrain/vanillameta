@@ -100,9 +100,13 @@ try {
   report(got.headers.get('cache-control') === 'no-store', 'the answer is not cached');
   await request('PUT', `/ai-artifacts/${id}`, { session: owner, body: { expectedRevision: 1, title: `Public link ${stamp}`, content: { html: '<h1>Second</h1>' } } });
   await page.reload();
-  report(await shown(inner.getByText('Second')), 'a later edit shows on the same link');
+  report(await shown(inner.getByText('First')), 'a later edit does not show on the link');
 
   await openPanel();
+  await screen.getByRole('button', { name: 'Publish version 2' }).click();
+  report(await screen.getByText('Outside link shows version').waitFor({ state: 'detached', timeout: 10_000 }).then(() => true, () => false), 'the owner publishes the new version');
+  await page.reload();
+  report(await shown(inner.getByText('Second')), 'the same link now shows it');
   report((await shown(screen.getByText('In use'))) && (await address.count()) === 0, 'the address is not shown a second time');
   await screen.getByRole('button', { name: 'Replace with a new link' }).click();
   report(await shown(address), 'the owner replaces the link');

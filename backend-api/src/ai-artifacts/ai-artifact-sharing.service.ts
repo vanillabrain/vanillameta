@@ -17,12 +17,12 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
-import { MEMBER_ROLES, openLinks, openShares } from './ai-artifact-access';
+import { MEMBER_ROLES, openLinks, openShares, publishedColumns } from './ai-artifact-access';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
-import { AiArtifact } from './ai-artifact.entity';
+import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 import { MAX_VERSIONS } from './ai-artifacts.service';
 
 const MAX_RECIPIENTS = 50;
@@ -47,6 +47,8 @@ const peerSchema = z
   })
   .strict();
 const offsetSchema = z.coerce.number().int().nonnegative().default(0);
+/** The revision the owner is looking at. Pages loaded before this existed do not send it with a new link. */
+const seenRevision = z.object({ expectedRevision: z.number().int().positive() });
 const revisionSchema = z.coerce.number().int().positive().max(2_147_483_647);
 
 function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
@@ -241,7 +243,17 @@ export class AiArtifactSharingService {
       canEdit,
       canShare: owned && (await this.mayUse(manager, row, 'share')),
       canDelete: owned && (await this.mayDelete(manager, actorId)),
+      /** For the owner: the revision that people with the open link see; null without one. */
+      publishedRevision: owned ? await this.publishedRevision(manager, row.id) : null,
     };
+  }
+
+  private async publishedRevision(manager: EntityManager, artifactId: string) {
+    const row = await openLinks(manager)
+      .andWhere('l.artifactId = :artifactId', { artifactId })
+      .select(publishedColumns.revision, 'revision')
+      .getRawOne<{ revision: number }>();
+    return row?.revision ?? null;
   }
 
   /** The login ID of whoever wrote a revision; null when the owner wrote it or nobody is recorded. */
@@ -334,6 +346,33 @@ export class AiArtifactSharingService {
     return { id: row.id, title: row.title, revision: row.revision };
   }
 
+  /**
+   * The owner's artifact, locked, when they may publish it now. Only the revision they are looking at is
+   * published: a colleague may have saved another one meanwhile.
+   */
+  private async publishable(
+    manager: EntityManager,
+    actorId: number,
+    authVersion: number,
+    rawId: string,
+    expectedRevision: number | undefined,
+  ): Promise<AiArtifact> {
+    const artifact = await this.owned(manager, actorId, rawId, true);
+    // Waits for a change of grade under way, which would not see the row this writes.
+    if (manager.connection.options.type !== 'sqlite')
+      await manager.findOne(EnterpriseMembership, {
+        where: { userId: actorId },
+        lock: { mode: 'pessimistic_read' },
+      });
+    if (!(await this.mayUse(manager, artifact, 'publish')))
+      throw new ForbiddenException('이 아티팩트를 게시할 수 있는 조직 등급이 아닙니다.');
+    if (!(await manager.existsBy(User, { id: actorId, active: true, authVersion })))
+      throw new UnauthorizedException();
+    if (expectedRevision !== undefined && artifact.revision !== expectedRevision)
+      throw new ConflictException('revision mismatch');
+    return artifact;
+  }
+
   private async openLinkIds(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
     if (!artifactIds.length) return new Set();
     const rows = await openLinks(manager)
@@ -368,7 +407,14 @@ export class AiArtifactSharingService {
         permission: AiArtifactSharePermission;
       }>();
     const open = await this.openKeys(manager, [artifact.id]);
-    const link = await manager.findOneBy(AiArtifactLink, { artifactId: artifact.id });
+    const link = await manager
+      .createQueryBuilder(AiArtifactLink, 'l')
+      .innerJoin(AiArtifact, 'a', 'a.id = l.artifactId')
+      .where('l.artifactId = :artifactId', { artifactId: artifact.id })
+      .select('l.expiresAt', 'expiresAt')
+      .addSelect('l.createdAt', 'createdAt')
+      .addSelect(publishedColumns.revision, 'revision')
+      .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
     return {
       items: rows.map(row => ({
@@ -385,6 +431,8 @@ export class AiArtifactSharingService {
             status: linkStatus(link.expiresAt, openLink.has(artifact.id)),
             expiresAt: link.expiresAt,
             createdAt: link.createdAt,
+            /** The revision that the link shows. */
+            revision: link.revision,
           }
         : null,
     };
@@ -392,18 +440,15 @@ export class AiArtifactSharingService {
 
   async createLink(actorId: number, authVersion: number, rawId: string, body: unknown) {
     const expiresAt = linkExpiry(body);
+    const { expectedRevision } = parse(seenRevision.partial(), body);
     return metadataTransaction(this.manager, async manager => {
-      const artifact = await this.owned(manager, actorId, rawId, true);
-      // Waits for a change of grade under way, which would not see the row this adds.
-      if (manager.connection.options.type !== 'sqlite')
-        await manager.findOne(EnterpriseMembership, {
-          where: { userId: actorId },
-          lock: { mode: 'pessimistic_read' },
-        });
-      if (!(await this.mayUse(manager, artifact, 'publish')))
-        throw new ForbiddenException('이 아티팩트를 게시할 수 있는 조직 등급이 아닙니다.');
-      const owner = await manager.findOneBy(User, { id: actorId, active: true, authVersion });
-      if (!owner) throw new UnauthorizedException();
+      const artifact = await this.publishable(
+        manager,
+        actorId,
+        authVersion,
+        rawId,
+        expectedRevision,
+      );
       const token = randomBytes(32).toString('base64url');
       await manager.delete(AiArtifactLink, { artifactId: artifact.id });
       await manager.insert(AiArtifactLink, {
@@ -414,6 +459,27 @@ export class AiArtifactSharingService {
         createdAt: new Date().toISOString(),
       });
       return { token, expiresAt };
+    });
+  }
+
+  /** Shows the current revision on the link that is already out. Its address and end date stay. */
+  async publishLink(actorId: number, authVersion: number, rawId: string, body: unknown) {
+    const { expectedRevision } = parse(seenRevision.strict(), body);
+    return metadataTransaction(this.manager, async manager => {
+      const artifact = await this.publishable(
+        manager,
+        actorId,
+        authVersion,
+        rawId,
+        expectedRevision,
+      );
+      const { affected } = await manager.update(
+        AiArtifactLink,
+        { artifactId: artifact.id },
+        { revision: null, title: null, content: null },
+      );
+      if (!affected) throw new NotFoundException();
+      return { revision: artifact.revision };
     });
   }
 
@@ -429,18 +495,18 @@ export class AiArtifactSharingService {
   async readLink(rawToken: unknown) {
     if (typeof rawToken !== 'string' || !LINK_TOKEN.test(rawToken)) throw new NotFoundException();
     const manager = this.manager;
-    const open = openLinks(manager)
-      .andWhere('l.tokenHash = :tokenHash AND l.artifactId = x.id', {
-        tokenHash: hashLinkToken(rawToken),
-      })
-      .select('l.artifactId');
-    const row = await manager
-      .createQueryBuilder(AiArtifact, 'x')
-      .where(`EXISTS (${open.getQuery()})`)
-      .setParameters(open.getParameters())
-      .getOne();
+    const row = await openLinks(manager)
+      .andWhere('l.tokenHash = :tokenHash', { tokenHash: hashLinkToken(rawToken) })
+      .select('a.kind', 'kind')
+      .addSelect(publishedColumns.title, 'title')
+      .addSelect(publishedColumns.content, 'content')
+      .getRawOne<{ kind: AiArtifactKind; title: string; content: string }>();
     if (!row) throw new NotFoundException();
-    return { kind: row.kind, title: row.title, content: row.content };
+    return {
+      kind: row.kind,
+      title: row.title,
+      content: JSON.parse(row.content) as Record<string, unknown>,
+    };
   }
 
   async adminLinks(actorId: number, rawOffset?: unknown) {
@@ -459,7 +525,7 @@ export class AiArtifactSharingService {
       )
       .leftJoin(User, 'o', 'o.id = a.ownerId')
       .select('l.artifactId', 'artifactId')
-      .addSelect('a.title', 'title')
+      .addSelect(publishedColumns.title, 'title')
       .addSelect('o.userId', 'ownerName')
       .addSelect('l.createdAt', 'createdAt')
       .addSelect('l.expiresAt', 'expiresAt')

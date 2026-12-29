@@ -94,7 +94,9 @@ export class McpArtifactService {
         status,
         permission,
       })),
-      publicLink: link ? { status: link.status, expiresAt: link.expiresAt } : null,
+      publicLink: link
+        ? { status: link.status, expiresAt: link.expiresAt, revision: link.revision }
+        : null,
       candidates: peers.items.map(({ userId, team }) => ({ userId, team })),
       moreCandidates: peers.nextCursor !== null,
     };

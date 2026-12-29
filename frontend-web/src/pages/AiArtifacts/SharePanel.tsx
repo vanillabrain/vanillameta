@@ -2,6 +2,7 @@ import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { aiArtifactService, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
+import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -11,12 +12,28 @@ type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null
 const DAY = 24 * 60 * 60 * 1000;
 
 /** The owner's list of recipients. Sharing more needs a sharing grade; revoking never does. */
-export default function SharePanel({ id, canShare, scope }: { id: string; canShare: boolean; scope: string | null }) {
+export default function SharePanel({
+  id,
+  revision,
+  hidden,
+  canShare,
+  scope,
+  onReload,
+}: {
+  id: string;
+  /** The current revision as this page last read it: the only one the owner can publish from here. */
+  revision: number;
+  /** Something else covers that revision, such as what the AI is writing: nothing can be published then. */
+  hidden: boolean;
+  canShare: boolean;
+  scope: string | null;
+  onReload: () => Promise<unknown>;
+}) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'share.failed' | 'link.changed' | null>(null);
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
@@ -32,11 +49,11 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
   const run = async (work: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     try {
       await work();
     } catch {
-      setFailed(true);
+      setFailed('share.failed');
     } finally {
       setBusy(false);
     }
@@ -58,10 +75,22 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
         nextCursor: page.nextCursor,
       }));
     });
-  const createLink = () =>
+  /** The page says which revision the link shows, so it is read again too. */
+  const changeLink = (write: () => Promise<void>) =>
     change(async () => {
+      try {
+        await write();
+      } catch (error) {
+        if (commentFailure(error).status !== 409) throw error;
+        setFailed('link.changed');
+      } finally {
+        await onReload();
+      }
+    });
+  const createLink = () =>
+    changeLink(async () => {
       const expiresAt = period === 'forever' ? null : new Date(Date.now() + Number(period) * DAY).toISOString();
-      const link = await aiArtifactService.createLink(id, expiresAt);
+      const link = await aiArtifactService.createLink(id, expiresAt, revision);
       setMade(`${window.location.origin}${PUBLIC_LINK_PATH}#${link.token}`);
       setCopied(null);
     });
@@ -76,8 +105,7 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
   const link = shares.data?.link;
   const active = shares.data?.items.filter(item => item.status === 'active') ?? [];
   const shared = new Set(active.map(item => item.recipientId));
-  // Whichever came second, the warning is shown while both are open.
-  const editWithLink = link?.status === 'active' && active.some(item => item.permission === 'edit');
+  const outdated = link?.status === 'active' && link.revision !== revision;
   const grantChoice = (
     label: string,
     value: AiArtifactPermission,
@@ -100,7 +128,7 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       {shares.isError && <p role="alert">{t('aiArtifact.share.loadFailed')}</p>}
       {failed && (
         <p role="alert" className="text-destructive">
-          {t('aiArtifact.share.failed')}
+          {t(`aiArtifact.${failed}`)}
         </p>
       )}
       {shares.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
@@ -204,11 +232,6 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>
         <p className="text-sm text-muted-foreground">{t('aiArtifact.link.hint')}</p>
-        {editWithLink && (
-          <p role="status" className="text-sm font-medium">
-            {t('aiArtifact.share.editWithLink')}
-          </p>
-        )}
         {link && (
           <p className="text-sm">
             {t(`aiArtifact.link.${link.status}`)}
@@ -219,6 +242,22 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
                   : t('aiArtifact.link.forever')
               }`}
           </p>
+        )}
+        {outdated && (
+          <div className="flex flex-col items-start gap-2">
+            <p className="text-sm font-medium">
+              {t('aiArtifact.link.outdated', { shown: link.revision, current: revision })}
+            </p>
+            {canShare && (
+              <Button
+                type="button"
+                disabled={busy || hidden}
+                onClick={() => void changeLink(() => aiArtifactService.publishLink(id, revision))}
+              >
+                {t('aiArtifact.link.publish', { revision })}
+              </Button>
+            )}
+          </div>
         )}
         {link?.status === 'suspended' && (
           <p className="text-sm text-muted-foreground">{t('aiArtifact.link.suspendedHint')}</p>
@@ -258,12 +297,23 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
               <NativeSelectOption value="90">{t('aiArtifact.link.days', { count: 90 })}</NativeSelectOption>
               <NativeSelectOption value="forever">{t('aiArtifact.link.forever')}</NativeSelectOption>
             </NativeSelect>
-            <Button type="button" variant={link ? 'outline' : 'default'} disabled={busy} onClick={() => void createLink()}>
+            <Button
+              type="button"
+              variant={link ? 'outline' : 'default'}
+              disabled={busy || hidden}
+              onClick={() => void createLink()}
+            >
               {link ? t('aiArtifact.link.replace') : t('aiArtifact.link.create')}
             </Button>
           </div>
         )}
-        {canShare && link && <p className="text-sm text-muted-foreground">{t('aiArtifact.link.replaceHint')}</p>}
+        {canShare && (
+          <p className="text-sm text-muted-foreground">
+            {t('aiArtifact.link.publishes', { revision })}
+            {link && ` ${t('aiArtifact.link.replaceHint')}`}
+            {hidden && ` ${t('aiArtifact.link.waitForAi')}`}
+          </p>
+        )}
         {link && (
           <Button
             type="button"
@@ -271,7 +321,7 @@ export default function SharePanel({ id, canShare, scope }: { id: string; canSha
             className="self-start"
             disabled={busy}
             onClick={() =>
-              void change(async () => {
+              void changeLink(async () => {
                 await aiArtifactService.revokeLink(id);
                 setMade('');
               })
