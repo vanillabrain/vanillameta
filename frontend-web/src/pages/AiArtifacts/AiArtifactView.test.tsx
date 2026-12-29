@@ -1474,6 +1474,20 @@ it('says which version the link shows, publishes the one on the screen, and then
   expect(screen.queryByRole('button', { name: 'aiArtifact.link.publish' })).toBeNull();
 });
 
+it('goes back to the latest version when sharing opens, because that is what publishing sends', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3, publishedRevision: 2 });
+  vi.mocked(aiArtifactService.versions).mockResolvedValue(history);
+  vi.mocked(aiArtifactService.version).mockResolvedValue(firstDraft);
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  show('/ai-artifacts/' + id);
+  await openFirstDraft();
+  expect(await screen.findByText('Old body')).toBeTruthy();
+
+  await openShares();
+  expect(await screen.findByText('Readable body')).toBeTruthy();
+  expect(screen.queryByText('Old body')).toBeNull();
+});
+
 it('asks to look again when somebody saved meanwhile, and then publishes what is on the screen', async () => {
   vi.mocked(aiArtifactService.detail)
     .mockResolvedValueOnce({ ...briefing, revision: 3, publishedRevision: 2 })

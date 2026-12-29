@@ -407,10 +407,14 @@ export class AiArtifactSharingService {
         permission: AiArtifactSharePermission;
       }>();
     const open = await this.openKeys(manager, [artifact.id]);
-    const link = await manager.findOne(AiArtifactLink, {
-      where: { artifactId: artifact.id },
-      select: { artifactId: true, expiresAt: true, createdAt: true, revision: true },
-    });
+    const link = await manager
+      .createQueryBuilder(AiArtifactLink, 'l')
+      .innerJoin(AiArtifact, 'a', 'a.id = l.artifactId')
+      .where('l.artifactId = :artifactId', { artifactId: artifact.id })
+      .select('l.expiresAt', 'expiresAt')
+      .addSelect('l.createdAt', 'createdAt')
+      .addSelect(publishedColumns.revision, 'revision')
+      .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
     return {
       items: rows.map(row => ({
@@ -428,7 +432,7 @@ export class AiArtifactSharingService {
             expiresAt: link.expiresAt,
             createdAt: link.createdAt,
             /** The revision that the link shows. */
-            revision: link.revision ?? artifact.revision,
+            revision: link.revision,
           }
         : null,
     };

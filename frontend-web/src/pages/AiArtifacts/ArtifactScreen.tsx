@@ -100,6 +100,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
       title={label}
       onClick={() => {
         pressed.current = true;
+        // Publishing sends the latest version, so that is what the owner must see beside it.
+        if (name === 'share') history.view(null);
         setPanel(panel === name ? null : name);
       }}
     >
