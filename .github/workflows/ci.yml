@@ -135,6 +135,7 @@ jobs:
           cp .env.example .env
           npm run build
           node scripts/check-markdown-worker.mjs
+          node scripts/check-file-worker.mjs
         env:
           CI: false
 

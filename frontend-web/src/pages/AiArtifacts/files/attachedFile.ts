@@ -1,66 +1,82 @@
-import { csvRows, plainText, READER_NOT_LOADED, ReadText, tableText, TOO_MUCH_TEXT } from './tableText';
+import FileWorker from './file.worker?worker';
+import type { FileAnswer, FileQuestion } from './fileWords';
+import { READER_NOT_LOADED, ReadText, TOO_MUCH_TEXT } from './tableText';
 
 /** In step with ai-artifact-files.ts on the server, which refuses more. */
 export const MAX_FILES = 3;
 export const MAX_FILE_TEXT = 20_000;
 export const MAX_FILE_MB = 10;
+const LONGEST_READ_MS = 30_000;
+/** For a slow network that is still loading the worker. */
+const LONGEST_START_MS = 60_000;
 
 export type AttachedFile = { name: string } & ReadText;
 export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable' | 'reader';
 
-type Reader = (bytes: Uint8Array) => ReadText | Promise<ReadText>;
+const OFFICE_AND_TEXT = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'txt', 'md', 'json', 'html', 'htm'] as const;
+export type OfficeOrTextType = (typeof OFFICE_AND_TEXT)[number];
 
-/** Text as Korean Windows and Excel save it: UTF-8, UTF-16 with a mark, or EUC-KR. */
-function decode(bytes: Uint8Array): string {
-  const wide = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff && 'utf-16be';
-  if (wide) return new TextDecoder(wide).decode(bytes);
-  if (bytes.includes(0)) throw new Error('Not text');
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    return new TextDecoder('euc-kr', { fatal: true }).decode(bytes);
-  }
+export const FILE_TYPES = [...OFFICE_AND_TEXT, 'pdf'].map(type => `.${type}`).join(',');
+
+/** Reads in a worker: a large workbook takes seconds, and on the page's own thread that freezes the tab. */
+function wordsIn(question: FileQuestion): Promise<FileAnswer | 'reader'> {
+  return new Promise(resolve => {
+    let worker: Worker;
+    try {
+      worker = new FileWorker();
+    } catch {
+      // A browser can refuse to start a worker at all.
+      resolve('reader');
+      return;
+    }
+    let started = false;
+    let limit: ReturnType<typeof setTimeout>;
+    const finish = (answer: FileAnswer | 'reader') => {
+      clearTimeout(limit);
+      worker.terminate();
+      resolve(answer);
+    };
+    worker.onmessage = ({ data }: MessageEvent<'ready' | FileAnswer>) => {
+      if (data !== 'ready') {
+        finish(data);
+        return;
+      }
+      started = true;
+      clearTimeout(limit);
+      limit = setTimeout(() => finish('tooMuch'), LONGEST_READ_MS);
+      worker.postMessage(question, [question.bytes.buffer]);
+    };
+    // Once it runs it answers every error itself, so what breaks it then is the size of the file.
+    worker.onerror = () => finish(started ? 'tooMuch' : 'reader');
+    limit = setTimeout(() => finish('reader'), LONGEST_START_MS);
+  });
 }
 
-const orNotLoaded = (): never => {
-  throw READER_NOT_LOADED;
-};
-const office = () => import('./officeText').catch(orNotLoaded);
-const pdf = () => import('./pdfText').catch(orNotLoaded);
-
-const plain: Reader = bytes => plainText(decode(bytes), MAX_FILE_TEXT);
-const table: Reader = bytes => tableText(csvRows(decode(bytes)), MAX_FILE_TEXT);
-const excel: Reader = async bytes => (await office()).excelText(bytes, MAX_FILE_TEXT);
-
-const READERS: Record<string, Reader> = {
-  xlsx: excel,
-  xlsm: excel,
-  csv: table,
-  tsv: bytes => tableText(csvRows(decode(bytes), '\t'), MAX_FILE_TEXT),
-  docx: async bytes => (await office()).wordText(bytes, MAX_FILE_TEXT),
-  pptx: async bytes => (await office()).slidesText(bytes, MAX_FILE_TEXT),
-  pdf: async bytes => (await pdf()).pdfText(bytes, MAX_FILE_TEXT),
-  txt: plain,
-  md: plain,
-  json: plain,
-  html: plain,
-  htm: plain,
-};
-
-export const FILE_TYPES = Object.keys(READERS)
-  .map(type => `.${type}`)
-  .join(',');
-
-/** Reads the words and tables of a file here in the browser, or says why it cannot. */
-export async function readAttachedFile(file: File): Promise<AttachedFile | FileProblem> {
-  const reader = READERS[/\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? ''];
-  if (!reader) return 'type';
-  if (file.size > MAX_FILE_MB * 1024 * 1024) return 'size';
+async function pdfWords(bytes: Uint8Array): Promise<ReadText | FileProblem> {
   try {
-    const { text, partial, hidden } = await reader(new Uint8Array(await file.arrayBuffer()));
-    return text.trim() ? { name: file.name.normalize('NFC').slice(-200), text, partial, hidden } : 'empty';
+    const { pdfText } = await import('./pdfText').catch(() => {
+      throw READER_NOT_LOADED;
+    });
+    return await pdfText(bytes, MAX_FILE_TEXT);
   } catch (cause) {
     if (cause === READER_NOT_LOADED) return 'reader';
     return cause === TOO_MUCH_TEXT ? 'tooMuch' : 'unreadable';
   }
+}
+
+/** Reads the words and tables of a file here in the browser, or says why it cannot. */
+export async function readAttachedFile(file: File): Promise<AttachedFile | FileProblem> {
+  const ending = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? '';
+  const type = OFFICE_AND_TEXT.find(known => known === ending);
+  if (!type && ending !== 'pdf') return 'type';
+  if (file.size > MAX_FILE_MB * 1024 * 1024) return 'size';
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return 'unreadable';
+  }
+  const words = type ? await wordsIn({ type, bytes, limit: MAX_FILE_TEXT }) : await pdfWords(bytes);
+  if (typeof words === 'string') return words;
+  return words.text.trim() ? { ...words, name: file.name.normalize('NFC').slice(-200) } : 'empty';
 }

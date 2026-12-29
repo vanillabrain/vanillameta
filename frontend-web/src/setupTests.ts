@@ -27,3 +27,21 @@ vi.mock('./pages/AiArtifacts/markdown.worker?worker', async () => {
     },
   };
 });
+
+vi.mock('./pages/AiArtifacts/files/file.worker?worker', async () => {
+  const { fileWords } = await import('./pages/AiArtifacts/files/fileWords');
+  return {
+    default: class {
+      onmessage?: (event: { data: unknown }) => void;
+      constructor() {
+        queueMicrotask(() => this.onmessage?.({ data: 'ready' }));
+      }
+      postMessage(question: Parameters<typeof fileWords>[0]) {
+        queueMicrotask(() => this.onmessage?.({ data: structuredClone(fileWords(question)) }));
+      }
+      terminate() {
+        // Nothing runs apart from the test.
+      }
+    },
+  };
+});

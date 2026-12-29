@@ -1,13 +1,14 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { Cell } from '../artifactDraft';
 import { ReadText, TOO_MUCH_TEXT, numberIn, plainText, tableText, tidy } from './tableText';
+import { parseXml, XmlElement } from './xmlTree';
 
 /** A small file can unpack to gigabytes; past this the browser would freeze. */
 const MOST_UNPACKED = 80 * 1024 * 1024;
 const MOST_SHEETS = 10;
 const MOST_COLUMNS = 100;
 
-type Parts = Map<string, Document>;
+type Parts = Map<string, XmlElement>;
 
 function unpack(file: Uint8Array, wanted: RegExp): Parts {
   let size = 0;
@@ -19,20 +20,14 @@ function unpack(file: Uint8Array, wanted: RegExp): Parts {
       return true;
     },
   });
-  return new Map(
-    Object.entries(files).map(([name, bytes]) => {
-      const xml = new DOMParser().parseFromString(strFromU8(bytes), 'application/xml');
-      if (xml.getElementsByTagName('parsererror').length) throw new Error(`Unreadable part: ${name}`);
-      return [name, xml];
-    }),
-  );
+  return new Map(Object.entries(files).map(([name, bytes]) => [name, parseXml(strFromU8(bytes))]));
 }
 
-const all = (from: Document | Element, name: string) => Array.from(from.getElementsByTagNameNS('*', name));
-const children = (from: Element, name: string) => Array.from(from.children).filter(item => item.localName === name);
+const all = (from: XmlElement, name: string) => from.all(name);
+const children = (from: XmlElement, name: string) => from.children.filter(item => item.localName === name);
 
 /** The parts a list names by relationship id, such as the sheets of a workbook, in the order of the list. */
-function related(parts: Parts, list: string, items: Element[]): { item: Element; part: Document }[] {
+function related(parts: Parts, list: string, items: XmlElement[]): { item: XmlElement; part: XmlElement }[] {
   const folder = list.slice(0, list.lastIndexOf('/'));
   const links = parts.get(`${folder}/_rels/${list.slice(folder.length + 1)}.rels`);
   const targets = new Map(
@@ -42,7 +37,7 @@ function related(parts: Parts, list: string, items: Element[]): { item: Element;
     }),
   );
   return items.flatMap(item => {
-    const id = Array.from(item.attributes).find(({ name }) => /:id$/.test(name))?.value ?? null;
+    const id = item.attributes.find(({ name }) => /:id$/.test(name))?.value ?? null;
     const part = parts.get(targets.get(id) ?? '');
     return part ? [{ item, part }] : [];
   });
@@ -79,7 +74,7 @@ function shownNumber(value: number, shown: Shown, since1904: boolean): Cell {
 }
 
 /** Without the reading aid (rPh) that Japanese text carries beside its words. */
-const richText = (from: Element) =>
+const richText = (from: XmlElement) =>
   all(from, 't')
     .filter(item => item.parentElement?.localName !== 'rPh')
     .map(item => item.textContent ?? '')
@@ -114,7 +109,7 @@ export function excelText(file: Uint8Array, limit: number): ReadText {
   });
   const since1904 = /^(1|true)$/.test(all(book, 'workbookPr')[0]?.getAttribute('date1904') ?? '');
 
-  const cellIn = (cell: Element): Cell => {
+  const cellIn = (cell: XmlElement): Cell => {
     const type = cell.getAttribute('t');
     if (type === 'inlineStr') return richText(cell);
     const value = children(cell, 'v')[0]?.textContent ?? '';
@@ -128,14 +123,14 @@ export function excelText(file: Uint8Array, limit: number): ReadText {
   };
 
   // What the workbook hides from its reader is not sent either.
-  const isOn = (item: Element, name: string) => /^(1|true)$/.test(item.getAttribute(name) ?? '');
+  const isOn = (item: XmlElement, name: string) => /^(1|true)$/.test(item.getAttribute(name) ?? '');
   const listed = all(book, 'sheet');
   const visible = listed.filter(item => !/hidden/i.test(item.getAttribute('state') ?? ''));
   const sheets = related(parts, 'xl/workbook.xml', visible);
   let hidden = visible.length < listed.length;
   let partial = sheets.length > MOST_SHEETS;
 
-  const tableIn = (sheet: Document) => {
+  const tableIn = (sheet: XmlElement) => {
     const hiddenColumns = all(sheet, 'col')
       .filter(item => isOn(item, 'hidden'))
       .map(item => [Number(item.getAttribute('min')) - 1, Number(item.getAttribute('max')) - 1]);
@@ -197,14 +192,15 @@ export function excelText(file: Uint8Array, limit: number): ReadText {
   return { text: tables.length ? texts.join('\n\n') : '', partial, hidden };
 }
 
-function paragraphText(paragraph: Element): string {
-  return Array.from(paragraph.getElementsByTagNameNS('*', '*'))
+function paragraphText(paragraph: XmlElement): string {
+  return paragraph
+    .all()
     .filter(item => ['t', 'tab', 'br', 'cr'].includes(item.localName) && item.parentElement?.localName !== 'tabs')
     .map(item => (item.localName === 't' ? item.textContent : item.localName === 'tab' ? '\t' : '\n'))
     .join('');
 }
 
-function blockText(block: Element): string {
+function blockText(block: XmlElement): string {
   if (block.localName === 'tbl')
     return children(block, 'tr')
       .map(row =>
@@ -222,7 +218,7 @@ function blockText(block: Element): string {
   }
   // A cover page or a table of contents wraps its paragraphs.
   return block.localName === 'sdt' || block.localName === 'sdtContent'
-    ? Array.from(block.children).map(blockText).filter(Boolean).join('\n')
+    ? block.children.map(blockText).filter(Boolean).join('\n')
     : '';
 }
 
@@ -232,7 +228,7 @@ export function wordText(file: Uint8Array, limit: number): ReadText {
   if (!body) throw new Error('Not a document');
   // Old programs get a second copy of a drawing's text in a Fallback.
   all(body, 'Fallback').forEach(item => item.remove());
-  return plainText(Array.from(body.children).map(blockText).filter(Boolean).join('\n\n'), limit);
+  return plainText(body.children.map(blockText).filter(Boolean).join('\n\n'), limit);
 }
 
 export function slidesText(file: Uint8Array, limit: number): ReadText {
@@ -240,11 +236,11 @@ export function slidesText(file: Uint8Array, limit: number): ReadText {
   const deck = parts.get('ppt/presentation.xml');
   if (!deck) throw new Error('Not a presentation');
   const slides = related(parts, 'ppt/presentation.xml', all(deck, 'sldId'))
-    .filter(({ part }) => !/^(0|false)$/.test(part.documentElement.getAttribute('show') ?? ''))
+    .filter(({ part }) => !/^(0|false)$/.test(part.getAttribute('show') ?? ''))
     .map(({ part }, index) => {
       all(part, 'Fallback').forEach(item => item.remove());
       const lines = all(part, 'p')
-        .filter(item => item.namespaceURI?.includes('drawingml'))
+        .filter(item => item.namespaceURI.includes('drawingml'))
         .map(paragraphText);
       const text = lines
         .map(line => line.trim())
