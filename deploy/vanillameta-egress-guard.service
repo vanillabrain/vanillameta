@@ -1,5 +1,7 @@
-# Reapplies the egress filter after every boot and docker restart. The DNS resolvers are read when the
-# rules are applied: after a DHCP resolver change run `systemctl restart vanillameta-egress-guard`.
+# Applies the egress filter whenever docker starts: at boot, after a restart and after a package upgrade,
+# which stops docker and starts it again. WantedBy=docker.service is what covers the last one.
+# The DNS resolvers are read when the rules are applied: after a DHCP resolver change run
+# `systemctl restart vanillameta-egress-guard`.
 # Install: cp this file and egress-guard.sh to /etc/systemd/system and /opt/vanillameta/deploy, then
 #   systemctl daemon-reload && systemctl enable --now vanillameta-egress-guard
 [Unit]
@@ -16,4 +18,4 @@ ExecStart=/opt/vanillameta/deploy/egress-guard.sh apply
 ExecStop=/opt/vanillameta/deploy/egress-guard.sh remove
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=docker.service

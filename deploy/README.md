@@ -1,6 +1,6 @@
 # 운영 배포 (단일 VM + Docker Compose)
 
-외부 초대 베타용 스택이다. 전략·계획: [docs/strategy/external-beta.md](../docs/strategy/external-beta.md), [docs/plans/external-beta-launch.md](../docs/plans/external-beta-launch.md). 검증 증빙: [docs/testing/external-beta-m0-deploy.md](../docs/testing/external-beta-m0-deploy.md).
+한 서버에 올리는 운영 스택이다. **사내 팀에 처음 여는 순서는 [사내 서버 체크리스트](../docs/operations/internal-server-ai-access.md)를 따른다.** 외부 초대 베타의 전략·계획: [docs/strategy/external-beta.md](../docs/strategy/external-beta.md), [docs/plans/external-beta-launch.md](../docs/plans/external-beta-launch.md). 검증 증빙: [2026-12-29 예행연습](../docs/testing/internal-team-deploy.md), [2026-10-23 M0](../docs/testing/external-beta-m0-deploy.md).
 
 ```
 인터넷 → caddy(80/443, TLS) → web(nginx) → api(:4000) → postgres
@@ -25,8 +25,9 @@ sudo install -d -m 700 /etc/vanillameta && openssl rand -base64 48 | sudo tee /e
                                                           # 백업 암호 파일. 없으면 매일 밤 backup.sh가 종료 코드 2로 실패한다. 이 암호는 VM 밖에도 보관한다
 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
-sudo ./egress-guard.sh apply                              # + vanillameta-egress-guard.service 설치(재부팅 후 재적용)
-                                                          # 클라우드 VM 종류마다 DNS 동작이 다르다: apply 뒤 api에서 외부 호스트 이름 해석을 확인한다
+sudo cp vanillameta-egress-guard.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl enable --now vanillameta-egress-guard      # 지금 적용하고, Docker가 켜질 때마다 다시 적용한다
+                                                          # 클라우드 VM 종류마다 DNS 동작이 다르다: 적용한 뒤 api에서 외부 호스트 이름 해석을 확인한다
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps -a   # migrate는 exited(0), 나머지는 healthy
 ```
 
@@ -49,7 +50,7 @@ $C run --rm migrate node dist/src/access/access-cli.js waitlist approve <id> --d
 
 ## 격리 증명 재실행
 
-릴리스 후보를 정하기 전에 **개발 머신(저장소 체크아웃과 Docker가 있는 곳)**에서 두 사용자 시험을 돌려 사용자 간 접근이 막혀 있는지 확인한다(결과 해석: [docs/testing/external-beta-m1-isolation.md](../docs/testing/external-beta-m1-isolation.md)). **운영 VM에서는 돌리지 않는다.** 이 스택은 프로젝트 이름과 네트워크·볼륨 이름이 고정(`vanillameta`, `vanillameta-app` ...)이라 운영 스택과 같은 이름을 쓰고, 계정과 데이터를 만들고 삭제를 시도하기 때문이다. 운영 VM에는 저장소도 없다. 시험이 끝나면 스택과 볼륨, 임시 `.env.prod`를 지운다.
+릴리스 후보를 정하기 전에 **개발 머신(저장소 체크아웃과 Docker가 있는 곳)**에서 두 사용자 시험을 돌려 사용자 간 접근이 막혀 있는지 확인한다(결과 해석: [docs/testing/external-beta-m1-isolation.md](../docs/testing/external-beta-m1-isolation.md)). **운영 VM에서는 돌리지 않는다.** 이 스택은 프로젝트 이름과 네트워크·볼륨 이름이 고정(`vanillameta`, `vanillameta-app` ...)이라 운영 스택과 같은 이름을 쓰고, 계정과 데이터를 만들고 삭제를 시도하기 때문이다. 시험이 끝나면 스택과 볼륨, 임시 `.env.prod`를 지운다.
 
 ```bash
 cd deploy
@@ -69,7 +70,7 @@ $C down -v --remove-orphans; rm -f .env.prod
 
 ## 업데이트와 되돌리기
 
-기본 경로는 아래 "배포 워크플로"다. 손으로 할 때는 VM에서 `SSH_ORIGINAL_COMMAND="release <tag>" ./release.sh`(또는 `./release.sh release <tag>`)를 실행한다. `release.sh`는 (1) 직전 태그를 기억하고 (2) 사전 백업을 만들고(실패하면 중단) (3) 이미지를 받고 (4) `up -d`로 `migrate`를 먼저 돌린 뒤 api·web이 healthy가 될 때까지 기다려 `/v1/health`를 확인하고 (5) 실패하면 **직전 태그로 되돌린다**. 되돌림은 이미지만 되돌린다. 이미 적용된 마이그레이션은 되돌리지 않으므로, 스키마를 호환되지 않게 바꾼 릴리스는 사전 백업으로 복원해야 한다.
+기본 경로는 아래 "배포 워크플로"다. 손으로 할 때는 VM에서 `SSH_ORIGINAL_COMMAND="release <tag>" ./release.sh`(또는 `./release.sh release <tag>`)를 실행한다. `release.sh`는 (1) 직전 태그를 기억하고 (2) 사전 백업을 만들고(실패하면 중단) (3) 이미지를 받고 (4) `up -d`로 `migrate`를 먼저 돌린 뒤 api·web이 healthy가 될 때까지 기다려 `/v1/health`를 확인하고 (5) 실패하면 **직전 태그로 되돌린다**. 되돌림은 이미지만 되돌린다. 이미 적용된 마이그레이션은 되돌리지 않으므로, 스키마를 호환되지 않게 바꾼 릴리스는 사전 백업으로 복원해야 한다. 릴리스 한 번에 접속이 잠깐 끊긴다(작은 데이터의 예행연습에서 약 11초, 백업할 데이터가 많으면 길어진다).
 
 ## 배포 워크플로 (`.github/workflows/deploy.yml`)
 
@@ -102,7 +103,9 @@ sudo -u deploy install -d -m 700 /home/deploy/.ssh
 echo 'restrict,command="/opt/vanillameta/deploy/release.sh" ssh-ed25519 AAAA... github-deploy' \
   | sudo -u deploy tee /home/deploy/.ssh/authorized_keys
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
-sudo chown -R deploy: /opt/vanillameta
+sudo install -d -m 700 /var/backups/vanillameta
+sudo chown -R deploy: /opt/vanillameta /etc/vanillameta /var/backups/vanillameta   # release.sh의 사전 백업이 deploy 계정으로 돈다
+sudo -u deploy touch /var/backups/vanillameta/.backup.lock   # root의 cron이 먼저 만들면 deploy가 열지 못한다
 ```
 
 - 워크플로가 레지스트리 토큰(`GITHUB_TOKEN`, 작업이 끝나면 만료)을 SSH 표준 입력으로 보낸다. `release.sh`는 그 토큰을 **임시 도커 설정 디렉터리**에서만 쓰고 끝나면 지운다. VM의 `~/.docker/config.json`은 건드리지 않으므로 장기 토큰이 VM에 남지 않고, 직접 해 둔 `docker login`도 덮어쓰이지 않는다. 호스트에 도커 자격 증명 도우미(`pass`, `secretservice`)가 있어 토큰이 임시 설정 밖에 저장되려 하면 `release.sh`가 로그아웃하고 거부한다.
@@ -145,6 +148,7 @@ $C exec api node dist/src/commerce/commerce-files-cli.js --delete 3   # 마지�
 ## 알려진 한계
 
 - API는 SIGTERM 핸들러(`enableShutdownHooks`)가 없어 `docker stop`이 즉시(종료 코드 143) 끝난다. 배포·재시작 때 처리 중인 요청과 업로드가 끊긴다(`stop_grace_period`는 지금 효과가 없다).
+- 2026-12-29 전에 송신 차단 유닛을 설치한 서버는 Docker를 멈췄다 켜면(패키지 업그레이드 포함) 차단이 꺼진 채 남는다. 새 유닛으로 한 번 바꾼다: `sudo cp vanillameta-egress-guard.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl reenable vanillameta-egress-guard && sudo systemctl restart vanillameta-egress-guard && sudo ./egress-guard.sh status`
 - 부팅 직후 컨테이너가 egress-guard 유닛보다 먼저 올라오는 짧은 시간이 있다. Docker의 nftables 백엔드에는 `DOCKER-USER` 체인이 없어 이 스크립트가 동작하지 않는다.
 - 로그는 서비스당 10MB × 5개로 회전하지만 디스크 경보는 백업 디스크 80%/90%뿐이다.
 
