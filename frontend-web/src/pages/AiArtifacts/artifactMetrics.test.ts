@@ -78,7 +78,7 @@ it('asks the server for four at a time, and again for one that failed', async ()
         waiting.push(ok => (ok ? resolve({ data: { data: values } }) : reject({ response: { status: 503 } })));
       }),
   );
-  const { result } = renderHook(() => useArtifactMetrics(true, async () => true));
+  const { result, unmount } = renderHook(() => useArtifactMetrics(true, async () => true));
   const answers = Array.from({ length: 6 }, (_, i) =>
     result.current.answer({ metric: { ask: i, id: i + 1 }, sealed: true }),
   );
@@ -98,4 +98,12 @@ it('asks the server for four at a time, and again for one that failed', async ()
     await Promise.all(answers);
   });
   await vi.waitFor(() => expect(waiting).toHaveLength(7));
+
+  // All four lanes wait, and two more questions behind them. Nothing starts once the page is closed.
+  const last = [11, 12, 13, 14, 15].map(id => result.current.answer({ metric: { ask: id, id }, sealed: true }));
+  await vi.waitFor(() => expect(waiting).toHaveLength(10));
+  unmount();
+  waiting.slice(6).forEach(done => done(true));
+  expect((await Promise.all(last)).filter(({ error }) => error)).toHaveLength(2);
+  expect(waiting).toHaveLength(10);
 });

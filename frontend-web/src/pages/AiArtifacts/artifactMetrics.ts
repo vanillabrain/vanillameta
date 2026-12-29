@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { get, post } from '@/helpers/apiHelper';
@@ -57,10 +57,20 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
   const asked = useRef(new Map<string, Promise<Values>>());
   const count = useRef(0);
   const running = useRef<Promise<unknown>[]>(Array.from({ length: AT_ONCE }, () => Promise.resolve()));
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+    };
+  }, []);
   const inTurn = (question: Question) => {
     const lane = count.current % AT_ONCE;
     count.current += 1;
-    const values = running.current[lane].then(() => valuesOf(question));
+    const values = running.current[lane].then(() => {
+      if (closed.current) throw new Error('The page was closed.');
+      return valuesOf(question);
+    });
     running.current[lane] = values.catch(() => undefined);
     return values;
   };
@@ -80,8 +90,8 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
       setProblems(add(error));
       return { ask, error };
     };
-    const closed = await reasonNot(message.sealed);
-    if (closed) return refuse(closed);
+    const withheld = await reasonNot(message.sealed);
+    if (withheld) return refuse(withheld);
     const question = questionSchema.safeParse(rest);
     if (!question.success) return refuse('invalid');
     const { id, by, per } = question.data;

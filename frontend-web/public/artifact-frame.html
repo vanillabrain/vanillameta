@@ -319,9 +319,10 @@
       function askForMetrics() {
         'use strict';
         const waiting = new Map();
+        let last = 0;
         const metric = (id, { by, per } = {}) =>
           new Promise((resolve, reject) => {
-            const ask = waiting.size + 1;
+            const ask = ++last;
             waiting.set(ask, { resolve, reject });
             parent.postMessage({ metric: { ask, id, by, per } }, '*');
           });
@@ -329,6 +330,7 @@
           const answer = event.source === parent && event.data?.metricAnswer;
           const asked = answer && waiting.get(answer.ask);
           if (!asked) return;
+          waiting.delete(answer.ask);
           if (answer.error) asked.reject(new Error(answer.error));
           else asked.resolve(answer.data);
         });

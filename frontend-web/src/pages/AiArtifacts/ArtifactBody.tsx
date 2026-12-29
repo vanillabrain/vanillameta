@@ -49,6 +49,7 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
   answer.current = metrics.answer;
   const gave = useRef(false);
   useEffect(() => {
+    let shown = true;
     const listen = (event: MessageEvent) => {
       const page = frame.current?.contentWindow;
       if (!page || event.source !== page) return;
@@ -58,6 +59,8 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
       if (part !== undefined && !gave.current) select.current?.(part);
       if (event.data?.metric !== undefined)
         void answer.current(event.data).then(metricAnswer => {
+          // The page that took this one's place has its own selection.
+          if (!shown) return;
           if (metricAnswer.data && !gave.current) {
             gave.current = true;
             select.current?.(null);
@@ -66,7 +69,10 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
         });
     };
     window.addEventListener('message', listen);
-    return () => window.removeEventListener('message', listen);
+    return () => {
+      shown = false;
+      window.removeEventListener('message', listen);
+    };
   }, []);
   return (
     <div className="flex min-w-0 flex-col gap-3">

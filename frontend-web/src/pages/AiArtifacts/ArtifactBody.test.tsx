@@ -81,3 +81,32 @@ it('takes no marked part from a page that has read a number, as the page could h
   expect(onSelect).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
 });
+
+it('leaves the selection of the next page alone when an answer for the replaced page comes late', async () => {
+  const values = { label: 'Revenue', unit: null, decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
+  let arrive: (response: unknown) => void = () => undefined;
+  post.mockImplementation(() => new Promise(resolve => (arrive = resolve)));
+  vi.stubGlobal('fetch', async () => new Response(null, { headers: { 'Connection-Allowlist': '()' } }));
+  const onSelect = vi.fn();
+  const body = (html: string) => (
+    <ArtifactBody
+      artifact={{ kind: 'html' as const, content: { html } }}
+      reader="member"
+      title="Sales"
+      onSelect={onSelect}
+    />
+  );
+  const { container, rerender } = render(body('<p>old</p>'));
+  const source = container.querySelector('iframe')?.contentWindow as Window;
+  post.mockClear();
+  await act(
+    async () =>
+      void window.dispatchEvent(new MessageEvent('message', { data: { metric: { ask: 1, id: 7 }, sealed: true }, source })),
+  );
+  await vi.waitFor(() => expect(post).toHaveBeenCalled());
+  rerender(body('<p>new</p>'));
+  onSelect.mockClear();
+  await act(async () => arrive({ data: { data: values } }));
+  expect(onSelect).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});

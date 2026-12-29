@@ -257,4 +257,6 @@ it('gives the page vanillameta.metric, which ends with the values or with the re
   answer({ ask: 1, data: { rows: [{ value: 5 }] } });
   await expect(total).resolves.toEqual({ rows: [{ value: 5 }] });
   await expect(monthly).rejects.toMatchObject({ message: 'no access' });
+  void window.eval('vanillameta.metric(7)');
+  expect(said.at(-1)).toMatchObject({ metric: { ask: 3 } });
 });
