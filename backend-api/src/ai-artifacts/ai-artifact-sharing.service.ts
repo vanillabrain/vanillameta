@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -22,6 +23,7 @@ import { notifyArtifactShared } from './ai-artifact-notification';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 import { MAX_VERSIONS } from './ai-artifacts.service';
 
@@ -90,6 +92,8 @@ function linkStatus(expiresAt: string | null, open: boolean): LinkStatus {
  */
 @Injectable()
 export class AiArtifactSharingService {
+  private readonly logger = new Logger(AiArtifactSharingService.name);
+
   constructor(
     @InjectRepository(AiArtifactShare) private readonly repository: Repository<AiArtifactShare>,
   ) {}
@@ -149,6 +153,13 @@ export class AiArtifactSharingService {
     return row;
   }
 
+  /** Someone the artifact was shared with has it now. A failed record must not keep it from them. */
+  private async recordOpened(artifactId: string) {
+    await recordArtifactEvent(this.manager, artifactId, 'opened').catch(error =>
+      this.logger.warn(`opening of ${artifactId} not recorded: ${error.message}`),
+    );
+  }
+
   private async mayUse(
     manager: EntityManager,
     artifact: AiArtifact,
@@ -206,6 +217,7 @@ export class AiArtifactSharingService {
     const manager = this.manager;
     const row = await this.received(manager, actorId, parse(idSchema, rawId));
     if (row.organizationId !== organizationId) throw new NotFoundException();
+    await this.recordOpened(row.id);
     const owner = await manager.findOneBy(User, { id: row.ownerId });
     return {
       id: row.id,
@@ -223,6 +235,7 @@ export class AiArtifactSharingService {
     const found = await this.live(manager, rawId);
     const owned = found.ownerId === actorId;
     const row = owned ? found : await this.received(manager, actorId, found.id);
+    if (!owned) await this.recordOpened(row.id);
     const owner = await manager.findOneBy(User, { id: row.ownerId });
     const share = owned
       ? null
@@ -458,6 +471,7 @@ export class AiArtifactSharingService {
         expiresAt,
         createdAt: new Date().toISOString(),
       });
+      await recordArtifactEvent(manager, artifact.id, 'linked');
       return { token, expiresAt };
     });
   }
@@ -479,6 +493,7 @@ export class AiArtifactSharingService {
         { revision: null, title: null, content: null },
       );
       if (!affected) throw new NotFoundException();
+      await recordArtifactEvent(manager, artifact.id, 'linked');
       return { revision: artifact.revision };
     });
   }
@@ -703,6 +718,7 @@ export class AiArtifactSharingService {
         createdAt: now,
         permission,
       });
+      await recordArtifactEvent(manager, artifact.id, 'shared');
       await notifyArtifactShared(manager, {
         artifactId: artifact.id,
         organizationKey: member.organizationId,

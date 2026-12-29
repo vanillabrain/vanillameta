@@ -30,7 +30,7 @@ Before a build, check the Docker disk. One build adds about 3.5 GB: `colima ssh 
 skills/verify-vanillameta-mcp/doctor.sh
 ```
 
-It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the web port to your web container, API health through the web proxy, the web root, that unauthenticated `/mcp` answers 401, that `ai_artifact` exists with its 10 columns, and that `ai_artifact_share` and `ai_artifact_version` exist. It also prints the processes that listen on the web port. Run it before every drive and again after any failed drive.
+It restores the run from the state file, so it works in a new shell. It checks that the three containers of your project run, that Docker maps the web port to your web container, API health through the web proxy, the web root, that unauthenticated `/mcp` answers 401, that `ai_artifact` exists with its 10 columns, and that `ai_artifact_share`, `ai_artifact_link`, `ai_artifact_version`, `ai_artifact_turn` and `ai_artifact_week` exist. It also prints the processes that listen on the web port. Run it before every drive and again after any failed drive.
 
 Doctor cannot prove that `localhost:<port>` reaches your containers. If a host process holds the port, Docker still reports your mapping and a second VanillaMeta server can answer the HTTP checks. The launch-time port check is the protection. If the INFO line names a process that is not your Docker VM, stop and investigate. In a colima profile the listener is `ssh`. Docker Desktop shows `com.docker.backend`.
 

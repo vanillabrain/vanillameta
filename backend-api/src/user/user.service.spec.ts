@@ -29,6 +29,7 @@ import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
+import { AiArtifactWeek, recordArtifactEvent } from '../ai-artifacts/ai-artifact-week.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES, ArtifactFile, ArtifactFileVersion } from '../artifacts/artifact.entity';
@@ -106,6 +107,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
@@ -288,6 +290,24 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(
       (await db.getRepository(AiArtifactTurn).find()).map(row => [row.artifactId, row.userId]),
     ).toEqual([['other-live', staying]]);
+  });
+
+  it('removes the weekly records of the deleted account artifacts, trashed ones included', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([
+        artifact('own-live', leaving),
+        { ...artifact('own-trashed', leaving), deletedAt: now },
+        artifact('other-live', staying),
+      ]);
+    for (const id of ['own-live', 'own-trashed', 'other-live'])
+      await recordArtifactEvent(db.manager, id, 'shared');
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+    expect((await db.getRepository(AiArtifactWeek).find()).map(row => row.artifactId)).toEqual([
+      'other-live',
+    ]);
   });
 
   it('removes the earlier revisions of the deleted account artifacts, trashed ones included', async () => {
@@ -492,6 +512,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
