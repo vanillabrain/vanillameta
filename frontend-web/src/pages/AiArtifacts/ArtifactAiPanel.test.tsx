@@ -61,7 +61,7 @@ const panel = (props: Partial<React.ComponentProps<typeof ArtifactAiPanel>> = {}
     onDraft={draft}
     writing={false}
     about={null}
-    onAboutChange={vi.fn()}
+    onAboutRemove={vi.fn()}
     {...props}
   />
 );
@@ -268,24 +268,24 @@ it('names the files a request was sent with', async () => {
 
 it('sends the marked part with the request, and lets go of it only once it is answered', async () => {
   const about = { text: '서울 59', before: '지역 ', after: ' 부산' };
-  const onAboutChange = vi.fn();
+  const onAboutRemove = vi.fn();
   service.editByAi.mockRejectedValueOnce(new Error('network'));
-  show({ about, onAboutChange });
+  show({ about, onAboutRemove });
   expect(screen.getByText('서울 59')).toBeInTheDocument();
   send('이걸 고쳐 줘');
   await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
   expect(service.editByAi.mock.calls[0][4]).toMatchObject({ selected: about });
-  expect(onAboutChange).not.toHaveBeenCalled();
+  expect(onAboutRemove).not.toHaveBeenCalled();
 
   answers({ ...turn(1, '이걸 고쳐 줘', 3), selected: '서울 59' });
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.editSubmit' }));
   expect(await screen.findByText('aiArtifact.ai.selectedOf 서울 59')).toBeInTheDocument();
-  expect(onAboutChange).toHaveBeenCalledWith(null);
+  expect(onAboutRemove).toHaveBeenCalled();
 });
 
 it('lets the person take the marked part out of the request', () => {
-  const onAboutChange = vi.fn();
-  show({ about: { text: '서울 59', before: '', after: '' }, onAboutChange });
+  const onAboutRemove = vi.fn();
+  show({ about: { text: '서울 59', before: '', after: '' }, onAboutRemove });
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.selectedRemove' }));
-  expect(onAboutChange).toHaveBeenCalledWith(null);
+  expect(onAboutRemove).toHaveBeenCalled();
 });

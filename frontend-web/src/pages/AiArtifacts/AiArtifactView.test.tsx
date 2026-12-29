@@ -1269,6 +1269,77 @@ it('offers a marked part to the AI, and only the press of the person takes it in
   expect(selected?.after).toContain('Third');
 });
 
+it('sends no part of an earlier version, and asks to mark it again', async () => {
+  vi.mocked(aiArtifactService.detail)
+    .mockResolvedValueOnce(briefing)
+    .mockResolvedValue({ ...briefing, revision: briefing.revision + 1, content: { markdown: 'Newer body' } });
+  show('/ai-artifacts/' + id);
+  mark(await screen.findByText('Readable body'));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' }));
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(409));
+  click('aiArtifact.ai.editSubmit');
+  expect(await screen.findByText('aiArtifact.ai.selectedOutdated')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.editSubmit' })).toBeDisabled();
+
+  mark(await screen.findByText('Newer body'));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' }));
+  expect(screen.queryByText('aiArtifact.ai.selectedOutdated')).toBeNull();
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalledTimes(2));
+  const [, revision, , , options] = vi.mocked(aiArtifactService.editByAi).mock.calls[1];
+  expect([revision, options?.selected?.text]).toEqual([briefing.revision + 1, 'Newer body']);
+});
+
+it('makes no offer while the AI works, during an edit by hand, or after a look at an earlier version', async () => {
+  const offer = () => screen.queryByRole('button', { name: 'aiArtifact.ai.selectedAsk' });
+  const again = async () => {
+    mark(await screen.findByText('Readable body'));
+    await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' });
+  };
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.versions).mockResolvedValue({
+    items: [
+      { revision: 2, title: 'Alpha briefing', createdAt: '2026-11-22T00:00:00.000Z' },
+      { revision: 1, title: 'Older', createdAt: '2026-11-21T00:00:00.000Z' },
+    ] as never,
+    limit: 100,
+  });
+  vi.mocked(aiArtifactService.version).mockResolvedValue({
+    revision: 1,
+    title: 'Older',
+    kind: 'document',
+    content: { markdown: 'Older body' },
+    createdAt: '2026-11-21T00:00:00.000Z',
+  } as never);
+  show('/ai-artifacts/' + id);
+  await again();
+  await openPanel('aiArtifact.versions.title');
+  const section = await screen.findByRole('region', { name: 'aiArtifact.versions.title' });
+  fireEvent.click(
+    (await within(section).findAllByRole('button', { name: /Older|aiArtifact.versions.(open|view)/ })).slice(-1)[0],
+  );
+  await screen.findByText('Older body');
+  expect(offer()).toBeNull();
+  click('aiArtifact.versions.latest');
+  await screen.findByText('Readable body');
+  expect(offer()).toBeNull();
+
+  await again();
+  vi.mocked(aiArtifactService.editByAi).mockReturnValue(new Promise(() => undefined));
+  await openPanel('aiArtifact.ai.open');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), { target: { value: 'x' } });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(offer()).toBeNull());
+  cleanup();
+
+  show('/ai-artifacts/' + id);
+  await again();
+  await startEditing();
+  expect(offer()).toBeNull();
+});
+
 it('takes the offer away with the mark, and makes none to someone who may only look', async () => {
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   show('/ai-artifacts/' + id);

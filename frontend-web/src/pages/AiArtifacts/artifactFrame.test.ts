@@ -37,7 +37,7 @@ async function run(
   const source = fromParent ? window.parent : null;
   window.dispatchEvent(new window.MessageEvent('message', { data: message, source }));
   await new Promise(resolve => setTimeout(resolve, 0));
-  return { frame: window.document.querySelector('iframe'), posted, probes };
+  return { frame: window.document.querySelector('iframe'), posted, probes, window };
 }
 const member = (html: string, options?: Options) => run({ artifact: html }, options);
 const publicly = (html: string, options?: Options) => run({ publicArtifact: html, allowlisted: true }, options);
@@ -130,6 +130,45 @@ it('runs no scripts in a link page without Trusted Types, even when the probe is
 it('tells what is marked in a member page only, and leaves nothing of that in a public one', async () => {
   expect((await member('<p>x</p>')).frame?.srcdoc).toContain('selectionchange');
   expect((await publicly('<p>x</p>')).frame?.srcdoc).not.toContain('selectionchange');
+});
+
+it('passes on what the page says is marked, and nothing else it says', async () => {
+  const say = ({ window, frame }: Awaited<ReturnType<typeof run>>, data: unknown, source = frame?.contentWindow) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data, source: source as never }));
+  const selected = { text: 'a', before: '', after: '' };
+  const own = await member('<p>x</p>');
+  say(own, { selected, scriptsOff: true });
+  say(own, { scriptsOff: true });
+  say(own, { selected: null });
+  expect(own.posted).toEqual([{ selected }, { selected: null }]);
+
+  const shared = await publicly('<p>x</p>');
+  say(shared, { selected });
+  expect(shared.posted).toEqual([]);
+});
+
+it('tells what is marked in the page with the words around it', async () => {
+  const script = /<script>(\(function tellSelection[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const { window } = new JSDOM('<p>North</p><style>p{}</style><p id="a">Total 5</p><script></script><p>South</p>', {
+    runScripts: 'outside-only',
+  });
+  const said: unknown[] = [];
+  Object.assign(window, { postMessage: (data: unknown) => void said.push(data) });
+  Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
+  window.eval(script ?? '');
+  const selection = window.getSelection() as Selection;
+  const settled = async () => {
+    window.document.dispatchEvent(new window.Event('selectionchange'));
+    await new Promise(resolve => setTimeout(resolve, 260));
+  };
+  selection.selectAllChildren(window.document.querySelector('#a') as Node);
+  await settled();
+  selection.removeAllRanges();
+  await settled();
+  expect(said.filter((each, i) => JSON.stringify(each) !== JSON.stringify(said[i - 1]))).toEqual([
+    { selected: { text: 'Total 5', before: ' North', after: ' South' } },
+    { selected: null },
+  ]);
 });
 
 it('starts no frame and no link from the markup', async () => {

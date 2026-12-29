@@ -36,6 +36,8 @@ type Props = {
   writing?: boolean;
   /** The marked words that the request is about. */
   about?: string;
+  /** They are from an earlier version, so nothing is sent until they are marked again or taken out. */
+  aboutOutdated?: boolean;
   onAboutRemove?: () => void;
   className?: string;
 };
@@ -50,13 +52,15 @@ export default function AskArtifact({
   quietWhenOff,
   copy,
   onBusyChange,
-  hold,
+  hold: held,
   writing,
   about,
+  aboutOutdated,
   onAboutRemove,
   className,
 }: Props) {
   const { t } = useTranslation();
+  const hold = held || (!!about && aboutOutdated);
   const status = useAiStatus();
   const id = useId();
   const [text, setText] = useState('');
@@ -187,7 +191,13 @@ export default function AskArtifact({
         <div className="flex min-w-0 items-start gap-2 rounded-md border border-border bg-background py-1 pr-1 pl-3 text-sm">
           <p className="min-w-0 flex-1 py-1">
             <span className="block text-xs text-muted-foreground">{t('aiArtifact.ai.selected')}</span>
-            <span className="line-clamp-2 break-words">{about}</span>
+            {/* All of it is shown: a web page can say itself what is marked in it. */}
+            <span className="block max-h-20 overflow-y-auto break-words whitespace-pre-line">{about}</span>
+            {aboutOutdated && !busy && (
+              <span role="status" className="block text-destructive">
+                {t('aiArtifact.ai.selectedOutdated')}
+              </span>
+            )}
           </p>
           <Button
             type="button"

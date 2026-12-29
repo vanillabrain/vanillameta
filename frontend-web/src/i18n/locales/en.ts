@@ -29,6 +29,7 @@ export default {
       selectedAsk: 'Edit the selection with AI',
       selectedRemove: 'Remove the selected part',
       selectedOf: 'Selected part: {{text}}',
+      selectedOutdated: 'The artifact has changed since. Select the part again or remove it.',
       file: {
         attach: 'Attach files',
         reading: 'Reading files…',

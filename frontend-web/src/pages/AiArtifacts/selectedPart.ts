@@ -35,29 +35,36 @@ export function partFromFrame(message: unknown): SelectedPart | null | undefined
   return known.data.selected && shortened(known.data.selected as SelectedPart);
 }
 
-/** The same steps as tellSelection in public/artifact-frame.html. */
-function wordsAround(root: Node, node: Node, offset: number, step: 'previousNode' | 'nextNode'): string {
-  const back = step === 'previousNode';
-  const own = node.nodeType === Node.TEXT_NODE ? node.textContent ?? '' : '';
-  let words = back ? own.slice(0, offset) : own.slice(offset);
+/** The same steps as wordsOf in public/artifact-frame.html. */
+function wordsOf(root: Node, marked: Range): SelectedPart {
+  const words = { text: '', before: '', after: '' };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  walker.currentNode = node;
-  while (words.length < MAX_AROUND && walker[step]()) {
-    const more = walker.currentNode.textContent ?? '';
-    words = back ? `${more} ${words}` : `${words} ${more}`;
+  while (words.after.length < MAX_AROUND && walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    // Where the mark starts and ends in this node. Either end of a mark may also be an element.
+    const side = marked.comparePoint(node, 0);
+    const outside = side < 0 ? node.length : 0;
+    const from = node === marked.startContainer ? marked.startOffset : outside;
+    const to = node === marked.endContainer ? marked.endOffset : side > 0 ? 0 : node.length;
+    if (from > 0) words.before = `${words.before} ${node.data.slice(0, from)}`.slice(-2 * MAX_AROUND);
+    if (to > from) words.text += ` ${node.data.slice(from, to)}`;
+    if (to < node.length) words.after += ` ${node.data.slice(to)}`;
   }
   return words;
 }
 
 export function partIn(root: Node, selection: Selection | null): SelectedPart | null {
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
-  const range = selection.getRangeAt(0);
-  if (!root.contains(range.commonAncestorContainer)) return null;
-  return shortened({
-    text: selection.toString(),
-    before: wordsAround(root, range.startContainer, range.startOffset, 'previousNode'),
-    after: wordsAround(root, range.endContainer, range.endOffset, 'nextNode'),
-  });
+  const marked = selection.getRangeAt(0).cloneRange();
+  // Firefox makes one range for each cell of a table.
+  const last = selection.getRangeAt(selection.rangeCount - 1);
+  marked.setEnd(last.endContainer, last.endOffset);
+  if (!marked.intersectsNode(root)) return null;
+  const words = wordsOf(root, marked);
+  if (!words.text.trim()) return null;
+  // A drag may start or end next to the artifact; what is outside of it is no part of it.
+  const inside = root.contains(marked.commonAncestorContainer);
+  return shortened({ ...words, text: inside ? selection.toString() : words.text.replace(/ {2,}/g, ' ') });
 }
 
 /** Tells what is marked inside `root`, and null once nothing is. */

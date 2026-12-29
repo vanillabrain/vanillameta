@@ -29,7 +29,8 @@ export default function ArtifactAiPanel({
   onDraft,
   writing,
   about,
-  onAboutChange,
+  aboutOutdated = false,
+  onAboutRemove,
 }: {
   id: string;
   /** The revision on screen; an edit is made on top of it. */
@@ -47,7 +48,9 @@ export default function ArtifactAiPanel({
   writing: boolean;
   /** The part of the artifact the next request is about. */
   about: SelectedPart | null;
-  onAboutChange: (part: SelectedPart | null) => void;
+  /** The artifact has changed since that part was marked. */
+  aboutOutdated?: boolean;
+  onAboutRemove: () => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -101,7 +104,7 @@ export default function ArtifactAiPanel({
         selected: about ?? undefined,
         onDraft,
       });
-      onAboutChange(null);
+      onAboutRemove();
       await change(list => [...list.filter(item => item.id !== turn.id), turn]);
       if (turn.revision !== null) await onReload();
       return true;
@@ -214,7 +217,8 @@ export default function ArtifactAiPanel({
         run={send}
         writing={writing}
         about={about?.text}
-        onAboutRemove={() => onAboutChange(null)}
+        aboutOutdated={aboutOutdated}
+        onAboutRemove={onAboutRemove}
         hold={undoing}
         onBusyChange={busy => {
           setAsking(busy);

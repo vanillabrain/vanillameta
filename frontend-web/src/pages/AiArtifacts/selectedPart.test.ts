@@ -25,6 +25,40 @@ it('tells the same words in two places apart by what stands around them', () => 
   expect(second?.after.trim()).toBe('End');
 });
 
+it.each([
+  ['the paragraph in the middle', '<p>North</p><p id="a">Total 5</p><p>South</p>', 'Total 5', 'North', 'South'],
+  ['a cell', '<table><tr><td>A</td><td id="a">B</td><td>C</td></tr></table>', 'B', 'A', 'C'],
+])('reads what is around %s when the mark ends at an element', (_, html, text, before, after) => {
+  const selection = select(html, '#a');
+  const range = document.createRange();
+  range.selectNode(root.querySelector('#a') as Node);
+  for (const mark of ['contents', 'node']) {
+    if (mark === 'contents') range.selectNodeContents(root.querySelector('#a') as Node);
+    else range.selectNode(root.querySelector('#a') as Node);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const part = partIn(root, selection);
+    expect([part?.text, part?.before.trim(), part?.after.trim()]).toEqual([text, before, after]);
+  }
+});
+
+it('takes only what is inside when the mark runs past the end of the artifact', () => {
+  const selection = select('<p>North</p><p id="a">Total <b>5</b></p>', '#a');
+  const next = document.createElement('p');
+  next.textContent = 'Footer';
+  root.after(next);
+  const range = document.createRange();
+  range.setStart(root.querySelector('#a')?.firstChild as Node, 0);
+  range.setEnd(next.firstChild as Node, 3);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  expect(partIn(root, selection)).toEqual({ text: 'Total 5', before: ' North', after: '' });
+  selection.removeAllRanges();
+  selection.selectAllChildren(next);
+  expect(partIn(root, selection)).toBeNull();
+  next.remove();
+});
+
 it('takes nothing from outside the artifact, and nothing when nothing is marked', () => {
   const selection = select('<p id="a">x</p>', '#a');
   expect(partIn(document.createElement('div'), selection)).toBeNull();

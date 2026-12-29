@@ -273,22 +273,24 @@
         document.currentScript.remove();
       }
 
-      /** Runs in a member's page. The same steps as wordsAround in selectedPart.ts. */
+      /** Runs in a member's page. */
       function tellSelection() {
         'use strict';
         const AROUND = 300;
-        const wordsAround = (node, offset, step) => {
-          const back = step === 'previousNode';
-          const own = node.nodeType === Node.TEXT_NODE ? node.data : '';
-          let words = back ? own.slice(0, offset) : own.slice(offset);
+        /** The same steps as wordsOf in selectedPart.ts. */
+        const wordsOf = marked => {
+          const words = { before: '', after: '' };
           const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-          walker.currentNode = node;
-          while (words.length < AROUND && walker[step]()) {
-            const { data, parentNode } = walker.currentNode;
-            if (/^(?:script|style)$/i.test(parentNode.nodeName)) continue;
-            words = back ? `${data} ${words}` : `${words} ${data}`;
+          while (words.after.length < AROUND && walker.nextNode()) {
+            const node = walker.currentNode;
+            if (/^(?:script|style)$/i.test(node.parentNode.nodeName)) continue;
+            const side = marked.comparePoint(node, 0);
+            const from = node === marked.startContainer ? marked.startOffset : side < 0 ? node.length : 0;
+            const to = node === marked.endContainer ? marked.endOffset : side > 0 ? 0 : node.length;
+            if (from > 0) words.before = `${words.before} ${node.data.slice(0, from)}`.slice(-AROUND);
+            if (to < node.length) words.after += ` ${node.data.slice(to)}`;
           }
-          return back ? words.slice(-AROUND) : words.slice(0, AROUND);
+          return { before: words.before, after: words.after.slice(0, AROUND) };
         };
         let timer;
         document.addEventListener('selectionchange', () => {
@@ -296,13 +298,14 @@
           timer = setTimeout(() => {
             const selection = getSelection();
             const text = selection.isCollapsed ? '' : selection.toString();
-            const range = text.trim() && selection.getRangeAt(0);
-            const selected = range && {
-              text,
-              before: wordsAround(range.startContainer, range.startOffset, 'previousNode'),
-              after: wordsAround(range.endContainer, range.endOffset, 'nextNode'),
-            };
-            parent.postMessage({ selected: selected || null }, '*');
+            if (!text.trim()) {
+              parent.postMessage({ selected: null }, '*');
+              return;
+            }
+            const marked = selection.getRangeAt(0).cloneRange();
+            const last = selection.getRangeAt(selection.rangeCount - 1);
+            marked.setEnd(last.endContainer, last.endOffset);
+            parent.postMessage({ selected: { text, ...wordsOf(marked) } }, '*');
           }, 200);
         });
         document.currentScript.remove();

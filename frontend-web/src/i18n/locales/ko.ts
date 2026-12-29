@@ -29,6 +29,7 @@ export default {
       selectedAsk: '선택한 부분 AI로 고치기',
       selectedRemove: '선택한 부분 빼기',
       selectedOf: '선택한 부분: {{text}}',
+      selectedOutdated: '그사이 내용이 바뀌었습니다. 다시 선택하거나 빼 주세요.',
       file: {
         attach: '파일 첨부',
         reading: '파일 읽는 중…',

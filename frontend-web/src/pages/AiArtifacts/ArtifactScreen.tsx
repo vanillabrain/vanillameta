@@ -47,8 +47,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const [aiBusy, setAiBusy] = useState(false);
   // What is marked in the artifact now, and the part that the person took into the request.
   const [marked, setMarked] = useState<SelectedPart | null>(null);
-  const [about, setAbout] = useState<SelectedPart | null>(null);
-  useEffect(() => setMarked(null), [revision, editing]);
+  const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
@@ -61,6 +60,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
     if (linkedThread) setPanel('comments');
   }
   const history = useVersionHistory({ id, revision, scope, enabled: owned, onChanged: onReload });
+  useEffect(() => setMarked(null), [revision, editing, history.viewing]);
   const comments = useArtifactComments(id, scope);
   const open = comments.data?.threads.filter(thread => thread.status === 'open').length ?? 0;
 
@@ -211,7 +211,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                       // A press would take the mark away before the click.
                       onMouseDown={event => event.preventDefault()}
                       onClick={() => {
-                        setAbout(marked);
+                        setAbout({ part: marked, revision });
                         setMarked(null);
                         setPanel('ai');
                       }}
@@ -270,8 +270,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               onReload={onReload}
               onBusyChange={setAiBusy}
               onDraft={showDraft}
-              about={about}
-              onAboutChange={setAbout}
+              about={about?.part ?? null}
+              aboutOutdated={!!about && about.revision !== revision}
+              onAboutRemove={() => setAbout(null)}
               writing={!!draft}
             />
           </div>

@@ -1,3 +1,4 @@
+import { asData } from './ai-artifact-files';
 import { EntityManager, LessThanOrEqual } from 'typeorm';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 
@@ -75,7 +76,7 @@ export async function conversationFor(manager: EntityManager, whose: Whose): Pro
   for (const turn of turns.reverse()) {
     const text = [
       `person: ${turn.instruction}`,
-      ...(turn.selected ? [`[about this part: ${JSON.stringify(turn.selected)}]`] : []),
+      ...(turn.selected ? [`[about this part: ${asData(JSON.stringify(turn.selected))}]`] : []),
       ...(turn.files ? [`[sent with files: ${turn.files.join(', ')}]`] : []),
       `you: ${turn.reply ?? ''} [${outcomeOf(turn)}]`,
     ].join('\n');
