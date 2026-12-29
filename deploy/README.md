@@ -105,6 +105,7 @@ echo 'restrict,command="/opt/vanillameta/deploy/release.sh" ssh-ed25519 AAAA... 
 sudo chmod 600 /home/deploy/.ssh/authorized_keys
 sudo install -d -m 700 /var/backups/vanillameta
 sudo chown -R deploy: /opt/vanillameta /etc/vanillameta /var/backups/vanillameta   # release.sh의 사전 백업이 deploy 계정으로 돈다
+sudo -u deploy touch /var/backups/vanillameta/.backup.lock   # root의 cron이 먼저 만들면 deploy가 열지 못한다
 ```
 
 - 워크플로가 레지스트리 토큰(`GITHUB_TOKEN`, 작업이 끝나면 만료)을 SSH 표준 입력으로 보낸다. `release.sh`는 그 토큰을 **임시 도커 설정 디렉터리**에서만 쓰고 끝나면 지운다. VM의 `~/.docker/config.json`은 건드리지 않으므로 장기 토큰이 VM에 남지 않고, 직접 해 둔 `docker login`도 덮어쓰이지 않는다. 호스트에 도커 자격 증명 도우미(`pass`, `secretservice`)가 있어 토큰이 임시 설정 밖에 저장되려 하면 `release.sh`가 로그아웃하고 거부한다.
