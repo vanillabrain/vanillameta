@@ -133,6 +133,13 @@ it.each([
   expect(await readAttachedFile(file)).toBe(problem);
 });
 
+it.each([
+  ['is not closed', '<w:document xmlns:w="w"><w:body><w:p>'],
+  ['defines words of its own', '<!DOCTYPE d [<!ENTITY x "y">]><w:document xmlns:w="w"><w:body>&x;</w:body></w:document>'],
+])('says that it cannot read a document whose XML %s', async (_, xml) => {
+  expect(await readAttachedFile(officeFile('a.docx', { 'word/document.xml': xml }))).toBe('unreadable');
+});
+
 it('refuses a small file that unpacks to more than the browser can take', async () => {
   // Digits that do not repeat, so the archive is large enough for the size it claims.
   const digits = Array.from({ length: 60_000 }, (_, at) => (at * 7919) ** 2 % 99_991).join('');
