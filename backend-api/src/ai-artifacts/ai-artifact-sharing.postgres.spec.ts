@@ -5,7 +5,10 @@ jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { randomBytes, randomUUID } from 'crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DataSource } from 'typeorm';
+import { AiUsageLedger } from '../usage/entities/ai-usage-ledger.entity';
 import type { AuthService } from '../auth/auth.service';
 import { hashPassword } from '../utils/password.util';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
@@ -28,6 +31,7 @@ import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
 
@@ -105,6 +109,8 @@ suite('AI artifact sharing on PostgreSQL', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactWeek,
+        AiUsageLedger,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,
@@ -511,6 +517,22 @@ suite('AI artifact sharing on PostgreSQL', () => {
     expect(await sharing.shares(owner, id)).toMatchObject({ link: { status: 'active' } });
     await sharing.revokeLink(owner, id);
     expect(await sharing.shares(owner, id)).toMatchObject({ link: null });
+  });
+
+  it('records an opening once when two recipients open at the same moment', async () => {
+    const id = await artifact();
+    for (const mate of [mates[0], mates[1]]) await sharing.share(owner, id, { recipientId: mate });
+    await Promise.all([mates[0], mates[1], mates[0]].map(mate => sharing.view(mate, id)));
+
+    const rows = await db.getRepository(AiArtifactWeek).findBy({ artifactId: id });
+    expect(rows.map(row => row.event).sort()).toEqual(['made_mcp', 'opened', 'shared']);
+
+    const measures: Array<{ measure: string; matched: string; total: string }> = await db.query(
+      readFileSync(join(__dirname, '../../../scripts/measure-goals.sql'), 'utf8'),
+    );
+    const people = measures.find(row => row.measure === 'people_delivered');
+    expect(Number(people?.matched)).toBeGreaterThan(0);
+    expect(measures.map(row => row.measure)).toContain('share_opened');
   });
 
   it('publishes and saves one after the other, so the link never shows a revision nobody published', async () => {

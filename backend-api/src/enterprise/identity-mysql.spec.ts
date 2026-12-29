@@ -5,6 +5,7 @@ import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
+import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -71,6 +72,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
         ...ACCOUNT_ROW_ENTITIES,

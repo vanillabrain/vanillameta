@@ -20,6 +20,7 @@ import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
 export type AiArtifactActor = { actorId: number };
@@ -130,12 +131,27 @@ export class AiArtifactsService {
     };
   }
 
-  async create(
+  /** Made through an MCP connection, in the organization it was approved for. */
+  create(
     actor: AiArtifactActor,
     organizationId: number | null,
     input: { kind: unknown; title: unknown; content: unknown },
     manager?: EntityManager,
   ) {
+    return this.make(actor, organizationId, input, 'made_mcp', manager);
+  }
+
+  private async make(
+    actor: AiArtifactActor,
+    organizationId: number | null,
+    input: { kind: unknown; title: unknown; content: unknown },
+    event: 'made_app' | 'made_mcp',
+    manager?: EntityManager,
+  ): Promise<AiArtifactSummary> {
+    if (!manager)
+      return metadataTransaction(this.repository.manager, transaction =>
+        this.make(actor, organizationId, input, event, transaction),
+      );
     const kind = parse(kindSchema, input.kind, 'kind') as AiArtifactKind;
     const title = parse(titleSchema, input.title, 'title');
     const content = parse(aiArtifactContentSchemas[kind], input.content, `${kind} content`);
@@ -154,6 +170,7 @@ export class AiArtifactsService {
       deletedAt: null,
     };
     await this.repo(manager).insert(row);
+    await recordArtifactEvent(manager, row.id, event);
     return this.summary(row);
   }
 
@@ -166,7 +183,7 @@ export class AiArtifactsService {
     const member = await (manager ?? this.repository.manager).findOneBy(EnterpriseMembership, {
       userId: actor.actorId,
     });
-    return this.create(actor, member?.organizationId ?? null, input, manager);
+    return this.make(actor, member?.organizationId ?? null, input, 'made_app', manager);
   }
 
   /**

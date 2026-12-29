@@ -10,6 +10,7 @@ import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
+import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
 import {
   HttpException,
@@ -140,6 +141,7 @@ export class UserService {
           await manager.delete(AiArtifactLink, { artifactId: In(ids) });
           await manager.delete(AiArtifactVersion, { artifactId: In(ids) });
           await manager.delete(AiArtifactTurn, { artifactId: In(ids) });
+          await manager.delete(AiArtifactWeek, { artifactId: In(ids) });
           await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
