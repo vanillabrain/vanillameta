@@ -31,7 +31,7 @@ it('gives the values the server allows, names the metric once, and reads the sam
   expect(await ask({ ask: 1, id: 7, by: 'day', per: 'month' })).toEqual({ ask: 1, data: values });
   expect(await ask({ ask: 2, id: 7, by: 'day', per: 'month' })).toEqual({ ask: 2, data: values });
   expect(post).toHaveBeenCalledTimes(1);
-  expect(post).toHaveBeenCalledWith('/bi/metrics/7/values', { by: 'day', per: 'month' }, expect.anything());
+  expect(post).toHaveBeenCalledWith('/bi/metrics/values', { id: 7, by: 'day', per: 'month' }, expect.anything());
   expect(result.current).toMatchObject({ read: ['매출'], problems: [] });
 });
 

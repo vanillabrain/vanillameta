@@ -36,8 +36,8 @@ export async function metricSources(signal: AbortSignal): Promise<MetricSource[]
   return z.array(sourceSchema).parse((await get('/bi/metric-sources', undefined, { signal })).data.data);
 }
 
-async function valuesOf({ id, by, per }: Question): Promise<Values> {
-  const response = await post(`/bi/metrics/${id}/values`, { by, per }, { timeout: TIMEOUT_MS });
+async function valuesOf(question: Question): Promise<Values> {
+  const response = await post('/bi/metrics/values', question, { timeout: TIMEOUT_MS });
   return valuesSchema.parse(response.data.data);
 }
 
