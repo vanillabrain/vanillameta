@@ -1,9 +1,11 @@
 import React from 'react';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ArtifactBody from './ArtifactBody';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/helpers/apiHelper', async load => ({ ...(await load<object>()), post }));
 vi.mock('echarts-for-react', () => ({ default: () => <div /> }));
 afterEach(() => {
   cleanup();
@@ -56,3 +58,55 @@ it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCo
     expect(draw('sheet', { columns: [name], rows: [[100234]] }).querySelector('td')?.textContent).toBe('100234');
   },
 );
+
+it('takes no marked part from a page that has read a number, as the page could hide the number in it', async () => {
+  const values = { label: 'Revenue', unit: null, decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
+  post.mockResolvedValue({ data: { data: values } });
+  vi.stubGlobal('fetch', async () => new Response(null, { headers: { 'Connection-Allowlist': '()' } }));
+  const onSelect = vi.fn();
+  const artifact = { kind: 'html' as const, content: { html: '<p>x</p>' } };
+  const { container } = render(<ArtifactBody artifact={artifact} reader="member" title="Sales" onSelect={onSelect} />);
+  const page = container.querySelector('iframe')?.contentWindow as Window;
+  const given = vi.spyOn(page, 'postMessage').mockImplementation(() => undefined);
+  const say = (data: unknown) =>
+    act(async () => void window.dispatchEvent(new MessageEvent('message', { data, source: page })));
+  const part = { text: 'Title', before: '', after: '' };
+  await say({ selected: part });
+  expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Title' }));
+  await say({ metric: { ask: 1, id: 7 }, sealed: true });
+  await vi.waitFor(() => expect(given).toHaveBeenCalledWith({ metricAnswer: { ask: 1, data: values } }, '*'));
+  expect(onSelect).toHaveBeenLastCalledWith(null);
+  onSelect.mockClear();
+  await say({ selected: { ...part, text: 'Title 311' } });
+  expect(onSelect).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});
+
+it('leaves the selection of the next page alone when an answer for the replaced page comes late', async () => {
+  const values = { label: 'Revenue', unit: null, decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
+  let arrive: (response: unknown) => void = () => undefined;
+  post.mockImplementation(() => new Promise(resolve => (arrive = resolve)));
+  vi.stubGlobal('fetch', async () => new Response(null, { headers: { 'Connection-Allowlist': '()' } }));
+  const onSelect = vi.fn();
+  const body = (html: string) => (
+    <ArtifactBody
+      artifact={{ kind: 'html' as const, content: { html } }}
+      reader="member"
+      title="Sales"
+      onSelect={onSelect}
+    />
+  );
+  const { container, rerender } = render(body('<p>old</p>'));
+  const source = container.querySelector('iframe')?.contentWindow as Window;
+  post.mockClear();
+  await act(
+    async () =>
+      void window.dispatchEvent(new MessageEvent('message', { data: { metric: { ask: 1, id: 7 }, sealed: true }, source })),
+  );
+  await vi.waitFor(() => expect(post).toHaveBeenCalled());
+  rerender(body('<p>new</p>'));
+  onSelect.mockClear();
+  await act(async () => arrive({ data: { data: values } }));
+  expect(onSelect).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+});

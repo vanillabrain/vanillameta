@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AiModule } from '../ai/ai.module';
+import { BiModule } from '../bi/bi.module';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactCommentsController } from './ai-artifact-comments.controller';
 import { AiArtifactLink } from './ai-artifact-link.entity';
@@ -17,6 +18,7 @@ import { AiArtifactsService } from './ai-artifacts.service';
 @Module({
   imports: [
     AiModule,
+    BiModule,
     TypeOrmModule.forFeature([
       AiArtifact,
       AiArtifactLink,

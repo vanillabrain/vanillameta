@@ -117,7 +117,13 @@ const AI_TIMEOUT_MS = 190_000;
 export type AiArtifactDraft = { kind: AiArtifactKind; title: string; text: string };
 type OnDraft = (draft: AiArtifactDraft) => void;
 /** `files`: what the browser read out of them; the files themselves are not sent. */
-type AskOptions = { modelId?: string; files?: { name: string; text: string }[]; onDraft?: OnDraft };
+type AskOptions = {
+  modelId?: string;
+  files?: { name: string; text: string }[];
+  /** A source of company data; the names of its metrics and columns go to the AI. */
+  metricSource?: number;
+  onDraft?: OnDraft;
+};
 /** `selected`: the part of the artifact the person marked, with the words around it. */
 type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
 

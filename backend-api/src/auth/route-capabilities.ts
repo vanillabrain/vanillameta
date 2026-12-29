@@ -80,6 +80,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'BiController.createMetric': 'write',
   'BiController.editorAi': 'read',
   'BiController.editorPreview': 'read',
+  'BiController.metricValues': 'read',
   'BiController.preview': 'read',
   'BiController.previewFormula': 'read',
   'BiController.save': 'write',

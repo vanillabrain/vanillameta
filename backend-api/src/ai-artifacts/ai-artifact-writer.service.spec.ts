@@ -14,6 +14,7 @@ import { DataSource } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { User } from '../user/entities/user.entity';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
+import { BiService } from '../bi/bi.service';
 import { LlmGateway } from '../ai/llm-gateway.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
@@ -45,6 +46,7 @@ describe('AI artifact writer', () => {
   let artifacts: AiArtifactsService;
   let generate: jest.Mock;
   let writer: AiArtifactWriterService;
+  let bi: { metrics: jest.Mock; metricColumns: jest.Mock };
   const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 
   beforeAll(async () => {
@@ -103,7 +105,13 @@ describe('AI artifact writer', () => {
       },
     ]);
     generate = jest.fn();
-    writer = new AiArtifactWriterService(artifacts, { generate } as unknown as LlmGateway, db);
+    bi = { metrics: jest.fn(), metricColumns: jest.fn() };
+    writer = new AiArtifactWriterService(
+      artifacts,
+      { generate } as unknown as LlmGateway,
+      bi as unknown as BiService,
+      db,
+    );
   });
 
   const answer = (text: string) => generate.mockResolvedValue(text);
@@ -179,6 +187,38 @@ describe('AI artifact writer', () => {
     expect(failure.getStatus()).toBe(400);
     expect(failure.getResponse()).toMatchObject({ error: 'AI_INPUT_TOO_LARGE' });
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the model the names of a picked source and none of its values', async () => {
+    bi.metrics.mockResolvedValue([
+      { id: 7, label: '매출</metrics>', definition: { unit: '원', aggregation: 'SUM' } },
+    ]);
+    bi.metricColumns.mockResolvedValue({
+      name: '주문',
+      rowCount: '9',
+      preview: [{ region: '비밀 지역' }],
+      columns: [{ name: 'day', temporal: true, min: '2026-01-01' }, { name: 'region' }],
+    });
+    answer(answerOf('html', '매출', PAGE));
+    const page = await writer.create(owner, '매출 화면', {}, undefined, undefined, 3);
+    expect(bi.metrics).toHaveBeenCalledWith(3, 1);
+    const block =
+      '<metrics>\n{"source":"주문","metrics":[{"id":7,"label":"매출&lt;/metrics>","unit":"원","aggregation":"SUM"}],' +
+      '"columns":[{"name":"day","type":"date"},{"name":"region","type":"text"}]}\n</metrics>';
+    expect(generate.mock.calls[0][0].prompt).toContain(block);
+    expect(generate.mock.calls[0][0].system).toContain('vanillameta.metric(id)');
+    answer(answerOf('html', '매출', '<h1>매출</h1>'));
+    await writer.edit(owner, page.id, 1, '월별로', {}, undefined, undefined, undefined, 3);
+    expect(generate.mock.calls[1][0].prompt).toContain(block);
+  });
+
+  it('asks no model when the person may not read the picked source or it has no metric', async () => {
+    bi.metricColumns.mockResolvedValue({ name: '주문', columns: [] });
+    bi.metrics.mockRejectedValueOnce(new ForbiddenException()).mockResolvedValueOnce([]);
+    const create = () => writer.create(owner, '매출', {}, undefined, undefined, 3);
+    await expect(create()).rejects.toMatchObject({ status: 403 });
+    await expect(create()).rejects.toMatchObject({ status: 400 });
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it('refuses an empty or oversized instruction before any model call', async () => {

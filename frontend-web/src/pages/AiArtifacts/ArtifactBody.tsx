@@ -9,6 +9,7 @@ import { amount, chartOption, chartSchema } from './chartOption';
 import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
 import { ems } from './artifactSlides';
+import { useArtifactMetrics } from './artifactMetrics';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { sheetSchema } from './sheetSchema';
 
@@ -43,15 +44,35 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
   const [scriptsOff, setScriptsOff] = useState(false);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const metrics = useArtifactMetrics(reader === 'member', allowlisted);
+  const answer = useRef(metrics.answer);
+  answer.current = metrics.answer;
+  const gave = useRef(false);
   useEffect(() => {
+    let shown = true;
     const listen = (event: MessageEvent) => {
-      if (event.source !== frame.current?.contentWindow) return;
+      const page = frame.current?.contentWindow;
+      if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
       const part = partFromFrame(event.data);
-      if (part !== undefined) select.current?.(part);
+      // What the page says is marked goes to the AI. A page that has read a number could hide it in there.
+      if (part !== undefined && !gave.current) select.current?.(part);
+      if (event.data?.metric !== undefined)
+        void answer.current(event.data).then(metricAnswer => {
+          // The page that took this one's place has its own selection.
+          if (!shown) return;
+          if (metricAnswer.data && !gave.current) {
+            gave.current = true;
+            select.current?.(null);
+          }
+          page.postMessage({ metricAnswer }, '*');
+        });
     };
     window.addEventListener('message', listen);
-    return () => window.removeEventListener('message', listen);
+    return () => {
+      shown = false;
+      window.removeEventListener('message', listen);
+    };
   }, []);
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -60,6 +81,17 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
           {t(reader === 'public' ? 'aiArtifact.public.scriptsOff' : 'aiArtifact.scriptsOff')}
         </p>
       )}
+      {metrics.read.length > 0 && (
+        <p className="text-sm break-words text-muted-foreground">
+          {t('aiArtifact.metrics.read', { names: metrics.read.join(', ') })}
+          {onSelect && ` ${t('aiArtifact.metrics.noSelection')}`}
+        </p>
+      )}
+      {metrics.problems.map(problem => (
+        <p key={problem} role="status" className="text-sm break-words text-muted-foreground">
+          {problem}
+        </p>
+      ))}
       <iframe
         ref={frame}
         title="artifact"
