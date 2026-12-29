@@ -47,6 +47,7 @@
     "lucide-react": "^1.57.0",
     "mathjs": "^11.3.3",
     "next-themes": "^0.4.6",
+    "pdfjs-dist": "6.5.438",
     "radix-ui": "^1.8.1",
     "react": "^18.2.0",
     "react-ace": "^10.1.0",

@@ -1,4 +1,4 @@
-import { csvRows, plainText, ReadText, tableText, TOO_MUCH_TEXT } from './tableText';
+import { csvRows, plainText, READER_NOT_LOADED, ReadText, tableText, TOO_MUCH_TEXT } from './tableText';
 
 /** In step with ai-artifact-files.ts on the server, which refuses more. */
 export const MAX_FILES = 3;
@@ -6,7 +6,7 @@ export const MAX_FILE_TEXT = 20_000;
 export const MAX_FILE_MB = 10;
 
 export type AttachedFile = { name: string } & ReadText;
-export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable';
+export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable' | 'reader';
 
 type Reader = (bytes: Uint8Array) => ReadText | Promise<ReadText>;
 
@@ -22,17 +22,24 @@ function decode(bytes: Uint8Array): string {
   }
 }
 
+const orNotLoaded = (): never => {
+  throw READER_NOT_LOADED;
+};
+const office = () => import('./officeText').catch(orNotLoaded);
+const pdf = () => import('./pdfText').catch(orNotLoaded);
+
 const plain: Reader = bytes => plainText(decode(bytes), MAX_FILE_TEXT);
 const table: Reader = bytes => tableText(csvRows(decode(bytes)), MAX_FILE_TEXT);
-const excel: Reader = async bytes => (await import('./officeText')).excelText(bytes, MAX_FILE_TEXT);
+const excel: Reader = async bytes => (await office()).excelText(bytes, MAX_FILE_TEXT);
 
 const READERS: Record<string, Reader> = {
   xlsx: excel,
   xlsm: excel,
   csv: table,
   tsv: bytes => tableText(csvRows(decode(bytes), '\t'), MAX_FILE_TEXT),
-  docx: async bytes => (await import('./officeText')).wordText(bytes, MAX_FILE_TEXT),
-  pptx: async bytes => (await import('./officeText')).slidesText(bytes, MAX_FILE_TEXT),
+  docx: async bytes => (await office()).wordText(bytes, MAX_FILE_TEXT),
+  pptx: async bytes => (await office()).slidesText(bytes, MAX_FILE_TEXT),
+  pdf: async bytes => (await pdf()).pdfText(bytes, MAX_FILE_TEXT),
   txt: plain,
   md: plain,
   json: plain,
@@ -53,6 +60,7 @@ export async function readAttachedFile(file: File): Promise<AttachedFile | FileP
     const { text, partial, hidden } = await reader(new Uint8Array(await file.arrayBuffer()));
     return text.trim() ? { name: file.name.normalize('NFC').slice(-200), text, partial, hidden } : 'empty';
   } catch (cause) {
+    if (cause === READER_NOT_LOADED) return 'reader';
     return cause === TOO_MUCH_TEXT ? 'tooMuch' : 'unreadable';
   }
 }

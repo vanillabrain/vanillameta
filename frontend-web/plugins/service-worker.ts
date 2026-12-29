@@ -31,7 +31,8 @@ export function serviceWorkerBuild(): Plugin {
           swDest: join(directory, 'service-worker.js'),
           globDirectory: directory,
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
-          globIgnores: ['service-worker.js', '.service-worker-input.js'],
+          // Reading a PDF is for a request to the AI, which needs a connection anyway.
+          globIgnores: ['service-worker.js', '.service-worker-input.js', 'assets/pdfText-*.js', 'assets/pdf.worker*.js'],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         });
       } finally {

@@ -5,6 +5,8 @@ export type ReadText = { text: string; partial: boolean; hidden?: boolean };
 
 /** The file holds more than a browser can take apart. */
 export const TOO_MUCH_TEXT = new Error('Too much text');
+/** What a reader throws when it did not load itself, which says nothing about the file. */
+export const READER_NOT_LOADED = new Error('The reader did not load');
 
 /** Words that a total, an average or a highest value may stand under. The numbers have to agree before it counts as one. */
 const TOTAL_WORD =
