@@ -315,26 +315,34 @@
         document.currentScript.remove();
       }
 
-      /** Gives the page vanillameta.metric. It has no rights of its own: the app decides what to answer. */
-      function askForMetrics() {
+      /**
+       * Gives the page vanillameta.metric, and entries, save and remove for what people enter. It has no rights of
+       * its own: the app decides what to answer.
+       */
+      function askTheApp() {
         'use strict';
         const waiting = new Map();
         let last = 0;
-        const metric = (id, { by, per } = {}) =>
+        const askFor = (kind, question) =>
           new Promise((resolve, reject) => {
             const ask = ++last;
+            // First, because a value that cannot be sent throws here.
+            parent.postMessage({ [kind]: { ask, ...question } }, '*');
             waiting.set(ask, { resolve, reject });
-            parent.postMessage({ metric: { ask, id, by, per } }, '*');
           });
+        const metric = (id, { by, per } = {}) => askFor('metric', { id, by, per });
+        const entries = list => askFor('entry', { act: 'read', list });
+        const save = (list, value, key) => askFor('entry', { act: 'save', list, value, key });
+        const remove = (list, key) => askFor('entry', { act: 'remove', list, key });
         addEventListener('message', event => {
-          const answer = event.source === parent && event.data?.metricAnswer;
+          const answer = event.source === parent && (event.data?.metricAnswer ?? event.data?.entryAnswer);
           const asked = answer && waiting.get(answer.ask);
           if (!asked) return;
           waiting.delete(answer.ask);
           if (answer.error) asked.reject(new Error(answer.error));
           else asked.resolve(answer.data);
         });
-        window.vanillameta = Object.freeze({ metric });
+        window.vanillameta = Object.freeze({ metric, entries, save, remove });
         document.currentScript.remove();
       }
 
@@ -361,23 +369,27 @@
           .replace(/(<\/?)link(?=[\t\n\f\r \/>])/gi, '$1basefont')
           .replace(/(<\/?)(?=(?:iframe|model)[\t\n\f\r \/>])/gi, '$1blocked-')
           .replace(/shadowrootmode/gi, 'data-$&');
-        const scripts = telling ? [askForMetrics, tellSelection] : [askForMetrics];
+        const scripts = telling ? [askTheApp, tellSelection] : [askTheApp];
         return doctype + head + scripts.map(script => `<script>(${script})()<\/script>`).join('') + safe;
       }
 
       let content = null;
       let tells = false;
-      const fromContent = async ({ selected, metric }) => {
+      const fromContent = async ({ selected, metric, entry }) => {
+        // Only a press in the content reaches this window, not one in the app. The content cannot forge it.
+        const pressed = navigator.userActivation?.isActive === true;
         if (tells && selected !== undefined) parent.postMessage({ selected }, '*');
         if (metric !== undefined) parent.postMessage({ metric, sealed: (await refusal) === true }, '*');
+        if (entry !== undefined) parent.postMessage({ entry, pressed, sealed: (await refusal) === true }, '*');
       };
       addEventListener('message', async event => {
         if (content && event.source === content.contentWindow && event.data) fromContent(event.data);
         if (event.source !== parent) return;
-        if (event.data?.metricAnswer) {
-          content?.contentWindow.postMessage({ metricAnswer: event.data.metricAnswer }, '*');
-          return;
-        }
+        for (const answer of ['metricAnswer', 'entryAnswer'])
+          if (event.data?.[answer]) {
+            content?.contentWindow.postMessage({ [answer]: event.data[answer] }, '*');
+            return;
+          }
         const member = typeof event.data?.artifact === 'string';
         const html = member ? event.data.artifact : event.data?.publicArtifact;
         if (typeof html !== 'string') return;

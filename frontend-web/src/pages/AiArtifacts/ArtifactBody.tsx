@@ -9,7 +9,9 @@ import { amount, chartOption, chartSchema } from './chartOption';
 import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
 import { ems } from './artifactSlides';
+import { useArtifactEntries } from './artifactEntries';
 import { useArtifactMetrics } from './artifactMetrics';
+import ClearEntries from './ClearEntries';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { sheetSchema } from './sheetSchema';
 
@@ -18,6 +20,9 @@ const documentSchema = z.object({ markdown: z.string() });
 
 type Reader = 'member' | 'public';
 type OnSelect = (part: SelectedPart | null) => void;
+/** The artifact whose saved entries an html page may use, and whether this person owns it. */
+type Entries = { id: string; owned: boolean };
+type HtmlProps = { reader: Reader; onSelect?: OnSelect; entries?: Entries };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -33,12 +38,12 @@ const allowlisted = () =>
   );
 
 /** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
-function HtmlBody({ content, ...rest }: { content: Record<string, unknown>; reader: Reader; onSelect?: OnSelect }) {
+function HtmlBody({ content, ...rest }: HtmlProps & { content: Record<string, unknown> }) {
   const { html } = htmlSchema.parse(content);
   return <HtmlFrame key={html} html={html} {...rest} />;
 }
 
-function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; onSelect?: OnSelect }) {
+function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: string }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptsOff, setScriptsOff] = useState(false);
@@ -47,6 +52,11 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
   const metrics = useArtifactMetrics(reader === 'member', allowlisted);
   const answer = useRef(metrics.answer);
   answer.current = metrics.answer;
+  const saved = useArtifactEntries({ id: entries?.id, html, signedIn: reader === 'member', allowlisted });
+  const answerEntry = useRef(saved.answer);
+  answerEntry.current = saved.answer;
+  const askedMetric = useRef(false);
+  const [round, setRound] = useState(0);
   const gave = useRef(false);
   useEffect(() => {
     let shown = true;
@@ -55,18 +65,26 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
       if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
       const part = partFromFrame(event.data);
-      // What the page says is marked goes to the AI. A page that has read a number could hide it in there.
+      // What the page says is marked goes to the AI. A page that has read a number, or what
+      // others entered, could hide it in there.
       if (part !== undefined && !gave.current) select.current?.(part);
-      if (event.data?.metric !== undefined)
-        void answer.current(event.data).then(metricAnswer => {
-          // The page that took this one's place has its own selection.
-          if (!shown) return;
-          if (metricAnswer.data && !gave.current) {
-            gave.current = true;
-            select.current?.(null);
-          }
-          page.postMessage({ metricAnswer }, '*');
-        });
+      const give = (reply: object, holdsData: boolean) => {
+        // The page that took this one's place has its own selection.
+        if (!shown) return;
+        if (holdsData && !gave.current) {
+          gave.current = true;
+          select.current?.(null);
+        }
+        page.postMessage(reply, '*');
+      };
+      if (event.data?.metric !== undefined) {
+        askedMetric.current = true;
+        void answer.current(event.data).then(metricAnswer => give({ metricAnswer }, !!metricAnswer.data));
+      }
+      if (event.data?.entry !== undefined)
+        void answerEntry
+          .current(event.data, askedMetric.current)
+          .then(entryAnswer => give({ entryAnswer }, !!entryAnswer.data));
     };
     window.addEventListener('message', listen);
     return () => {
@@ -92,7 +110,18 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
           {problem}
         </p>
       ))}
+      {saved.used && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <p className="min-w-0 break-words">
+            {t('aiArtifact.entries.seen')}
+            {onSelect && ` ${t('aiArtifact.entries.noSelection')}`}
+          </p>
+          {entries?.owned && <ClearEntries id={entries.id} onCleared={() => setRound(value => value + 1)} />}
+        </div>
+      )}
       <iframe
+        // Starts the page again after its entries were cleared.
+        key={round}
         ref={frame}
         title="artifact"
         src={FRAME}
@@ -269,14 +298,7 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({
-  artifact,
-  ...rest
-}: {
-  artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
-  reader: Reader;
-  onSelect?: OnSelect;
-}) {
+function Content({ artifact, ...rest }: HtmlProps & { artifact: Pick<AiArtifactDetail, 'kind' | 'content'> }) {
   if (artifact.kind === 'html') return <HtmlBody content={artifact.content} {...rest} />;
   if (artifact.kind === 'document') return <DocumentBody content={artifact.content} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
@@ -289,6 +311,7 @@ export default function ArtifactBody({
   reader,
   title,
   onSelect,
+  entries,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
   reader: Reader;
@@ -296,6 +319,8 @@ export default function ArtifactBody({
   title?: string;
   /** Hears what the person marks in the content, and null once nothing is marked. */
   onSelect?: OnSelect;
+  /** Without it an html page can neither read nor save entries. */
+  entries?: Entries;
 }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
@@ -311,7 +336,7 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} />
+      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} />
     </ChartErrorBoundary>
   );
   // A web page runs in a frame, which prints only what is in sight.

@@ -17,6 +17,7 @@ import {
 } from '../reports/artifact-comment-cleanup';
 import { editableArtifact, holdPublished } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
+import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -315,7 +316,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row, its shares, earlier revisions, AI conversations and comments go together, from MCP or from the screen.
+    // The row, its shares, earlier revisions, AI conversations, saved entries and comments go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -342,6 +343,7 @@ export class AiArtifactsService {
     await manager.delete(AiArtifactLink, { artifactId: id });
     await manager.delete(AiArtifactVersion, { artifactId: id });
     await manager.delete(AiArtifactTurn, { artifactId: id });
+    await manager.delete(AiArtifactEntry, { artifactId: id });
     await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
   }

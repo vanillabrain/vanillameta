@@ -29,6 +29,7 @@ import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
+import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
 import { AiArtifactWeek, recordArtifactEvent } from '../ai-artifacts/ai-artifact-week.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
@@ -107,6 +108,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactEntry,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
@@ -307,6 +309,33 @@ describe('UserService.deleteUser and AI artifacts', () => {
     expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
     expect((await db.getRepository(AiArtifactWeek).find()).map(row => row.artifactId)).toEqual([
       'other-live',
+    ]);
+  });
+
+  it('removes what was saved in the deleted account artifacts, and what the account saved elsewhere', async () => {
+    const leaving = await addUser('leaving');
+    const staying = await addUser('staying');
+    await db
+      .getRepository(AiArtifact)
+      .save([artifact('own-live', leaving), artifact('other-live', staying)]);
+    const entry = (artifactId: string, authorId: number) => ({
+      artifactId,
+      list: 'votes',
+      authorId,
+      entryKey: '',
+      value: '1',
+      createdAt: now,
+      updatedAt: now,
+    });
+    const entries = db.getRepository(AiArtifactEntry);
+    await entries.insert([
+      entry('own-live', staying),
+      entry('other-live', leaving),
+      entry('other-live', staying),
+    ]);
+    expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+    expect((await entries.find()).map(row => [row.artifactId, row.authorId])).toEqual([
+      ['other-live', staying],
     ]);
   });
 
@@ -512,6 +541,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactEntry,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
