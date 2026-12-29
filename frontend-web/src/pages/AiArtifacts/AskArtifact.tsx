@@ -9,10 +9,14 @@ import { AiChoice, aiChoiceTarget, aiStatusLabel, refreshAiStatus } from '@/api/
 import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
 import { AskFailure, askFailure } from './askOutcome';
+import { MetricSource, metricSources } from './artifactMetrics';
 import { AttachedFile, FILE_TYPES, MAX_FILES, MAX_FILE_MB, readAttachedFile } from './files/attachedFile';
 
 /** What goes to the server of a file that was picked. */
 export type SentFile = Pick<AttachedFile, 'name' | 'text'>;
+
+/** What goes along with the text. */
+export type AskExtras = { files?: SentFile[]; metricSource?: number };
 
 const PICKED_AI = 'vanillameta:picked-ai';
 
@@ -21,7 +25,7 @@ type Props = {
   placeholder: string;
   submit: string;
   /** Sends the text. Resolves true when the request is done (the text and the files are then cleared); false keeps them. A throw keeps it too and shows why. */
-  run: (instruction: string, signal: AbortSignal, ai?: AiChoice, files?: SentFile[]) => Promise<boolean>;
+  run: (instruction: string, signal: AbortSignal, ai?: AiChoice, extras?: AskExtras) => Promise<boolean>;
   /** Example requests; picking one fills the text. */
   examples?: string[];
   /** Nothing at all when the AI is not connected, instead of a line about it. */
@@ -66,6 +70,9 @@ export default function AskArtifact({
   const [text, setText] = useState('');
   const [files, setFiles] = useState<AttachedFile[]>([]);
   const [reading, setReading] = useState(false);
+  const [sources, setSources] = useState<MetricSource[]>([]);
+  const [source, setSource] = useState<number>();
+  const sourceId = useId();
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const request = useRef<HTMLTextAreaElement>(null);
@@ -88,6 +95,14 @@ export default function AskArtifact({
     else localStorage.setItem(PICKED_AI, next);
   };
   const off = status !== null && !status.configured;
+
+  useEffect(() => {
+    if (!status?.configured) return undefined;
+    const reading = new AbortController();
+    // Without the list the form works as before, and there is nothing to pick.
+    metricSources(reading.signal).then(setSources, () => undefined);
+    return () => reading.abort();
+  }, [status?.configured]);
 
   // Leaving the screen stops a request still running.
   useEffect(() => () => controller.current?.abort(), []);
@@ -142,12 +157,10 @@ export default function AskArtifact({
     try {
       // While the AIs are unknown the remembered one is still asked for; the server refuses it if it is gone.
       const target = ai ?? (picked ? { id: picked, name: null, provider: null, model: null } : undefined);
-      done = await run(
-        instruction,
-        current.signal,
-        target,
-        files.length ? files.map(({ name, text: words }) => ({ name, text: words })) : undefined,
-      );
+      done = await run(instruction, current.signal, target, {
+        files: files.length ? files.map(({ name, text: words }) => ({ name, text: words })) : undefined,
+        metricSource: source,
+      });
       if (done) {
         setText('');
         setFiles([]);
@@ -302,6 +315,27 @@ export default function AskArtifact({
             </NativeSelect>
           </>
         )}
+        {sources.length > 0 && (
+          <>
+            <label htmlFor={sourceId} className="sr-only">
+              {t('aiArtifact.metrics.pick')}
+            </label>
+            <NativeSelect
+              id={sourceId}
+              className="max-w-full min-w-0"
+              value={source ?? ''}
+              disabled={busy || off}
+              onChange={event => setSource(Number(event.target.value) || undefined)}
+            >
+              <NativeSelectOption value="">{t('aiArtifact.metrics.none')}</NativeSelectOption>
+              {sources.map(({ id: value, name }) => (
+                <NativeSelectOption key={value} value={value}>
+                  {name}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </>
+        )}
         <Button type="button" disabled={busy || reading || off || hold || !text.trim()} onClick={() => void send()}>
           {submit}
         </Button>
@@ -347,6 +381,7 @@ export default function AskArtifact({
           {t(files.length ? 'aiArtifact.ai.sentToWithFiles' : 'aiArtifact.ai.sentTo', {
             model: ai ? aiChoiceTarget(ai) : aiStatusLabel(status),
           })}
+          {source !== undefined && ` ${t('aiArtifact.metrics.sent')}`}
         </p>
       )}
       {failure && (

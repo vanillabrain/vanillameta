@@ -281,7 +281,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         await runner.manager.update(EnterpriseMembership, { userId: writer }, { role: 'viewer' });
       });
 
-      const attempt = new AiArtifactWriterService(artifacts, {} as any, db)
+      const attempt = new AiArtifactWriterService(artifacts, {} as any, {} as any, db)
         .save({ actorId: writer, epoch: 0 }, { id, expectedRevision: 1, title: 'late' })
         .then(
           () => 'updated',

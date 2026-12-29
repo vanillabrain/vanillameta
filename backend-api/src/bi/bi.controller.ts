@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -35,6 +36,23 @@ export class BiController {
   }
   @Get('metrics') async metrics(@Query('sourceId') sourceId: string, @Req() req) {
     return this.success(await this.bi.metrics(sourceId, this.actor(req)));
+  }
+  @Get('metric-sources') async metricSources(@Req() req) {
+    return this.success(await this.bi.metricSources(this.actor(req)));
+  }
+  @Header('Cache-Control', 'no-store')
+  // All of it is in the body: the address goes to the access log, and what a page asks may hold what it has read.
+  @HttpCode(200)
+  @Post('metrics/values')
+  async metricValues(@Body() body: { id?: unknown; by?: unknown; per?: unknown }, @Req() req) {
+    return this.success(
+      await this.bi.metricValues(
+        body?.id,
+        { by: body?.by, per: body?.per },
+        this.actor(req),
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
+    );
   }
   @Header('Cache-Control', 'no-store')
   @Post('business-basis')

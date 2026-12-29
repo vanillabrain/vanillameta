@@ -14,6 +14,7 @@ import { LlmGateway } from '../ai/llm-gateway.service';
 import { estimateTokens } from '../ai/llm-json';
 import { LONGEST_ANSWER_TOKENS } from '../ai/providers/ai-config';
 import { aiChoicesNow, aiEnabled } from '../ai/providers/ai-resolve';
+import { BiService } from '../bi/bi.service';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { roleAllows } from '../enterprise/role-capabilities';
@@ -36,6 +37,7 @@ import {
   editArtifactPrompt,
 } from './ai-artifact-prompts';
 import { AttachedFile, filesOf } from './ai-artifact-files';
+import { metricsBlock } from './ai-artifact-metrics';
 import { keptPart, selectionOf } from './ai-artifact-selection';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -127,6 +129,7 @@ export class AiArtifactWriterService {
   constructor(
     private readonly artifacts: AiArtifactsService,
     private readonly gateway: LlmGateway,
+    private readonly bi: BiService,
     @InjectDataSource() private readonly db: DataSource,
   ) {}
 
@@ -136,18 +139,20 @@ export class AiArtifactWriterService {
     run: AiArtifactAsk = {},
     pickedModel?: unknown,
     attached?: unknown,
+    metricSource?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const modelId = modelIdOf(pickedModel);
     const files = filesOf(attached);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
+    const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
     const ai = aiNameOf(modelId);
     const raw = await this.ask(
       actor,
       'artifact-create',
       CREATE_ARTIFACT_SYSTEM,
-      createArtifactPrompt(text, files),
+      createArtifactPrompt(text, files, metrics),
       run,
       modelId,
     );
@@ -175,6 +180,7 @@ export class AiArtifactWriterService {
     pickedModel?: unknown,
     attached?: unknown,
     marked?: unknown,
+    metricSource?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const selected = selectionOf(marked);
@@ -194,6 +200,7 @@ export class AiArtifactWriterService {
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
+    const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
     const conversation = await conversationFor(this.db.manager, whose(actor, current.id));
     const ai = aiNameOf(modelId);
     const askFor = async (whole: boolean) => {
@@ -201,7 +208,7 @@ export class AiArtifactWriterService {
         actor,
         'artifact-edit',
         EDIT_ARTIFACT_SYSTEM,
-        editArtifactPrompt(text, current, { conversation, whole, files, selected }),
+        editArtifactPrompt(text, current, { conversation, whole, files, metrics, selected }),
         run,
         modelId,
       );

@@ -14,6 +14,9 @@ vi.mock('@/api/aiStatus', async importOriginal => ({
   refreshAiStatus: refresh,
 }));
 
+const sources = vi.hoisted(() => vi.fn(async (): Promise<{ id: number; name: string }[]> => []));
+vi.mock('./artifactMetrics', () => ({ metricSources: sources }));
+
 const copy = { failed: 'copy.failed', conflict: 'copy.conflict', stopped: 'copy.stopped', unknown: 'copy.unknown' };
 const configured: AiStatus = { configured: true, provider: 'openai', model: 'gpt-test' };
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -33,7 +36,10 @@ it('sends on Enter, keeps Shift+Enter as a new line, and clears the text after a
   expect(run).not.toHaveBeenCalled();
   fireEvent.keyDown(field(), { key: 'Enter' });
   await waitFor(() => expect(field().value).toBe(''));
-  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal), undefined, undefined);
+  expect(run).toHaveBeenCalledWith('표로 만들어 줘', expect.any(AbortSignal), undefined, {
+    files: undefined,
+    metricSource: undefined,
+  });
 });
 
 it('does not send on the Enter that ends an IME composition', () => {
@@ -151,7 +157,9 @@ it('sends to the AI a person picked and remembers it, until that AI is gone', as
   fireEvent.change(select(), { target: { value: 'g' } });
   fireEvent.change(field(), { target: { value: '표' } });
   fireEvent.click(send());
-  await waitFor(() => expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), gpt, undefined));
+  await waitFor(() =>
+    expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), gpt, { files: undefined, metricSource: undefined }),
+  );
   first.unmount();
   const second = box();
   expect(select().value).toBe('g');
@@ -182,7 +190,10 @@ it('still asks for the remembered AI while the list of AIs could not be read', a
   fireEvent.change(field(), { target: { value: '표' } });
   fireEvent.click(send());
   await waitFor(() =>
-    expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' }), undefined),
+    expect(run).toHaveBeenCalledWith('표', expect.any(AbortSignal), expect.objectContaining({ id: 'g' }), {
+      files: undefined,
+      metricSource: undefined,
+    }),
   );
 });
 
@@ -204,7 +215,10 @@ it('sends what it read of the attached files, keeps them after a failure and dro
   fireEvent.change(field(), { target: { value: '표로' } });
   fireEvent.click(send());
   await waitFor(() => expect(send().hasAttribute('disabled')).toBe(false));
-  expect(run).toHaveBeenCalledWith('표로', expect.any(AbortSignal), undefined, [{ name: '메모.txt', text: '서울 59' }]);
+  expect(run).toHaveBeenCalledWith('표로', expect.any(AbortSignal), undefined, {
+    files: [{ name: '메모.txt', text: '서울 59' }],
+    metricSource: undefined,
+  });
   expect(screen.getByText('메모.txt')).toBeTruthy();
   run.mockResolvedValue(true);
   fireEvent.click(send());
@@ -223,4 +237,19 @@ it('takes files dropped on the form', async () => {
   render(<AskArtifact label="ask" placeholder="p" submit="send" run={vi.fn()} copy={copy} />);
   fireEvent.drop(field(), { dataTransfer: { types: ['Files'], files: [textFile('drop.txt', 'd')] } });
   expect(await screen.findByText('drop.txt')).toBeTruthy();
+});
+
+it('sends the picked source of company metrics, says what goes with it, and keeps it for the next request', async () => {
+  sources.mockResolvedValueOnce([{ id: 3, name: '주문' }]);
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  const picker = await screen.findByLabelText('aiArtifact.metrics.pick');
+  expect(screen.queryByText(/aiArtifact.metrics.sent/)).toBeNull();
+  fireEvent.change(picker, { target: { value: '3' } });
+  expect(screen.getByText(/aiArtifact.metrics.sent/)).toBeInTheDocument();
+  fireEvent.change(field(), { target: { value: '월별 매출' } });
+  fireEvent.click(send());
+  await waitFor(() => expect(field().value).toBe(''));
+  expect(run).toHaveBeenCalledWith('월별 매출', expect.any(AbortSignal), undefined, { files: undefined, metricSource: 3 });
+  expect(picker).toHaveValue('3');
 });

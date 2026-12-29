@@ -8,7 +8,7 @@ import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import { cn } from '@/lib/utils';
 import { useAnswerDraft } from './answerDraft';
-import AskArtifact, { SentFile } from './AskArtifact';
+import AskArtifact, { AskExtras } from './AskArtifact';
 import DraftPreview from './DraftPreview';
 import { useSessionScope } from './useSessionScope';
 
@@ -28,13 +28,13 @@ export default function CreateByAi({
   const queryClient = useQueryClient();
   const scope = useSessionScope();
   const { draft, show } = useAnswerDraft();
-  const run = async (instruction: string, signal: AbortSignal, ai?: AiChoice, files?: SentFile[]) => {
+  const run = async (instruction: string, signal: AbortSignal, ai?: AiChoice, extras?: AskExtras) => {
     try {
       // Requests carry whichever account is signed in now; this text belongs to the one that wrote it.
       if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
       const made = await aiArtifactService.createByAi(instruction, signal, {
         modelId: ai?.id,
-        files,
+        ...extras,
         onDraft: show,
       });
       navigate(link(`/ai-artifacts/${made.id}`), { state: { aiPanel: true } });
