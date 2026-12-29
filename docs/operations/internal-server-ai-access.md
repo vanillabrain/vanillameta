@@ -20,7 +20,7 @@
 
 ## 2. 서버 준비
 
-1. **VM:** 메모리 8GB 이상, 디스크 40GB 이상, Docker Engine + compose 플러그인. 인스턴스는 **하나만** 둔다(일부 상태가 프로세스 메모리에 있다).
+1. **VM:** 메모리 8GB 이상, 디스크 40GB 이상, Docker Engine + compose 플러그인. 저장소를 `/opt/vanillameta`에 받고 올릴 커밋을 체크아웃한다. 송신 차단 유닛이 이 경로를 쓴다. 인스턴스는 **하나만** 둔다(일부 상태가 프로세스 메모리에 있다).
 2. **이미지:** `deploy/`는 GitHub 워크플로가 GHCR에 올린 이미지를 받는 구조인데 그 워크플로는 실제 GitHub에서 실행해 본 적이 없다. 워크플로를 쓰지 않으면 서버에 올릴 커밋에서 직접 빌드해 `.env.prod`의 `API_IMAGE`·`WEB_IMAGE`·`IMAGE_TAG`로 지정한다.
    ```bash
    docker build -f backend-api/Dockerfile.prod --build-arg BUILD_HEAP_MB=3072 -t vanillameta-api:<태그> backend-api
@@ -35,7 +35,16 @@
 
 ## 3. `.env.prod`
 
-`deploy/.env.prod.example`을 복사해 모든 값을 채운다(비밀값 5개는 32자 이상 `openssl rand -hex 32`). 이 작업에 중요한 항목:
+`.env.prod`와 백업 암호 파일을 만든다. 백업 암호가 없으면 백업도 업데이트도 되지 않는다.
+
+```bash
+cd /opt/vanillameta/deploy
+cp .env.prod.example .env.prod && chmod 600 .env.prod
+sudo install -d -m 700 /etc/vanillameta
+openssl rand -base64 48 | sudo tee /etc/vanillameta/backup.pass >/dev/null && sudo chmod 600 /etc/vanillameta/backup.pass
+```
+
+**`.env.prod`와 백업 암호의 사본을 서버 밖에, 백업과 다른 곳에 보관한다.** `.env.prod`의 모든 값을 채운다(비밀값 5개는 32자 이상 `openssl rand -hex 32`). 이 작업에 중요한 항목:
 
 ```dotenv
 APP_DOMAIN=ai.company.internal
@@ -43,7 +52,8 @@ APP_DOMAIN=ai.company.internal
 # 여기에 키를 넣으면 화면에서는 바꿀 수 없다.
 AI_API_KEY=
 
-# 조직 관리 모드(권장, 새 설치 전용): 이 로그인 ID만 조직을 만든다. "guest"는 쓰지 않는다(아래).
+# 조직 관리 모드(권장, 새 설치 전용): 이 로그인 ID만 조직을 만든다. 영문과 숫자 5~19자.
+# "guest"는 쓰지 않는다(아래).
 BOOTSTRAP_ADMIN_USER_ID=companyadmin
 SIGNUP_MODE=invite
 
@@ -73,8 +83,8 @@ docker compose --env-file .env.prod -f docker-compose.prod.yml ps -a   # migrate
 `egress-guard.sh`는 api가 **사설 주소(10/8, 172.16/12, 192.168/16)로 나가는 것**을 막는다. 사내 LLM 게이트웨이(`AI_API_BASE_URL`이 사설 IP)나 사내 HTTP 프록시를 쓰려면 막히고, compose에는 `HTTPS_PROXY` 전달도 없다. 서버 AI를 쓰지 않으면 영향이 없다. Docker가 nftables 백엔드면 이 스크립트가 동작하지 않는다(`deploy/README.md`).
 
 1. 관리자 초대 코드를 만든다: `C="docker compose --env-file .env.prod -f docker-compose.prod.yml"; $C run --rm migrate node dist/src/access/access-cli.js invite create --label "관리자" --days 14`
-2. `https://<도메인>/signup?invite=<코드>`로 **`BOOTSTRAP_ADMIN_USER_ID`와 같은 로그인 ID**(화면은 5~20자만 받는다)로 가입하고 로그인해 조직을 한 번 만든다.
-3. 구성원은 초대 코드(운영자가 전달)로 가입한 뒤 조직 페이지의 대기 화면에서 **연결 코드**를 만들고, 관리자가 등급(admin·editor·contributor·viewer)을 정해 추가한다. 연결 코드는 15분 동안 한 번만 쓸 수 있으니 같은 시간에 모여서 한다. 자세한 설명: [`README_DOCKER.md`](../../README_DOCKER.md#조직과-등급).
+2. `https://<도메인>/signup?invite=<코드>`로 **`BOOTSTRAP_ADMIN_USER_ID`와 같은 로그인 ID**로 가입하고 로그인해 조직을 한 번 만든다.
+3. 구성원용 초대 코드를 만들어 전달한다. 1의 코드는 한 번 쓰면 끝이다: `$C run --rm migrate node dist/src/access/access-cli.js invite create --label "팀" --max-uses 5 --days 14`. 구성원은 이 코드로 가입한 뒤 조직 페이지의 대기 화면에서 **연결 코드**를 만들고, 관리자가 등급(admin·editor·contributor·viewer)을 정해 추가한다. 연결 코드는 15분 동안 한 번만 쓸 수 있으니 같은 시간에 모여서 한다. 자세한 설명: [`README_DOCKER.md`](../../README_DOCKER.md#조직과-등급).
 4. 서버 AI를 쓰면 관리자가 **AI 설정** 화면에서 제공자·모델·키·월 토큰 상한을 저장하고 연결을 시험한다. 상한은 승인받은 금액에 맞춘다. 사람마다 하루 30회, 한 달 50만 토큰이 기본 한도다(`QUOTA_*`).
 
 ## 5. 열기 전에 확인(서버에서)
@@ -85,11 +95,22 @@ curl -s https://<도메인>/v1/health      # API 상태
 curl -s https://<도메인>/.well-known/oauth-authorization-server/v1/mcp-oauth   # 200, token_endpoint와 S256
 curl -s https://<도메인>/.well-known/oauth-protected-resource/v1/mcp           # scopes_supported = 설정한 범위의 합집합
 curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<도메인>/v1/mcp        # 토큰 없이 401
+sudo /opt/vanillameta/deploy/egress-guard.sh status    # DROP 규칙이 나와야 한다. not applied면 송신 차단이 꺼져 있다
 ```
 
 사내 CA·내부 CA를 쓰면 `curl`에도 `--cacert <루트 인증서>`가 필요하다. 그다음 관리자 계정으로 **실제 AI 클라이언트 하나**를 연결해 본다(아래).
 
-마지막으로 `backup.sh`를 한 번 돌리고, 서버 밖에 보관한 비밀값만으로 `restore-drill.sh`가 통과하는지 본다. 통과하기 전에는 팀에 열지 않는다.
+마지막으로 백업을 만들고 복원해 본다. 통과하기 전에는 팀에 열지 않는다.
+
+```bash
+cd /opt/vanillameta/deploy
+sudo ./backup.sh        # 그동안 api가 잠시 멈춘다
+sudo env BACKUP_PASSPHRASE_FILE=<서버 밖 사본으로 만든 파일> ./restore-drill.sh /var/backups/vanillameta/vanillameta-<시각>.tar.enc <API_IMAGE>:<IMAGE_TAG>
+grep '^CONFIG_SECRET_KEY=' .env.prod | sha256sum      # 서버 밖 사본에서도 같은 값이 나와야 한다
+echo '17 3 * * * root /opt/vanillameta/deploy/backup.sh >> /var/log/vanillameta-backup.log 2>&1' | sudo tee /etc/cron.d/vanillameta-backup
+```
+
+복원 훈련은 백업 암호와 자료만 확인한다. `CONFIG_SECRET_KEY`는 쓰지 않으므로 따로 비교한다. 이 값을 잃으면 저장한 AI 키와 소스 비밀번호를 풀 수 없다.
 
 ## 6. 팀원이 연결하는 방법(Claude Code)
 
@@ -116,8 +137,9 @@ claude mcp add --transport http --client-id claude-code --callback-port 8765 van
 한 팀 5명이 2주 동안 쓴 뒤 [목표](../goals.md)의 기준 숫자를 정한다. 시작한 날과 끝나는 날에 한 번씩 잰다. 읽기만 하고 합계만 나온다.
 
 ```bash
+cd /opt/vanillameta/deploy
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T postgres \
-  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -f -' < measure-goals.sql   # 저장소의 scripts/measure-goals.sql
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -X -f -' < ../scripts/measure-goals.sql
 ```
 
 - 멈추고 고칠 것: 다른 사람의 자료가 보임, 게시하지 않은 내용이 공개 링크에 보임, 복원 실패.

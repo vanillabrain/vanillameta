@@ -4,7 +4,7 @@
 
 ## 환경
 
-`deploy/`의 운영 스택을 Mac의 새 Linux VM(4 CPU, 메모리 5GB, arm64, PostgreSQL 17)에 올렸다. 이미지는 두 커밋(이전 `b70d7364`, 새 `ec39145e`)에서 운영 Dockerfile로 빌드해 같은 VM의 `registry:2`에 두었다. 인증서는 Caddy 내부 CA, 주소는 `localhost`다. AI는 응답을 흉내 내는 서버로 대신했다.
+`deploy/`의 운영 스택을 Mac의 새 Linux VM(4 CPU, 메모리 5GB, arm64, PostgreSQL 17)에 올렸다. 이미지는 두 커밋(이전 `b70d7364`, 새 `ec39145e`)에서 운영 Dockerfile로 빌드해 같은 VM의 `registry:2`에 두었다. 인증서는 Caddy 내부 CA, 주소는 `localhost`다. AI는 응답을 흉내 내는 서버로 대신했다. 이 서버는 api와 같은 Docker 네트워크(`egress`)에 두었으므로, AI 줄은 송신 차단을 지나 외부 제공자까지 가는 길을 증명하지 않는다. 그 길은 아래 송신 차단 줄에서 접속만 확인했다.
 
 ## 결과
 
@@ -29,7 +29,7 @@
 
 ## 찾아서 고친 것
 
-`vanillameta-egress-guard.service`는 Docker를 멈췄다가 다시 켜면(패키지 업그레이드가 이렇게 한다) 송신 차단을 지우고 다시 넣지 않았다. 재부팅 때도 한 번 빠졌다. `WantedBy=docker.service`로 바꾼 뒤 Docker 재시작, 멈춤 뒤 시작, 재부팅에서 모두 규칙이 남았다. 전에 설치한 서버는 새 파일을 복사하고 `systemctl daemon-reload`, `systemctl reenable vanillameta-egress-guard`를 실행한다.
+`vanillameta-egress-guard.service`는 Docker를 멈췄다가 다시 켜면 송신 차단을 지우고 다시 넣지 않았다. 패키지 업그레이드가 이렇게 한다. 예행연습 VM은 부팅 중에도 Docker를 한 번 멈췄다 켜서, 재부팅 뒤 차단이 빠진 것으로 드러났다(시스템 기록으로 확인). `WantedBy=docker.service`로 바꾼 뒤 Docker 재시작 1번, 멈춤 뒤 시작 2번, 재부팅 1번에서 규칙이 남았다. 이미 설치한 서버를 고치는 명령은 [런북](../../deploy/README.md#알려진-한계)에 있다.
 
 ## 확인하지 않은 것
 
