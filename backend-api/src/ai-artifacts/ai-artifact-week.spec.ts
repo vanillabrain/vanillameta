@@ -75,11 +75,11 @@ describe('weekly record of what happened to artifacts', () => {
     expect(
       (await db.getRepository(AiArtifactWeek).find({ order: { week: 'ASC' } })).map(row => [
         row.week,
-        row.firstAt.slice(0, 10),
+        row.event,
       ]),
     ).toEqual([
-      ['2026-12-28', '2026-12-28'],
-      ['2027-01-04', '2027-01-04'],
+      ['2026-12-28', 'shared'],
+      ['2027-01-04', 'shared'],
     ]);
   });
 
@@ -101,6 +101,15 @@ describe('weekly record of what happened to artifacts', () => {
     await sharing.view(cat, id);
     await sharing.view(cat, id);
     expect(await events(id)).toEqual(['made_app', 'opened', 'shared']);
+    expect(await measure('share_opened')).toEqual([[1, 1]]);
+  });
+
+  it('does not count an opening of an earlier week for a share recorded later', async () => {
+    const at = (day: string) => new Date(`${day}T09:00:00Z`);
+    await recordArtifactEvent(db.manager, 'old', 'opened', at('2026-12-28'));
+    await recordArtifactEvent(db.manager, 'old', 'shared', at('2027-01-04'));
+    expect(await measure('share_opened')).toEqual([[0, 1]]);
+    await recordArtifactEvent(db.manager, 'old', 'opened', at('2027-01-11'));
     expect(await measure('share_opened')).toEqual([[1, 1]]);
   });
 

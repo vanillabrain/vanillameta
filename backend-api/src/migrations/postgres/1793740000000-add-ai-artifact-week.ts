@@ -12,7 +12,6 @@ export class AddAiArtifactWeek1793740000000 implements MigrationInterface {
             { name: 'artifactId', type: 'varchar', length: '36', isPrimary: true },
             { name: 'week', type: 'varchar', length: '10', isPrimary: true },
             { name: 'event', type: 'varchar', length: '8', isPrimary: true },
-            { name: 'firstAt', type: 'varchar', length: '32' },
           ],
         }),
       );

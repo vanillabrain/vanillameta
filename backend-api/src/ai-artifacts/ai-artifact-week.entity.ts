@@ -1,4 +1,4 @@
-import { Column, Entity, EntityManager, PrimaryColumn } from 'typeorm';
+import { Entity, EntityManager, PrimaryColumn } from 'typeorm';
 
 /**
  * made_app: made on the screen. made_mcp: made through someone's own AI. shared: given to a teammate.
@@ -17,7 +17,6 @@ export class AiArtifactWeek {
   /** The Monday the week starts on, in UTC, as YYYY-MM-DD. */
   @PrimaryColumn({ type: 'varchar', length: 10 }) week: string;
   @PrimaryColumn({ type: 'varchar', length: 8 }) event: ArtifactEvent;
-  @Column({ type: 'varchar', length: 32 }) firstAt: string;
 }
 
 export function weekOf(now: Date): string {
@@ -37,7 +36,7 @@ export async function recordArtifactEvent(
     .createQueryBuilder()
     .insert()
     .into(AiArtifactWeek)
-    .values({ artifactId, week: weekOf(now), event, firstAt: now.toISOString() })
+    .values({ artifactId, week: weekOf(now), event })
     .orIgnore()
     .updateEntity(false)
     .execute();

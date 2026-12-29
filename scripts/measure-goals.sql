@@ -62,7 +62,8 @@ UNION ALL
 SELECT 'share_opened',
        f.week,
        sum(CASE WHEN EXISTS (SELECT 1 FROM ai_artifact_week o
-                             WHERE o."artifactId" = f."artifactId" AND o.event = 'opened')
+                             WHERE o."artifactId" = f."artifactId" AND o.event = 'opened'
+                               AND o.week >= f.week)
                 THEN 1 ELSE 0 END),
        count(*)
 FROM (SELECT "artifactId", min(week) AS week FROM ai_artifact_week
