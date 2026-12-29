@@ -1,6 +1,6 @@
 # 운영 배포 (단일 VM + Docker Compose)
 
-외부 초대 베타용 스택이다. 전략·계획: [docs/strategy/external-beta.md](../docs/strategy/external-beta.md), [docs/plans/external-beta-launch.md](../docs/plans/external-beta-launch.md). 검증 증빙: [docs/testing/external-beta-m0-deploy.md](../docs/testing/external-beta-m0-deploy.md).
+한 서버에 올리는 운영 스택이다. **사내 팀에 처음 여는 순서는 [사내 서버 체크리스트](../docs/operations/internal-server-ai-access.md)를 따른다.** 외부 초대 베타의 전략·계획: [docs/strategy/external-beta.md](../docs/strategy/external-beta.md), [docs/plans/external-beta-launch.md](../docs/plans/external-beta-launch.md). 검증 증빙: [2026-12-29 예행연습](../docs/testing/internal-team-deploy.md), [2026-10-23 M0](../docs/testing/external-beta-m0-deploy.md).
 
 ```
 인터넷 → caddy(80/443, TLS) → web(nginx) → api(:4000) → postgres
@@ -25,8 +25,9 @@ sudo install -d -m 700 /etc/vanillameta && openssl rand -base64 48 | sudo tee /e
                                                           # 백업 암호 파일. 없으면 매일 밤 backup.sh가 종료 코드 2로 실패한다. 이 암호는 VM 밖에도 보관한다
 docker compose --env-file .env.prod -f docker-compose.prod.yml pull
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
-sudo ./egress-guard.sh apply                              # + vanillameta-egress-guard.service 설치(재부팅 후 재적용)
-                                                          # 클라우드 VM 종류마다 DNS 동작이 다르다: apply 뒤 api에서 외부 호스트 이름 해석을 확인한다
+sudo cp vanillameta-egress-guard.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl enable --now vanillameta-egress-guard      # 지금 적용하고, Docker가 켜질 때마다 다시 적용한다
+                                                          # 클라우드 VM 종류마다 DNS 동작이 다르다: 적용한 뒤 api에서 외부 호스트 이름 해석을 확인한다
 docker compose --env-file .env.prod -f docker-compose.prod.yml ps -a   # migrate는 exited(0), 나머지는 healthy
 ```
 
@@ -69,7 +70,7 @@ $C down -v --remove-orphans; rm -f .env.prod
 
 ## 업데이트와 되돌리기
 
-기본 경로는 아래 "배포 워크플로"다. 손으로 할 때는 VM에서 `SSH_ORIGINAL_COMMAND="release <tag>" ./release.sh`(또는 `./release.sh release <tag>`)를 실행한다. `release.sh`는 (1) 직전 태그를 기억하고 (2) 사전 백업을 만들고(실패하면 중단) (3) 이미지를 받고 (4) `up -d`로 `migrate`를 먼저 돌린 뒤 api·web이 healthy가 될 때까지 기다려 `/v1/health`를 확인하고 (5) 실패하면 **직전 태그로 되돌린다**. 되돌림은 이미지만 되돌린다. 이미 적용된 마이그레이션은 되돌리지 않으므로, 스키마를 호환되지 않게 바꾼 릴리스는 사전 백업으로 복원해야 한다.
+기본 경로는 아래 "배포 워크플로"다. 손으로 할 때는 VM에서 `SSH_ORIGINAL_COMMAND="release <tag>" ./release.sh`(또는 `./release.sh release <tag>`)를 실행한다. `release.sh`는 (1) 직전 태그를 기억하고 (2) 사전 백업을 만들고(실패하면 중단) (3) 이미지를 받고 (4) `up -d`로 `migrate`를 먼저 돌린 뒤 api·web이 healthy가 될 때까지 기다려 `/v1/health`를 확인하고 (5) 실패하면 **직전 태그로 되돌린다**. 되돌림은 이미지만 되돌린다. 이미 적용된 마이그레이션은 되돌리지 않으므로, 스키마를 호환되지 않게 바꾼 릴리스는 사전 백업으로 복원해야 한다. 릴리스 한 번에 접속이 잠깐 끊긴다(작은 데이터의 예행연습에서 약 11초, 백업할 데이터가 많으면 길어진다).
 
 ## 배포 워크플로 (`.github/workflows/deploy.yml`)
 

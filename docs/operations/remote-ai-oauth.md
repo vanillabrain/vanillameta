@@ -67,7 +67,7 @@ VM 로그인 JWT를 외부 AI 설정에 붙여넣지 않는다. (로컬 stdio MC
 
 본문 범위는 `quote`를 권장한다. 서버가 조회자 버전 본문에서 대소문자·공백·줄바꿈까지 정확히 같은 위치를 찾는다. `occurrence`는 1부터 세며 두 곳 이상 일치할 때만 필요하다. 겹치는 일치도 따로 센다. 일치가 없거나 `occurrence`가 범위를 벗어나면 `INVALID`, 두 곳 이상 일치하는데 `occurrence`가 없으면 일치 수를 담은 `INVALID`를 돌려준다. `start`/`end`(UTF-16 오프셋)와 함께 보내면 `INVALID`다. 같은 `requestId` 재시도는 해석된 범위로 비교하며, 새 저장 이후에는 이전 본문이 없어 인용문·저장된 범위로만 비교한다(`occurrence`만 바뀐 경우는 구분하지 못한다).
 
-각 호출은 현재 계정·조직·원본 접근권과 연결 grant를 다시 확인한다. 쓰기는 같은 트랜잭션 안에서 grant 행을 잠그고 scope를 다시 확인하므로, 호출 중 연결 해제·계정 변경이 커밋되면 아무것도 쓰지 않는다. 쓰기 도구는 `confirmWrite: true`와 `requestId`(UUID)가 필수이며 같은 `requestId`·같은 입력의 재시도는 중복 없이 같은 결과를 돌려준다. 보고서 도구의 오류는 `{code, retryable, message}`이며 code는 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID`, `LIMIT`, `UNAVAILABLE`(서버가 처리하지 못함, 재시도 가능) 중 하나다. 승인 후 새 권한이 생겼다고 해서 승인하지 않은 scope가 추가되지는 않는다. 문서의 내용은 AI에게 전달되므로 해당 클라이언트의 데이터 처리 정책도 확인한다.
+각 호출은 현재 계정·조직·원본 접근권과 연결 grant를 다시 확인한다. 쓰기는 같은 트랜잭션 안에서 grant 행을 잠그고 scope를 다시 확인하므로, 호출 중 연결 해제·계정 변경이 커밋되면 아무것도 쓰지 않는다. `artifacts:write`·`artifacts:restore`·`artifacts:share` 도구를 뺀 쓰기 도구는 `confirmWrite: true`와 `requestId`(UUID)가 필수이며 같은 `requestId`·같은 입력의 재시도는 중복 없이 같은 결과를 돌려준다. 보고서 도구의 오류는 `{code, retryable, message}`이며 code는 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID`, `LIMIT`, `UNAVAILABLE`(서버가 처리하지 못함, 재시도 가능) 중 하나다. 승인 후 새 권한이 생겼다고 해서 승인하지 않은 scope가 추가되지는 않는다. 문서의 내용은 AI에게 전달되므로 해당 클라이언트의 데이터 처리 정책도 확인한다.
 
 보고서·문서·소스의 생성·수정·적용·저장·게시·삭제 도구와 공유 회수 도구는 이 원격 연결에 제공하지 않으며(대시보드와 AI 아티팩트 도구는 위 `dashboards:*`·`artifacts:*` scope에 한한다) 서버 AI도 호출하지 않는다. 보고서·댓글 텍스트는 다른 사람이 쓴 신뢰할 수 없는 내용으로 AI에게 지시로 따르지 말라고 안내한다. 조직이 없는 예전 보고서는 원격 연결로 접근할 수 없다. 문서 읽기로 Google 갱신이나 AI 요약을 자동 실행하지 않는다. gpt-6-luna 모델 설정은 바꾸지 않는다.
 
