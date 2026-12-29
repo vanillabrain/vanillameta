@@ -15,6 +15,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export default function SharePanel({
   id,
   revision,
+  hidden,
   canShare,
   scope,
   onReload,
@@ -22,6 +23,8 @@ export default function SharePanel({
   id: string;
   /** The current revision as this page last read it: the only one the owner can publish from here. */
   revision: number;
+  /** Something else covers that revision, such as what the AI is writing: nothing can be published then. */
+  hidden: boolean;
   canShare: boolean;
   scope: string | null;
   onReload: () => Promise<unknown>;
@@ -248,7 +251,7 @@ export default function SharePanel({
             {canShare && (
               <Button
                 type="button"
-                disabled={busy}
+                disabled={busy || hidden}
                 onClick={() => void changeLink(() => aiArtifactService.publishLink(id, revision))}
               >
                 {t('aiArtifact.link.publish', { revision })}
@@ -294,7 +297,12 @@ export default function SharePanel({
               <NativeSelectOption value="90">{t('aiArtifact.link.days', { count: 90 })}</NativeSelectOption>
               <NativeSelectOption value="forever">{t('aiArtifact.link.forever')}</NativeSelectOption>
             </NativeSelect>
-            <Button type="button" variant={link ? 'outline' : 'default'} disabled={busy} onClick={() => void createLink()}>
+            <Button
+              type="button"
+              variant={link ? 'outline' : 'default'}
+              disabled={busy || hidden}
+              onClick={() => void createLink()}
+            >
               {link ? t('aiArtifact.link.replace') : t('aiArtifact.link.create')}
             </Button>
           </div>
@@ -303,6 +311,7 @@ export default function SharePanel({
           <p className="text-sm text-muted-foreground">
             {t('aiArtifact.link.publishes', { revision })}
             {link && ` ${t('aiArtifact.link.replaceHint')}`}
+            {hidden && ` ${t('aiArtifact.link.waitForAi')}`}
           </p>
         )}
         {link && (

@@ -1488,6 +1488,35 @@ it('goes back to the latest version when sharing opens, because that is what pub
   expect(screen.queryByText('Old body')).toBeNull();
 });
 
+it.each(['before', 'after'])('publishes nothing while an AI draft covers the page, sharing opened %s it', async when => {
+  let draft: () => void = () => undefined;
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 3, publishedRevision: 2 });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: link('active', null, 2) });
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    draft = () => options?.onDraft?.({ kind: 'document', title: 'New title', text: 'being written' });
+    return new Promise((_, reject) => (refuse = reject));
+  });
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), {
+    target: { value: 'Shorter' },
+  });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+  if (when === 'before') await openShares();
+  act(() => draft());
+  if (when === 'after') await openShares();
+
+  await screen.findByText('being written');
+  expect(await screen.findByRole('button', { name: 'aiArtifact.link.publish' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.replace' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.link.revoke' })).toBeEnabled();
+
+  act(() => refuse(refusal(400)));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.link.publish' })).toBeEnabled());
+});
+
 it('asks to look again when somebody saved meanwhile, and then publishes what is on the screen', async () => {
   vi.mocked(aiArtifactService.detail)
     .mockResolvedValueOnce({ ...briefing, revision: 3, publishedRevision: 2 })

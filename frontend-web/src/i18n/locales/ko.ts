@@ -185,6 +185,7 @@ export default {
       forever: '만료 없음',
       create: '링크 만들기',
       replace: '새 링크로 바꾸기',
+      waitForAi: 'AI가 고치는 동안에는 게시할 수 없습니다.',
       publishes: '새 링크에는 지금 버전({{revision}})을 게시합니다.',
       replaceHint: '바꾸면 이전 링크는 바로 열리지 않습니다.',
       once: '이 링크는 지금만 보입니다. 복사해 두세요.',

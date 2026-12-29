@@ -185,6 +185,7 @@ export default {
       forever: 'No end',
       create: 'Create link',
       replace: 'Replace with a new link',
+      waitForAi: 'You cannot publish while the AI is writing.',
       publishes: 'A new link shows the current version ({{revision}}).',
       replaceHint: 'After a replacement, the old link no longer opens.',
       once: 'This link is shown only now. Copy it.',

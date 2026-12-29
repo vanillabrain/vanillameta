@@ -268,7 +268,14 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
           </div>
         )}
         {owned && panel === 'share' && (
-          <SharePanel id={id} revision={revision} canShare={artifact.canShare} scope={scope} onReload={onReload} />
+          <SharePanel
+            id={id}
+            revision={revision}
+            hidden={!!preview}
+            canShare={artifact.canShare}
+            scope={scope}
+            onReload={onReload}
+          />
         )}
         {/* Stays while open after the right to edit is gone: it holds the request and says why it failed. */}
         {(canEdit || panel === 'ai') && (
