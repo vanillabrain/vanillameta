@@ -333,6 +333,54 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('groups by what the catalog declares: a date that is a category there comes largest first', async () => {
+    const read = await catalog.read({ sourceId: 1 }, OWNER);
+    await catalog.save(
+      {
+        sourceId: 1,
+        sourceRevision: read.sourceRevision,
+        version: read.version,
+        label: 'Orders',
+        description: '',
+        columns: read.columns.map(({ column }: any) => ({
+          column,
+          label: column,
+          description: '',
+          unit: '',
+          ...(column === 'day' ? { businessType: 'category', dateFormat: '' } : {}),
+        })),
+      },
+      OWNER,
+    );
+    const { rows } = await bi.metricValues(1, { by: 'day' }, OWNER, 0);
+    expect(rows.map(({ value }) => value)).toEqual([110, 75, 66, 60]);
+    await expect(bi.metricValues(1, { by: 'day', per: 'month' }, OWNER, 0)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+  });
+
+  it('keeps the newest dates in order when there are too many, and says that others were cut off', async () => {
+    const days = Array.from({ length: 501 }, (_, i) =>
+      new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+    );
+    const connection = (bi as any).connection;
+    const query = connection.queryDuckDB.bind(connection);
+    const spy = jest.spyOn(connection, 'queryDuckDB').mockImplementation((...args: any[]) =>
+      args.some(arg => typeof arg === 'string' && arg.includes('AS dimension'))
+        ? Promise.resolve({
+            datas: [...days].reverse().map(dimension => ({ dimension, value: 1 })),
+          })
+        : query(...args),
+    );
+    try {
+      const { rows, complete } = await bi.metricValues(1, { by: 'day' }, OWNER, 0);
+      expect(rows.map(({ name }) => name)).toEqual(days.slice(1));
+      expect(complete).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it.each([
     { by: 'no such column' },
     { by: 'region" FROM uploaded_data; --' },

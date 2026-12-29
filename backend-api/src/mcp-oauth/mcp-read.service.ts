@@ -61,6 +61,7 @@ export class McpReadService {
     await this.source(principal, id);
     const profile = await this.bi.profile(id, principal.actorId);
     const metrics = await this.bi.metrics(id, principal.actorId);
+    const { columns: declared } = await this.bi.metricColumns(id, principal.actorId);
     await this.source(principal, id);
     return {
       sourceId: id,
@@ -82,6 +83,8 @@ export class McpReadService {
         unit: definition.unit || null,
         aggregation: definition.aggregation,
       })),
+      // Named apart from `temporal`, which dashboards go by: these can be grouped by date in an artifact.
+      dateColumns: declared.filter(({ temporal }) => temporal).map(({ name }) => name),
     };
   }
 

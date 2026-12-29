@@ -5,6 +5,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -40,16 +41,18 @@ export class BiController {
     return this.success(await this.bi.metricSources(this.actor(req)));
   }
   @Header('Cache-Control', 'no-store')
-  @Get('metrics/:id/values')
+  // POST, because a query would be written to the access log, and what a page asks may hold what it has read.
+  @HttpCode(200)
+  @Post('metrics/:id/values')
   async metricValues(
     @Param('id') id: string,
-    @Query() { by, per }: { by?: unknown; per?: unknown },
+    @Body() body: { by?: unknown; per?: unknown },
     @Req() req,
   ) {
     return this.success(
       await this.bi.metricValues(
         id,
-        { by, per },
+        { by: body?.by, per: body?.per },
         this.actor(req),
         req.user.accessKeyData.authVersion ?? 0,
       ),

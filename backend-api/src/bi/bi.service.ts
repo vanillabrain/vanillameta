@@ -25,7 +25,13 @@ import { ConnectionService } from '../connection/connection.service';
 import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { sourceRevision } from './source-revision';
 import { decryptConnectionConfig } from '../utils/crypto.util';
-import { METRIC_PERIODS, MetricPeriod, compileMetricWidget } from './structured-widget';
+import {
+  METRIC_PERIODS,
+  METRIC_ROWS,
+  MetricPeriod,
+  MetricReading,
+  compileMetricWidget,
+} from './structured-widget';
 import { metricFields } from './metric-expression';
 import { metricExpression } from './metric-expression';
 import {
@@ -636,7 +642,7 @@ export class BiService {
     actor: number,
     frozenDimension?: { businessBasis?: BusinessBasis; rootBusinessBasis?: BusinessBasis },
     authVersion?: number,
-    per?: MetricPeriod,
+    reading?: MetricReading,
   ) {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const profile = await this.profile(body?.sourceId, actor);
@@ -738,7 +744,7 @@ export class BiService {
       body.dimension,
       title,
       dimensionBasis,
-      per,
+      reading,
     );
     const draft = {
       ...(rootBasis ? { businessBasis: rootBasis } : {}),
@@ -801,39 +807,56 @@ export class BiService {
     const { databaseId: sourceId } = await this.db
       .getRepository(Metric)
       .findOne({ where: { id: metricId } });
-    const line =
-      by !== undefined &&
-      (per !== undefined ||
-        (await this.profile(sourceId, actor)).columns.some(
-          ({ name, temporal }) => name === by && temporal,
-        ));
-    const chart = by === undefined ? 'number' : line ? 'line' : 'bar';
-    const { rows, metric, complete, limit } = await this.connection.withDuckDBSnapshot(
+    const { columns } = await this.metricColumns(sourceId, actor);
+    const dated = columns.some(({ name, temporal }) => name === by && temporal);
+    const chart = by === undefined ? 'number' : dated ? 'line' : 'bar';
+    const { rows, metric } = await this.connection.withDuckDBSnapshot(
       this.access.id(sourceId),
       () =>
         this.previewSnapshot(
           { sourceId, metricId, chart, dimension: by, title: 'metric' },
           actor,
           authVersion,
-          per as MetricPeriod | undefined,
+          { per: per as MetricPeriod | undefined },
         ),
     );
+    const kept = rows.slice(0, METRIC_ROWS);
+    // Read from the newest date back; a page gets them in order, with the rows without a date last.
+    const ordered = !dated
+      ? kept
+      : [
+          ...kept.filter(({ dimension }) => dimension !== null).reverse(),
+          ...kept.filter(({ dimension }) => dimension === null),
+        ];
     return {
       label: metric.label,
       unit: metric.unit || null,
       decimalPlaces: metric.decimalPlaces,
-      rows: rows.map(({ dimension, value }) => ({
+      rows: ordered.map(({ dimension, value }) => ({
         ...(by === undefined ? {} : { name: dimension === null ? null : String(dimension) }),
         value: value === null ? null : Number(value),
       })),
-      complete: complete || rows.length < limit,
+      complete: rows.length <= METRIC_ROWS,
+    };
+  }
+  /** The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. */
+  async metricColumns(sourceId: unknown, actor: number) {
+    const profile = await this.profile(sourceId, actor);
+    const basis = await captureBusinessBasis(this.db.manager, profile.sourceId, profile);
+    return {
+      name: profile.name as string,
+      columns: businessProfile(profile, basis).columns as {
+        name: string;
+        numeric?: boolean;
+        temporal?: boolean;
+      }[],
     };
   }
   private async previewSnapshot(
     body: any,
     actor: number,
     authVersion?: number,
-    per?: MetricPeriod,
+    reading?: MetricReading,
   ) {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const { draft, snapshot, profile, definition } = await this.prepare(
@@ -841,7 +864,7 @@ export class BiService {
       actor,
       undefined,
       authVersion,
-      per,
+      reading,
     );
     let rows: any, queryError: unknown;
     try {

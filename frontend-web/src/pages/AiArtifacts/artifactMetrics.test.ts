@@ -3,8 +3,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useArtifactMetrics } from './artifactMetrics';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-const get = vi.hoisted(() => vi.fn());
-vi.mock('@/helpers/apiHelper', () => ({ get }));
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/helpers/apiHelper', () => ({ post }));
 
 const values = { label: '매출', unit: '원', decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
 const reason = (name: string) => `aiArtifact.metrics.${name}`;
@@ -22,16 +22,16 @@ function page({ signedIn = true, header = true } = {}) {
 }
 
 beforeEach(() => {
-  get.mockReset();
-  get.mockResolvedValue({ data: { status: 'SUCCESS', data: values } });
+  post.mockReset();
+  post.mockResolvedValue({ data: { status: 'SUCCESS', data: values } });
 });
 
 it('gives the values the server allows, names the metric once, and reads the same question once', async () => {
   const { result, ask } = page();
   expect(await ask({ ask: 1, id: 7, by: 'day', per: 'month' })).toEqual({ ask: 1, data: values });
   expect(await ask({ ask: 2, id: 7, by: 'day', per: 'month' })).toEqual({ ask: 2, data: values });
-  expect(get).toHaveBeenCalledTimes(1);
-  expect(get).toHaveBeenCalledWith('/bi/metrics/7/values', { by: 'day', per: 'month' }, expect.anything());
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/bi/metrics/7/values', { by: 'day', per: 'month' }, expect.anything());
   expect(result.current).toMatchObject({ read: ['매출'], problems: [] });
 });
 
@@ -43,7 +43,7 @@ it.each([
 ])('reads nothing %s, and says so', async (_name, options, sealed, expected) => {
   const { result, ask } = page(options);
   expect(await ask({ ask: 1, id: 7 }, sealed)).toEqual({ ask: 1, error: reason(expected) });
-  expect(get).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
   expect(result.current).toMatchObject({ read: [], problems: [reason(expected)] });
 });
 
@@ -52,7 +52,7 @@ it.each([
   [400, 'invalid'],
   [500, 'failed'],
 ])('says why the server gave no number (%i)', async (status, expected) => {
-  get.mockRejectedValue({ response: { status, data: {} } });
+  post.mockRejectedValue({ response: { status, data: {} } });
   const { ask } = page();
   expect(await ask({ ask: 1, id: 7 })).toEqual({ ask: 1, error: reason(expected) });
 });
@@ -60,12 +60,42 @@ it.each([
 it.each([{ id: '7/../../users' }, { id: -1 }, { id: 7, by: 5 }, {}])('sends no request for %j', async question => {
   const { ask } = page();
   expect(await ask({ ask: 1, ...question })).toEqual({ ask: 1, error: reason('invalid') });
-  expect(get).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('stops a page that asks for ever more', async () => {
   const { ask } = page();
   for (let id = 1; id <= 30; id += 1) await ask({ ask: id, id });
   expect(await ask({ ask: 31, id: 31 })).toEqual({ ask: 31, error: reason('tooMany') });
-  expect(get).toHaveBeenCalledTimes(30);
+  expect(post).toHaveBeenCalledTimes(30);
+});
+
+it('asks the server for four at a time, and again for one that failed', async () => {
+  const waiting: ((ok: boolean) => void)[] = [];
+  post.mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        waiting.push(ok => (ok ? resolve({ data: { data: values } }) : reject({ response: { status: 503 } })));
+      }),
+  );
+  const { result } = renderHook(() => useArtifactMetrics(true, async () => true));
+  const answers = Array.from({ length: 6 }, (_, i) =>
+    result.current.answer({ metric: { ask: i, id: i + 1 }, sealed: true }),
+  );
+  await vi.waitFor(() => expect(waiting).toHaveLength(4));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(waiting).toHaveLength(4);
+  await act(async () => {
+    waiting[0](false);
+    expect(await answers[0]).toEqual({ ask: 0, error: reason('failed') });
+    waiting[1](true);
+    await answers[1];
+  });
+  await vi.waitFor(() => expect(waiting).toHaveLength(6));
+  void result.current.answer({ metric: { ask: 9, id: 1 }, sealed: true });
+  await act(async () => {
+    waiting.slice(2).forEach(done => done(true));
+    await Promise.all(answers);
+  });
+  await vi.waitFor(() => expect(waiting).toHaveLength(7));
 });

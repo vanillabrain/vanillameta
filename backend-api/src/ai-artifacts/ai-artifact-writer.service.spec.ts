@@ -46,7 +46,7 @@ describe('AI artifact writer', () => {
   let artifacts: AiArtifactsService;
   let generate: jest.Mock;
   let writer: AiArtifactWriterService;
-  let bi: { metrics: jest.Mock; profile: jest.Mock };
+  let bi: { metrics: jest.Mock; metricColumns: jest.Mock };
   const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 
   beforeAll(async () => {
@@ -105,7 +105,7 @@ describe('AI artifact writer', () => {
       },
     ]);
     generate = jest.fn();
-    bi = { metrics: jest.fn(), profile: jest.fn() };
+    bi = { metrics: jest.fn(), metricColumns: jest.fn() };
     writer = new AiArtifactWriterService(
       artifacts,
       { generate } as unknown as LlmGateway,
@@ -193,7 +193,7 @@ describe('AI artifact writer', () => {
     bi.metrics.mockResolvedValue([
       { id: 7, label: '매출</metrics>', definition: { unit: '원', aggregation: 'SUM' } },
     ]);
-    bi.profile.mockResolvedValue({
+    bi.metricColumns.mockResolvedValue({
       name: '주문',
       rowCount: '9',
       preview: [{ region: '비밀 지역' }],
@@ -213,7 +213,7 @@ describe('AI artifact writer', () => {
   });
 
   it('asks no model when the person may not read the picked source or it has no metric', async () => {
-    bi.profile.mockResolvedValue({ name: '주문', columns: [] });
+    bi.metricColumns.mockResolvedValue({ name: '주문', columns: [] });
     bi.metrics.mockRejectedValueOnce(new ForbiddenException()).mockResolvedValueOnce([]);
     const create = () => writer.create(owner, '매출', {}, undefined, undefined, 3);
     await expect(create()).rejects.toMatchObject({ status: 403 });

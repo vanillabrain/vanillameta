@@ -54,11 +54,14 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
       if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
       const part = partFromFrame(event.data);
-      // The words around the mark are not shown to the person, and they could hold a number the page has read.
-      if (part !== undefined) select.current?.(part && gave.current ? { ...part, before: '', after: '' } : part);
+      // What the page says is marked goes to the AI. A page that has read a number could hide it in there.
+      if (part !== undefined && !gave.current) select.current?.(part);
       if (event.data?.metric !== undefined)
         void answer.current(event.data).then(metricAnswer => {
-          if (metricAnswer.data) gave.current = true;
+          if (metricAnswer.data && !gave.current) {
+            gave.current = true;
+            select.current?.(null);
+          }
           page.postMessage({ metricAnswer }, '*');
         });
     };
@@ -75,6 +78,7 @@ function HtmlFrame({ html, reader, onSelect }: { html: string; reader: Reader; o
       {metrics.read.length > 0 && (
         <p className="text-sm break-words text-muted-foreground">
           {t('aiArtifact.metrics.read', { names: metrics.read.join(', ') })}
+          {onSelect && ` ${t('aiArtifact.metrics.noSelection')}`}
         </p>
       )}
       {metrics.problems.map(problem => (

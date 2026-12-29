@@ -27,6 +27,7 @@ function service(readable: boolean) {
       preview: [{ region: '비밀 지역' }],
       columns: [{ name: 'day', type: 'DATE', temporal: true, min: '2026-01-01' }],
     }),
+    metricColumns: async () => ({ columns: [{ name: 'day', temporal: true }, { name: 'region' }] }),
     metrics: async () => [
       {
         id: 7,
@@ -53,6 +54,7 @@ it('describes a readable source with its saved metrics and no value of the data'
     status: 'ready',
     columns: [{ name: 'day', type: 'DATE', numeric: false, temporal: true }],
     metrics: [{ id: 7, label: '매출', unit: null, aggregation: 'SUM' }],
+    dateColumns: ['day'],
   });
 });
 

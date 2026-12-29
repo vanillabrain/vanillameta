@@ -64,7 +64,8 @@ export default {
       undoFailedShared: 'Could not go back. Refresh the screen to check again.',
     },
     metrics: {
-      read: 'Company metrics read with your access: {{names}}',
+      read: 'Company metrics read with your access: {{names}}.',
+      noSelection: 'Editing only a selected part is off here, so that no number is sent to the AI.',
       denied: 'You do not have access to this metric. Ask the owner of the data or an administrator.',
       failed: 'The metric could not be read. Refresh the page to try again.',
       invalid: 'The metric or column this page asks for was not found. The page has to be changed.',

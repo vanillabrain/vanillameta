@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { get } from '@/helpers/apiHelper';
+import { get, post } from '@/helpers/apiHelper';
 import { commentFailure } from '@/components/comments/commentModel';
 
 /** In step with METRIC_CALL in the backend's ai-artifact-metrics.ts, which tells an AI how to ask. */
 const MAX_ASKED = 30;
+/** The server computes one at a time and refuses when too many wait. */
+const AT_ONCE = 4;
 /** The server computes on the whole table; the default client timeout is 10 s. */
 const TIMEOUT_MS = 60_000;
 
@@ -35,7 +37,7 @@ export async function metricSources(signal: AbortSignal): Promise<MetricSource[]
 }
 
 async function valuesOf({ id, by, per }: Question): Promise<Values> {
-  const response = await get(`/bi/metrics/${id}/values`, { by, per }, { timeout: TIMEOUT_MS });
+  const response = await post(`/bi/metrics/${id}/values`, { by, per }, { timeout: TIMEOUT_MS });
   return valuesSchema.parse(response.data.data);
 }
 
@@ -53,6 +55,15 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
   const [problems, setProblems] = useState<string[]>([]);
   const header = useRef<Promise<boolean>>();
   const asked = useRef(new Map<string, Promise<Values>>());
+  const count = useRef(0);
+  const running = useRef<Promise<unknown>[]>(Array.from({ length: AT_ONCE }, () => Promise.resolve()));
+  const inTurn = (question: Question) => {
+    const lane = count.current % AT_ONCE;
+    count.current += 1;
+    const values = running.current[lane].then(() => valuesOf(question));
+    running.current[lane] = values.catch(() => undefined);
+    return values;
+  };
   const add = (value: string) => (known: string[]) => known.includes(value) ? known : [...known, value];
 
   const reasonNot = async (sealed: unknown) => {
@@ -76,15 +87,18 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     const { id, by, per } = question.data;
     const key = JSON.stringify([id, by, per]);
     if (!asked.current.has(key)) {
-      if (asked.current.size >= MAX_ASKED) return refuse('tooMany');
-      asked.current.set(key, valuesOf(question.data));
+      if (count.current >= MAX_ASKED) return refuse('tooMany');
+      asked.current.set(key, inTurn(question.data));
     }
     try {
       const data = await (asked.current.get(key) as Promise<Values>);
       setRead(add(data.label));
       return { ask, data };
     } catch (cause) {
-      return refuse(REASONS[commentFailure(cause).status ?? 0] ?? 'failed');
+      const reason = REASONS[commentFailure(cause).status ?? 0];
+      // The page may ask again for what only failed.
+      if (!reason) asked.current.delete(key);
+      return refuse(reason ?? 'failed');
     }
   };
   return { answer, read, problems };
