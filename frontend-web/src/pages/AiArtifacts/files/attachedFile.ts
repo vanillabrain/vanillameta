@@ -7,6 +7,8 @@ export const MAX_FILES = 3;
 export const MAX_FILE_TEXT = 20_000;
 export const MAX_FILE_MB = 10;
 const LONGEST_READ_MS = 30_000;
+/** For a slow network that is still loading the worker. */
+const LONGEST_START_MS = 60_000;
 
 export type AttachedFile = { name: string } & ReadText;
 export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable' | 'reader';
@@ -27,7 +29,8 @@ function wordsIn(question: FileQuestion): Promise<FileAnswer | 'reader'> {
       resolve('reader');
       return;
     }
-    let limit: ReturnType<typeof setTimeout> | undefined;
+    let started = false;
+    let limit: ReturnType<typeof setTimeout>;
     const finish = (answer: FileAnswer | 'reader') => {
       clearTimeout(limit);
       worker.terminate();
@@ -38,12 +41,14 @@ function wordsIn(question: FileQuestion): Promise<FileAnswer | 'reader'> {
         finish(data);
         return;
       }
-      // The limit is for reading, not for a slow network that is still loading the worker.
+      started = true;
+      clearTimeout(limit);
       limit = setTimeout(() => finish('tooMuch'), LONGEST_READ_MS);
       worker.postMessage(question, [question.bytes.buffer]);
     };
     // Once it runs it answers every error itself, so what breaks it then is the size of the file.
-    worker.onerror = () => finish(limit === undefined ? 'reader' : 'tooMuch');
+    worker.onerror = () => finish(started ? 'tooMuch' : 'reader');
+    limit = setTimeout(() => finish('reader'), LONGEST_START_MS);
   });
 }
 

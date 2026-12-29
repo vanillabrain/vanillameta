@@ -3,7 +3,7 @@ import { readAttachedFile } from './attachedFile';
 
 const { terminated, worker } = vi.hoisted(() => ({
   terminated: vi.fn(),
-  worker: { does: 'hang' as 'hang' | 'break' | 'load nothing' | 'be blocked' },
+  worker: { does: 'hang' as 'hang' | 'break' | 'load nothing' | 'be blocked' | 'never start' },
 }));
 
 vi.mock('./file.worker?worker', () => ({
@@ -13,6 +13,7 @@ vi.mock('./file.worker?worker', () => ({
     terminate = terminated;
     constructor() {
       if (worker.does === 'be blocked') throw new DOMException('Blocked', 'SecurityError');
+      if (worker.does === 'never start') return;
       queueMicrotask(() => (worker.does === 'load nothing' ? this.onerror?.() : this.onmessage?.({ data: 'ready' })));
     }
     postMessage() {
@@ -44,5 +45,16 @@ it('stops a file that keeps the worker busy', async () => {
   expect(terminated).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1_000);
   expect(await answer).toBe('tooMuch');
+  expect(terminated).toHaveBeenCalledTimes(1);
+});
+
+it('gives up on a worker whose download never ends', async () => {
+  vi.useFakeTimers();
+  worker.does = 'never start';
+  const answer = readAttachedFile(csv());
+  await vi.advanceTimersByTimeAsync(59_000);
+  expect(terminated).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await answer).toBe('reader');
   expect(terminated).toHaveBeenCalledTimes(1);
 });
