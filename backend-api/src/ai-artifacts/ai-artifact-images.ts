@@ -166,6 +166,26 @@ export async function keepImages(
   );
 }
 
+/** Gives a copy the pictures that the original shows now. Earlier ones stay with the original. */
+export async function copyImages(
+  manager: EntityManager,
+  original: { id: string; content: Record<string, unknown> },
+  copyId: string,
+): Promise<void> {
+  const shown = [...shownImages(original.content).keys()];
+  if (!shown.length) return;
+  const rows = await manager.find(AiArtifactImage, {
+    where: { artifactId: original.id, id: In(shown) },
+    take: MAX_SHOWN.images,
+  });
+  const createdAt = new Date().toISOString();
+  if (rows.length)
+    await manager.insert(
+      AiArtifactImage,
+      rows.map(row => ({ ...row, artifactId: copyId, createdAt })),
+    );
+}
+
 /**
  * The images that this content shows, for someone who may read this content. An id of another artifact, or
  * of a revision the reader does not have, gives nothing away: only what the content names is looked up.

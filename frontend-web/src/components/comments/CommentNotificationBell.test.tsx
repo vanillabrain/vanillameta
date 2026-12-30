@@ -173,3 +173,17 @@ it('accepts a share notice only without a thread, and a thread notice only with 
   api.get.mockResolvedValueOnce({ data: { items: [item(5, { threadId: null })], nextCursor: null } });
   await expect(commentNotificationApi.list()).rejects.toThrow();
 });
+
+it('names the person behind a copy that their AI made', async () => {
+  const copied = { artifactKind: 'ai_artifact', threadId: null, event: 'artifact.copied', title: '현장 보고' };
+  const actor = { kind: 'ai', userId: 'minji', clientName: 'Claude Code' };
+  api.get.mockImplementation(async (url: string) =>
+    url.endsWith('/unread-count')
+      ? { data: { count: 1 } }
+      : { data: { items: [item(6, { ...copied, actor })], nextCursor: null } },
+  );
+  show();
+  fireEvent.click((await screen.findAllByRole('button', { name: '알림, 읽지 않은 알림 1개' }))[0]);
+  const row = (await screen.findByText('현장 보고', { exact: false })).closest('button')!;
+  expect(row.textContent).toContain('minji 님이 아티팩트를 복제했습니다 (Claude Code 사용)');
+});

@@ -5,6 +5,7 @@ import {
   AiArtifactCommentService,
   ArtifactCommentOptions,
 } from '../ai-artifacts/ai-artifact-comment.service';
+import { copyArtifact } from '../ai-artifacts/ai-artifact-copy';
 import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.service';
 import { isCommentConflict } from '../reports/report-comment-contract';
 import { McpScope } from './config';
@@ -116,6 +117,15 @@ export class McpArtifactService {
         input,
       ),
     );
+  }
+
+  /** The copy belongs to the connection's account, in the organization it was approved for. */
+  async copy(principal: McpOAuthPrincipal, id: string) {
+    const { actorId, clientName, organizationId } = principal;
+    const copy = await this.write(principal, 'artifacts:copy', manager =>
+      copyArtifact(manager, { id: actorId, kind: 'ai', clientName }, { id, organizationId }),
+    );
+    return { id: copy.id, kind: copy.kind, title: copy.title, revision: copy.revision };
   }
 
   private actor(principal: McpOAuthPrincipal) {

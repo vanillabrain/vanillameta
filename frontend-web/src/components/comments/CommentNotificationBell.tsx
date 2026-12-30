@@ -33,8 +33,17 @@ const EVENT_TEXT: Record<NotificationEvent, string> = {
   'thread.resolved': '님이 스레드를 해결했습니다',
   'thread.reopened': '님이 스레드를 다시 열었습니다',
   'artifact.shared': '님이 아티팩트를 공유했습니다',
+  'artifact.copied': '님이 아티팩트를 복제했습니다',
 };
 export const eventText = (event: NotificationEvent) => EVENT_TEXT[event];
+
+/** A share or a copy is something a person did, so it names them even when their AI carried it out. */
+function describe({ actor, event }: CommentNotification): { name: string; text: string } {
+  if (event !== 'artifact.shared' && event !== 'artifact.copied')
+    return { name: authorLabel(actor), text: eventText(event) };
+  const through = actor.kind === 'ai' ? ` (${actor.clientName ?? '연결된 AI'} 사용)` : '';
+  return { name: authorLabel({ ...actor, kind: 'user' }), text: eventText(event) + through };
+}
 
 const badge = (count: number) => (count > 99 ? '99+' : String(count));
 
@@ -205,7 +214,7 @@ export default function CommentNotificationBell({ className }: { className?: str
                         </>
                       )}
                       <span className="min-w-0 break-words">
-                        <strong className="font-semibold">{authorLabel(item.actor)}</strong> {eventText(item.event)}
+                        <strong className="font-semibold">{describe(item).name}</strong> {describe(item).text}
                       </span>
                     </span>
                     <span className="truncate text-xs text-muted-foreground">

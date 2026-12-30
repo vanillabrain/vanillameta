@@ -19,6 +19,7 @@ import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capa
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import { MEMBER_ROLES, openLinks, openShares, publishedColumns } from './ai-artifact-access';
+import { mayCopy } from './ai-artifact-copy';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { imagesFor } from './ai-artifact-images';
 import { AiArtifactLink } from './ai-artifact-link.entity';
@@ -43,6 +44,7 @@ const shareSchema = z
     onlyIfOpen: z.boolean().default(false),
   })
   .strict();
+const copyableSchema = z.object({ copyable: z.boolean() }).strict();
 const peerSchema = z
   .object({
     q: z.string().max(100).default(''),
@@ -258,6 +260,11 @@ export class AiArtifactSharingService {
       canEdit,
       canShare: owned && (await this.mayUse(manager, row, 'share')),
       canDelete: owned && (await this.mayDelete(manager, actorId)),
+      canCopy:
+        mayCopy(row.copyable, owned ? 'owner' : share?.permission ?? 'view') &&
+        (await this.routeAllows(manager, actorId, 'copy', 'POST')),
+      /** For a copy: what it was made from. `ownerName` is null for someone who has left. */
+      copiedFrom: row.sourceOwnerId === null ? null : await this.sourceOf(manager, row),
       /** For the owner: the revision that people with the open link see; null without one. */
       publishedRevision: owned ? await this.publishedRevision(manager, row.id) : null,
     };
@@ -269,6 +276,11 @@ export class AiArtifactSharingService {
       .select(publishedColumns.revision, 'revision')
       .getRawOne<{ revision: number }>();
     return row?.revision ?? null;
+  }
+
+  private async sourceOf(manager: EntityManager, { sourceTitle, sourceOwnerId }: AiArtifact) {
+    const owner = await manager.findOneBy(User, { id: sourceOwnerId });
+    return { title: sourceTitle ?? '', ownerName: owner?.userId ?? null };
   }
 
   /** The login ID of whoever wrote a revision; null when the owner wrote it or nobody is recorded. */
@@ -342,8 +354,8 @@ export class AiArtifactSharingService {
   private async routeAllows(
     manager: EntityManager,
     actorId: number,
-    handler: 'remove' | 'update',
-    method: 'DELETE' | 'PUT',
+    handler: 'remove' | 'update' | 'copy',
+    method: 'DELETE' | 'PUT' | 'POST',
   ) {
     const member = await manager.findOneBy(EnterpriseMembership, { userId: actorId });
     return !deniedAccess({
@@ -433,6 +445,7 @@ export class AiArtifactSharingService {
       .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
     return {
+      copyable: artifact.copyable,
       items: rows.map(row => ({
         recipientId: row.recipientId,
         userId: row.userId ?? '',
@@ -734,6 +747,17 @@ export class AiArtifactSharingService {
       });
     }
     return { userId: recipient.userId, team: member.team, outcome, permission };
+  }
+
+  /** Turning it off needs no grade, like revoking. Copies that exist already stay. */
+  async setCopyable(actorId: number, rawId: string, body: unknown) {
+    const { copyable } = parse(copyableSchema, body);
+    return metadataTransaction(this.manager, async manager => {
+      const artifact = await this.owned(manager, actorId, rawId, true);
+      if (copyable) await this.assertMayShare(manager, artifact);
+      await manager.update(AiArtifact, { id: artifact.id }, { copyable });
+      return { copyable };
+    });
   }
 
   /** The owner, or an administrator of the artifact's organization. Revoking twice is not an error. */

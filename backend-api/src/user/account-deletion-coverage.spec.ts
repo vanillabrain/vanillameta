@@ -87,7 +87,8 @@ const OTHERS_ROW: Record<string, string[]> = {
   // The requester's file. It expires on its own.
   export_job: ['sourceOwnerId'],
   // The owner's artifact is removed; a teammate's writes on it still show who wrote them.
-  ai_artifact: ['updatedBy'],
+  // A teammate's copy says whose it was; the name is gone with the account.
+  ai_artifact: ['updatedBy', 'sourceOwnerId'],
   // Cannot be there once the deletion is allowed: it needs a report of the same owner.
   private_report_delivery: ['ownerId'],
 };
