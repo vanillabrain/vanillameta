@@ -55,6 +55,7 @@ Array [
   "POST /ai-artifacts/:id/copy -> write",
   "POST /ai-artifacts/:id/entries/read -> read",
   "POST /ai-artifacts/:id/entries/remove -> comment",
+  "POST /ai-artifacts/:id/failed -> read",
   "POST /ai-artifacts/:id/link -> publish",
   "POST /ai-artifacts/:id/link/publish -> publish",
   "POST /ai-artifacts/:id/shares -> share",

@@ -108,13 +108,13 @@ export type AiArtifactSummary = {
   updatedAt: string;
 };
 
+/** Whether the current revision failed on the screen of someone it is shared with. */
+export const failedForOthers = (row: AiArtifact) => row.failedRevision === row.revision;
+
 /**
  * Holds the artifact row until the transaction ends, so a share, a deletion or another write on it
  * happens before or after this one. Not on SQLite, which already runs one write at a time.
  */
-/** Whether the current revision failed on the screen of someone it is shared with. */
-export const failedForOthers = (row: AiArtifact) => row.failedRevision === row.revision;
-
 async function lockArtifact(manager: EntityManager, id: string) {
   if (manager.connection.options.type === 'sqlite') return;
   await manager.findOne(AiArtifact, {
