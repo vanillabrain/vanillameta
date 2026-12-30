@@ -283,6 +283,7 @@
       /** Runs in a member's page. */
       function tellSelection() {
         'use strict';
+        const { parent } = window;
         const AROUND = 300;
         /** The same steps as wordsOf in selectedPart.ts. */
         const wordsOf = marked => {
@@ -321,6 +322,8 @@
       /** Runs first, so it also sees a script that cannot be read. `line` counts from the top of the whole document. */
       function tellFailure() {
         'use strict';
+        // A page may use these names for something of its own.
+        const { parent, setTimeout } = window;
         const lineIn = error => Number(/about:srcdoc:(\d+)/.exec(error?.stack ?? '')?.[1]) || null;
         const tell = (event, error, line) =>
           // After the page's own handlers: what they took care of is no failure.
@@ -347,6 +350,7 @@
        */
       function askTheApp() {
         'use strict';
+        const { parent } = window;
         const waiting = new Map();
         let last = 0;
         const askFor = (kind, question) =>

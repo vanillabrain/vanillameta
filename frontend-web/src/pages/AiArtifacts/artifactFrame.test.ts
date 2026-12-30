@@ -356,3 +356,11 @@ it('sees an error and a refused promise, but not what the page took care of or w
     ['Error', 'undefined'],
   ]);
 });
+
+it('still reaches the app from a page that calls something of its own parent', async () => {
+  const source = (await member('')).frame?.srcdoc ?? '';
+  for (const name of ['tellFailure', 'tellSelection', 'askTheApp']) {
+    const script = new RegExp(`function ${name}\\(\\) \\{[\\s\\S]*?</script>`).exec(source)?.[0] ?? '';
+    expect(script).toMatch(/const \{ parent(, setTimeout)? \} = window;/);
+  }
+});
