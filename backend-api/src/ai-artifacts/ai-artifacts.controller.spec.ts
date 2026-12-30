@@ -234,8 +234,26 @@ describe('AI artifact routes', () => {
     expect(artifacts.createOwn).toHaveBeenCalledWith({ actorId: 4 }, { ...made, images: [] });
     expect(writer.save).toHaveBeenCalledWith(
       { actorId: 4, epoch: 2 },
-      { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' }, images: [] },
+      {
+        id: 'a1',
+        expectedRevision: 3,
+        title: 'New',
+        content: { markdown: 'x' },
+        images: [],
+        continues: false,
+      },
     );
+  });
+
+  it('goes on with the last save only when the screen says so', async () => {
+    for (const continues of [true, 'true', 1])
+      await http().put('/ai-artifacts/a1').send({ expectedRevision: 3, continues }).expect(200);
+
+    expect(writer.save.mock.calls.map(([, input]) => input.continues)).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   it('deletes with the revision the screen showed', async () => {

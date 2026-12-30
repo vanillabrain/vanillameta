@@ -28,13 +28,14 @@ const PICTURE_READ = 'AI가 이 아티팩트의 그림을 읽었습니다. 그�
 const UNREADABLE = '결과를 표시할 수 없습니다.';
 
 type Summary = { id: string; title: string; kind: Kind; revision: number; updatedAt: string };
-type Kind = 'document' | 'html' | 'sheet' | 'chart';
+type Kind = 'document' | 'html' | 'sheet' | 'chart' | 'slides';
 
 const KIND_LABEL: Record<Kind, string> = {
   document: '문서',
   html: 'HTML',
   sheet: '시트',
   chart: '차트',
+  slides: '슬라이드',
 };
 const NO_ARTIFACTS = '아직 아티팩트가 없습니다.';
 /**

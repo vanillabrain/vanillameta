@@ -189,7 +189,13 @@ export class AiArtifactsController {
     @Req() req: AiArtifactRequest,
     @Param('id') id: string,
     @Body()
-    body: { expectedRevision?: unknown; title?: unknown; content?: unknown; images?: unknown },
+    body: {
+      expectedRevision?: unknown;
+      title?: unknown;
+      content?: unknown;
+      images?: unknown;
+      continues?: unknown;
+    },
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
     return this.writer.save(actor, {
@@ -198,6 +204,7 @@ export class AiArtifactsController {
       title: body?.title,
       content: typedContent(body?.content),
       images: imagesOf(body?.images),
+      continues: body?.continues === true,
     });
   }
 

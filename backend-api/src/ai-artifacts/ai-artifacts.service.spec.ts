@@ -227,6 +227,65 @@ describe('AI artifacts', () => {
     return id;
   };
 
+  it('keeps one revision for the saves of one change, and only over the own revision', async () => {
+    const { id } = await service.create(owner, 7, {
+      kind: 'slides',
+      title: 'Deck',
+      content: { html: '<section id="s1">0</section>' },
+    });
+    const save = (text: string, expectedRevision: number, continues: boolean) =>
+      service.update(owner, {
+        id,
+        expectedRevision,
+        content: { html: `<section id="s1">${text}</section>` },
+        continues,
+      });
+    await save('1', 1, false);
+    await save('2', 2, true);
+    await save('3', 3, true);
+    await save('4', 4, false);
+    const kept = () =>
+      db
+        .getRepository(AiArtifactVersion)
+        .find({ where: { artifactId: id }, order: { revision: 'ASC' } });
+    expect((await kept()).map(({ revision }) => revision)).toEqual([1, 4]);
+
+    // Someone else wrote the current revision, so going on with it would lose theirs.
+    await db.getRepository(AiArtifact).update(id, { updatedBy: other.actorId });
+    await save('5', 5, true);
+    expect((await kept()).map(({ revision }) => revision)).toEqual([1, 4, 5]);
+  });
+
+  it('counts the kept revisions, whatever numbers are missing between them', async () => {
+    const { id } = await service.create(owner, 7, {
+      kind: 'document',
+      title: 'Note',
+      content: { markdown: '1' },
+    });
+    // Every second save goes on with the one before it.
+    for (let revision = 1; revision <= 220; revision += 1)
+      await service.update(owner, {
+        id,
+        expectedRevision: revision,
+        content: { markdown: String(revision + 1) },
+        continues: revision % 2 === 0,
+      });
+    const kept = await db
+      .getRepository(AiArtifactVersion)
+      .find({ where: { artifactId: id }, order: { revision: 'ASC' } });
+    expect(kept).toHaveLength(100);
+    expect([kept[0].revision, kept[99].revision]).toEqual([21, 219]);
+  });
+
+  it('takes slides only with a slide in them', async () => {
+    const make = (html: string) =>
+      service.create(owner, 7, { kind: 'slides', title: 'Deck', content: { html } });
+    await expect(make('<h1>No slide</h1>')).rejects.toBeInstanceOf(BadRequestException);
+    await expect(make('<style></style><section>A</section>')).resolves.toMatchObject({
+      kind: 'slides',
+    });
+  });
+
   it('restores an earlier revision as the newest one and keeps what it replaced', async () => {
     const id = await edited();
     const before = await versions(id);

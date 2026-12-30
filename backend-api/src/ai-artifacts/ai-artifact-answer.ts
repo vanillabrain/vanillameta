@@ -6,7 +6,7 @@ export type ParsedArtifactAnswer = {
   content: Record<string, unknown>;
 };
 
-const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart'];
+const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart', 'slides'];
 
 const HEADER =
   /(?:^|\n)[ \t]*kind:[ \t]*(\S+)[ \t]*\n\s*title:[ \t]*(\S[^\n]*)\n\s*---[ \t]*(?:\n|$)/;
@@ -182,6 +182,7 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
 
 /** Whether a body without change blocks is an artifact, and not a remark such as "only the title changed". */
 function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boolean {
+  if (kind === 'slides') return /<\/section>/i.test(String(content.html));
   if (kind === 'html') return /<\/[a-z]/i.test(String(content.html));
   if (kind !== 'document') return true;
   const body = String(content.markdown);
@@ -241,7 +242,7 @@ function splitAnswer(raw: string): AnswerParts | null {
 
 function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAnswer | null {
   if (!body.trim()) return null;
-  if (kind === 'html') return { kind, title, content: { html: body } };
+  if (kind === 'html' || kind === 'slides') return { kind, title, content: { html: body } };
   if (kind === 'document') return { kind, title, content: { markdown: body } };
   let content: unknown;
   try {
@@ -335,9 +336,9 @@ export class ArtifactDraftReader {
   }
 }
 
-/** The body of an artifact as the model writes it back: raw for html and document, JSON otherwise. */
+/** The body of an artifact as the model writes it back: raw for html, slides and document, JSON otherwise. */
 export function artifactBody(kind: AiArtifactKind, content: Record<string, unknown>): string {
-  if (kind === 'html') return String(content.html ?? '');
+  if (kind === 'html' || kind === 'slides') return String(content.html ?? '');
   if (kind === 'document') return String(content.markdown ?? '');
   return JSON.stringify(content, null, 2);
 }
