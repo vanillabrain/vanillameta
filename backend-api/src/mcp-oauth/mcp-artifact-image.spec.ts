@@ -20,6 +20,7 @@ import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
+import { useBodyParsers } from '../common/body-parsers';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseOrganization } from '../enterprise/entities/enterprise-organization.entity';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
@@ -92,10 +93,10 @@ describe('pictures from a connected AI', () => {
     };
     return { grantId, call };
   };
-  const send = async (authorization: string, file: Buffer) => {
+  const send = async (authorization: string, file: Buffer, type?: string) => {
     const response = await fetch(`${process.env.MCP_PUBLIC_API_URL}/mcp/artifact-images`, {
       method: 'PUT',
-      headers: { authorization },
+      headers: { authorization, ...(type && { 'content-type': type }) },
       body: new Uint8Array(file),
     });
     return { status: response.status, body: (await response.json()) as any };
@@ -156,7 +157,8 @@ describe('pictures from a connected AI', () => {
       controllers: [McpArtifactImageController],
       providers: [{ provide: McpArtifactImageService, useValue: images }],
     }).compile();
-    app = module.createNestApplication();
+    app = module.createNestApplication({ bodyParser: false });
+    useBodyParsers(app.getHttpAdapter().getInstance());
     app.setGlobalPrefix('v1');
     await app.listen(0, '127.0.0.1');
     process.env.MCP_PUBLIC_API_URL = `http://127.0.0.1:${app.getHttpServer().address().port}/v1`;
@@ -274,6 +276,41 @@ describe('pictures from a connected AI', () => {
     const large = await send(ticket.authorization, Buffer.alloc(16 * 1024 * 1024));
     expect(large).toMatchObject({ status: 413, body: { error: expect.stringContaining('15 MB') } });
     expect(await db.getRepository(AiArtifactImage).count()).toBe(0);
+  });
+
+  it('takes the file whatever type the sender gives it', async () => {
+    const ai = await connect(1);
+    const { id } = await make('document', { markdown: 'Plan' });
+    const { json: ticket } = await ai.call('vm_add_artifact_image', { id });
+    const noise = { type: 'gaussian' as const, mean: 128, sigma: 60 };
+    const file = await sharp({
+      create: { width: 400, height: 400, channels: 3, background: '#000', noise },
+    })
+      .png()
+      .toBuffer();
+    expect(file.length).toBeGreaterThan(200_000);
+    for (const type of ['application/x-www-form-urlencoded', 'application/json', 'image/png'])
+      expect((await send(ticket.authorization, file, type)).status).toBe(201);
+  });
+
+  it('receives four files at once and asks for the rest again', async () => {
+    const ai = await connect(1);
+    const { id } = await make('document', { markdown: 'Plan' });
+    const { json: ticket } = await ai.call('vm_add_artifact_image', { id });
+    let release: () => void;
+    const held = new Promise<void>(resolve => (release = resolve));
+    const keep = jest.spyOn(images, 'keep').mockImplementation(async () => {
+      await held;
+      return { address: 'vm-image:0' };
+    });
+    const file = await photo();
+    const first = [1, 2, 3, 4].map(() => send(ticket.authorization, file));
+    while (keep.mock.calls.length < 4) await new Promise(resolve => setTimeout(resolve, 5));
+    expect((await send(ticket.authorization, file)).status).toBe(429);
+    release();
+    expect((await Promise.all(first)).map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+    keep.mockRestore();
+    expect((await send(ticket.authorization, file)).status).toBe(201);
   });
 
   it('keeps the same picture once and at most 100 in all', async () => {

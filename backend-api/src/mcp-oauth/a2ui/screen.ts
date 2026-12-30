@@ -24,6 +24,7 @@ type Artifact = {
 };
 
 const OPEN_IN_PRODUCT = 'VanillaMeta에서 열어 보세요.';
+const PICTURE_READ = 'AI가 이 아티팩트의 그림을 읽었습니다. 그림은 VanillaMeta에서 열어 보세요.';
 const UNREADABLE = '결과를 표시할 수 없습니다.';
 
 type Summary = { id: string; title: string; kind: Kind; revision: number; updatedAt: string };
@@ -475,7 +476,10 @@ export function artifactScreen(
   const buttons: Button[] = back
     ? [{ id: 'back', label: '목록으로', event: BACK_TO_LIST_EVENT }]
     : [];
-  const artifact = artifactOf(valueOf(result));
+  const value = valueOf(result);
+  if (typeof value?.image === 'string')
+    return surface('vm-artifact', { body: PICTURE_READ }, buttons);
+  const artifact = artifactOf(value);
   if (!artifact) return surface('vm-artifact', { body: UNREADABLE }, buttons);
   const text = neutralize ? defused : (value: string) => value;
   const id = `vm-artifact-${artifact.id}`;

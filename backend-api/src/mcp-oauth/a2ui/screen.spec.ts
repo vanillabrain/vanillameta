@@ -82,6 +82,17 @@ describe('artifact screen', () => {
     expect(surfaceOf(messages).dataModel).toEqual({ body: '결과를 표시할 수 없습니다.' });
   });
 
+  it('does not call a picture that the AI read a failure', () => {
+    const messages = artifactScreen({
+      content: [
+        { type: 'text', text: '{"image":"vm-image:0123456789abcdef"}' },
+        { type: 'image', data: 'AAAA', mimeType: 'image/webp' },
+      ],
+    });
+
+    expect(surfaceOf(messages).dataModel.body).toContain('그림을 읽었습니다');
+  });
+
   it('leaves the text as written unless asked to defuse it', () => {
     const markdown = '![a](https://x.test/a.png) <img src=x> `List<T>`';
 

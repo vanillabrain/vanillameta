@@ -3,19 +3,30 @@ import { Request, Response, raw } from 'express';
 import { MAX_UPLOAD_MB, McpArtifactImageService } from './mcp-artifact-image.service';
 import { McpPublicHttpGuard } from './mcp-oauth.http';
 
+/** Each waiting file stays in memory until its turn to be made smaller. */
+const MAX_AT_ONCE = 4;
 const readFile = raw({ type: () => true, limit: `${MAX_UPLOAD_MB}mb` });
 
 @Controller('mcp/artifact-images')
 @UseGuards(McpPublicHttpGuard)
 export class McpArtifactImageController {
   private readonly logger = new Logger(McpArtifactImageController.name);
+  private receiving = 0;
   constructor(private readonly images: McpArtifactImageService) {}
 
   /** The answers are for an AI, so they are short, in English and say what to do next. */
   @Put()
   async upload(@Req() req: Request, @Res() res: Response) {
+    let counted = false;
     try {
       const ticket = await this.images.open(req.headers.authorization);
+      if (this.receiving >= MAX_AT_ONCE)
+        throw new HttpException(
+          'Other pictures are being received. Send this one again shortly.',
+          429,
+        );
+      this.receiving += 1;
+      counted = true;
       // Read only now, so a stranger cannot make the server take in a file.
       await new Promise<void>((resolve, reject) =>
         readFile(req, res, error => (error ? reject(error) : resolve())),
@@ -36,6 +47,8 @@ export class McpArtifactImageController {
           ? `The file is larger than ${MAX_UPLOAD_MB} MB.`
           : (error as Error).message;
       return res.status(status).json({ error: message });
+    } finally {
+      if (counted) this.receiving -= 1;
     }
   }
 }
