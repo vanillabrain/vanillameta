@@ -11,6 +11,8 @@ import request from 'supertest';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
 import { AiArtifactCommentsController } from './ai-artifact-comments.controller';
+import { AiArtifactEntriesController } from './ai-artifact-entries.controller';
+import { AiArtifactEntryService } from './ai-artifact-entry.service';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactLinkController, AiArtifactsController } from './ai-artifacts.controller';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
@@ -59,15 +61,23 @@ describe('AI artifact routes', () => {
     setThreadStatus: jest.fn(),
   };
 
+  const entries = { list: jest.fn(), save: jest.fn(), remove: jest.fn(), clear: jest.fn() };
+
   let signedIn = true;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [AiArtifactsController, AiArtifactLinkController, AiArtifactCommentsController],
+      controllers: [
+        AiArtifactsController,
+        AiArtifactLinkController,
+        AiArtifactCommentsController,
+        AiArtifactEntriesController,
+      ],
       providers: [
         { provide: AiArtifactsService, useValue: artifacts },
         { provide: AiArtifactSharingService, useValue: sharing },
         { provide: AiArtifactCommentService, useValue: comments },
+        { provide: AiArtifactEntryService, useValue: entries },
         { provide: AiArtifactWriterService, useValue: writer },
       ],
     })
@@ -100,6 +110,24 @@ describe('AI artifact routes', () => {
     expect(sharing.adminLinks).toHaveBeenCalledWith(4, '100');
     expect(sharing.view).not.toHaveBeenCalled();
     expect(sharing.shares).not.toHaveBeenCalled();
+  });
+
+  it('saves for the signed-in person, and takes the names a page chose from the body', async () => {
+    const actor = { id: 4, authVersion: 2 };
+    const place = { list: 'votes', key: 'k' };
+    const read = await http().post('/ai-artifacts/a1/entries/read').send({ list: 'votes' });
+    expect([read.status, read.headers['cache-control']]).toEqual([200, 'no-store']);
+    await http()
+      .put('/ai-artifacts/a1/entries')
+      .send({ ...place, value: 1 })
+      .expect(200);
+    await http().post('/ai-artifacts/a1/entries/remove').send(place).expect(200);
+    await http().delete('/ai-artifacts/a1/entries').expect(200);
+
+    expect(entries.list).toHaveBeenCalledWith('a1', { list: 'votes' }, actor);
+    expect(entries.save).toHaveBeenCalledWith('a1', { ...place, value: 1 }, actor);
+    expect(entries.remove).toHaveBeenCalledWith('a1', place, actor);
+    expect(entries.clear).toHaveBeenCalledWith('a1', actor);
   });
 
   it('makes and revokes the public link for the signed-in owner with the session it signed in with', async () => {

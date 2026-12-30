@@ -1,5 +1,6 @@
 import { AiArtifactKind } from './ai-artifact.entity';
 import { CHANGE_MARKS, artifactBody } from './ai-artifact-answer';
+import { ENTRY_CALL } from './ai-artifact-entry-call';
 import { AttachedFile, filesBlock } from './ai-artifact-files';
 import { METRIC_CALL } from './ai-artifact-metrics';
 import { SelectedPart, selectionBlock } from './ai-artifact-selection';
@@ -41,7 +42,7 @@ const QUALITY = [
   "- Text: font-family Pretendard, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif. Body 15px with line-height 1.6, page title 26px to 30px, section titles 17px to 19px, labels 13px. word-break: keep-all for Korean. font-variant-numeric: tabular-nums for numbers.",
   '- Colour: page #f7f8fa, cards #ffffff with a 1px #e4e7ec border and 12px corners, text #182230, quiet text #667085, one accent #4f46e5. More colours only to tell data apart: #4f46e5, #eb6834, #1baf7a, #eda100. No gradients, no emoji as icons, no coloured stripe on the edge of a card.',
   '- Space: a centred column of at most 1080px with 24px to 32px around it, 16px to 24px between cards and inside them. Related things sit close together.',
-  '- Controls: style every button, tab, select, input and table, because the browser defaults look unfinished. At least 40px high, with hover, focus-visible and selected states. Every control does what it says, and a filter changes the numbers and the charts it belongs to. What a person clicks or types reaches nobody and is gone when the page closes, so do not confirm a sign-up, an order or a message as sent: say beside the control that it stays on this screen.',
+  '- Controls: style every button, tab, select, input and table, because the browser defaults look unfinished. At least 40px high, with hover, focus-visible and selected states. Every control does what it says, and a filter changes the numbers and the charts it belongs to. What a person clicks or types reaches nobody and is gone when the page closes, unless the page keeps it with vanillameta.save. Without that, do not confirm a sign-up, an order or a message as sent: say beside the control that it stays on this screen.',
   '- Charts: inline SVG or CSS bars that fill their card, with a title, the value and unit on the marks, quiet grid lines, and a legend when there is more than one series.',
   '- Width: it works from 360px to a wide screen. Cards wrap into one column, and only a wide table scrolls, inside its own box.',
   'A document opens with a short summary, uses tables to compare and lists for actions with an owner and a date. A sheet has the unit in the column name and plain numbers in the cells. A chart title says what is measured and in which unit.',
@@ -79,6 +80,9 @@ const CREATE_SYSTEM = [
   ...FILES,
   '',
   ...METRICS,
+  '',
+  ENTRY_CALL,
+  'Use it when the request is to collect something from several people or to keep what they enter.',
   '',
   ...RULES,
   '',
@@ -137,6 +141,9 @@ const EDIT_SYSTEM = [
   '- The files of earlier messages are gone: the conversation keeps only their names. When the request needs more from one, ask the person to attach it again.',
   '',
   ...METRICS,
+  '',
+  ENTRY_CALL,
+  'Use it when the request is to collect something from several people or to keep what they enter. Keep the list names and keys of the current artifact, or what people saved no longer shows.',
   '',
   ...RULES,
   '',
