@@ -9,6 +9,9 @@ const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900
 
 export const isError = (value: Value | undefined): value is { error: string } => typeof value === 'object' && value !== null;
 
+/** One divided by three would fill the cell. What was typed shows every digit, and a file keeps them all. */
+const rounded = (value: number) => Number(Math.abs(value) < 1 ? value.toPrecision(4) : value.toFixed(4));
+
 /** What every cell shows. `values` is null until the formulas are calculated. */
 export function shownSheet({ columns, rows: cells }: SheetContent, values: Value[][] | null, failed: boolean) {
   // Until they are calculated, and when they cannot be, the formulas themselves are no values to read.
@@ -22,9 +25,10 @@ export function shownSheet({ columns, rows: cells }: SheetContent, values: Value
     const values = rows.map(row => row[column]).filter(value => typeof value === 'number');
     return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
   });
-  const shown = rows.map(row =>
-    row.map((value, column) => {
-      if (isError(value)) return value.error;
+  const shown = rows.map((row, index) =>
+    row.map((found, column) => {
+      if (isError(found)) return found.error;
+      const value = typeof found === 'number' && isFormula(cells[index][column]) ? rounded(found) : found;
       if (value === null) return '';
       return grouped[column] && typeof value === 'number' ? amount(value) : String(value);
     }),

@@ -121,6 +121,7 @@ export default {
       checkNone: '모두 해제',
       empty: '(빈 칸)',
       filtered: '{{total}}행 중 {{shown}}행을 나만 걸러 보고 있습니다. 합계는 모든 행을 더한 값입니다.',
+      fileFiltered: '{{total}}행 중 {{shown}}행만 걸러 담았습니다. 합계는 모든 행을 더한 값입니다.',
       sortedForMe: '나만 이 순서로 보고 있습니다.',
       showAll: '원래대로 보기',
       sortWaits: '아직 계산하지 못한 수식이 있어 정렬하지 않았습니다. 잠시 뒤 다시 해 보세요.',

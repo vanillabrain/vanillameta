@@ -93,6 +93,26 @@ it('sorts and filters only for the person who looks, with the total of every row
   expect(lines()).toEqual(['Sales20', 'Support5', 'Sales10', 'Total35']);
 });
 
+it('shortens what a division comes to, and nothing that was typed', async () => {
+  const area = draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['=2/3', 0.123456],
+      ['=100000/3', 1],
+      ['=1/30000', 1],
+    ],
+  });
+  await screen.findByText('0.6667');
+  expect(Array.from(area.querySelectorAll('tbody td')).map(cell => cell.textContent)).toEqual([
+    '0.6667',
+    '0.123456',
+    '33,333.3333',
+    '1',
+    '0.00003333',
+    '1',
+  ]);
+});
+
 it('reads a company metric into a cell, and into the total', async () => {
   post.mockResolvedValue({
     data: { data: { label: '매출', unit: null, decimalPlaces: 0, rows: [{ value: 70 }], complete: true } },

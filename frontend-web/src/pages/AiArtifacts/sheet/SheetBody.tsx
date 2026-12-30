@@ -55,7 +55,9 @@ export default function SheetBody({ content, signedIn, onSeen }: Props) {
   const tell = useRef(onSeen);
   tell.current = onSeen;
   useEffect(() => {
-    if (values || failed) tell.current?.({ sheet: () => seenSheet(sheet, values, places, notes) });
+    // Whoever gets the file sees a total that is not the sum of its rows.
+    const cut = left > 0 ? [t('aiArtifact.sheet.fileFiltered', { shown: list - left, total: list })] : [];
+    if (values || failed) tell.current?.({ sheet: () => seenSheet(sheet, values, places, [...cut, ...notes]) });
     return () => tell.current?.(null);
   }, [sheet, values, failed, places, notes]);
   return (

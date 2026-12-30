@@ -10,6 +10,7 @@ export const SHEET_FORMULAS = [
   'The column names are row 1, so the first row of values is row 2 and the first column is A.',
   'Write totals, shares and whatever follows from other cells as formulas, never as a number you worked out, and use the English function names with commas.',
   'A total goes into the last row. After adding, removing or moving rows, make every formula match the new rows.',
+  'Cells have no number format: for a percentage name the unit in the column and multiply, as in "=ROUND(D2/D$6*100,1)" under "Share (%)".',
   'Only the cells of the same sheet can be used, and TODAY() and NOW() are allowed.',
 ].join(' ');
 

@@ -123,6 +123,7 @@ export default {
       checkNone: 'Uncheck all',
       empty: '(empty)',
       filtered: 'Only you see {{shown}} of {{total}} rows. Totals still count every row.',
+      fileFiltered: 'This file has {{shown}} of {{total}} rows. Totals count every row.',
       sortedForMe: 'Only you see this order.',
       showAll: 'Show as saved',
       sortWaits: 'Some formulas are not calculated yet, so nothing was sorted. Try again in a moment.',
