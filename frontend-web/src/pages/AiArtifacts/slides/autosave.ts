@@ -74,7 +74,9 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
   const since = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
   const stopped = useRef<SaveState | null>(null);
-  const isSaved = () => latest.current.title === me.saved.title && latest.current.html === me.saved.html;
+  /** Not while an answer is missing: the server may then have something else than the last save it confirmed. */
+  const isSaved = () =>
+    !me.unanswered.length && latest.current.title === me.saved.title && latest.current.html === me.saved.html;
   const isMine = () => savers.get(keepAs) === me;
 
   const keep = () => {
@@ -210,6 +212,7 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
     /** Lets go of what is not saved. */
     discard: () => {
       latest.current = me.saved;
+      me.unanswered = [];
       clearTimeout(timer.current);
       dropDraft(keepAs);
     },

@@ -214,3 +214,28 @@ it('goes on from a save whose answer was lost, here and in the next editor', asy
   expect(three.result.current.state).toBe('saved');
   expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'C most' }]);
 });
+
+it('saves an undo over a save whose answer was lost', async () => {
+  const { result } = start();
+  update.mockReset().mockRejectedValueOnce(new Error('timeout'));
+  act(() => result.current.write(text('B')));
+  await pass(1500);
+  act(() => result.current.write(text('A')));
+  expect(result.current.state).toBe('waiting');
+  detail.mockResolvedValue({ ...artifact, content: { html: 'B' }, revision: 6 } as any);
+  update.mockRejectedValueOnce(refusal(409)).mockResolvedValue(7);
+  await pass(1500);
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'A' }]);
+  expect(result.current.state).toBe('saved');
+});
+
+it('counts as saved after the person let go of the text', async () => {
+  const { result } = start();
+  update.mockReset().mockRejectedValue(new Error('offline'));
+  act(() => result.current.write(text('B')));
+  await pass(1500);
+  act(() => result.current.discard());
+  update.mockClear();
+  expect(await result.current.flush()).toBe(true);
+  expect(update).not.toHaveBeenCalled();
+});
