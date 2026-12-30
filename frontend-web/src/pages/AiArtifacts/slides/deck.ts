@@ -21,6 +21,7 @@ const PICTURE = /^(vm-image:[0-9a-f]{16}|data:image\/(png|jpeg|webp|gif|svg\+xml
 const LEFT_BY_EDITING = ['contenteditable', 'spellcheck', 'autofocus', 'tabindex'];
 
 function cleanAttributes(element: Element) {
+  const tag = element.tagName.toLowerCase();
   for (const { name, value } of Array.from(element.attributes)) {
     const key = name.toLowerCase();
     const address = value.trim();
@@ -28,7 +29,8 @@ function cleanAttributes(element: Element) {
       key === 'src'
         ? PICTURE.test(address)
         : key === 'href' || key === 'xlink:href'
-        ? address.startsWith('#') || (element.tagName.toLowerCase() === 'image' && PICTURE.test(address))
+        ? // Never on a link: in the frame of a slide even "#s2" leads to the app itself.
+          tag !== 'a' && (address.startsWith('#') || (tag === 'image' && PICTURE.test(address)))
         : !key.startsWith('on') &&
           !['srcset', 'srcdoc', 'action', 'formaction', 'ping', 'target', 'background', ...LEFT_BY_EDITING].includes(key);
     if (!kept) element.removeAttribute(name);
@@ -60,7 +62,9 @@ export function readDeck(html: string): Deck {
     .filter(item => !item.closest('section'))
     .map(item => item.textContent.trim())
     .filter(Boolean)
-    .join('\n');
+    .join('\n')
+    // The rules are written into a page again, where "</style>" would end them. To CSS both are the same.
+    .replace(/<\//g, '<\\/');
   return { style, slides: sections.map(section => cleanSlide(section).outerHTML) };
 }
 

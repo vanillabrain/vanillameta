@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { aiArtifactService } from '@/api/aiArtifactService';
+import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { dropDraft, keptDraft } from '../keptDrafts';
 import { useAutosave } from './autosave';
 
@@ -8,7 +9,13 @@ vi.mock('@/api/aiArtifactService', () => ({ aiArtifactService: { update: vi.fn()
 const update = vi.mocked(aiArtifactService.update);
 const detail = vi.mocked(aiArtifactService.detail);
 const artifact = { id: 'one', title: '제목', content: { html: 'A' }, revision: 5 };
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: vi.fn() }));
+const scope = vi.mocked(personalLibrarySessionScope);
 const key = 'slides-test';
+const keptNow = () => {
+  const { title, draft, base } = keptDraft(key);
+  return { written: { title, html: (draft as any).text }, base, images: [] };
+};
 const start = (more = {}) => renderHook(() => useAutosave({ artifact, keepAs: key, ...more }));
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const refusal = (status: number) => Object.assign(new Error(), { response: { status } });
@@ -16,6 +23,7 @@ const text = (html: string) => ({ title: '제목', html });
 
 beforeEach(() => {
   vi.useFakeTimers();
+  scope.mockReturnValue('me');
   let revision = 5;
   update.mockReset().mockImplementation(async () => (revision += 1));
   detail.mockReset();
@@ -123,4 +131,56 @@ it('sends a new picture with the first save that shows it', async () => {
   act(() => result.current.write(text('C vm-image:0123456789abcdef')));
   await pass(1500);
   expect(update.mock.calls.map(call => call[4])).toEqual([[image], []]);
+});
+
+it('leaves the saving to the editor that opened last', async () => {
+  const first = start();
+  update.mockRejectedValue(new Error('offline'));
+  act(() => first.result.current.write(text('B')));
+  first.unmount();
+  await pass(0);
+  const second = start({ kept: keptNow() });
+  act(() => second.result.current.write(text('C')));
+  await pass(1500);
+  update.mockClear().mockResolvedValue(6);
+  await pass(30_000);
+  expect(update.mock.calls.map(call => call.slice(1, 4))).toEqual([[5, '제목', { html: 'C' }]]);
+  expect(second.result.current.state).toBe('saved');
+  expect(keptDraft(key)).toBeUndefined();
+});
+
+it('goes on from the save that the editor before it was still in', async () => {
+  const first = start();
+  let finish: (revision: number) => void;
+  update.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+  act(() => first.result.current.write(text('B')));
+  first.unmount();
+  const second = start({ kept: keptNow() });
+  act(() => second.result.current.write(text('C')));
+  await pass(5000);
+  expect(update).toHaveBeenCalledTimes(1);
+  update.mockResolvedValue(7);
+  await act(async () => finish(6));
+  await pass(1500);
+  expect(update.mock.calls.slice(1).map(call => call.slice(1, 4))).toEqual([[6, '제목', { html: 'C' }]]);
+  expect(second.result.current.state).toBe('saved');
+});
+
+it('never sends the text of one person as another', async () => {
+  const { result, unmount } = start();
+  act(() => result.current.write(text('B')));
+  scope.mockReturnValue('someone else');
+  await pass(1500);
+  unmount();
+  await pass(20_000);
+  expect(update).not.toHaveBeenCalled();
+});
+
+it('tells what it saved, also after the editor closed', async () => {
+  const onSaved = vi.fn();
+  const { result, unmount } = start({ onSaved });
+  act(() => result.current.write(text('B')));
+  unmount();
+  await pass(0);
+  expect(onSaved.mock.calls).toEqual([[{ title: '제목', html: 'B', revision: 6, images: [] }]]);
 });

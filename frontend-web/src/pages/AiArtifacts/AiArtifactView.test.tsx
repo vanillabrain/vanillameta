@@ -2,7 +2,7 @@ import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HelmetProvider } from 'react-helmet-async';
-import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import NewArtifact from './NewArtifact';
@@ -52,11 +52,16 @@ const id = '33333333-3333-4333-8333-333333333333';
 const otherId = '44444444-4444-4444-8444-444444444444';
 const linkedThread = '55555555-5555-4555-8555-555555555555';
 const context = { version: 1, query: 'alpha', kind: 'ai', sort: 'title', display: 'grid', view: 'active' };
+function Back() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>browser back</button>;
+}
 function show(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <HelmetProvider>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
+          <Back />
           <Link to="/elsewhere">go elsewhere</Link>
           <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
           <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
@@ -1766,4 +1771,46 @@ it('does not pull someone who went on elsewhere back to the finished copy', asyn
   vi.mocked(aiArtifactService.detail).mockClear();
   await act(async () => finish(mineNow));
   expect(aiArtifactService.detail).not.toHaveBeenCalled();
+});
+
+it('opens new slides in the editor, and comes back to what was saved on the way out', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const first = {
+    id,
+    kind: 'slides' as const,
+    title: 'Deck',
+    revision: 1,
+    updatedAt: '2026-11-22T00:00:00.000Z',
+    content: { html: '<section id="s1"><h1>First</h1></section>' },
+    images: {},
+    ownership: 'owned' as const,
+    ownerName: 'owner',
+    canShare: false,
+    canDelete: true,
+    publishedRevision: null,
+    canEdit: true,
+    writer: null,
+  };
+  vi.mocked(aiArtifactService.create).mockResolvedValue(first as any);
+  vi.mocked(aiArtifactService.detail).mockResolvedValueOnce(first as any);
+  vi.mocked(aiArtifactService.update).mockResolvedValue(2);
+  show('/ai-artifacts/new');
+  fireEvent.click(await screen.findByRole('button', { name: /aiArtifact.new.slides/ }));
+  const title = await screen.findByLabelText('aiArtifact.edit.title');
+  fireEvent.change(title, { target: { value: 'Renamed deck' } });
+  // The list is read again while the server is slow: what is on screen comes from the save.
+  vi.mocked(aiArtifactService.detail).mockReturnValue(new Promise(() => undefined));
+  fireEvent.click(screen.getByText('go elsewhere'));
+  await screen.findByText('another screen');
+  await waitFor(() => expect(aiArtifactService.update).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByText('browser back'));
+  await screen.findByRole('heading', { name: 'Renamed deck' });
+  expect(screen.queryByLabelText('aiArtifact.edit.title')).toBeNull();
+  vi.unstubAllGlobals();
 });

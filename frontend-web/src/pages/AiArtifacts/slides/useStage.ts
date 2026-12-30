@@ -23,6 +23,7 @@ import {
   tidyTyped,
   toLayer,
 } from './edit';
+import type { ShownImages } from '../shownImages';
 import { setNotes } from './deck';
 
 type Point = { x: number; y: number };
@@ -43,7 +44,7 @@ const STILL = 4;
 const SMALLEST = 8;
 
 /** One thing copied on a slide, for another slide or another deck in this tab. */
-let clip: { html: string; text: string; at: Box } | null = null;
+let clip: { html: string; text: string; at: Box; images: ShownImages } | null = null;
 
 const around = (boxes: Box[]): Box => {
   const x = Math.min(...boxes.map(box => box.x));
@@ -56,11 +57,20 @@ const around = (boxes: Box[]): Box => {
   };
 };
 
+type Options = {
+  skipped: boolean;
+  /** The pictures of the deck by name. */
+  images: ShownImages;
+  onChange: (section: string, tag?: string) => void;
+  /** Pictures that come along with something pasted, before `onChange` hears of it. */
+  onImages: (images: ShownImages) => void;
+};
+
 /**
  * What is selected, moved and typed on the slide in the frame. The slide in the frame is the truth while someone
  * works on it; `onChange` hears its text after each step. The same `tag` twice in a row is one step to undo.
  */
-export function useStage({ skipped, onChange }: { skipped: boolean; onChange: (section: string, tag?: string) => void }) {
+export function useStage({ skipped, images, onChange, onImages }: Options) {
   const [page, setPage] = useState<Document | null>(null);
   const [selected, setSelected] = useState<HTMLElement[]>([]);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
@@ -344,7 +354,9 @@ export function useStage({ skipped, onChange }: { skipped: boolean; onChange: (s
   const onCopy = (event: React.ClipboardEvent, cut: boolean) => {
     if (selected.length !== 1) return;
     const [item] = selected;
-    clip = { html: item.outerHTML, text: item.textContent.trim(), at: boxOf(item) };
+    const html = item.outerHTML;
+    const shown = Object.entries(images).filter(([, url]) => html.includes(url));
+    clip = { html, text: item.textContent.trim(), at: boxOf(item), images: Object.fromEntries(shown) };
     event.clipboardData.setData('text/plain', clip.text);
     event.preventDefault();
     if (cut) remove();
@@ -359,6 +371,7 @@ export function useStage({ skipped, onChange }: { skipped: boolean; onChange: (s
       if (copy) {
         select([copy]);
         focus();
+        onImages(clip.images);
         commit();
       }
     } else if (text) {

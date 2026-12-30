@@ -142,3 +142,11 @@ it('never lets a slide run anything', () => {
     expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'; img-src data:;");
   }
 });
+
+it('shows the notes of the slide that took the place of another', async () => {
+  open();
+  const notes = () => (screen.getByLabelText('aiArtifact.slides.notes') as HTMLTextAreaElement).value;
+  expect(notes()).toBe('');
+  await menu(0, 'aiArtifact.slides.remove');
+  expect(notes()).toBe('메모 둘');
+});

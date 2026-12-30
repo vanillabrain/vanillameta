@@ -12,6 +12,7 @@ import {
   setNotes,
   withSkipped,
 } from './deck';
+import { slidePage } from './slidePage';
 
 const picture = 'data:image/png;base64,iVBORw0KGgo=';
 const slide = (html: string) => readDeck(`<section>${html}</section>`).slides[0];
@@ -32,7 +33,7 @@ it('keeps nothing that could run, load or lead away', () => {
   const kept = slide(
     `<script>steal()</script><iframe src="https://x.test"></iframe><p onclick="go()" contenteditable="true">글</p>` +
       `<img src="https://x.test/a.png" srcset="https://x.test/b.png 2x" onerror="go()"><img src="${picture}"><img src="vm-image:0123456789abcdef">` +
-      `<a href="javascript:go()">가</a><a href="https://x.test">나</a><form action="/x"><b>안쪽 글</b></form>` +
+      `<a href="javascript:go()">가</a><a href="https://x.test">나</a><a href="#s2">다</a><form action="/x"><b>안쪽 글</b></form>` +
       `<svg onload="go()"><use href="https://x.test#a"></use><use href="#b"></use><foreignObject><p>x</p></foreignObject><animate attributeName="href"></animate><script>go()</script></svg>`,
   );
   expect(kept).not.toMatch(
@@ -42,6 +43,16 @@ it('keeps nothing that could run, load or lead away', () => {
   expect(kept).toContain('<img src="vm-image:0123456789abcdef">');
   expect(kept).toContain('<b>안쪽 글</b>');
   expect(kept).toContain('<use href="#b">');
+});
+
+it('lets the shared rules end nothing but themselves', () => {
+  const odd =
+    '<svg><style>&lt;/style&gt;&lt;a href="https://x.test"&gt;나가기&lt;/a&gt;</style></svg><section><p>글</p></section>';
+  const { style } = readDeck(odd);
+  expect(style).not.toContain('</');
+  const page = new DOMParser().parseFromString(slidePage(style), 'text/html');
+  expect(page.querySelector('a')).toBeNull();
+  expect(readDeck(deckText(readDeck(odd))).style).toBe(style);
 });
 
 it('reads notes as lines, writes them as text and takes them away when they are empty', () => {

@@ -10,7 +10,7 @@ import { AttachedImage, IMAGE_TYPES, isImage, pastedImages } from '../files/atta
 import { MAX_FILE_MB, readAttachedFile } from '../files/attachedFile';
 import { keptDraft } from '../keptDrafts';
 import type { ShownImages } from '../shownImages';
-import { SaveState, useAutosave } from './autosave';
+import { Saved, SaveState, useAutosave } from './autosave';
 import { deckText, freeId, isSkipped, namedImages, notesOf, readDeck, withId, withSkipped } from './deck';
 import { hexOf, sectionOf } from './edit';
 import FormatBar from './FormatBar';
@@ -30,6 +30,7 @@ type Props = {
   at?: React.MutableRefObject<number>;
   /** Reads the artifact again. */
   onReload: () => Promise<unknown>;
+  onSaved?: (saved: Saved) => void;
   onClose: () => void;
 };
 type Step = { slides: string[]; at: number };
@@ -74,7 +75,7 @@ const sizeOf = async (url: string) => {
 };
 
 /** Slides changed by hand, on the slide itself, and saved as one goes. */
-export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onReload, onClose }: Props) {
+export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onReload, onSaved, onClose }: Props) {
   const { t } = useTranslation();
   const [earlier] = useState(() => {
     const draft = keptDraft(keepAs);
@@ -101,13 +102,14 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
   const [adding, setAdding] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  // The notes are drawn from here again after an undo, and not after each letter.
+  // The notes are drawn from here again when another slide may stand in this place, and not after each letter.
   const [drawnNotes, setDrawnNotes] = useState(0);
   const picker = useRef<HTMLInputElement>(null);
   const standing = useRef<string | null>(null);
   const save = useAutosave({
     artifact,
     keepAs,
+    onSaved,
     kept: earlier && {
       written: { title: earlier.title, html: earlier.html },
       base: earlier.base ?? artifact.revision,
@@ -160,6 +162,14 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
   const justAdded = useRef<AttachedImage[]>([]);
   const stage = useStage({
     skipped: isSkipped(slide),
+    images,
+    onImages: pasted => {
+      const fresh = Object.entries(pasted).filter(([id]) => !known.current[id]);
+      if (!fresh.length) return;
+      known.current = { ...known.current, ...Object.fromEntries(fresh) };
+      setImages(known.current);
+      justAdded.current = fresh.map(([id, url]) => ({ id, name: 'image', url }));
+    },
     onChange: (text, tag) => {
       const { slides, at } = latest.current;
       const named = namedImages(text, known.current);
@@ -182,6 +192,7 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
     stage.stopTyping();
     const slides = [...latest.current.slides];
     change({ at: make(slides, latest.current.at), slides });
+    setDrawnNotes(value => value + 1);
   };
   const add = (layout: Layout) =>
     arrange((slides, at) => {

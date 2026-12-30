@@ -33,7 +33,7 @@ export function fillXml(fill: Fill | null) {
   const way =
     fill.angle === null
       ? '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>'
-      : `<a:lin ang="${Math.round((((fill.angle - 90) % 360) + 360) % 360) * 60000}" scaled="0"/>`;
+      : `<a:lin ang="${(((Math.round(fill.angle - 90) % 360) + 360) % 360) * 60000}" scaled="0"/>`;
   return `<a:gradFill rotWithShape="1"><a:gsLst>${stops}</a:gsLst>${way}</a:gradFill>`;
 }
 

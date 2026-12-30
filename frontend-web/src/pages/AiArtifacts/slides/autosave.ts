@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiArtifactDetail } from '@/api/aiArtifactService';
 import { aiArtifactService } from '@/api/aiArtifactService';
+import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { AttachedImage, imageBytes, MAX_SENT_BYTES } from '../files/attachedImage';
 import { dropDraft, keepDraft } from '../keptDrafts';
 
 export type Written = { title: string; html: string };
+/** `images`: those that the server did not have before. */
+export type Saved = Written & { revision: number; images: AttachedImage[] };
 export type SaveState =
   | 'saved'
   | 'waiting'
@@ -32,27 +35,41 @@ type Options = {
   keepAs: string;
   /** Unsaved text from an earlier visit, and the revision it was written over. */
   kept?: { written: Written; base: number; images: AttachedImage[] };
+  /** Also called after the editor closed. */
+  onSaved?: (saved: Saved) => void;
 };
+
+/** What an editor that opens over the same text has to know of the one before it. */
+type Saver = { saved: Written; base: number; running: Promise<void> | null };
+/** The one editor that saves each text: the last that opened. An earlier one only ends the save it is in. */
+const savers = new Map<string, Saver>();
 
 /**
  * Saves what is written a moment after the last change, one save at a time. Until the server has it, it is also kept
  * in the page, so that leaving the editor loses nothing and leaving the page asks first.
  */
-export function useAutosave({ artifact, keepAs, kept }: Options) {
+export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
   const { id } = artifact;
   const [state, setState] = useState<SaveState>(kept ? 'waiting' : 'saved');
-  const saved = useRef<Written>({ title: artifact.title, html: String(artifact.content.html) });
-  const latest = useRef<Written>(kept?.written ?? saved.current);
+  const { current: me } = useRef<Saver>({
+    saved: { title: artifact.title, html: String(artifact.content.html) },
+    base: kept?.base ?? artifact.revision,
+    running: null,
+  });
+  const before = useRef<Saver>();
+  /** Someone else may sign in from another tab, and must not send this text as their own. */
+  const [scope] = useState(personalLibrarySessionScope);
+  const latest = useRef<Written>(kept?.written ?? me.saved);
   const images = useRef<AttachedImage[]>(kept?.images ?? []);
-  const base = useRef(kept?.base ?? artifact.revision);
   /** When the version of this piece of work was made; null until its first save. */
   const since = useRef<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>();
-  const running = useRef<Promise<void> | null>(null);
   const stopped = useRef<SaveState | null>(null);
-  const isSaved = () => latest.current.title === saved.current.title && latest.current.html === saved.current.html;
+  const isSaved = () => latest.current.title === me.saved.title && latest.current.html === me.saved.html;
+  const isMine = () => savers.get(keepAs) === me;
 
   const keep = () => {
+    if (!isMine()) return;
     if (isSaved()) {
       dropDraft(keepAs);
       return;
@@ -60,27 +77,21 @@ export function useAutosave({ artifact, keepAs, kept }: Options) {
     const draft = ({ title, html }: Written) => ({ title, draft: { kind: 'slides' as const, text: html } });
     keepDraft(keepAs, {
       ...draft(latest.current),
-      start: draft(saved.current),
-      base: base.current,
+      start: draft(me.saved),
+      base: me.base,
       images: images.current,
     });
   };
 
   const send = async (written: Written): Promise<SaveState> => {
+    if (personalLibrarySessionScope() !== scope) return 'refused';
     if (!written.title.trim()) return 'noTitle';
     if (written.html.length > TEXT_LIMIT) return 'tooLong';
     const added = images.current.filter(image => written.html.includes(`vm-image:${image.id}`));
     if (added.reduce((total, image) => total + imageBytes(image), 0) > MAX_SENT_BYTES) return 'imagesTooLarge';
     const continues = since.current !== null && Date.now() - since.current < VERSION_MS;
     try {
-      base.current = await aiArtifactService.update(
-        id,
-        base.current,
-        written.title.trim(),
-        { html: written.html },
-        added,
-        continues,
-      );
+      me.base = await aiArtifactService.update(id, me.base, written.title.trim(), { html: written.html }, added, continues);
     } catch (error) {
       const { status } = commentFailure(error);
       if (status !== 409)
@@ -89,23 +100,38 @@ export function useAutosave({ artifact, keepAs, kept }: Options) {
       const there = await aiArtifactService.detail(id).catch(() => null);
       if (!there) return 'offline';
       if (there.content.html !== written.html || there.title !== written.title.trim()) return 'conflict';
-      base.current = there.revision;
+      me.base = there.revision;
     }
     if (!continues) since.current = Date.now();
     images.current = images.current.filter(image => !added.includes(image));
-    saved.current = written;
+    me.saved = written;
+    onSaved?.({ title: written.title.trim(), html: written.html, revision: me.base, images: added });
     return 'saved';
   };
 
   const run = useCallback(async (): Promise<void> => {
     clearTimeout(timer.current);
-    if (running.current) {
-      await running.current;
+    if (me.running) {
+      await me.running;
       return run();
     }
-    if (stopped.current || isSaved()) return undefined;
-    running.current = (async () => {
+    if (!isMine() || stopped.current || isSaved()) return undefined;
+    me.running = (async () => {
       setState('saving');
+      if (before.current) {
+        await before.current.running;
+        if (before.current.base > me.base) {
+          // What the editor before this one still got through is no change by someone else.
+          me.base = before.current.base;
+          me.saved = before.current.saved;
+        }
+        before.current = undefined;
+        if (isSaved()) {
+          keep();
+          setState('saved');
+          return;
+        }
+      }
       const outcome = await send(latest.current);
       if (outcome === 'offline') timer.current = setTimeout(() => void run(), RETRY_MS);
       // Trying again changes nothing here: the person has to do something first.
@@ -115,8 +141,8 @@ export function useAutosave({ artifact, keepAs, kept }: Options) {
       if (more) timer.current = setTimeout(() => void run(), PAUSE_MS);
       setState(more ? 'waiting' : outcome);
     })();
-    await running.current;
-    running.current = null;
+    await me.running;
+    me.running = null;
     return undefined;
   }, []);
 
@@ -131,11 +157,14 @@ export function useAutosave({ artifact, keepAs, kept }: Options) {
   }, []);
 
   useEffect(() => {
+    before.current = savers.get(keepAs);
+    if (before.current === me) before.current = undefined;
+    savers.set(keepAs, me);
     if (kept) void run();
     return () => {
       // Leaving the editor saves at once. What does not get through is still kept in the page.
       clearTimeout(timer.current);
-      void run();
+      void run().then(() => isMine() && isSaved() && savers.delete(keepAs));
     };
   }, []);
 
@@ -151,14 +180,14 @@ export function useAutosave({ artifact, keepAs, kept }: Options) {
     overwrite: async () => {
       const there = await aiArtifactService.detail(id).catch(() => null);
       if (!there) return;
-      base.current = there.revision;
+      me.base = there.revision;
       since.current = null;
       stopped.current = null;
       await run();
     },
     /** Lets go of what is not saved. */
     discard: () => {
-      latest.current = saved.current;
+      latest.current = me.saved;
       clearTimeout(timer.current);
       dropDraft(keepAs);
     },

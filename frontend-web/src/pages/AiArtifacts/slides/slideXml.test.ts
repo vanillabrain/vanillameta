@@ -112,5 +112,7 @@ it('reads the gradients of CSS', () => {
   });
   const slanted = gradientOf('linear-gradient(135deg, rgb(0, 0, 0), rgb(9, 9, 9))', () => black);
   expect(fillXml(slanted)).toContain('<a:lin ang="2700000"');
+  // 360 degrees is no angle in the format: it is 0.
+  expect(fillXml({ ...slanted, angle: 89.7 })).toContain('<a:lin ang="0"');
   expect(fillXml(gradientOf('radial-gradient(circle, rgb(0, 0, 0), rgb(9, 9, 9))', () => black))).toContain('path="circle"');
 });

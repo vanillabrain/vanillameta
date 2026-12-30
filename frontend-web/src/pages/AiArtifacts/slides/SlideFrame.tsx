@@ -29,6 +29,7 @@ export default function SlideFrame({ style, slide, images, title, open, classNam
   const shown = standing ?? own;
   const [scale, setScale] = useState(0);
   const [page, setPage] = useState<Document | null>(null);
+  const [round, setRound] = useState(0);
   const source = useMemo(() => slidePage(style), [style]);
   const tell = useRef(onDrawn);
   tell.current = onDrawn;
@@ -54,6 +55,7 @@ export default function SlideFrame({ style, slide, images, title, open, classNam
   return (
     <div ref={place} className={cn('relative aspect-video w-full overflow-hidden bg-white', className)}>
       <iframe
+        key={round}
         ref={frame}
         title={title}
         // Never add allow-scripts: with allow-same-origin a deck could then act as the person who looks at it.
@@ -62,8 +64,13 @@ export default function SlideFrame({ style, slide, images, title, open, classNam
         srcDoc={source}
         tabIndex={-1}
         onLoad={() => {
+          const loaded = frame.current?.contentDocument ?? null;
           shown.current = null;
-          setPage(frame.current?.contentDocument ?? null);
+          // Anything else than the page above has none of its rules: start again.
+          if (!loaded?.URL.startsWith('about:')) {
+            setPage(null);
+            setRound(value => value + 1);
+          } else setPage(loaded);
         }}
         className={cn('absolute top-0 left-0 origin-top-left border-0', !open && 'pointer-events-none')}
         style={{ width: SLIDE.width, height: SLIDE.height, transform: `scale(${scale})` }}
