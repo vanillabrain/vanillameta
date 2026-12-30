@@ -74,6 +74,40 @@ export function imagesOf(value: unknown): SentImage[] {
   return images;
 }
 
+/** Adds one picture that no revision shows yet. The same picture twice is one. */
+export async function addImage(
+  manager: EntityManager,
+  artifactId: string,
+  { id, mediaType, data }: SentImage,
+): Promise<void> {
+  if (await manager.existsBy(AiArtifactImage, { artifactId, id })) return;
+  if ((await manager.countBy(AiArtifactImage, { artifactId })) >= MAX_KEPT)
+    throw refuse(
+      'AI_ARTIFACT_IMAGES_FULL',
+      `This artifact already keeps ${MAX_KEPT} pictures. Use one of them or make a new artifact.`,
+    );
+  await manager.insert(AiArtifactImage, {
+    artifactId,
+    id,
+    mediaType,
+    data,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+/** One picture that this content shows, or null. */
+export async function shownImage(
+  manager: EntityManager,
+  artifactId: string,
+  content: Record<string, unknown>,
+  address: string,
+): Promise<{ mediaType: string; data: string } | null> {
+  const id = address.replace(/^vm-image:/, '');
+  return shownImages(content).has(id)
+    ? manager.findOneBy(AiArtifactImage, { artifactId, id })
+    : null;
+}
+
 /** The images that a page or a document names, and how many times. */
 function shownImages(content: Record<string, unknown>): Map<string, number> {
   const text = content.html ?? content.markdown;

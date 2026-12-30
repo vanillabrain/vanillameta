@@ -116,6 +116,7 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'artifacts:read-shared': ['vm_get_shared_artifact', 'vm_list_shared_artifacts'],
   'artifacts:share': ['vm_list_artifact_shares', 'vm_share_artifact'],
   'artifacts:restore': ['vm_restore_artifact'],
+  'artifacts:images': ['vm_add_artifact_image'],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -643,6 +644,7 @@ describe('remote MCP report tools with real SQLite transactions', () => {
       dashboards,
       artifacts: {} as any,
       teamArtifacts: {} as any,
+      artifactImages: {} as any,
       webBase: 'http://localhost:3000',
     });
     sessions.push(session);

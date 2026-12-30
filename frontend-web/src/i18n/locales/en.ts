@@ -339,6 +339,9 @@ export default {
     artifactsRestore: 'Restore an earlier version of my artifacts',
     artifactsRestoreWarning:
       'The AI can bring back an earlier version of my artifacts, and everyone the artifact is shared with sees it. It may show again what was removed before sharing, so confirm each restore in the connected AI.',
+    artifactsImages: 'Add images from my computer to my artifacts',
+    artifactsImagesWarning:
+      'Image files that the connected AI picks are stored on this server and seen by everyone the artifact is shared with. Confirm in the connected AI which file it sends each time.',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
       'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',

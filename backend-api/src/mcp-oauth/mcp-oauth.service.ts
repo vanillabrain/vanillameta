@@ -1133,17 +1133,7 @@ export class McpOAuthService {
         const token = await manager.findOneBy(McpOAuthToken, { tokenHash });
         if (!token || token.expiresAt.getTime() <= Date.now() || token.resource !== config.resource)
           throw new UnauthorizedException();
-        const grant = await this.checkedGrant(manager, token.grantId, config, true);
-        await lockSourceActor(manager, principal.actorId, principal.authVersion);
-        this.config(config.fingerprint);
-        const current = {
-          grantId: grant.id,
-          actorId: grant.actorId,
-          authVersion: grant.authVersion,
-          organizationId: grant.organizationId,
-          clientName: grant.clientName,
-          scopes: [...grant.scopes],
-        };
+        const current = await this.lockedPrincipal(manager, token.grantId, config);
         if (JSON.stringify(current) !== JSON.stringify(principal))
           throw new UnauthorizedException();
       } catch (error) {
@@ -1151,6 +1141,43 @@ export class McpOAuthService {
       }
       return work(manager);
     });
+  }
+
+  /**
+   * The same for a request that names the connection without holding its access token. The caller has
+   * proved that the server itself gave out that name.
+   */
+  runForGrant<T>(
+    grantId: string,
+    work: (manager: EntityManager, principal: McpOAuthPrincipal) => Promise<T>,
+  ): Promise<T> {
+    return sourceWriteTransaction(this.db, async manager => {
+      let principal: McpOAuthPrincipal;
+      try {
+        principal = await this.lockedPrincipal(manager, grantId, this.config());
+      } catch (error) {
+        throw this.refusal(error);
+      }
+      return work(manager, principal);
+    });
+  }
+
+  private async lockedPrincipal(
+    manager: EntityManager,
+    grantId: string,
+    config: McpConfig,
+  ): Promise<McpOAuthPrincipal> {
+    const grant = await this.checkedGrant(manager, grantId, config, true);
+    await lockSourceActor(manager, grant.actorId, grant.authVersion);
+    this.config(config.fingerprint);
+    return {
+      grantId: grant.id,
+      actorId: grant.actorId,
+      authVersion: grant.authVersion,
+      organizationId: grant.organizationId,
+      clientName: grant.clientName,
+      scopes: [...grant.scopes],
+    };
   }
 
   async revalidate(principal: McpOAuthPrincipal): Promise<void> {

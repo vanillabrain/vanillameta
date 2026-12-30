@@ -48,6 +48,7 @@ const KINDS = {
   'artifacts:read-shared': 'read',
   'artifacts:share': 'write',
   'artifacts:restore': 'write',
+  'artifacts:images': 'write',
 } as const;
 const request: ConsentRequest = {
   ticket: 'a'.repeat(64),

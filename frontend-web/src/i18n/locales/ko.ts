@@ -335,6 +335,9 @@ export default {
     artifactsRestore: '내 아티팩트를 이전 버전으로 되돌리기',
     artifactsRestoreWarning:
       'AI가 내 아티팩트를 이전 버전으로 되돌릴 수 있습니다. 되돌린 내용은 공유받은 사람 모두에게 보입니다. 공유하기 전에 지운 내용이 다시 보일 수 있으니 연결한 AI에서 매번 확인하세요.',
+    artifactsImages: '내 컴퓨터의 이미지를 내 아티팩트에 넣기',
+    artifactsImagesWarning:
+      '연결한 AI가 고른 이미지 파일이 이 서버에 저장되고, 아티팩트를 공유받은 사람에게 보입니다. 어떤 파일을 보내는지 연결한 AI에서 매번 확인하세요.',
     artifactsShare: '내 아티팩트를 같은 조직 구성원에게 공유',
     artifactsShareWarning:
       'AI가 내 아티팩트를 같은 조직 구성원에게 공유할 수 있습니다. 회수는 화면에서 직접 합니다. 아티팩트·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',

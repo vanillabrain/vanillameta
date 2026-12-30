@@ -8,6 +8,8 @@ import { advertisedScopes, mcpAuthorizationMetadata, readMcpConfig } from './con
 import { McpReadService } from './mcp-read.service';
 import { McpReportService } from './mcp-report.service';
 import { McpArtifactService } from './mcp-artifact.service';
+import { McpArtifactImageController } from './mcp-artifact-image.controller';
+import { McpArtifactImageService } from './mcp-artifact-image.service';
 import { McpDashboardService } from './mcp-dashboard.service';
 import { buildMcpServer } from './mcp-server';
 import { McpOAuthModule } from './mcp-oauth.module';
@@ -68,6 +70,7 @@ export class McpController {
     private readonly dashboards: McpDashboardService,
     private readonly artifacts: AiArtifactsService,
     private readonly teamArtifacts: McpArtifactService,
+    private readonly artifactImages: McpArtifactImageService,
   ) {}
   @All() async handle(@Req() req: Request, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
@@ -97,6 +100,7 @@ export class McpController {
       dashboards: this.dashboards,
       artifacts: this.artifacts,
       teamArtifacts: this.teamArtifacts,
+      artifactImages: this.artifactImages,
       webBase: c.webBase,
       artifactView: this.artifactView,
     });
@@ -133,7 +137,13 @@ export class McpController {
     DashboardModule,
     AiArtifactsModule,
   ],
-  controllers: [McpController, McpMetadataController],
-  providers: [McpReadService, McpReportService, McpDashboardService, McpArtifactService],
+  controllers: [McpArtifactImageController, McpController, McpMetadataController],
+  providers: [
+    McpReadService,
+    McpReportService,
+    McpDashboardService,
+    McpArtifactService,
+    McpArtifactImageService,
+  ],
 })
 export class McpRemoteModule {}

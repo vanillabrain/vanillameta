@@ -19,7 +19,7 @@ import { editableArtifact, holdPublished } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
-import { SentImage, keepImages } from './ai-artifact-images';
+import { SentImage, addImage, keepImages, shownImage } from './ai-artifact-images';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -295,6 +295,31 @@ export class AiArtifactsService {
       revision: LessThanOrEqual(current.revision - MAX_VERSIONS),
     });
     return this.summary({ ...current, title, content, revision, updatedAt });
+  }
+
+  /** For the owner, and only for the kinds that can show a picture. */
+  async assertShowsImages(actor: AiArtifactActor, rawId: string, manager: EntityManager) {
+    const id = parse(idSchema, rawId, 'id');
+    const found = await this.repo(manager).findOneBy({
+      id,
+      ownerId: actor.actorId,
+      deletedAt: IsNull(),
+    });
+    if (!found) throw new NotFoundException('The artifact does not exist or is not yours.');
+    if (found.kind !== 'html' && found.kind !== 'document')
+      throw new BadRequestException('Only html and document artifacts can show pictures.');
+  }
+
+  /** Keeps a picture for a later revision to show. It does not change the artifact. */
+  async addImage(actor: AiArtifactActor, id: string, image: SentImage, manager: EntityManager) {
+    await lockArtifact(manager, id);
+    await this.assertShowsImages(actor, id, manager);
+    await addImage(manager, id, image);
+  }
+
+  /** One picture of an artifact whose content the caller has already been allowed to read. */
+  picture(id: string, content: Record<string, unknown>, address: string) {
+    return shownImage(this.repository.manager, id, content, address);
   }
 
   /** An earlier revision becomes the newest one. What it replaces is kept, so a restore can be restored. */

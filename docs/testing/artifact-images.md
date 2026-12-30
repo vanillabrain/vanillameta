@@ -7,8 +7,10 @@
 - 넣는 방법은 세 가지다. 요청 칸의 «파일 첨부», 붙여넣기, 끌어놓기를 쓴다. 문서와 HTML을 직접 고치는 화면에는 «이미지 넣기» 단추와 붙여넣기가 있다.
 - PNG, JPG, WebP를 받는다. GIF와 SVG는 받지 않는다.
 - 브라우저가 이미지를 긴 변 2,000px 이하, 1.5MB 이하로 다시 그려 보낸다. 사진에 든 촬영 위치 같은 정보는 이때 빠진다.
-- AI는 이미지를 직접 본다. 이미지를 받지 않는 AI를 골랐으면 저장하지 않고 이유를 알린다. 다른 AI로 대신 보내지 않는다.
-- 본문에는 `vm-image:<id>`만 적힌다. id는 서버가 이미지 내용으로 만든다. 저장한 본문에 나오는 이미지만 `ai_artifact_image`에 남는다.
+- 외부 AI(MCP)는 `artifacts:images` 권한으로 `vm_add_artifact_image`를 부르고, 받은 주소로 이미지 파일을 직접 보낸다. 15MB, 5천만 화소까지 받고 서버가 같은 크기로 줄이며 촬영 정보를 지운다. 답으로 받은 `vm-image:` 주소를 `vm_update_artifact`로 본문에 넣는다.
+- 외부 AI는 `vm_get_artifact`나 `vm_get_shared_artifact`에 `image`를 주어 지금 본문에 나오는 그림을 한 장씩 본다.
+- 앱 안의 AI는 이미지를 직접 본다. 이미지를 받지 않는 AI를 골랐으면 저장하지 않고 이유를 알린다. 다른 AI로 대신 보내지 않는다.
+- 본문에는 `vm-image:<id>`만 적힌다. id는 서버가 이미지 내용으로 만든다. 앱 화면에서 넣은 이미지는 저장한 본문에 나오는 것만 `ai_artifact_image`에 남는다. 외부 AI가 보낸 이미지는 본문에 넣기 전에도 남아 보관 장수에 든다.
 - 읽을 때는 그 버전의 본문에 나오는 이미지만 함께 준다. 이미지만 따로 여는 주소는 없으므로, 본문을 볼 수 없는 사람은 이미지도 볼 수 없다. 공개 링크는 게시한 버전의 이미지만 준다.
 - 아티팩트나 계정을 지우면 이미지도 지워진다.
 
@@ -26,13 +28,13 @@
 ## 아직 안 되는 것
 
 - PowerPoint로 저장하면 그림 대신 설명 글만 들어간다. PDF로 인쇄하면 그림이 나온다.
-- 외부 AI(MCP)는 이미지를 올리거나 볼 수 없다. 본문의 `vm-image:` 주소만 보이고, 그대로 두면 이미지가 유지된다.
+- 파일을 보낼 수 없는 외부 AI(예: 웹 채팅)는 그림을 올리지 못한다. 앱 화면에서 넣어야 한다.
 - 한번 저장한 이미지는 본문에서 빼도 보관 장수에 든다. 이전 버전이 쓰기 때문이다.
 
 ## 확인
 
 ```bash
-cd backend-api && npx jest src/ai-artifacts src/ai/llm-gateway
+cd backend-api && npx jest src/ai-artifacts src/ai/llm-gateway src/mcp-oauth/mcp-artifact-image
 cd frontend-web && npx vitest run src/pages/AiArtifacts
 ```
 
