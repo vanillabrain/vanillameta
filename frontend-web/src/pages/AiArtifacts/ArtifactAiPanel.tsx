@@ -31,6 +31,7 @@ export default function ArtifactAiPanel({
   about,
   aboutOutdated = false,
   onAboutRemove,
+  proposal,
 }: {
   id: string;
   /** The revision on screen; an edit is made on top of it. */
@@ -51,6 +52,8 @@ export default function ArtifactAiPanel({
   /** The artifact has changed since that part was marked. */
   aboutOutdated?: boolean;
   onAboutRemove: () => void;
+  /** A request to put into the form, such as one about a page that failed. */
+  proposal?: { text: string } | null;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -219,6 +222,7 @@ export default function ArtifactAiPanel({
         about={about?.text}
         aboutOutdated={aboutOutdated}
         onAboutRemove={onAboutRemove}
+        proposal={proposal}
         hold={undoing}
         onBusyChange={busy => {
           setAsking(busy);

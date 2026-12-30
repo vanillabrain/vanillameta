@@ -108,6 +108,9 @@ export type AiArtifactSummary = {
   updatedAt: string;
 };
 
+/** Whether the current revision failed on the screen of someone it is shared with. */
+export const failedForOthers = (row: AiArtifact) => row.failedRevision === row.revision;
+
 /**
  * Holds the artifact row until the transaction ends, so a share, a deletion or another write on it
  * happens before or after this one. Not on SQLite, which already runs one write at a time.
@@ -186,6 +189,7 @@ export class AiArtifactsService {
       copyable: true,
       sourceTitle: null,
       sourceOwnerId: null,
+      failedRevision: null,
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -242,7 +246,11 @@ export class AiArtifactsService {
       deletedAt: IsNull(),
     });
     if (!row) throw new NotFoundException();
-    return { ...this.summary(row), content: row.content };
+    return {
+      ...this.summary(row),
+      content: row.content,
+      ...(failedForOthers(row) ? { failedForOthers: true } : {}),
+    };
   }
 
   /**
@@ -296,7 +304,17 @@ export class AiArtifactsService {
     const result = await this.repo(manager)
       .createQueryBuilder()
       .update()
-      .set({ title, content, revision, updatedAt, updatedBy: actor.actorId })
+      .set({
+        title,
+        content,
+        revision,
+        updatedAt,
+        updatedBy: actor.actorId,
+        // A new title repairs nothing, and a screen that is still open does not report the same page again.
+        ...(failedForOthers(current) && JSON.stringify(content) === JSON.stringify(current.content)
+          ? { failedRevision: revision }
+          : {}),
+      })
       .where('id = :id AND revision = :revision AND "deletedAt" IS NULL', {
         id,
         revision: expectedRevision,

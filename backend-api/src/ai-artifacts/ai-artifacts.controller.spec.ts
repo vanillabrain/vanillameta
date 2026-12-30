@@ -42,6 +42,7 @@ describe('AI artifact routes', () => {
     publishLink: jest.fn(),
     adminLinks: jest.fn(),
     readLink: jest.fn(),
+    reportFailure: jest.fn(),
   };
 
   const writer = {
@@ -110,6 +111,11 @@ describe('AI artifact routes', () => {
     expect(sharing.adminLinks).toHaveBeenCalledWith(4, '100');
     expect(sharing.view).not.toHaveBeenCalled();
     expect(sharing.shares).not.toHaveBeenCalled();
+  });
+
+  it('takes the revision that failed on the screen of the signed-in person', async () => {
+    await http().post('/ai-artifacts/a1/failed').send({ revision: 3 }).expect(204);
+    expect(sharing.reportFailure).toHaveBeenCalledWith(4, 'a1', { revision: 3 });
   });
 
   it('saves for the signed-in person, and takes the names a page chose from the body', async () => {

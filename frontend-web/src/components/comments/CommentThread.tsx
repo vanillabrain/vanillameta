@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { Proposal, useProposal } from '@/components/useProposal';
 import { CommentAuthor, CommentEntry, authorLabel } from './commentModel';
 import './comments.css';
 
@@ -28,6 +29,7 @@ export function CommentComposer({
   disabled,
   autoFocus,
   scope,
+  proposal,
   onCancel,
   send,
 }: {
@@ -38,13 +40,16 @@ export function CommentComposer({
   autoFocus?: boolean;
   /** Other request input (e.g. visibility); a change keeps the text but starts a new request. */
   scope?: string;
+  proposal?: Proposal;
   onCancel?: () => void;
   send: (body: string, requestId: string) => Promise<boolean>;
 }) {
   const [body, setBody] = useState('');
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const id = useRef(`comment-${crypto.randomUUID()}`).current;
-  useEffect(() => setRequestId(crypto.randomUUID()), [scope]);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useProposal(proposal, setBody, field);
+  useEffect(() => setRequestId(crypto.randomUUID()), [scope, proposal]);
   const valid = body.trim().length > 0 && body.length <= BODY_LIMIT;
   return (
     <form
@@ -60,6 +65,7 @@ export function CommentComposer({
     >
       <label htmlFor={id}>{label}</label>
       <Textarea
+        ref={field}
         id={id}
         value={body}
         autoFocus={autoFocus}

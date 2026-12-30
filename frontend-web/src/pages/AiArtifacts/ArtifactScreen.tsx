@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AiArtifactDetail } from '@/api/aiArtifactService';
+import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
@@ -16,6 +16,7 @@ import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
 import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
+import { PageFailure } from './pageFailure';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
 import type { Saved } from './autosave';
@@ -62,6 +63,27 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   // What is marked in the artifact now, and the part that the person took into the request.
   const [marked, setMarked] = useState<SelectedPart | null>(null);
   const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
+  const [proposal, setProposal] = useState<{ text: string } | null>(null);
+  const [report, setReport] = useState<{ text: string } | null>(null);
+  // Both are about the version that failed.
+  useEffect(() => {
+    setProposal(null);
+    setReport(null);
+  }, [revision]);
+  const tellOwner = () => {
+    setReport({ text: t('aiArtifact.tellOwnerText') });
+    setPanel('comments');
+  };
+  // Only a hint for the owner: nothing is lost for this person when it does not arrive.
+  const recordFailure = () => void aiArtifactService.reportFailure(id, revision).catch(() => undefined);
+  const proposeFix = (failure: PageFailure | null) => {
+    const { kind = '', message = '', line = null } = failure ?? {};
+    const what = t(line ? 'aiArtifact.ai.fixAt' : 'aiArtifact.ai.fixWhat', { kind, message, line });
+    // A part marked for another request says nothing about the failure, and an outdated one holds the sending back.
+    setAbout(null);
+    setProposal({ text: failure ? `${t('aiArtifact.ai.fixRequest')}\n${what}` : t('aiArtifact.ai.fixRequest') });
+    setPanel('ai');
+  };
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
@@ -258,6 +280,10 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       reader="member"
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
+                      onFix={canEdit && !aiBusy ? proposeFix : undefined}
+                      onTell={!owned && !canEdit ? tellOwner : undefined}
+                      onFailed={owned ? undefined : recordFailure}
+                      failedForOthers={artifact.failedForOthers}
                       entries={{ id, owned }}
                       slideAt={slideAt}
                     />
@@ -339,6 +365,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               about={about?.part ?? null}
               aboutOutdated={!!about && about.revision !== revision}
               onAboutRemove={() => setAbout(null)}
+              proposal={proposal}
               writing={!!draft}
             />
           </div>
@@ -348,6 +375,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             id={id}
             revision={revision}
             scope={scope}
+            proposal={report}
             pausedOnEarlier={history.viewing !== null && history.viewing !== revision}
             onStale={async () => !(await onReload()).isError}
           />

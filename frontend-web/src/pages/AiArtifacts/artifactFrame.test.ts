@@ -306,3 +306,63 @@ it('gives the page entries, save and remove', async () => {
   );
   await expect(saved).rejects.toMatchObject({ message: 'full' });
 });
+
+it('tells of the first failure of a page with the line of its own HTML, and of a public one only that it failed', async () => {
+  const say = ({ window, frame }: Awaited<ReturnType<typeof run>>, failed: unknown) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data: { failed }, source: frame?.contentWindow as never }));
+  const html = '<!doctype html>\n<p>x</p>\n<script>\nbroken()\n</script>';
+  const own = await member(html);
+  const lineOf = (text: string) => (own.frame?.srcdoc ?? '').split(text)[0].split('\n').length;
+  const failure = { kind: 'ReferenceError', line: lineOf('broken()'), inStack: null, message: 'broken is not defined' };
+  say(own, failure);
+  say(own, { ...failure, kind: 'TypeError' });
+  expect(own.posted).toEqual([{ failed: { kind: 'ReferenceError', line: 4, message: 'broken is not defined' } }]);
+
+  // JSON.parse counts lines in its own text; the stack has the line of the page.
+  const parsed = await member(html);
+  say(parsed, { ...failure, line: 2, inStack: failure.line });
+  expect(parsed.posted).toEqual([{ failed: expect.objectContaining({ line: 4 }) }]);
+
+  const shared = await publicly(html);
+  say(shared, failure);
+  expect(shared.posted).toEqual([{ failed: true }]);
+});
+
+it('sees an error and a refused promise, but not what the page took care of or what is no failure', async () => {
+  const script = /<script>(\(function tellFailure[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const { window } = new JSDOM('<img>', { runScripts: 'outside-only' });
+  const said: { failed: { kind: string; message: string } }[] = [];
+  Object.assign(window, { postMessage: (data: never) => void said.push(data) });
+  Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
+  window.eval(script ?? '');
+  const handled = (event: Event) => (event as ErrorEvent).message === 'handled' && event.preventDefault();
+  window.addEventListener('error', handled);
+  window.addEventListener('unhandledrejection', handled);
+  const fail = (message: string, error?: Error) =>
+    window.dispatchEvent(new window.ErrorEvent('error', { error, message, lineno: 3, cancelable: true }));
+  const refuse = (reason: unknown, message = '') =>
+    window.dispatchEvent(Object.assign(new window.Event('unhandledrejection', { cancelable: true }), { reason, message }));
+  window.document.querySelector('img')?.dispatchEvent(new window.Event('error'));
+  fail('ResizeObserver loop completed with undelivered notifications.');
+  fail('handled', new Error('handled'));
+  refuse(new Error('x'), 'handled');
+  fail('a', new TypeError('a'));
+  refuse(new RangeError('b'));
+  refuse(undefined);
+  refuse(Object.create(null));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(said.map(({ failed }) => [failed.kind, failed.message])).toEqual([
+    ['TypeError', 'a'],
+    ['RangeError', 'b'],
+    ['Error', 'undefined'],
+    ['Error', ''],
+  ]);
+});
+
+it('still reaches the app from a page that calls something of its own parent', async () => {
+  const source = (await member('')).frame?.srcdoc ?? '';
+  for (const name of ['tellFailure', 'tellSelection', 'askTheApp']) {
+    const script = new RegExp(`function ${name}\\(\\) \\{[\\s\\S]*?</script>`).exec(source)?.[0] ?? '';
+    expect(script).toMatch(/const \{ parent(, setTimeout)? \} = window;/);
+  }
+});

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Proposal, useProposal } from '@/components/useProposal';
 import { AiChoice, aiChoiceTarget, aiStatusLabel, refreshAiStatus } from '@/api/aiStatus';
 import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
@@ -44,6 +45,7 @@ type Props = {
   /** They are from an earlier version, so nothing is sent until they are marked again or taken out. */
   aboutOutdated?: boolean;
   onAboutRemove?: () => void;
+  proposal?: Proposal;
   className?: string;
 };
 
@@ -62,6 +64,7 @@ export default function AskArtifact({
   about,
   aboutOutdated,
   onAboutRemove,
+  proposal,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -80,6 +83,7 @@ export default function AskArtifact({
   useEffect(() => {
     if (about) request.current?.focus({ preventScroll: true });
   }, [about]);
+  useProposal(proposal, setText, request);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);

@@ -133,3 +133,41 @@ it('puts the pictures of a page into it before the frame gets it, and leaves an 
     '<img src="data:image/png;base64,AAAA"><i style="background:url(vm-image:ffffffffffffffff)">',
   );
 });
+
+const failed = { kind: 'TypeError', line: 4, message: 'Total 311 is wrong' };
+
+it('offers to fix a page that failed, with what went wrong', async () => {
+  const onFix = vi.fn();
+  const artifact = { kind: 'html' as const, content: { html: '<p>x</p>' } };
+  const { container, getByRole, queryByRole, rerender } = render(
+    <ArtifactBody artifact={artifact} reader="member" onFix={onFix} />,
+  );
+  expect(queryByRole('status')).toBeNull();
+  const source = container.querySelector('iframe')?.contentWindow as Window;
+  await act(async () => void window.dispatchEvent(new MessageEvent('message', { data: { failed }, source })));
+  getByRole('button', { name: 'aiArtifact.ai.fix' }).click();
+  expect(onFix).toHaveBeenCalledWith(failed);
+  rerender(<ArtifactBody artifact={artifact} reader="member" />);
+  expect(getByRole('status')).toHaveTextContent('aiArtifact.pageFailed');
+  expect(queryByRole('button')).toBeNull();
+  rerender(<ArtifactBody artifact={{ ...artifact, content: { html: '<p>fixed</p>' } }} reader="member" />);
+  expect(queryByRole('status')).toBeNull();
+});
+
+it('gives no word of a failure from a page that has read a number', async () => {
+  const values = { label: 'Revenue', unit: null, decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
+  post.mockResolvedValue({ data: { data: values } });
+  vi.stubGlobal('fetch', async () => new Response(null, { headers: { 'Connection-Allowlist': '()' } }));
+  const onFix = vi.fn();
+  const artifact = { kind: 'html' as const, content: { html: '<p>x</p>' } };
+  const { container, getByRole } = render(<ArtifactBody artifact={artifact} reader="member" onFix={onFix} />);
+  const source = container.querySelector('iframe')?.contentWindow as Window;
+  const given = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined);
+  const say = (data: unknown) => act(async () => void window.dispatchEvent(new MessageEvent('message', { data, source })));
+  await say({ metric: { ask: 1, id: 7 }, sealed: true });
+  await vi.waitFor(() => expect(given).toHaveBeenCalledWith({ metricAnswer: { ask: 1, data: values } }, '*'));
+  await say({ failed });
+  getByRole('button', { name: 'aiArtifact.ai.fix' }).click();
+  expect(onFix).toHaveBeenCalledWith(null);
+  vi.unstubAllGlobals();
+});

@@ -25,6 +25,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     revoke: vi.fn(),
     copy: vi.fn(),
     setCopyable: vi.fn(),
+    reportFailure: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
     publishLink: vi.fn(),
@@ -85,6 +86,7 @@ beforeEach(() => {
   vi.mocked(aiArtifactService.shares).mockResolvedValue({ copyable: true, items: [], link: null });
   vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 1, threads: [] });
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
+  vi.mocked(aiArtifactService.reportFailure).mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -1781,4 +1783,81 @@ it('makes a sheet at once and opens it for typing', async () => {
   expect(await screen.findByRole('grid')).toBeTruthy();
   const [kind, , content] = vi.mocked(aiArtifactService.create).mock.calls[0] as any;
   expect([kind, content.columns.length, content.rows.length]).toEqual(['sheet', 4, 10]);
+});
+
+const failingPage = {
+  id,
+  kind: 'html' as const,
+  title: 'Votes',
+  revision: 3,
+  updatedAt: '2026-12-31T00:00:00.000Z',
+  content: { html: '<p>x</p>' },
+  ownership: 'owned' as const,
+  ownerName: 'owner',
+  canShare: false,
+  canDelete: false,
+  publishedRevision: null,
+  canEdit: true,
+  writer: null,
+};
+const pageFails = async () => {
+  const { contentWindow } = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
+  const failed = { kind: 'TypeError', line: 4, message: 'secret 311' };
+  act(() => void window.dispatchEvent(new MessageEvent('message', { data: { failed }, source: contentWindow })));
+};
+
+it('lets a reader tell the owner about a page that failed, in a comment they send themselves', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...failingPage, ownership: 'received', canEdit: false });
+  show('/ai-artifacts/' + id);
+  await pageFails();
+  expect(aiArtifactService.reportFailure).toHaveBeenCalledWith(id, 3);
+  expect(screen.queryByRole('button', { name: 'aiArtifact.ai.fix' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.tellOwner' }));
+  const field = await screen.findByRole('textbox', { name: 'aiArtifact.comments.new' });
+  await waitFor(() => expect(field).toHaveValue('aiArtifact.tellOwnerText'));
+  expect(artifactCommentApi.createThread).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  await waitFor(() =>
+    expect(artifactCommentApi.createThread).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({ revision: 3, body: 'aiArtifact.tellOwnerText' }),
+    ),
+  );
+});
+
+it('records the failure for someone who may edit, and offers them the repair', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...failingPage, ownership: 'received' });
+  show('/ai-artifacts/' + id);
+  await pageFails();
+  expect(aiArtifactService.reportFailure).toHaveBeenCalledWith(id, 3);
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.fix' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'aiArtifact.tellOwner' })).toBeNull();
+});
+
+it('tells the owner that the page failed for a colleague, and records nothing of their own', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...failingPage, failedForOthers: true });
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByText('aiArtifact.pageFailedForOthers')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.fix' })).toBeTruthy();
+  await pageFails();
+  expect(screen.getByText('aiArtifact.pageFailed')).toBeTruthy();
+  expect(screen.queryByText('aiArtifact.pageFailedForOthers')).toBeNull();
+  expect(aiArtifactService.reportFailure).not.toHaveBeenCalled();
+});
+
+it('asks for the repair of the whole page, not of a part marked before', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(failingPage);
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(409));
+  show('/ai-artifacts/' + id);
+  const { contentWindow } = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
+  const selected = { text: 'x', before: '', after: '' };
+  act(() => void window.dispatchEvent(new MessageEvent('message', { data: { selected }, source: contentWindow })));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' }));
+  await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  await pageFails();
+  click('aiArtifact.ai.fix');
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(aiArtifactService.editByAi).mock.calls[0][4]?.selected).toBeUndefined();
 });
