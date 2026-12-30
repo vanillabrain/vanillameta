@@ -53,6 +53,21 @@ it('groups the digits of amounts, but not of years, ids and codes', () => {
   expect(cells.slice(6)).toEqual(['', '2026', '100235', '0', '-5,380', '7000']);
 });
 
+it('shows what the formulas come to, groups them like the other amounts and keeps the formula at hand', async () => {
+  const area = draw('sheet', {
+    columns: ['Item', 'Cost'],
+    rows: [
+      ['Rent', 1200],
+      ['Total', '=SUM(B2:B2)*2'],
+      ['Share', '=B2/0'],
+    ],
+  });
+  const texts = () => Array.from(area.querySelectorAll('td')).map(cell => cell.textContent);
+  expect(texts()).toEqual(['Rent', '1,200', 'Total', '…', 'Share', '…']);
+  expect(await screen.findByText('2,400')).toHaveAttribute('title', '=SUM(B2:B2)*2');
+  expect(texts()).toEqual(['Rent', '1,200', 'Total', '2,400', 'Share', '#DIV/0!']);
+});
+
 it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCode', '우편번호', 'No.'])(
   'leaves the numbers of %s as they are',
   name => {

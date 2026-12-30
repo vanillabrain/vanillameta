@@ -14,6 +14,8 @@ import { useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
+import { isFormula, SheetContent, Value } from './sheet/sheetCells';
+import { useSheetValues } from './sheet/useSheetValues';
 import { sheetSchema } from './sheetSchema';
 import SlidesView from './slides/SlidesView';
 
@@ -200,22 +202,33 @@ const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|number|no\.?))
 const CAMEL_CASE = /(?<=[a-z])(?=(Id|Code|Number|No)$)/;
 const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
 
+const formulaOf = (cell: Cell) => (isFormula(cell) ? cell : undefined);
+const isError = (value: Value | undefined): value is { error: string } => typeof value === 'object' && value !== null;
+
 function SheetBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
-  const { columns, rows } = sheetSchema.parse(content);
+  const sheet = useMemo(() => sheetSchema.parse(content) as SheetContent, [content]);
+  const { columns, rows: cells } = sheet;
+  const { values, failed } = useSheetValues(sheet);
+  // Until they are calculated, and when they cannot be, the formulas themselves are no values to read.
+  const rows: Value[][] = values ?? cells.map(row => row.map(cell => (isFormula(cell) ? (failed ? cell : '…') : cell)));
   // Numbers line up on the right only when the whole column is numbers.
   const numeric = columns.map((_, column) => {
-    const values = rows.map(row => row[column]).filter(value => value !== null);
+    const values = rows.map(row => row[column]).filter(value => value !== null && value !== '…' && !isError(value));
     return values.length > 0 && values.every(value => typeof value === 'number');
   });
   const grouped = columns.map((name, column) => {
-    const values = rows.map(row => row[column]).filter(value => value !== null);
+    const values = rows.map(row => row[column]).filter(value => typeof value === 'number');
     return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
   });
   const shown = rows.map(row =>
-    row.map((value, column) => (grouped[column] ? amount(value) : value === null ? '' : String(value))),
+    row.map((value, column) => {
+      if (isError(value)) return value.error;
+      if (value === null) return '';
+      return grouped[column] && typeof value === 'number' ? amount(value) : String(value);
+    }),
   );
-  return (
+  const body = (
     <div
       className={table.frame}
       role="region"
@@ -242,7 +255,9 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
                   className={cn(
                     table.cell,
                     numeric[columnIndex] ? table.number : 'max-w-md break-words whitespace-pre-wrap',
+                    isError(rows[rowIndex][columnIndex]) && 'text-destructive',
                   )}
+                  title={formulaOf(cells[rowIndex][columnIndex])}
                 >
                   {row[columnIndex]}
                 </td>
@@ -251,6 +266,15 @@ function SheetBody({ content }: { content: Record<string, unknown> }) {
           ))}
         </tbody>
       </table>
+    </div>
+  );
+  if (!failed) return body;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <p role="alert" className="text-destructive">
+        {t('aiArtifact.sheet.notCalculated')}
+      </p>
+      {body}
     </div>
   );
 }

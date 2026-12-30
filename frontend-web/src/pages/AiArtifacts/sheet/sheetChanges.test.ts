@@ -1,0 +1,105 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { initSync } from '@ironcalc/wasm';
+import { calculate } from './calculate';
+import { columnLetters, mapReferences } from './references';
+import type { SheetContent, Value } from './sheetCells';
+import { insertColumn, insertRow, listLength, removeColumn, removeRow, reordered, sortedPlaces } from './sheetChanges';
+
+beforeAll(() => void initSync({ module: readFileSync('node_modules/@ironcalc/wasm/wasm_bg.wasm') }));
+
+const costs: SheetContent = {
+  columns: ['item', 'count', 'price', 'amount', 'share'],
+  rows: [
+    ['b', 2, 10, '=B2*C2', '=D2/D$5'],
+    ['a', 3, 5, '=B3*C3', '=D3/D$5'],
+    ['c', 1, 7, '=B4*C4', '=D4/D$5'],
+    ['합계', null, null, '=SUM(D2:D4)', '=SUM(E2:E4)'],
+    ['VAT', null, null, '=ROUND(D5*0.1,0)', null],
+  ],
+};
+const values = (sheet: SheetContent) => calculate(sheet, 'UTC');
+const formulas = (sheet: SheetContent, column: number) => sheet.rows.map(row => row[column]);
+
+it('finds references, but not in texts, functions and names', () => {
+  const next = (formula: string) => mapReferences(formula, () => null);
+  expect(next('=LOG10(A1)&"B2"&TAX2024X+$C$3:D4')).toBe('=LOG10(#REF!)&"B2"&TAX2024X+#REF!');
+  expect(next('=SUM(B:B)+sum(2:3)+1.5+a1')).toBe('=SUM(#REF!)+sum(#REF!)+1.5+#REF!');
+  expect([1, 26, 27, 52, 703].map(columnLetters)).toEqual(['A', 'Z', 'AA', 'AZ', 'AAA']);
+});
+
+it('keeps the formulas on their cells when a row comes or goes', () => {
+  const more = insertRow(costs, 1);
+  expect(formulas(more, 3)).toEqual(['=B2*C2', null, '=B4*C4', '=B5*C5', '=SUM(D2:D5)', '=ROUND(D6*0.1,0)']);
+  expect(removeRow(more, 1)).toEqual(costs);
+  expect(formulas(removeRow(costs, 0), 3)).toEqual(['=B2*C2', '=B3*C3', '=SUM(D2:D3)', '=ROUND(D4*0.1,0)']);
+  expect(formulas(removeRow(costs, 3), 4)[0]).toBe('=D2/#REF!');
+});
+
+it('counts a row put between a list and its total', () => {
+  expect(formulas(insertRow(costs, 3), 3).slice(3)).toEqual([null, '=SUM(D2:D5)', '=ROUND(D6*0.1,0)']);
+});
+
+it('keeps the formulas on their cells when a column comes or goes', () => {
+  const more = insertColumn(costs, 1, 'team');
+  expect(more.rows[0]).toEqual(['b', null, 2, 10, '=C2*D2', '=E2/E$5']);
+  expect(removeColumn(more, 1)).toEqual(costs);
+  expect(removeColumn(costs, 2).rows[0]).toEqual(['b', 2, '=B2*#REF!', '=C2/C$5']);
+});
+
+it('sorts the list and leaves the totals below it', () => {
+  expect(listLength(costs.rows)).toBe(3);
+  const places = sortedPlaces(costs, values(costs), { column: 3, descending: false });
+  expect(places).toEqual([2, 1, 0, 3, 4]);
+  expect(formulas(reordered(costs, places) as SheetContent, 3)).toEqual([
+    '=B2*C2',
+    '=B3*C3',
+    '=B4*C4',
+    '=SUM(D2:D4)',
+    '=ROUND(D5*0.1,0)',
+  ]);
+});
+
+it('puts empty cells and errors last in both directions', () => {
+  const sheet = { columns: ['a'], rows: [[null], ['x'], ['=1/0'], [2], ['x10'], ['x9'], [10], ['y']] };
+  const order = (descending: boolean) =>
+    sortedPlaces(sheet, values(sheet), { column: 0, descending }).map(place => sheet.rows[place][0]);
+  expect(order(false)).toEqual([2, 10, 'x', 'x9', 'x10', 'y', '=1/0', null]);
+  expect(order(true)).toEqual(['y', 'x10', 'x9', 'x', 10, 2, '=1/0', null]);
+});
+
+it('changes no value when it changes the order, and refuses where it would', () => {
+  // The same row of random numbers in every run.
+  let seed = 7;
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+  let refused = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const length = 3 + random(6);
+    const last = length + 1;
+    const cell = (row: number) =>
+      [
+        random(50),
+        `=A${row}*2`,
+        `=$A$${2 + random(length)}+A${row}`,
+        `=SUM(A${row}:A${row})`,
+        `=A${row}/A$${last + 1}`,
+        round % 3 ? 1 : `=SUM(A2:A${2 + random(length)})`,
+      ][random(6)];
+    const rows = Array.from({ length }, (_, index) => [random(50), cell(index + 2), index]);
+    const sheet: SheetContent = {
+      columns: ['a', 'b', 'id'],
+      rows: [...rows, [`=SUM(A2:A${last})`, `=MAX(B2:B${last})`, 'end']],
+    };
+    const before = values(sheet);
+    const places = [...rows.map((_, index) => index).sort(() => random(3) - 1), length];
+    const after = reordered(sheet, places);
+    if (!after) {
+      refused += 1;
+      continue;
+    }
+    const byId = (all: Value[][]) => new Map(all.map(row => [row[2], row]));
+    expect(byId(values(after))).toEqual(byId(before));
+  }
+  expect(refused).toBeGreaterThan(5);
+  expect(refused).toBeLessThan(200);
+});

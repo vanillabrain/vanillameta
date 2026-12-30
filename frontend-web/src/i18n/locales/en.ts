@@ -100,6 +100,10 @@ export default {
       sent: 'The names of the chosen data, its metrics and its columns are sent too. Values are not.',
     },
     cannotDraw: 'This content cannot be drawn.',
+    sheet: {
+      notCalculated:
+        'The formulas could not be calculated and are shown as written. If reloading does not help, look for a heavy formula.',
+    },
     scriptsOff: 'Buttons and inputs on this page do not work in this browser. Update your browser to use them.',
     back: 'Artifacts',
     loading: 'Loading artifact…',
