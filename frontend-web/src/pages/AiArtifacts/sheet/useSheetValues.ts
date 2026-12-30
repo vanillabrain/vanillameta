@@ -32,6 +32,11 @@ export function calculateApart(content: SheetContent, onAnswer: (values: Value[]
   return stop;
 }
 
+export const sheetValues = (content: SheetContent) =>
+  hasFormula(content)
+    ? new Promise<Value[][] | null>(resolve => void calculateApart(content, resolve))
+    : Promise.resolve<Value[][]>(content.rows);
+
 type State = { of: string; values: Value[][] | null };
 
 /** `values` is null until the formulas are calculated, and stays so when they cannot be. */

@@ -9,6 +9,7 @@ import { artifactSlides, PPTX_MIME, pptxFile } from './artifactPptx';
 import { exportFileName, saveFile } from './exportFile';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
+import { sheetValues } from './sheet/useSheetValues';
 import { readDeck } from './slides/deck';
 import { drawnDeck, printDeck } from './slides/drawnDeck';
 
@@ -47,10 +48,11 @@ export default function ExportArtifact({
   };
   const save = (make: () => Blob | Promise<Blob>, extension: string) =>
     run(async () => saveFile(await make(), exportFileName(title, extension)));
-  const excel = () => {
+  const excel = async () => {
     const table = excelTable(artifact, t('aiArtifact.category'));
     if (!table) throw new Error('No table');
-    return blobOf(excelFile(title, table), EXCEL_MIME);
+    const values = kind === 'sheet' ? await sheetValues(table) : null;
+    return blobOf(excelFile(title, table, values), EXCEL_MIME);
   };
   const pptx = async () => {
     if (kind === 'slides') return blobOf(pptxFile(await drawnDeck(readDeck(String(content.html)), images)), PPTX_MIME);
