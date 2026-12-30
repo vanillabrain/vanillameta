@@ -93,6 +93,21 @@ it('sorts and filters only for the person who looks, with the total of every row
   expect(lines()).toEqual(['Sales20', 'Support5', 'Sales10', 'Total35']);
 });
 
+it('lines up amounts with a currency like numbers, and groups their total', async () => {
+  const area = draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['₩3,000', '1개'],
+      ['1,200원', 2],
+      ['=SUM(A2:A3)', 3],
+    ],
+  });
+  const total = await screen.findByText('4,200');
+  expect(total).toHaveClass('text-right');
+  expect(area.querySelector('tbody td')).toHaveClass('text-right');
+  expect(screen.getByText('1개')).not.toHaveClass('text-right');
+});
+
 it('shortens what a division comes to, and nothing that was typed', async () => {
   const area = draw('sheet', {
     columns: ['a', 'b'],
