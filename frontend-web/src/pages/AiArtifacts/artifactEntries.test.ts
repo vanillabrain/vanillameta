@@ -5,6 +5,8 @@ import { useArtifactEntries } from './artifactEntries';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
+const session = vi.hoisted(() => ({ scope: 'ann' }));
+vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const PAGE = "<script>vanillameta.save('votes', 1)</script>";
@@ -28,6 +30,7 @@ function page({ id = ID as string | null, html = PAGE, signedIn = true, header =
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.scope = 'ann';
   api.put.mockResolvedValue({ data: { saved: true } });
   api.post.mockResolvedValue({ data: [] });
 });
@@ -124,4 +127,21 @@ it('reads after the save before it has ended', async () => {
     await saving;
     expect(await reading).toEqual({ ask: 2, data: [] });
   });
+});
+
+it('does not send a waiting save for the next account that signs in', async () => {
+  const { result } = page();
+  let finish: (value: unknown) => void = () => undefined;
+  api.post.mockReturnValue(new Promise(resolve => (finish = resolve)));
+  await act(async () => {
+    void result.current.answer({ entry: read, sealed: true }, false);
+  });
+  let saving: Promise<unknown> = Promise.resolve();
+  await act(async () => {
+    saving = result.current.answer({ entry: save, pressed: true, sealed: true }, false);
+  });
+  session.scope = 'bob';
+  await act(async () => finish({ data: [] }));
+  expect(await saving).toEqual(reason('failed'));
+  expect(api.put).not.toHaveBeenCalled();
 });

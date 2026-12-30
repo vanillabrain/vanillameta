@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
+import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { commentFailure } from '@/components/comments/commentModel';
 
@@ -63,7 +64,10 @@ export function useArtifactEntries({
   }, []);
 
   const run = (artifact: string, { act, list, value, key }: z.infer<typeof askSchema>) => {
+    const scope = personalLibrarySessionScope();
     const done = last.current.then((): Promise<unknown> => {
+      // Requests carry whichever account is signed in now; this one belongs to the account that pressed.
+      if (scope !== personalLibrarySessionScope()) return Promise.reject(new Error('The session changed.'));
       // A save still goes out: the person may leave right after the press.
       if (act === 'read' && closed.current) return Promise.reject(new Error('The page was closed.'));
       if (act === 'read') return aiArtifactService.entries(artifact, list);
