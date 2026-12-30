@@ -45,7 +45,7 @@ const NO_ARTIFACTS = '보여 줄 아티팩트가 없습니다.';
 const SHEET_ROWS = 50;
 const SHEET_CELLS = 400;
 const CELL_CHARACTERS = 100;
-const NOT_CALCULATED = '(계산하지 못함)';
+const NOT_CALCULATED = '(VanillaMeta에서 확인)';
 const NO_ROWS = '행이 없습니다.';
 
 /** The parsed JSON text of a successful tool result, or null. */

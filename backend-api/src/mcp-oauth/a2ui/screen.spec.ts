@@ -370,7 +370,7 @@ describe('sheet as a table', () => {
     expect(cells).toHaveLength(51);
     expect([cells[1][1], cells[2][1], cells[50]]).toEqual([
       '\\#DIV\\/0\\!',
-      '\\(계산하지 못함\\)',
+      '\\(VanillaMeta에서 확인\\)',
       ['합계', '1770'],
     ]);
     expect(surface.dataModel.note).toContain('처음 49행과 마지막 행');

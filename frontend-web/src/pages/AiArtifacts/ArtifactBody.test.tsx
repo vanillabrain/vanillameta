@@ -93,6 +93,36 @@ it('sorts and filters only for the person who looks, with the total of every row
   expect(lines()).toEqual(['Sales20', 'Support5', 'Sales10', 'Total35']);
 });
 
+it('reads a company metric into a cell, and into the total', async () => {
+  post.mockResolvedValue({
+    data: { data: { label: '매출', unit: null, decimalPlaces: 0, rows: [{ value: 70 }], complete: true } },
+  });
+  draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['now', '=METRIC(7)'],
+      ['more', 5],
+      ['sum', '=SUM(B2:B3)'],
+    ],
+  });
+  expect(await screen.findByText('75')).toBeInTheDocument();
+  expect(post.mock.calls.at(-1)?.[1]).toEqual({ id: 7 });
+  expect(screen.getByText('aiArtifact.metrics.readAt')).toBeInTheDocument();
+});
+
+it('shows an error and no zero to someone without access to the metric', async () => {
+  post.mockRejectedValue({ response: { status: 403 } });
+  draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['now', '=METRIC(7)'],
+      ['sum', '=SUM(B2:B2)+5'],
+    ],
+  });
+  expect(await screen.findAllByText('#N/A')).toHaveLength(2);
+  expect(screen.getByText('aiArtifact.metrics.denied')).toBeInTheDocument();
+});
+
 it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCode', '우편번호', 'No.'])(
   'leaves the numbers of %s as they are',
   name => {

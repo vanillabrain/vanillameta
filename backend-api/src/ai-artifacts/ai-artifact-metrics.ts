@@ -11,7 +11,8 @@ export const METRIC_CALL = [
   "With a date column, add per: 'day', 'week', 'month', 'quarter' or 'year', as in {by: 'order date', per: 'month'}: each name is then the first day of the period as YYYY-MM-DD, with a time that has a zone counted in UTC.",
   'The numbers are read each time the page opens, with the rights of the person who looks. A name or a value can be null. At most 500 rows come back: the largest values, or the newest dates. complete is false when others were cut off: say so on the page, or use a longer per. A page can ask for at most 30 different things.',
   'The call fails, with the reason in error.message, for a person without access to the data, behind a public link and in a browser other than a current Chrome or Edge. Show that message in the place of the number, and show that a number is loading until it is there.',
-  'Never write a number of such a metric into the page as text or as a fallback, and never make one up.',
+  'In a sheet the formula =METRIC(id) is the whole value, =METRIC(id, "column name", "Seoul") the value of one name in that column, and =METRIC(id, "date column", "2026-12-01", "month") that of one period by its first day. The name can also be a cell that holds it, as in =METRIC(7, "branch", A2). One cell gets one value, and other formulas can use it. A person without access sees #N/A there and in every total over it: do not hide that with IFERROR.',
+  'Never write a number of such a metric into the page or the sheet as text or as a fallback, and never make one up.',
 ].join(' ');
 
 const MAX_METRICS = 100;

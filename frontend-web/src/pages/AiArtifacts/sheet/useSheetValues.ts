@@ -32,24 +32,21 @@ export function calculateApart(content: SheetContent, onAnswer: (values: Value[]
   return stop;
 }
 
-export const sheetValues = (content: SheetContent) =>
-  hasFormula(content)
-    ? new Promise<Value[][] | null>(resolve => void calculateApart(content, resolve))
-    : Promise.resolve<Value[][]>(content.rows);
-
 type State = { of: string; values: Value[][] | null };
 
-/** `values` is null until the formulas are calculated, and stays so when they cannot be. */
-export function useSheetValues(content: SheetContent): { values: Value[][] | null; failed: boolean } {
+/**
+ * `values` is null until the formulas are calculated, and stays so when they cannot be. Nothing starts while `waiting`.
+ */
+export function useSheetValues(content: SheetContent, waiting = false): { values: Value[][] | null; failed: boolean } {
   // The same cells in a new object, as after a reload, need no new calculation.
   const key = useMemo(() => (hasFormula(content) ? JSON.stringify([content.columns, content.rows]) : ''), [content]);
   const [state, setState] = useState<State | null>(null);
   useEffect(() => {
-    if (!key) return undefined;
+    if (!key || waiting) return undefined;
     const [columns, rows] = JSON.parse(key);
     return calculateApart({ columns, rows }, values => setState({ of: key, values }));
-  }, [key]);
+  }, [key, waiting]);
   if (!key) return { values: content.rows, failed: false };
-  const done = state?.of === key ? state : null;
+  const done = !waiting && state?.of === key ? state : null;
   return { values: done?.values ?? null, failed: !!done && !done.values };
 }

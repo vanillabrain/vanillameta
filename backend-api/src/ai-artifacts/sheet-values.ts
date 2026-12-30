@@ -80,6 +80,12 @@ export async function sheetValues(artifact: {
 }): Promise<SheetValues | null> {
   const content = artifact.content as SheetContent;
   if (artifact.kind !== 'sheet' || !hasFormula(content)) return null;
+  // What a person reads with their own rights is not for an AI, nor is a total that gives it away.
+  if (content.rows.some(row => row.some(cell => isFormula(cell) && /METRIC\s*\(/i.test(cell))))
+    return {
+      valuesError:
+        'This sheet reads company metrics, whose values are shown only on the screen and are never sent to an AI.',
+    };
   const failed = { valuesError: 'The formulas could not be calculated here.' };
   if (waiting >= MAX_WAITING) return failed;
   waiting += 1;

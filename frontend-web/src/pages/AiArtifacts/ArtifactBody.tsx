@@ -14,6 +14,8 @@ import ClearEntries from './ClearEntries';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
+import { showsMetrics } from './sheet/metricCells';
+import type { SeenSheet } from './sheet/seenSheet';
 import SheetBody from './sheet/SheetBody';
 import SlidesView from './slides/SlidesView';
 import { printsWide, table } from './tableLook';
@@ -30,6 +32,7 @@ type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
 type SlidesProps = { slideAt?: React.MutableRefObject<number> };
+type SheetProps = { onSeen?: (seen: { sheet: () => SeenSheet } | null) => void };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
 type FailureProps = {
@@ -282,13 +285,14 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, slideAt, ...rest }: HtmlProps & SlidesProps & { artifact: Drawn }) {
+function Content({ artifact, slideAt, onSeen, ...rest }: HtmlProps & SlidesProps & SheetProps & { artifact: Drawn }) {
   const { content, images } = artifact;
   if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
   if (artifact.kind === 'slides')
     return <SlidesView html={htmlSchema.parse(content).html} images={images} at={slideAt} onSelect={rest.onSelect} />;
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
-  if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
+  if (artifact.kind === 'sheet')
+    return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} />;
   return <ChartBody content={artifact.content} />;
 }
 
@@ -302,6 +306,7 @@ export default function ArtifactBody({
   slideAt,
   ...failing
 }: SlidesProps &
+  SheetProps &
   FailureProps & {
     artifact: Drawn;
     reader: Reader;
@@ -313,10 +318,12 @@ export default function ArtifactBody({
     entries?: Entries;
   }) {
   const { t } = useTranslation();
-  const source = artifact.content.markdown;
+  const { markdown: source, rows } = artifact.content;
   const framed = artifact.kind === 'html' || artifact.kind === 'slides';
   const shown = useRef<HTMLDivElement>(null);
-  useSelectedPart(shown, !!onSelect && !framed, part => onSelect?.(part));
+  // What is marked goes to the AI, and the value of a company metric must not.
+  const secret = artifact.kind === 'sheet' && Array.isArray(rows) && showsMetrics({ rows });
+  useSelectedPart(shown, !!onSelect && !framed && !secret, part => onSelect?.(part));
   const body = (
     <ChartErrorBoundary
       resetKey={artifact.content}

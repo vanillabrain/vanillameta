@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -9,18 +9,26 @@ import ColumnMenu from './ColumnMenu';
 import { isFormula, SheetContent } from './sheetCells';
 import { listLength, Order, sortedPlaces } from './sheetChanges';
 import { isError, shownSheet } from './shownSheet';
-import { useSheetValues } from './useSheetValues';
+import { SeenSheet, seenSheet } from './seenSheet';
+import { useCalculatedSheet } from './useCalculatedSheet';
 
 /** How one person looks at a sheet. Nobody else sees it, and no value depends on it. */
 type View = { of: string; order: Order | null; hidden: Record<number, ReadonlySet<string>> };
 
 const formulaOf = (cell: Cell) => (isFormula(cell) ? cell : undefined);
 
-export default function SheetBody({ content }: { content: Record<string, unknown> }) {
+type Props = {
+  content: Record<string, unknown>;
+  signedIn: boolean;
+  /** Hears how to get the sheet as it is on the screen, and null while it is not there yet. */
+  onSeen?: (seen: { sheet: () => SeenSheet } | null) => void;
+};
+
+export default function SheetBody({ content, signedIn, onSeen }: Props) {
   const { t } = useTranslation();
   const sheet = useMemo(() => sheetSchema.parse(content) as SheetContent, [content]);
   const { columns, rows: cells } = sheet;
-  const { values, failed } = useSheetValues(sheet);
+  const { values, failed, notes } = useCalculatedSheet(sheet, signedIn);
   const { rows, numeric, shown } = useMemo(() => shownSheet(sheet, values, failed), [sheet, values, failed]);
   const list = useMemo(() => listLength(cells), [cells]);
   // A new version keeps the look as long as it has the same columns.
@@ -44,6 +52,12 @@ export default function SheetBody({ content }: { content: Record<string, unknown
     );
   }, [view.order, view.hidden, sheet, rows, cells, shown, list]);
   const left = cells.length - places.length;
+  const tell = useRef(onSeen);
+  tell.current = onSeen;
+  useEffect(() => {
+    if (values || failed) tell.current?.({ sheet: () => seenSheet(sheet, values, places, notes) });
+    return () => tell.current?.(null);
+  }, [sheet, values, failed, places, notes]);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {failed && (
@@ -51,6 +65,11 @@ export default function SheetBody({ content }: { content: Record<string, unknown
           {t('aiArtifact.sheet.notCalculated')}
         </p>
       )}
+      {notes.map(note => (
+        <p key={note} role="status" className="text-sm break-words text-muted-foreground">
+          {note}
+        </p>
+      ))}
       {(view.order || left > 0) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
           <p role="status">

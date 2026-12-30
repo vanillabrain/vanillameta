@@ -9,7 +9,7 @@ import { artifactSlides, PPTX_MIME, pptxFile } from './artifactPptx';
 import { exportFileName, saveFile } from './exportFile';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
-import { sheetValues } from './sheet/useSheetValues';
+import type { SeenSheet } from './sheet/seenSheet';
 import { readDeck } from './slides/deck';
 import { drawnDeck, printDeck } from './slides/drawnDeck';
 
@@ -24,10 +24,13 @@ const blobOf = (file: Uint8Array, type: string) => new Blob([file as BlobPart], 
 export default function ExportArtifact({
   artifact,
   disabled,
+  seen,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'> & Partial<Pick<AiArtifactDetail, 'images'>>;
   /** While something else is on the screen: printing prints what is seen. */
   disabled?: boolean;
+  /** A sheet as this person looks at it, once its values are there. */
+  seen?: { sheet: () => SeenSheet } | null;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -48,11 +51,15 @@ export default function ExportArtifact({
   };
   const save = (make: () => Blob | Promise<Blob>, extension: string) =>
     run(async () => saveFile(await make(), exportFileName(title, extension)));
-  const excel = async () => {
+  const excel = () => {
+    if (kind === 'sheet') {
+      const sheet = seen?.sheet();
+      if (!sheet) throw new Error('No values yet');
+      return blobOf(excelFile(title, sheet, sheet.values), EXCEL_MIME);
+    }
     const table = excelTable(artifact, t('aiArtifact.category'));
     if (!table) throw new Error('No table');
-    const values = kind === 'sheet' ? await sheetValues(table) : null;
-    return blobOf(excelFile(title, table, values), EXCEL_MIME);
+    return blobOf(excelFile(title, table), EXCEL_MIME);
   };
   const pptx = async () => {
     if (kind === 'slides') return blobOf(pptxFile(await drawnDeck(readDeck(String(content.html)), images)), PPTX_MIME);
@@ -81,7 +88,7 @@ export default function ExportArtifact({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
           {kind !== 'document' && kind !== 'slides' && (
-            <DropdownMenuItem disabled={disabled} onSelect={() => void save(excel, 'xlsx')}>
+            <DropdownMenuItem disabled={disabled || (kind === 'sheet' && !seen)} onSelect={() => void save(excel, 'xlsx')}>
               <FileSpreadsheet />
               {t('aiArtifact.export.excel')}
             </DropdownMenuItem>

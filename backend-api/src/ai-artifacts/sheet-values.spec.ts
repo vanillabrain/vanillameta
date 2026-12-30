@@ -36,6 +36,11 @@ describe('the formulas of a sheet on the server', () => {
     expect(next).toEqual({ values: { A2: 2 } });
   }, 20_000);
 
+  it('gives no value of a sheet that reads company metrics', async () => {
+    const found = await sheetValues(sheet([['=metric(7)', '=1+1']]));
+    expect(found).toEqual({ valuesError: expect.stringContaining('company metrics') });
+  });
+
   it('names the columns past Z', () => {
     expect([addressOf(0, 0), addressOf(3, 25), addressOf(9, 39)]).toEqual(['A2', 'Z5', 'AN11']);
   });

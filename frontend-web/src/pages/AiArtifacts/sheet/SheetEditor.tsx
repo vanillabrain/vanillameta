@@ -14,7 +14,7 @@ import { FIRST_ROW, isFormula, SheetContent, typedCell } from './sheetCells';
 import { insertColumn, insertRow, removeColumn, removeRow, reordered, sortedPlaces } from './sheetChanges';
 import SheetGrid, { GridAction, GridHandle, Place, Range } from './SheetGrid';
 import { shownSheet } from './shownSheet';
-import { useSheetValues } from './useSheetValues';
+import { useCalculatedSheet } from './useCalculatedSheet';
 
 type Props = {
   artifact: AiArtifactDetail;
@@ -79,7 +79,7 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
   useEffect(() => grid.current?.focus(), []);
 
   const { sheet, at } = now;
-  const { values, failed } = useSheetValues(sheet);
+  const { values, failed, notes } = useCalculatedSheet(sheet, true);
   // What the formulas came to last stays in sight until the new values are there.
   const before = useRef(values);
   if (values) before.current = values;
@@ -248,6 +248,11 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
                 }}
               />
             </div>
+            {notes.map(note => (
+              <p key={note} role="status" className="border-t border-border px-5 py-2 text-muted-foreground">
+                {note}
+              </p>
+            ))}
             {problem && (
               <div
                 role="alert"

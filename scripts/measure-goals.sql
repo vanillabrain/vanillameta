@@ -83,10 +83,11 @@ GROUP BY week
 
 UNION ALL
 
--- Of the artifacts made in the month and not deleted, those whose current page reads a company metric.
+-- Of the artifacts made in the month and not deleted, those whose current page or sheet reads a company metric.
 SELECT 'artifact_reads_metric',
        substr("createdAt", 1, 7),
-       sum(CASE WHEN kind = 'html' AND content LIKE '%vanillameta.metric(%' THEN 1 ELSE 0 END),
+       sum(CASE WHEN kind = 'html' AND content LIKE '%vanillameta.metric(%'
+                  OR kind = 'sheet' AND upper(content) LIKE '%"=%METRIC(%' THEN 1 ELSE 0 END),
        count(*)
 FROM ai_artifact
 WHERE "deletedAt" IS NULL
