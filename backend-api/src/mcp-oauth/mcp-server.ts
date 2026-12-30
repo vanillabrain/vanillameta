@@ -2,6 +2,7 @@ import { HttpException, Logger, NotFoundException } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
 import { ENTRY_CALL } from '../ai-artifacts/ai-artifact-entry-call';
 import { SLIDES_RULES } from '../ai-artifacts/ai-artifact-slides';
+import { SHEET_FORMULAS, sheetValues } from '../ai-artifacts/sheet-values';
 import { METRIC_CALL } from '../ai-artifacts/ai-artifact-metrics';
 import { CopyingOffException } from '../ai-artifacts/ai-artifact-copy';
 import type { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
@@ -184,6 +185,22 @@ export function mcpError(error: unknown) {
       : ERRORS[code].message,
     ...(detail ? { detail } : {}),
   };
+}
+
+const FORMULA_VALUES =
+  'For a sheet with formulas, values says what each formula cell comes to, by its address; content keeps the formulas. With valuesError instead, do not work the numbers out yourself: tell the user to open the sheet in the browser. ';
+
+/** The values never make a sheet unreadable that can be read without them. */
+async function withValues<T extends { kind: string; content: Record<string, unknown> }>(found: T) {
+  const values = await sheetValues(found);
+  const all = { ...found, ...values };
+  // Room for the address that the shared tool adds.
+  return Buffer.byteLength(JSON.stringify(all)) < MCP_RESULT_LIMIT - 1024
+    ? all
+    : {
+        ...found,
+        ...(values && { valuesError: 'There are too many formulas to send their values.' }),
+      };
 }
 
 function text(value: unknown) {
@@ -772,6 +789,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       {
         description:
           "Read one of your own artifacts including its full content. A teammate with edit rights may have changed it. failedForOthers: true says that this revision of the page failed with a script error on a teammate's screen: tell the user, and offer to find the cause in the code and fix it. The error itself is not kept. " +
+          FORMULA_VALUES +
           ARTIFACT_UNTRUSTED,
         inputSchema: z.object({ id: uuid(), image: imageAddress }).strict(),
         annotations: readAnnotations,
@@ -781,7 +799,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         if (image)
           return picture(id, image, () => artifacts.get({ actorId: principal.actorId }, id));
         const result = await safe(
-          () => artifacts.get({ actorId: principal.actorId }, id),
+          async () => withValues(await artifacts.get({ actorId: principal.actorId }, id)),
           `${webBase}/ai-artifacts/${id}`,
         );
         if ('isError' in result || !drawsA2ui(ctx.mcpReq._meta, ctx.mcpReq.envelope)) return result;
@@ -798,10 +816,11 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_create_artifact',
       {
         description:
-          'Create an artifact owned by the caller. kind is html, document, slides, sheet or chart. Use slides for a presentation. content must match the kind: html {html}, document {markdown}, slides {html}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line|area|pie, labels: string[], series: [{name, data: number[]}]} (pie takes one series without negative values). A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not raw HTML, and images only at a vm-image: address. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. People without an account may open the page by a link its owner makes in the browser. For them scripts run only in a current Chrome or Edge, so write the main content as HTML and not only from a script. html is at most 200,000 characters. ' +
+          'Create an artifact owned by the caller. kind is html, document, slides, sheet or chart. Use slides for a presentation. content must match the kind: html {html}, document {markdown}, slides {html}, sheet {columns: string[], rows: (string|number|boolean|null)[][]} (its formulas: see below), chart {chartType: bar|line|area|pie, labels: string[], series: [{name, data: number[]}]} (pie takes one series without negative values). A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not raw HTML, and images only at a vm-image: address. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. People without an account may open the page by a link its owner makes in the browser. For them scripts run only in a current Chrome or Edge, so write the main content as HTML and not only from a script. html is at most 200,000 characters. ' +
           `Rules for slides: ${SLIDES_RULES.join(
             ' ',
           )} In the browser people edit slides by hand, present them and save them as PowerPoint. ` +
+          `Formulas in a sheet: ${SHEET_FORMULAS} ` +
           METRIC_CALL +
           ' vm_describe_source lists the ids and columns; per works with its dateColumns. Add up rows only when the aggregation is SUM or COUNT. ' +
           ENTRY_CALL,
@@ -919,6 +938,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       {
         description:
           'Read the current content of one artifact a teammate shared with you, and its browser URL. Read-only: you cannot update, delete or share it. ' +
+          FORMULA_VALUES +
           'A very large artifact fails with LIMIT; give the user the browser URL from vm_list_shared_artifacts instead. ' +
           ARTIFACT_UNTRUSTED,
         inputSchema: z.object({ id: uuid(), image: imageAddress }).strict(),
@@ -929,7 +949,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
           ? picture(id, image, () => teamArtifacts.getShared(principal, id))
           : structured(
               async () => ({
-                ...(await teamArtifacts.getShared(principal, id)),
+                ...(await withValues(await teamArtifacts.getShared(principal, id))),
                 url: artifactUrl(id),
               }),
               false,

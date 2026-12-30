@@ -358,6 +358,24 @@ describe('sheet as a table', () => {
     expect(surface.components[0].children).toEqual(['title', 'meta', 'table', 'note']);
   });
 
+  it('draws what formulas come to, and keeps the row of totals when it cuts', () => {
+    const rows: unknown[][] = Array.from({ length: 60 }, (_, index) => [index, '=1/0']);
+    rows.push(['합계', '=SUM(A2:A61)']);
+    const result = sheet(['n', 'x'], rows);
+    const value = JSON.parse(result.content[0].text);
+    result.content[0].text = JSON.stringify({ ...value, values: { B2: '#DIV/0!', B62: 1770 } });
+    const surface = surfaceOf(artifactScreen(result));
+
+    const cells = cellsOf(surface);
+    expect(cells).toHaveLength(51);
+    expect([cells[1][1], cells[2][1], cells[50]]).toEqual([
+      '\\#DIV\\/0\\!',
+      '\\(계산하지 못함\\)',
+      ['합계', '1770'],
+    ]);
+    expect(surface.dataModel.note).toContain('처음 49행과 마지막 행');
+  });
+
   it('draws fewer rows for a wide sheet, so the screen stays small', () => {
     const columns = Array.from({ length: 40 }, (_, index) => `c${index}`);
     const rows = Array.from({ length: 60 }, () => columns.map(() => 'x'));
