@@ -740,7 +740,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       {
         description:
           'List your own artifacts with their ids, kinds and revisions. A teammate with edit rights may have changed them. ' +
-          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. To find one by its title, pass query. ' +
+          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. If total differs from the page before, or anything was changed or deleted meanwhile, start again without offset. To find one by its title, pass query. ' +
           ARTIFACT_UNTRUSTED,
         inputSchema: artifactListInput,
         annotations: readAnnotations,
@@ -900,7 +900,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       {
         description:
           "List AI artifacts (html, document, slides, sheet, chart) teammates shared with you, with the owner's login ID. Your own are in vm_list_artifacts. " +
-          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. To find one by its title, pass query. ' +
+          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. If total differs from the page before, or anything was changed or deleted meanwhile, start again without offset. To find one by its title, pass query. ' +
           ARTIFACT_UNTRUSTED,
         inputSchema: artifactListInput,
         annotations: readAnnotations,
