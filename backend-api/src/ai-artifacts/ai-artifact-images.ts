@@ -143,7 +143,11 @@ export async function imagesFor(
 ): Promise<Record<string, string>> {
   const shown = [...shownImages(content).keys()];
   if (!shown.length) return {};
-  const rows = await manager.findBy(AiArtifactImage, { artifactId, id: In(shown) });
+  // A save checks this too, but an address may be written down before its image is there.
+  const rows = await manager.find(AiArtifactImage, {
+    where: { artifactId, id: In(shown) },
+    take: MAX_SHOWN.images,
+  });
   return Object.fromEntries(
     rows.map(({ id, mediaType, data }) => [id, `data:${mediaType};base64,${data}`]),
   );
