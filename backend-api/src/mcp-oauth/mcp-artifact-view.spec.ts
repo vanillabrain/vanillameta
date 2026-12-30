@@ -191,7 +191,8 @@ describe('vm_list_artifacts for a client that draws A2UI', () => {
     jest.restoreAllMocks();
     await session.close();
   });
-  const plainList = { content: [{ type: 'text', text: JSON.stringify(listing) }] };
+  const page = { ...listing, total: 1, nextOffset: null };
+  const plainList = { content: [{ type: 'text', text: JSON.stringify(page) }] };
 
   it('gives a client that declares nothing the same result as before', async () => {
     session = await open();

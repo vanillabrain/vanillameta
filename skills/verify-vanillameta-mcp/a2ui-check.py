@@ -132,7 +132,7 @@ list_data = next((m["createSurface"].get("dataModel") or {} for m in list_messag
 # The title has nothing to defuse; a title with "<" or "![" would need the zero-width spaces removed first.
 check(
     "list screen names this run's document",
-    list_data.get("title", "").startswith("최근 아티팩트 ") and document["title"] in list_data.values(),
+    list_data.get("title", "").startswith("아티팩트 ") and document["title"] in list_data.values(),
     json.dumps(list_data, ensure_ascii=False)[:160],
 )
 
