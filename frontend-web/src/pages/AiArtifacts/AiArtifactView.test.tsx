@@ -1697,6 +1697,14 @@ it('offers no copy when the owner turned it off, and says why when it was turned
   vi.mocked(aiArtifactService.copy).mockRejectedValueOnce(new Error('timeout'));
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.unconfirmed'));
+
+  // A proxy gave up waiting, but the server may have finished.
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce({ response: { status: 409, data: null } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.failed'));
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce({ response: { status: 504, data: null } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.unconfirmed'));
 });
 
 it('lets the owner turn copying off, and without a sharing grade only off', async () => {

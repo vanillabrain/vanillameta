@@ -46,8 +46,8 @@ export default function CopyArtifact({ id, disabled }: { id: string; disabled?: 
       window.scrollTo(0, 0);
     } catch (error) {
       const { status } = commentFailure(error);
-      // Without an answer from the server the copy may be there already.
-      setNotice(!status ? 'unconfirmed' : status === 403 || status === 404 ? 'refused' : 'failed');
+      // Without an answer from the server itself (a proxy says 502 or 504) the copy may be there already.
+      setNotice(!status || status >= 500 ? 'unconfirmed' : status === 403 || status === 404 ? 'refused' : 'failed');
       setBusy(false);
     }
   };
