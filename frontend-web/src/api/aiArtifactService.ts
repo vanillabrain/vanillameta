@@ -259,21 +259,6 @@ export const aiArtifactService = {
   async clearEntries(id: string): Promise<void> {
     await del(`${artifactPath(id)}/entries`);
   },
-  // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
-  async entries(id: string, list: unknown) {
-    return z.array(entrySchema).parse((await post(`${artifactPath(id)}/entries/read`, { list })).data);
-  },
-  /** Writes this person's own entry. Sending it twice leaves one. */
-  async saveEntry(id: string, entry: EntryPlace & { value: unknown }): Promise<void> {
-    await put(`${artifactPath(id)}/entries`, entry);
-  },
-  async removeEntry(id: string, place: EntryPlace): Promise<void> {
-    await post(`${artifactPath(id)}/entries/remove`, place);
-  },
-  /** For the owner: the entries of everyone. */
-  async clearEntries(id: string): Promise<void> {
-    await del(`${artifactPath(id)}/entries`);
-  },
   async versions(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });
     return z.object({ items: z.array(versionItemSchema), limit: z.number().int().positive() }).parse(response.data);
