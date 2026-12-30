@@ -45,6 +45,8 @@ export const MCP_SCOPE_POLICY: Readonly<
   'artifacts:restore': { kind: 'write', capability: 'write' },
   // Sending files from the user's computer to one's own artifacts, which artifacts:write never did.
   'artifacts:images': { kind: 'write', capability: 'write' },
+  // Making a teammate's artifact one's own. Its owner is told who did it.
+  'artifacts:copy': { kind: 'write', capability: 'write' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */

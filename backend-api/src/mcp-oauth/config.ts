@@ -18,6 +18,7 @@ export const mcpScopeSchema = z.enum([
   'artifacts:share',
   'artifacts:restore',
   'artifacts:images',
+  'artifacts:copy',
 ]);
 export type McpScope = z.infer<typeof mcpScopeSchema>;
 export const MCP_SCOPES: readonly McpScope[] = mcpScopeSchema.options;

@@ -6,6 +6,7 @@ import {
   Header,
   Headers,
   Param,
+  ParseUUIDPipe,
   PayloadTooLargeException,
   Post,
   Put,
@@ -221,6 +222,18 @@ export class AiArtifactsController {
       revision: Number(revision),
       expectedRevision: body?.expectedRevision,
     });
+  }
+
+  /** A copy that belongs to the reader. */
+  @Post(':id/copy')
+  copy(@Req() req: AiArtifactRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.writer.copy({ actorId: actorOf(req).actorId, epoch: requestEpoch(req) }, id);
+  }
+
+  /** Whether people who may only view it can copy it. */
+  @Put(':id/copyable')
+  setCopyable(@Req() req: AiArtifactRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.sharing.setCopyable(actorOf(req).actorId, id, body);
   }
 
   @Get(':id/shares')

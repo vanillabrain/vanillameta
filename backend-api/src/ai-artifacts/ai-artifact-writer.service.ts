@@ -29,6 +29,7 @@ import {
   parseReplyOnly,
   replyOf,
 } from './ai-artifact-answer';
+import { copyArtifact } from './ai-artifact-copy';
 import { AiArtifactTurnView, addTurn, conversationFor, ownTurns } from './ai-artifact-conversation';
 import {
   CREATE_ARTIFACT_SYSTEM,
@@ -316,6 +317,14 @@ export class AiArtifactWriterService {
   ): Promise<AiArtifactSummary> {
     return this.commit(actor, undefined, manager =>
       this.artifacts.update({ actorId: actor.actorId }, input, manager, 'editor'),
+    );
+  }
+
+  copy(actor: AiArtifactWriteActor, id: string): Promise<AiArtifactSummary> {
+    return this.commit(actor, undefined, async manager =>
+      this.artifacts.summary(
+        await copyArtifact(manager, { id: actor.actorId, kind: 'user', clientName: null }, { id }),
+      ),
     );
   }
 

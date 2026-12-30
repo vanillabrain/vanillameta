@@ -8,6 +8,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
+import { sourceWriteTransaction } from '../database/source-write-lock';
 import { AiUsageLedger } from '../usage/entities/ai-usage-ledger.entity';
 import type { AuthService } from '../auth/auth.service';
 import { hashPassword } from '../utils/password.util';
@@ -25,6 +26,7 @@ import {
   REPORT_COMMENT_ENTITIES,
 } from '../reports/report-comment.entity';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
+import { copyArtifact } from './ai-artifact-copy';
 import { AiArtifactEntryService, ENTRY_LIMITS } from './ai-artifact-entry.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
@@ -149,6 +151,29 @@ suite('AI artifact sharing on PostgreSQL', () => {
     expect((await sharing.view(owner, id)).images).toEqual({
       [image.id]: `data:image/png;base64,${data}`,
     });
+  });
+
+  it('makes no copy when the share is taken back or copying is turned off just before', async () => {
+    for (const [change, status] of [
+      ['DELETE FROM ai_artifact_share WHERE "artifactId" = $1', 404],
+      ['UPDATE ai_artifact SET copyable = false WHERE id = $1', 403],
+    ] as const) {
+      const id = await artifact();
+      await sharing.share(owner, id, { recipientId: mates[2] });
+      const commit = await holding(async runner => {
+        await runner.query('SELECT 1 FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+        await runner.query(change, [id]);
+      });
+      const attempt = sourceWriteTransaction(db, manager =>
+        copyArtifact(manager, { id: mates[2], kind: 'user', clientName: null }, { id }),
+      ).then(
+        () => 'copied',
+        error => error.getStatus(),
+      );
+      await blocked();
+      await commit();
+      expect(await attempt).toBe(status);
+    }
   });
 
   it('answers every sharing query', async () => {

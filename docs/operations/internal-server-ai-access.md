@@ -59,7 +59,7 @@ SIGNUP_MODE=invite
 
 MCP_PUBLIC_API_URL=https://ai.company.internal/v1
 MCP_PUBLIC_WEB_URL=https://ai.company.internal/
-MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:8765/callback"],"scopes":["sources:read","documents:read","reports:read","comments:read","comments:write","dashboards:read","dashboards:write","dashboards:delete","artifacts:read","artifacts:write","artifacts:restore","artifacts:images","artifacts:read-shared","artifacts:share"]}]'
+MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:8765/callback"],"scopes":["sources:read","documents:read","reports:read","comments:read","comments:write","dashboards:read","dashboards:write","dashboards:delete","artifacts:read","artifacts:write","artifacts:restore","artifacts:images","artifacts:copy","artifacts:read-shared","artifacts:share"]}]'
 ```
 
 - **`BOOTSTRAP_ADMIN_USER_ID`는 이 변경 전의 `deploy/docker-compose.prod.yml`이 API에 전달하지 않았다.** 그래서 운영 스택에서는 관리 모드를 켤 수 없었고 초대받은 누구나 자기 조직을 만들 수 있었다. 이 문서와 함께 compose에 전달 줄을 추가했고, 예행연습에서 다른 구성원이 조직을 만들지 못하는 것을 확인했다. 이 변수가 없으면 "관리자가 구성원과 등급을 관리한다"는 전제가 서지 않는다.

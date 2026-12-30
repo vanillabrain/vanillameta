@@ -215,6 +215,13 @@ describe('AI artifacts shared through MCP', () => {
     ]);
     expect(await names(['artifacts:restore'])).toEqual(['vm_restore_artifact']);
     expect(await names(['artifacts:images'])).toEqual(['vm_add_artifact_image']);
+    // A copy can be read, so it needs the right to read what teammates shared.
+    expect(await names(['artifacts:copy'])).toEqual([]);
+    expect(await names(['artifacts:copy', 'artifacts:read-shared'])).toEqual([
+      'vm_copy_artifact',
+      'vm_get_shared_artifact',
+      'vm_list_shared_artifacts',
+    ]);
   });
 
   it('shares with a teammate, whose own connection then finds and reads it', async () => {
@@ -238,6 +245,43 @@ describe('AI artifacts shared through MCP', () => {
       content: { html: '<h1>Launch</h1>' },
       url: `${WEB}/ai-artifacts/${artifactId}`,
     });
+  });
+
+  it('copies what a teammate shared, unless the owner turned copying off or the grade is too low', async () => {
+    await sharing.share(owner, artifactId, { recipientId: peer });
+    await sharing.share(owner, artifactId, { recipientId: mate });
+    const scopes: McpScope[] = ['artifacts:read-shared', 'artifacts:copy'];
+    const mine = await connect(peer, scopes);
+    const tools = await mine.tools();
+    // This connection has no list of its own artifacts to look in.
+    expect(tools.find(tool => tool.name === 'vm_copy_artifact').description).not.toContain(
+      'vm_list_artifacts',
+    );
+    const { json } = await mine.call('vm_copy_artifact', { id: artifactId });
+    expect(json).toEqual({
+      id: expect.any(String),
+      kind: 'html',
+      title: 'Launch page 사본',
+      revision: 1,
+      url: `${WEB}/ai-artifacts/${json.id}`,
+    });
+    expect(await artifacts.get({ actorId: peer }, json.id)).toMatchObject({
+      content: { html: '<h1>Launch</h1>' },
+    });
+
+    const viewer = await (await connect(mate, scopes)).call('vm_copy_artifact', { id: artifactId });
+    expect(viewer.json.error.code).toBe('FORBIDDEN');
+    expect(viewer.json.error.message).not.toContain('turned copying off');
+
+    await sharing.setCopyable(owner, artifactId, { copyable: false });
+    const off = await mine.call('vm_copy_artifact', { id: artifactId });
+    expect(off.isError).toBe(true);
+    expect(off.json.error).toMatchObject({
+      code: 'FORBIDDEN',
+      retryable: false,
+      message: expect.stringContaining('Do not rebuild it with vm_create_artifact'),
+    });
+    expect((await artifacts.list({ actorId: peer })).items).toHaveLength(1);
   });
 
   it('answers the same for an artifact that is not shared and one that does not exist', async () => {

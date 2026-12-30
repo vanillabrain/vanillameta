@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
 import ArtifactBody from './ArtifactBody';
 import ArtifactComments, { useArtifactComments, useThreadLink } from './ArtifactComments';
+import CopyArtifact from './CopyArtifact';
 import ArtifactToolbar from './ArtifactToolbar';
 import { useAnswerDraft } from './answerDraft';
 import DeleteArtifact from './DeleteArtifact';
@@ -165,6 +166,17 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                         <span>{t('aiArtifact.sharedBy', { name: artifact.ownerName })}</span>
                       </>
                     )}
+                    {artifact.copiedFrom && (
+                      <>
+                        {' · '}
+                        <span>
+                          {t('aiArtifact.copy.from', {
+                            title: artifact.copiedFrom.title,
+                            name: artifact.copiedFrom.ownerName ?? t('aiArtifact.writerLeft'),
+                          })}
+                        </span>
+                      </>
+                    )}
                     {artifact.writer && (
                       <>
                         {' · '}
@@ -190,6 +202,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                 )}
               {commentsButton}
               {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} />}
+              {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
                 button(
                   'share',

@@ -2,7 +2,9 @@ import { randomUUID } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { AI_ARTIFACT_COMMENT_KIND } from '../reports/artifact-comment-cleanup';
 import {
+  ArtifactNotificationEvent,
   canSeeThread,
+  COPY_NOTIFICATION_EVENT,
   NotificationActor,
   SHARE_NOTIFICATION_EVENT,
   ThreadNotificationEvent,
@@ -83,7 +85,40 @@ export async function notifyArtifactShared(
     now: string;
   },
 ): Promise<void> {
-  const { artifactId, organizationKey, recipientId, actor, now } = input;
+  await notifyArtifact(manager, SHARE_NOTIFICATION_EVENT, input);
+}
+
+/** Tells the owner who copied their artifact. Runs in the copy's own transaction. */
+export async function notifyArtifactCopied(
+  manager: EntityManager,
+  input: {
+    original: { id: string; ownerId: number; organizationId: number | null };
+    actor: NotificationActor;
+    now: string;
+  },
+): Promise<void> {
+  const { original, actor, now } = input;
+  if (original.organizationId === null) return;
+  await notifyArtifact(manager, COPY_NOTIFICATION_EVENT, {
+    artifactId: original.id,
+    organizationKey: original.organizationId,
+    recipientId: original.ownerId,
+    actor,
+    now,
+  });
+}
+
+async function notifyArtifact(
+  manager: EntityManager,
+  event: ArtifactNotificationEvent,
+  {
+    artifactId,
+    organizationKey,
+    recipientId,
+    actor,
+    now,
+  }: Parameters<typeof notifyArtifactShared>[1],
+): Promise<void> {
   await manager.insert(ArtifactCommentNotification, {
     id: randomUUID(),
     recipientId,
@@ -91,7 +126,7 @@ export async function notifyArtifactShared(
     artifactKind: AI_ARTIFACT_COMMENT_KIND,
     artifactId,
     threadId: null,
-    event: SHARE_NOTIFICATION_EVENT,
+    event,
     actorKind: actor.kind,
     actorId: actor.id,
     aiClientName: actor.kind === 'ai' ? actor.clientName : null,
