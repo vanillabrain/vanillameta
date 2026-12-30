@@ -37,7 +37,7 @@ const KIND_LABEL: Record<Kind, string> = {
   chart: '차트',
   slides: '슬라이드',
 };
-const NO_ARTIFACTS = '아직 아티팩트가 없습니다.';
+const NO_ARTIFACTS = '보여 줄 아티팩트가 없습니다.';
 /**
  * A sheet can hold 40 columns of 1,000 rows. The screen shows at most 50 rows and 400 cells, each cell
  * cut to 100 characters with control characters replaced, so the largest sheet stays under the 256 KB result limit (see screen.spec.ts).
@@ -527,11 +527,18 @@ export function artifactListScreen(
   result: unknown,
   { neutralize = false, open = false }: { neutralize?: boolean; open?: boolean } = {},
 ): A2uiMessage[] {
-  const items = summariesOf(valueOf(result));
+  const value = valueOf(result);
+  const items = summariesOf(value);
   if (!items) return surface('vm-artifacts', { body: UNREADABLE });
   const text = neutralize ? defused : (value: string) => value;
-  // The service returns at most the 50 most recently updated, so the count is not a total.
-  const data: Record<string, string> = { title: `최근 아티팩트 ${items.length}개` };
+  // One page: the rest is as many as `total` says.
+  const total = typeof value?.total === 'number' ? value.total : items.length;
+  const data: Record<string, string> = {
+    title:
+      total > items.length
+        ? `아티팩트 ${total}개 중 ${items.length}개`
+        : `아티팩트 ${items.length}개`,
+  };
   if (items.length === 0) data.body = NO_ARTIFACTS;
   const buttons: Button[] = [];
   items.forEach((item, index) => {

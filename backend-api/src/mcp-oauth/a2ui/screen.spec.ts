@@ -138,7 +138,7 @@ describe('artifact list screen', () => {
 
     expect(surface.surfaceId).toBe('vm-artifacts');
     expect(surface.dataModel).toEqual({
-      title: '최근 아티팩트 2개',
+      title: '아티팩트 2개',
       item0: 'Q3 note',
       meta0: '시트 · 리비전 3 · 갱신 2026-12-08T10:00:00.000Z',
       item1: 'B',
@@ -149,10 +149,16 @@ describe('artifact list screen', () => {
     expect(surface.components.find((c: any) => c.id === 'item1').variant).toBeUndefined();
   });
 
+  it('says how many there are when it shows only some', () => {
+    const page = { items: [item()], total: 60, nextOffset: 50 };
+    const result = { content: [{ type: 'text', text: JSON.stringify(page) }] };
+    expect(surfaceOf(artifactListScreen(result)).dataModel.title).toBe('아티팩트 60개 중 1개');
+  });
+
   it('says so when there are no artifacts', () => {
     expect(surfaceOf(artifactListScreen(listing([]))).dataModel).toEqual({
-      title: '최근 아티팩트 0개',
-      body: '아직 아티팩트가 없습니다.',
+      title: '아티팩트 0개',
+      body: '보여 줄 아티팩트가 없습니다.',
     });
   });
 

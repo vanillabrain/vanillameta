@@ -159,7 +159,7 @@ test("a list processed twice, then shorter, keeps one list surface with the new 
 
   const surface = processor.getSurface("vm-artifacts");
   assert.equal(processor.getSurfaces().size, 1);
-  assert.equal(surface.dataModel.get("/title"), "최근 아티팩트 1개");
+  assert.equal(surface.dataModel.get("/title"), "아티팩트 1개");
   assert.equal(surface.dataModel.get("/item0"), "Only");
   assert.equal(surface.dataModel.get("/item1"), undefined);
 });

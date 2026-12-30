@@ -224,11 +224,12 @@ export class AiArtifactsService {
     return row;
   }
 
+  /** All of them, without their content: the library searches and sorts what it is given. */
   async list(actor: AiArtifactActor) {
     const rows = await this.repository.find({
+      select: ['id', 'kind', 'title', 'revision', 'updatedAt'],
       where: { ownerId: actor.actorId, deletedAt: IsNull() },
-      order: { updatedAt: 'DESC' },
-      take: 50,
+      order: { updatedAt: 'DESC', id: 'ASC' },
     });
     return { items: rows.map(row => this.summary(row)) };
   }
