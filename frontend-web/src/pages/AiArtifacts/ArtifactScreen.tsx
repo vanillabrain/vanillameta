@@ -16,6 +16,7 @@ import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
 import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
+import { PageFailure } from './pageFailure';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
 import type { Saved } from './slides/autosave';
@@ -61,6 +62,13 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   // What is marked in the artifact now, and the part that the person took into the request.
   const [marked, setMarked] = useState<SelectedPart | null>(null);
   const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
+  const [proposal, setProposal] = useState<{ text: string } | null>(null);
+  const proposeFix = (failure: PageFailure | null) => {
+    const { kind = '', message = '', line = null } = failure ?? {};
+    const what = t(line ? 'aiArtifact.ai.fixAt' : 'aiArtifact.ai.fixWhat', { kind, message, line });
+    setProposal({ text: failure ? `${t('aiArtifact.ai.fixRequest')}\n${what}` : t('aiArtifact.ai.fixRequest') });
+    setPanel('ai');
+  };
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
@@ -248,6 +256,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       reader="member"
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
+                      onFix={canEdit ? proposeFix : undefined}
                       entries={{ id, owned }}
                       slideAt={slideAt}
                     />
@@ -329,6 +338,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               about={about?.part ?? null}
               aboutOutdated={!!about && about.revision !== revision}
               onAboutRemove={() => setAbout(null)}
+              proposal={proposal}
               writing={!!draft}
             />
           </div>

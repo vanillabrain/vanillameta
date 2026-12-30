@@ -306,3 +306,43 @@ it('gives the page entries, save and remove', async () => {
   );
   await expect(saved).rejects.toMatchObject({ message: 'full' });
 });
+
+it('tells of the first failure of a page with the line of its own HTML, and of a public one only that it failed', async () => {
+  const say = ({ window, frame }: Awaited<ReturnType<typeof run>>, failed: unknown) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data: { failed }, source: frame?.contentWindow as never }));
+  const html = '<!doctype html>\n<p>x</p>\n<script>\nbroken()\n</script>';
+  const own = await member(html);
+  const lineOf = (text: string) => (own.frame?.srcdoc ?? '').split(text)[0].split('\n').length;
+  const failure = { kind: 'ReferenceError', line: lineOf('broken()'), inStack: null, message: 'broken is not defined' };
+  say(own, failure);
+  say(own, { ...failure, kind: 'TypeError' });
+  expect(own.posted).toEqual([{ failed: { kind: 'ReferenceError', line: 4, message: 'broken is not defined' } }]);
+
+  // JSON.parse counts lines in its own text; the stack has the line of the page.
+  const parsed = await member(html);
+  say(parsed, { ...failure, line: 2, inStack: failure.line });
+  expect(parsed.posted).toEqual([{ failed: expect.objectContaining({ line: 4 }) }]);
+
+  const shared = await publicly(html);
+  say(shared, failure);
+  expect(shared.posted).toEqual([{ failed: true }]);
+});
+
+it('sees an error, a refused promise and a picture that does not load', async () => {
+  const script = /<script>(\(function tellFailure[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const { window } = new JSDOM('<img>', { runScripts: 'outside-only' });
+  const said: { failed: { kind: string; message: string } }[] = [];
+  Object.assign(window, { postMessage: (data: never) => void said.push(data) });
+  Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
+  window.eval(script ?? '');
+  window.dispatchEvent(new window.ErrorEvent('error', { error: new TypeError('a'), message: 'a', lineno: 3 }));
+  window.dispatchEvent(Object.assign(new window.Event('unhandledrejection'), { reason: new RangeError('b') }));
+  window.dispatchEvent(Object.assign(new window.Event('unhandledrejection'), { reason: undefined }));
+  window.document.querySelector('img')?.dispatchEvent(new window.Event('error'));
+  expect(said.map(({ failed }) => [failed.kind, failed.message])).toEqual([
+    ['TypeError', 'a'],
+    ['RangeError', 'b'],
+    ['Error', 'undefined'],
+    ['Blocked', '<img> did not load'],
+  ]);
+});

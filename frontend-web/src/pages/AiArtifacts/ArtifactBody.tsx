@@ -4,6 +4,7 @@ import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
 import { Cell } from './artifactDraft';
@@ -12,6 +13,7 @@ import { ems } from './artifactSlides';
 import { useArtifactEntries } from './artifactEntries';
 import { useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
+import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
 import { sheetSchema } from './sheetSchema';
@@ -29,7 +31,9 @@ type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
 type SlidesProps = { slideAt?: React.MutableRefObject<number> };
-type HtmlProps = { reader: Reader; onSelect?: OnSelect; entries?: Entries };
+/** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
+type OnFix = (failure: PageFailure | null) => void;
+type HtmlProps = { reader: Reader; onSelect?: OnSelect; onFix?: OnFix; entries?: Entries };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -50,7 +54,7 @@ function HtmlBody({ content, images, ...rest }: HtmlProps & Shown) {
   return <HtmlFrame key={page} html={page} {...rest} />;
 }
 
-function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: string }) {
+function HtmlFrame({ html, reader, onSelect, onFix, entries }: HtmlProps & { html: string }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptsOff, setScriptsOff] = useState(false);
@@ -65,12 +69,14 @@ function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: stri
   const askedMetric = useRef(false);
   const [round, setRound] = useState(0);
   const gave = useRef(false);
+  const [failure, setFailure] = useState<{ told: PageFailure | null } | null>(null);
   useEffect(() => {
     let shown = true;
     const listen = (event: MessageEvent) => {
       const page = frame.current?.contentWindow;
       if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
+      if (event.data?.failed) setFailure({ told: gave.current ? null : failureFromFrame(event.data) ?? null });
       const part = partFromFrame(event.data);
       // What the page says is marked goes to the AI. A page that has read a number, or what
       // others entered, could hide it in there.
@@ -106,6 +112,18 @@ function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: stri
           {t(reader === 'public' ? 'aiArtifact.public.scriptsOff' : 'aiArtifact.scriptsOff')}
         </p>
       )}
+      {failure && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+          <p className="min-w-0 break-words">
+            {t(reader === 'public' ? 'aiArtifact.public.pageFailed' : 'aiArtifact.pageFailed')}
+          </p>
+          {onFix && (
+            <Button variant="outline" size="sm" onClick={() => onFix(failure.told)}>
+              {t('aiArtifact.ai.fix')}
+            </Button>
+          )}
+        </div>
+      )}
       {metrics.read.length > 0 && (
         <p className="text-sm break-words text-muted-foreground">
           {t('aiArtifact.metrics.read', { names: metrics.read.join(', ') })}
@@ -123,7 +141,15 @@ function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: stri
             {t('aiArtifact.entries.seen')}
             {onSelect && ` ${t('aiArtifact.entries.noSelection')}`}
           </p>
-          {entries?.owned && <ClearEntries id={entries.id} onCleared={() => setRound(value => value + 1)} />}
+          {entries?.owned && (
+            <ClearEntries
+              id={entries.id}
+              onCleared={() => {
+                setFailure(null);
+                setRound(value => value + 1);
+              }}
+            />
+          )}
         </div>
       )}
       <iframe
@@ -325,6 +351,7 @@ export default function ArtifactBody({
   reader,
   title,
   onSelect,
+  onFix,
   entries,
   slideAt,
 }: SlidesProps & {
@@ -334,6 +361,8 @@ export default function ArtifactBody({
   title?: string;
   /** Hears what the person marks in the content, and null once nothing is marked. */
   onSelect?: OnSelect;
+  /** Asks for a repair of an html page that failed. Without it the person only reads that it did. */
+  onFix?: OnFix;
   /** Without it an html page can neither read nor save entries. */
   entries?: Entries;
 }) {
@@ -352,7 +381,7 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} slideAt={slideAt} />
+      <Content artifact={artifact} reader={reader} onSelect={onSelect} onFix={onFix} entries={entries} slideAt={slideAt} />
     </ChartErrorBoundary>
   );
   // A frame prints only what is in sight. Slides have a print of their own.
