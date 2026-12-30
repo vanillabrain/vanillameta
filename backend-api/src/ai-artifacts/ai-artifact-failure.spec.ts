@@ -118,9 +118,8 @@ describe('a page that fails on the screen of a colleague', () => {
       await expect(sharing.reportFailure(actor, id, { revision: 1 })).rejects.toMatchObject({
         status: 404,
       });
-    await expect(
-      sharing.reportFailure(mate, id, { revision: 1, message: 'secret' }),
-    ).rejects.toMatchObject({ status: 400 });
+    for (const body of [{ revision: 1, message: 'secret' }, { revision: 2 ** 31 }])
+      await expect(sharing.reportFailure(mate, id, body)).rejects.toMatchObject({ status: 400 });
     await sharing.revoke(owner, id, String(mate));
     await expect(sharing.reportFailure(mate, id, { revision: 1 })).rejects.toMatchObject({
       status: 404,

@@ -1877,3 +1877,19 @@ it('tells the owner that the page failed for a colleague, and records nothing of
   expect(screen.queryByText('aiArtifact.pageFailedForOthers')).toBeNull();
   expect(aiArtifactService.reportFailure).not.toHaveBeenCalled();
 });
+
+it('asks for the repair of the whole page, not of a part marked before', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(failingPage);
+  vi.mocked(aiArtifactService.editByAi).mockRejectedValue(refusal(409));
+  show('/ai-artifacts/' + id);
+  const { contentWindow } = (await screen.findByTitle('artifact')) as HTMLIFrameElement;
+  const selected = { text: 'x', before: '', after: '' };
+  act(() => void window.dispatchEvent(new MessageEvent('message', { data: { selected }, source: contentWindow })));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.ai.selectedAsk' }));
+  await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  await pageFails();
+  click('aiArtifact.ai.fix');
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(aiArtifactService.editByAi).mock.calls[0][4]?.selected).toBeUndefined();
+});

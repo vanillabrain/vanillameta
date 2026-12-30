@@ -293,5 +293,10 @@ it('puts a proposed request into the field without sending it, and keeps what wa
   expect(field()).toHaveFocus();
   rerender(ask());
   expect(field().value).toBe('Mine');
+
+  fireEvent.change(field(), { target: { value: 'Do not say Fix it again.' } });
+  rerender(ask({ text: 'Fix it' }));
+  rerender(ask());
+  expect(field().value).toBe('Do not say Fix it again.');
   expect(run).not.toHaveBeenCalled();
 });

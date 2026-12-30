@@ -43,7 +43,9 @@ const shareSchema = z
     onlyIfOpen: z.boolean().default(false),
   })
   .strict();
-const failedSchema = z.object({ revision: z.number().int().positive() }).strict();
+const failedSchema = z
+  .object({ revision: z.number().int().positive().max(2_147_483_647) })
+  .strict();
 const copyableSchema = z.object({ copyable: z.boolean() }).strict();
 const peerSchema = z
   .object({

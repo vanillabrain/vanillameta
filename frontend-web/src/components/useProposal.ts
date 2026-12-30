@@ -13,6 +13,11 @@ export function useProposal(
     // What the person has typed stays.
     setText(typed => (typed.trim() ? `${typed.trimEnd()}\n${proposal.text}` : proposal.text));
     field.current?.focus({ preventScroll: true });
-    return () => setText(typed => typed.replace(proposal.text, () => '').trimEnd());
+    return () =>
+      setText(typed => {
+        // The last one: it was put after what the person had typed.
+        const at = typed.lastIndexOf(proposal.text);
+        return at < 0 ? typed : (typed.slice(0, at) + typed.slice(at + proposal.text.length)).trimEnd();
+      });
   }, [proposal]);
 }

@@ -349,11 +349,13 @@ it('sees an error and a refused promise, but not what the page took care of or w
   fail('a', new TypeError('a'));
   refuse(new RangeError('b'));
   refuse(undefined);
+  refuse(Object.create(null));
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(said.map(({ failed }) => [failed.kind, failed.message])).toEqual([
     ['TypeError', 'a'],
     ['RangeError', 'b'],
     ['Error', 'undefined'],
+    ['Error', ''],
   ]);
 });
 

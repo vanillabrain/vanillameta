@@ -329,8 +329,14 @@
           // After the page's own handlers: what they took care of is no failure.
           setTimeout(() => {
             if (event.defaultPrevented) return;
-            const { name = 'Error', message = error } = error ?? {};
-            parent.postMessage({ failed: { kind: String(name), line, inStack: lineIn(error), message: String(message) } }, '*');
+            let failed = { kind: 'Error', line, inStack: null, message: '' };
+            try {
+              const { name = 'Error', message = error } = error ?? {};
+              failed = { kind: String(name), line, inStack: lineIn(error), message: String(message) };
+            } catch {
+              // A page can throw something that has no text.
+            }
+            parent.postMessage({ failed }, '*');
           }, 0);
         // A picture or file that does not load is no ErrorEvent. The page may have another one ready, and a script
         // that needed it fails by itself.

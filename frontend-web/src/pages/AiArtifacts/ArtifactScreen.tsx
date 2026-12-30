@@ -78,6 +78,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const proposeFix = (failure: PageFailure | null) => {
     const { kind = '', message = '', line = null } = failure ?? {};
     const what = t(line ? 'aiArtifact.ai.fixAt' : 'aiArtifact.ai.fixWhat', { kind, message, line });
+    // A part marked for another request says nothing about the failure, and an outdated one holds the sending back.
+    setAbout(null);
     setProposal({ text: failure ? `${t('aiArtifact.ai.fixRequest')}\n${what}` : t('aiArtifact.ai.fixRequest') });
     setPanel('ai');
   };
