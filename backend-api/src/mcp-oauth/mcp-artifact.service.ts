@@ -119,7 +119,7 @@ export class McpArtifactService {
     );
   }
 
-  /** The copy belongs to the connection's account, in the organization it was approved for. */
+  /** The copy belongs to the account of the connection. `organizationId` limits which shared ones it reaches. */
   async copy(principal: McpOAuthPrincipal, id: string) {
     const { actorId, clientName, organizationId } = principal;
     const copy = await this.write(principal, 'artifacts:copy', manager =>
