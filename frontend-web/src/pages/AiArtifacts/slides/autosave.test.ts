@@ -269,3 +269,30 @@ it('keeps an undo to the saved text while a save is still on its way', async () 
   expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'A' }]);
   expect(result.current.state).toBe('saved');
 });
+
+it.each([401, 429])('keeps an undo when a save without an answer was refused with %s on the next try', async status => {
+  const { result } = start();
+  update.mockReset().mockRejectedValueOnce(new Error('timeout')).mockRejectedValueOnce(refusal(status));
+  act(() => result.current.write(text('B')));
+  await pass(1500);
+  await pass(10_000);
+  expect(update).toHaveBeenCalledTimes(2);
+  act(() => result.current.write(text('A')));
+  // The server may hold B.
+  expect(keptDraft(key)?.draft).toEqual({ kind: 'slides', text: 'A' });
+});
+
+it('knows its own text again after a long time without the server', async () => {
+  const { result } = start();
+  update.mockReset().mockRejectedValue(new Error('offline'));
+  act(() => result.current.write(text('B')));
+  await pass(250_000);
+  act(() => result.current.write(text('C')));
+  await pass(1500);
+  detail.mockResolvedValue({ ...artifact, content: { html: 'C' }, revision: 6 } as any);
+  update.mockReset().mockRejectedValueOnce(refusal(409)).mockResolvedValue(7);
+  act(() => result.current.write(text('D')));
+  await pass(1500);
+  expect(result.current.state).toBe('saved');
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'D' }]);
+});

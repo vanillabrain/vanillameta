@@ -284,6 +284,7 @@ describe('AI artifacts', () => {
       '<h1>No slide</h1>',
       '<!-- <section>A</section> -->',
       '<style>/* <section>A</section> */</style><p>B</p>',
+      '<section>'.repeat(20_000),
     ])
       await expect(make(none)).rejects.toBeInstanceOf(BadRequestException);
     await expect(make('<style></style><section>A</section>')).resolves.toMatchObject({

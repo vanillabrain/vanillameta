@@ -343,7 +343,7 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
       const next = all[now + (event.shiftKey ? -1 : 1)];
       if (!next) return;
       select([next]);
-    } else if (step && event.altKey) {
+    } else if (step && event.altKey && !command) {
       const by = event.shiftKey ? 10 : 1;
       const grown = (item: HTMLElement) => {
         const box = boxOf(item);

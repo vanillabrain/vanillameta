@@ -101,14 +101,16 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
     const added = images.current.filter(image => written.html.includes(`vm-image:${image.id}`));
     if (added.reduce((total, image) => total + imageBytes(image), 0) > MAX_SENT_BYTES) return 'imagesTooLarge';
     const continues = since.current !== null && Date.now() - since.current < VERSION_MS;
-    me.unanswered = [...me.unanswered.slice(0, MAX_UNANSWERED - 1), written];
+    const earlier = me.unanswered;
+    if (!earlier.includes(written)) me.unanswered = [...earlier.slice(0, MAX_UNANSWERED - 1), written];
     try {
       me.base = await aiArtifactService.update(id, me.base, written.title.trim(), { html: written.html }, added, continues);
     } catch (error) {
       const { status } = commentFailure(error);
       if (status === null || status >= 500) return 'offline';
       if (status !== 409) {
-        me.unanswered = me.unanswered.filter(item => item !== written);
+        // Refused this time, but an earlier try of the same text may have arrived.
+        me.unanswered = earlier;
         return [401, 403, 404].includes(status) ? 'refused' : 'rejected';
       }
       const there = await aiArtifactService.detail(id).catch(() => null);

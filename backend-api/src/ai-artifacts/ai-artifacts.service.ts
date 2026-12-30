@@ -45,7 +45,9 @@ const slidesContent = z
     ({ html }) => {
       // What stands in a comment or in the rules is no slide.
       const drawn = html.replace(/<!--[\s\S]*?(-->|$)|<style[\s>][\s\S]*?(<\/style>|$)/gi, '');
-      return /<section[\s>][\s\S]*<\/section>/i.test(drawn);
+      // Two steps: one expression for both would take seconds on a long text that never closes.
+      const from = drawn.search(/<section[\s>]/i);
+      return from >= 0 && /<\/section>/i.test(drawn.slice(from));
     },
     { message: 'slides need at least one <section>' },
   );

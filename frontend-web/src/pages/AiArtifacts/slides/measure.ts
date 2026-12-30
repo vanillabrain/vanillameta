@@ -442,12 +442,14 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
       return;
     }
     if (element !== section && seen && !inline(element)) {
+      // A table that is written as one paints its cells itself.
+      const ownBox = element.tagName !== 'TABLE' || turned;
       const [first, ...rest] = edgesOf(look, opacity);
       const all = first && rest.every(edge => edge && edge.width === first.width && edge.paint.color === first.paint.color);
       const fill = fillOf(look, opacity);
       const shadowed = /^(rgba?\([^)]*\)|color\([^)]*\)) (-?[\d.]+)px (-?[\d.]+)px ([\d.]+)px/.exec(look.boxShadow);
       const shadow = shadowed && !/inset/.test(parts(look.boxShadow)[0]) ? paint(shadowed[1], opacity) : null;
-      if (element.tagName !== 'TABLE' && (fill || all))
+      if (ownBox && (fill || all))
         items.push({
           kind: 'box',
           at,
@@ -469,7 +471,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
           alt: '',
           radius,
         });
-      if (!all && element.tagName !== 'TABLE')
+      if (!all && ownBox)
         [first, ...rest].forEach((edge, side) => {
           if (!edge) return;
           const lying = side % 2 === 0;
