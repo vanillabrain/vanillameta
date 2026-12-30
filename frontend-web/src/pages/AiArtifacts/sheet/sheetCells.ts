@@ -27,6 +27,7 @@ export function amountIn(text: string): number | null {
 /** What a person typed or pasted into a sheet, as it is stored. "1.50" keeps its zero, and still counts as 1.5. */
 export function typedCell(text: string): Cell {
   if (text === '') return null;
+  if (/^(true|false)$/i.test(text)) return text.toLowerCase() === 'true';
   const amount = amountIn(text);
   return amount !== null && (GROUPED.test(text.trim()) || String(amount) === text) ? amount : text;
 }

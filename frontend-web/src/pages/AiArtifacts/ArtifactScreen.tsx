@@ -19,6 +19,7 @@ import { draftKey, keptDraft } from './keptDrafts';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
 import type { Saved } from './autosave';
+import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
@@ -138,6 +139,15 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             keepAs={keepAs}
             actions={commentsButton}
             at={slideAt}
+            onReload={onReload}
+            onSaved={onSaved}
+            onClose={() => setEditing(false)}
+          />
+        ) : editing && artifact.kind === 'sheet' ? (
+          <SheetEditor
+            artifact={artifact}
+            keepAs={keepAs}
+            actions={commentsButton}
             onReload={onReload}
             onSaved={onSaved}
             onClose={() => setEditing(false)}

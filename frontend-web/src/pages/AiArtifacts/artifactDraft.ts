@@ -125,6 +125,7 @@ export function pasteTable(
   table: string[][],
   limit: { rows: number; columns: number },
   columnName: (column: number) => string,
+  read = cellOf,
 ): Grid | null {
   // Before the spread below, which fails on a very long table.
   if (at.row + table.length > limit.rows) return null;
@@ -138,7 +139,7 @@ export function pasteTable(
   table.forEach((cells, down) =>
     cells.forEach((text, across) => {
       if (at.row + down < 0) columns[at.column + across] = text.replace(/\n/g, ' ');
-      else rows[at.row + down][at.column + across] = cellOf(text);
+      else rows[at.row + down][at.column + across] = read(text);
     }),
   );
   return { columns, rows };

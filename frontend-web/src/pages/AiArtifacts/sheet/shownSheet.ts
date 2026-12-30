@@ -1,0 +1,33 @@
+import type { Cell } from '../artifactDraft';
+import { amount } from '../chartOption';
+import { isFormula, SheetContent, Value } from './sheetCells';
+
+/** Numbers that name something: neither an order nor the year 2026 is an amount. */
+const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|number|no\.?))\s*(\([^)]*\))?$/i;
+const CAMEL_CASE = /(?<=[a-z])(?=(Id|Code|Number|No)$)/;
+const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
+
+export const isError = (value: Value | undefined): value is { error: string } => typeof value === 'object' && value !== null;
+
+/** What every cell shows. `values` is null until the formulas are calculated. */
+export function shownSheet({ columns, rows: cells }: SheetContent, values: Value[][] | null, failed: boolean) {
+  // Until they are calculated, and when they cannot be, the formulas themselves are no values to read.
+  const rows: Value[][] = values ?? cells.map(row => row.map(cell => (isFormula(cell) ? (failed ? cell : '…') : cell)));
+  // Numbers line up on the right only when the whole column is numbers.
+  const numeric = columns.map((_, column) => {
+    const values = rows.map(row => row[column]).filter(value => value !== null && value !== '…' && !isError(value));
+    return values.length > 0 && values.every(value => typeof value === 'number');
+  });
+  const grouped = columns.map((name, column) => {
+    const values = rows.map(row => row[column]).filter(value => typeof value === 'number');
+    return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
+  });
+  const shown = rows.map(row =>
+    row.map((value, column) => {
+      if (isError(value)) return value.error;
+      if (value === null) return '';
+      return grouped[column] && typeof value === 'number' ? amount(value) : String(value);
+    }),
+  );
+  return { rows, numeric, shown };
+}

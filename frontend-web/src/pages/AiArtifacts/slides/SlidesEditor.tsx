@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ArtifactToolbar from '../ArtifactToolbar';
-import { Saved, SaveState, SLIDES, useAutosave } from '../autosave';
+import { Saved, SLIDES, STUCK, useAutosave } from '../autosave';
 import { AttachedImage, IMAGE_TYPES, isImage, pastedImages } from '../files/attachedImage';
 import { MAX_FILE_MB, readAttachedFile } from '../files/attachedFile';
 import { keptDraft } from '../keptDrafts';
@@ -36,8 +36,6 @@ type Props = {
 type Step = { slides: string[]; at: number };
 
 const STEPS = 200;
-/** What the person has to do something about. The other states pass on their own. */
-const STUCK: SaveState[] = ['conflict', 'refused', 'noTitle', 'tooLong', 'imagesTooLarge', 'rejected'];
 
 export function slideWords(t: (key: string) => string): Words {
   const say = (key: string) => t(`aiArtifact.slides.words.${key}`);

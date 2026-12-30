@@ -88,7 +88,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  [id, 'new:document', 'new:sheet', 'new:chart'].forEach(what => dropDraft(draftKey('session-a', what)));
+  [id, 'new:document', 'new:chart'].forEach(what => dropDraft(draftKey('session-a', what)));
 });
 
 it('returns from the viewer to the same filtered hub', async () => {
@@ -1009,33 +1009,6 @@ it('asks for a refresh, not for content, while a new page has text but has not r
   expect(screen.queryByText('aiArtifact.edit.emptyText')).toBeNull();
 });
 
-it('fills a sheet from a table pasted from a spreadsheet', async () => {
-  vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, kind: 'sheet' });
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  show('/ai-artifacts/new?kind=sheet');
-  type('aiArtifact.edit.title', 'Regions');
-  fireEvent.paste(screen.getAllByLabelText('aiArtifact.edit.column')[0], {
-    clipboardData: { getData: () => 'Region\tSales\tCode\nSeoul\t120\t007\nBusan\t64\t008\nJeju\t9\t009\n' },
-  });
-  click('aiArtifact.edit.save');
-
-  await waitFor(() =>
-    expect(aiArtifactService.create).toHaveBeenCalledWith(
-      'sheet',
-      'Regions',
-      {
-        columns: ['Region', 'Sales', 'Code'],
-        rows: [
-          ['Seoul', 120, '007'],
-          ['Busan', 64, '008'],
-          ['Jeju', 9, '009'],
-        ],
-      },
-      [],
-    ),
-  );
-});
-
 it('keeps unsaved text, and the revision it was written over, when the person looks elsewhere', async () => {
   vi.mocked(aiArtifactService.detail)
     .mockResolvedValueOnce(briefing)
@@ -1109,22 +1082,6 @@ it('shows the text of a document it cannot draw and keeps the page working', asy
   click('aiArtifact.edit.discard');
 });
 
-it.each([
-  ['one copied cell', '12\r\n', [[12, null, null]]],
-  ['an empty cell before a value', '\t5\r\n', [[null, 5, null]]],
-])('puts %s where it belongs', async (_name, text, first) => {
-  vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, kind: 'sheet' });
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  show('/ai-artifacts/new?kind=sheet');
-  type('aiArtifact.edit.title', 'Cells');
-  fireEvent.paste(screen.getAllByLabelText('aiArtifact.edit.cell')[0], { clipboardData: { getData: () => text } });
-  click('aiArtifact.edit.save');
-
-  await waitFor(() => expect(aiArtifactService.create).toHaveBeenCalled());
-  const content = vi.mocked(aiArtifactService.create).mock.calls[0][2] as { rows: unknown[][] };
-  expect(content.rows.slice(0, 1)).toEqual(first);
-});
-
 it('takes over a save that is still running after coming back, instead of making a second artifact', async () => {
   let finish: (made: unknown) => void = () => undefined;
   vi.mocked(aiArtifactService.create).mockReturnValue(new Promise(resolve => (finish = resolve)) as never);
@@ -1163,11 +1120,11 @@ it('gives the text back when the save it took over fails', async () => {
 });
 
 it('moves to the next page of rows with Enter', async () => {
-  const rows = Array.from({ length: 51 }, (_, index) => [`r${index + 1}`]);
+  const labels = Array.from({ length: 51 }, (_, index) => `r${index + 1}`);
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
     ...briefing,
-    kind: 'sheet',
-    content: { columns: ['a'], rows },
+    kind: 'chart',
+    content: { chartType: 'bar', labels, series: [{ name: 'a', data: labels.map(() => 1) }] },
   } as never);
   show('/ai-artifacts/' + id);
   await startEditing();
@@ -1813,4 +1770,15 @@ it('opens new slides in the editor, and comes back to what was saved on the way 
   await screen.findByRole('heading', { name: 'Renamed deck' });
   expect(screen.queryByLabelText('aiArtifact.edit.title')).toBeNull();
   vi.unstubAllGlobals();
+});
+
+it('makes a sheet at once and opens it for typing', async () => {
+  const made = { ...briefing, kind: 'sheet', revision: 1, content: { columns: ['a'], rows: [[null]] } } as any;
+  vi.mocked(aiArtifactService.create).mockResolvedValue(made);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(made);
+  show('/ai-artifacts/new');
+  fireEvent.click(await screen.findByRole('button', { name: /aiArtifact.new.sheet/ }));
+  expect(await screen.findByRole('grid')).toBeTruthy();
+  const [kind, , content] = vi.mocked(aiArtifactService.create).mock.calls[0] as any;
+  expect([kind, content.columns.length, content.rows.length]).toEqual(['sheet', 4, 10]);
 });

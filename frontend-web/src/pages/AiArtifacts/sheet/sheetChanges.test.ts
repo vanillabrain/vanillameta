@@ -4,7 +4,16 @@ import { initSync } from '@ironcalc/wasm';
 import { calculate } from './calculate';
 import { columnLetters, mapReferences } from './references';
 import type { SheetContent, Value } from './sheetCells';
-import { insertColumn, insertRow, listLength, removeColumn, removeRow, reordered, sortedPlaces } from './sheetChanges';
+import {
+  copied,
+  insertColumn,
+  insertRow,
+  listLength,
+  removeColumn,
+  removeRow,
+  reordered,
+  sortedPlaces,
+} from './sheetChanges';
 
 beforeAll(() => void initSync({ module: readFileSync('node_modules/@ironcalc/wasm/wasm_bg.wasm') }));
 
@@ -45,6 +54,12 @@ it('keeps the formulas on their cells when a column comes or goes', () => {
   expect(more.rows[0]).toEqual(['b', null, 2, 10, '=C2*D2', '=E2/E$5']);
   expect(removeColumn(more, 1)).toEqual(costs);
   expect(removeColumn(costs, 2).rows[0]).toEqual(['b', 2, '=B2*#REF!', '=C2/C$5']);
+});
+
+it('moves the references of a copy, except the fixed ones', () => {
+  expect(copied('=B2*$C$1+SUM(A$2:A2)', 2, 1)).toBe('=C4*$C$1+SUM(B$2:B4)');
+  expect(copied('=A1', -1, 0)).toBe('=#REF!');
+  expect(copied('A1', 1, 1)).toBe('A1');
 });
 
 it('sorts the list and leaves the totals below it', () => {

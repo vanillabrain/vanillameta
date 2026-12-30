@@ -83,6 +83,23 @@ export function listLength(rows: Cell[][]): number {
   return length || rows.length;
 }
 
+/** A formula as it reads in a cell further down or to the right, where a copy of it goes. */
+export function copied(cell: Cell, down: number, right: number): Cell {
+  if (!isFormula(cell)) return cell;
+  let gone = false;
+  const end = (at: Reference['from']) => {
+    const row = at.row && !at.fixedRow ? at.row + down : at.row;
+    const column = at.column && !at.fixedColumn ? at.column + right : at.column;
+    if ((row !== undefined && row < 1) || (column !== undefined && column < 1)) gone = true;
+    return { ...at, row, column };
+  };
+  return mapReferences(cell, reference => {
+    gone = false;
+    const next = { ...reference, from: end(reference.from), to: end(reference.to) };
+    return gone ? null : next;
+  });
+}
+
 export type Order = { column: number; descending: boolean };
 
 const rank = (value: Value | undefined) => {

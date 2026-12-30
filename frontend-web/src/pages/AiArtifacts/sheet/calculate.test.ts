@@ -53,7 +53,7 @@ it('does not take a text that starts with a quote or an equals sign alone for so
 });
 
 it('stores a typed amount as a number and everything else as it was typed', () => {
-  expect(['', '1200', '1,200', '-1,234,567.5', '1.50', '007', '1,20', '12%', '=A1', '1e3'].map(typedCell)).toEqual([
+  expect(['', '1200', '1,200', '-1,234,567.5', '1.50', '007', '1,20', '12%', '=A1', '1e3', 'TRUE'].map(typedCell)).toEqual([
     null,
     1200,
     1200,
@@ -64,5 +64,6 @@ it('stores a typed amount as a number and everything else as it was typed', () =
     '12%',
     '=A1',
     '1e3',
+    true,
   ]);
 });

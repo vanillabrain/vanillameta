@@ -38,6 +38,9 @@ export type SaveState =
   | 'imagesTooLarge'
   | 'rejected';
 
+/** What the person has to do something about. The other states pass on their own. */
+export const STUCK: SaveState[] = ['conflict', 'refused', 'noTitle', 'tooLong', 'imagesTooLarge', 'rejected'];
+
 /** Long enough for a word, short enough to lose nothing. */
 const PAUSE_MS = 1500;
 const RETRY_MS = 10_000;
@@ -119,7 +122,14 @@ export function useAutosave({ form, artifact, keepAs, kept, onSaved }: Options) 
     const earlier = me.unanswered;
     if (!earlier.includes(written)) me.unanswered = [...earlier.slice(0, MAX_UNANSWERED - 1), written];
     try {
-      me.base = await aiArtifactService.update(id, me.base, written.title.trim(), form.contentOf(written.text), added, continues);
+      me.base = await aiArtifactService.update(
+        id,
+        me.base,
+        written.title.trim(),
+        form.contentOf(written.text),
+        added,
+        continues,
+      );
     } catch (error) {
       const { status } = commentFailure(error);
       if (status === null || status >= 500) return 'offline';
