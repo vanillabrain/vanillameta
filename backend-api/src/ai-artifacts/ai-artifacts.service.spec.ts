@@ -277,6 +277,19 @@ describe('AI artifacts', () => {
     expect([kept[0].revision, kept[99].revision]).toEqual([21, 219]);
   });
 
+  it('lists everything a person has, without the content', async () => {
+    const before = (await service.list(owner)).items.length;
+    for (let at = 1; at <= 60; at += 1)
+      await service.create(owner, 7, {
+        kind: 'document',
+        title: `Note ${at}`,
+        content: { markdown: '#' },
+      });
+    const { items } = await service.list(owner);
+    expect(items).toHaveLength(before + 60);
+    expect(items[0]).not.toHaveProperty('content');
+  });
+
   it('takes slides only with a slide in them', async () => {
     const make = (html: string) =>
       service.create(owner, 7, { kind: 'slides', title: 'Deck', content: { html } });

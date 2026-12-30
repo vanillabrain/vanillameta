@@ -30,7 +30,6 @@ import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 import { MAX_VERSIONS } from './ai-artifacts.service';
 
 const MAX_RECIPIENTS = 50;
-const SHARED_LIMIT = 50;
 const PEER_PAGE = 20;
 const ADMIN_PAGE = 100;
 
@@ -210,7 +209,7 @@ export class AiArtifactSharingService {
       .addSelect('o.userId', 'ownerName')
       .addSelect('s.permission', 'permission')
       .orderBy('a.updatedAt', 'DESC')
-      .limit(SHARED_LIMIT)
+      .addOrderBy('a.id', 'ASC')
       .getRawMany();
     return { items };
   }

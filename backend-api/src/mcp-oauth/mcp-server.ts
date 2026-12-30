@@ -9,6 +9,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'mcp-zod';
 import { drawsA2ui } from './a2ui/capability';
 import { artifactListScreen, artifactScreen, type A2uiMessage } from './a2ui/screen';
+import { artifactListInput, artifactListPage } from './artifact-list-page';
 import { CommentLimitException, RequestReusedException } from '../reports/report-comment.service';
 import type { McpScope } from './config';
 import { DashboardToolException } from './mcp-dashboard.errors';
@@ -739,13 +740,17 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       {
         description:
           'List your own artifacts with their ids, kinds and revisions. A teammate with edit rights may have changed them. ' +
+          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. If total differs from the page before, or anything was changed or deleted meanwhile, start again without offset. To find one by its title, pass query. ' +
           ARTIFACT_UNTRUSTED,
-        inputSchema: z.object({}).strict(),
+        inputSchema: artifactListInput,
         annotations: readAnnotations,
         ...viewMeta(ARTIFACT_LIST_VIEW_URI),
       },
-      async (_input, ctx) => {
-        const result = await safe(() => artifacts.list({ actorId: principal.actorId }));
+      async (input, ctx) => {
+        const result = await safe(async () => {
+          const { items } = await artifacts.list({ actorId: principal.actorId });
+          return artifactListPage(items, input);
+        });
         if ('isError' in result || !drawsA2ui(ctx.mcpReq._meta, ctx.mcpReq.envelope)) return result;
         return withScreen(result, artifactListScreen);
       },
@@ -894,15 +899,19 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_list_shared_artifacts',
       {
         description:
-          "List AI artifacts (html, document, slides, sheet, chart) teammates shared with you, with the owner's login ID: the 50 most recently updated. Your own are in vm_list_artifacts. " +
+          "List AI artifacts (html, document, slides, sheet, chart) teammates shared with you, with the owner's login ID. Your own are in vm_list_artifacts. " +
+          'Newest first, 50 at a time: total says how many there are, and nextOffset leads to the rest. If total differs from the page before, or anything was changed or deleted meanwhile, start again without offset. To find one by its title, pass query. ' +
           ARTIFACT_UNTRUSTED,
-        inputSchema: z.object({}).strict(),
+        inputSchema: artifactListInput,
         annotations: readAnnotations,
       },
-      async () =>
+      async input =>
         structured(async () => {
-          const { items } = await teamArtifacts.listShared(principal);
-          return { items: items.map(item => ({ ...item, url: artifactUrl(item.id) })) };
+          const { items, ...page } = artifactListPage(
+            (await teamArtifacts.listShared(principal)).items,
+            input,
+          );
+          return { items: items.map(item => ({ ...item, url: artifactUrl(item.id) })), ...page };
         }, false),
     );
     server.registerTool(
