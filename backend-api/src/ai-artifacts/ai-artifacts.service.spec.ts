@@ -280,7 +280,12 @@ describe('AI artifacts', () => {
   it('takes slides only with a slide in them', async () => {
     const make = (html: string) =>
       service.create(owner, 7, { kind: 'slides', title: 'Deck', content: { html } });
-    await expect(make('<h1>No slide</h1>')).rejects.toBeInstanceOf(BadRequestException);
+    for (const none of [
+      '<h1>No slide</h1>',
+      '<!-- <section>A</section> -->',
+      '<style>/* <section>A</section> */</style><p>B</p>',
+    ])
+      await expect(make(none)).rejects.toBeInstanceOf(BadRequestException);
     await expect(make('<style></style><section>A</section>')).resolves.toMatchObject({
       kind: 'slides',
     });

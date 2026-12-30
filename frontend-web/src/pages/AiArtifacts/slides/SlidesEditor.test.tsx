@@ -126,6 +126,9 @@ it('reads through slides by button and key, and presents without the skipped one
   expect(screen.getByText('aiArtifact.slides.skipped')).toBeTruthy();
   fireEvent.click(names()[0]);
   fireEvent.click(button('aiArtifact.slides.present'));
+  fireEvent.click(button('aiArtifact.slides.leave'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button('aiArtifact.slides.present'));
   const screenOf = screen.getByRole('dialog');
   for (let step = 0; step < 5; step += 1) fireEvent.keyDown(screenOf, { key: 'ArrowRight' });
   fireEvent.keyDown(screenOf, { key: 'Escape' });

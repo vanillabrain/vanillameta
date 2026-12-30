@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppWindow, ChartColumn, FileText, LucideIcon, Presentation, Table2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -48,12 +48,21 @@ function NewSlides() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [state, setState] = useState<'busy' | 'failed' | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const make = async () => {
     setState('busy');
     try {
       const deck = firstDeck(slideWords(t));
       const made = await aiArtifactService.create('slides', t('aiArtifact.slides.untitled'), { html: deckText(deck) });
       void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+      // Whoever went elsewhere meanwhile finds it in the list.
+      if (!here.current) return;
       navigate(link(`/ai-artifacts/${made.id}`), { state: { editing: true } });
       window.scrollTo(0, 0);
     } catch {

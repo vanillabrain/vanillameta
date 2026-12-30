@@ -56,8 +56,11 @@ export default function AiArtifactView() {
             return query.refetch();
           }}
           // Saved by hand as one goes: the next look at it, and a comment on it, start from this revision.
-          onSaved={({ revision, title, html, images }) => {
-            queryClient.setQueryData<AiArtifactDetail>(['ai-artifact', scope, id], known =>
+          onSaved={async ({ revision, title, html, images }) => {
+            const queryKey = ['ai-artifact', scope, id];
+            // A read that started before must not put the older text back. The first read has nothing to go back to.
+            if (queryClient.getQueryData(queryKey)) await queryClient.cancelQueries({ queryKey, exact: true });
+            queryClient.setQueryData<AiArtifactDetail>(queryKey, known =>
               known && known.revision < revision
                 ? {
                     ...known,

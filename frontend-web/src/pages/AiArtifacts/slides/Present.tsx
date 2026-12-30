@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
 import type { ShownImages } from '../shownImages';
 import { Deck, isSkipped } from './deck';
 import SlideFrame from './SlideFrame';
@@ -90,6 +92,20 @@ export default function Present({
           title={t('aiArtifact.slides.slide', { number: order[step] + 1 })}
         />
       </div>
+      {/* A finger has no Escape key. For the others it stays out of sight until it is reached. */}
+      <Button
+        size="icon"
+        variant="secondary"
+        aria-label={t('aiArtifact.slides.leave')}
+        className="absolute top-4 right-4 cursor-pointer opacity-0 hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-60"
+        onClick={event => {
+          event.stopPropagation();
+          onClose(at.current);
+        }}
+        onKeyDown={event => ['Enter', ' '].includes(event.key) && event.stopPropagation()}
+      >
+        <X />
+      </Button>
       <p role="status" className="sr-only">
         {t('aiArtifact.slides.position', { at: step + 1, total: order.length })}
       </p>

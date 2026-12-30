@@ -4,6 +4,7 @@ import {
   changeTable,
   insert,
   objectOf,
+  objectsOf,
   slideText,
   snapped,
   styleText,
@@ -31,11 +32,15 @@ it('takes a press for the whole drawing, the whole table or the box around the w
 });
 
 it('types in the box that was pressed, and in none when there are several', () => {
-  const section = draw('<div id="card"><h2>가</h2><p>나</p></div><div id="one"><p>다</p></div><div id="empty"></div>');
+  const section = draw(
+    '<div id="card"><h2>가</h2><p>나</p></div><div id="one"><p>다</p></div><div id="empty"></div><div id="new"><br></div>',
+  );
   expect(textBoxes(section).map(box => box.textContent)).toEqual(['가', '나', '다']);
   expect(textBoxAt(at('#card'), section)).toBeNull();
   expect(textBoxAt(at('#one'), section)).toBe(at('#one p'));
   expect(textBoxAt(at('#empty'), section)).toBe(at('#empty'));
+  // A new cell of a table holds a line that nobody sees.
+  expect(textBoxAt(at('#new'), section)).toBe(at('#new'));
 });
 
 it('sets a style on every box with words, over what words inside had of their own', () => {
@@ -43,6 +48,8 @@ it('sets a style on every box with words, over what words inside had of their ow
   styleText(at('div'), 'color', 'blue');
   expect(Array.from(section.querySelectorAll('p')).map(box => box.style.color)).toEqual(['blue', 'blue']);
   expect(at('span').style.color).toBe('inherit');
+  styleText(at('div'), 'fontSize', '40px');
+  expect(at('span').style.fontSize).toBe('inherit');
 });
 
 it('changes rows and columns at the cell, and never empties a table', () => {
@@ -101,4 +108,21 @@ it('pulls a box to a near edge and shows the line, and leaves a far one alone', 
     dy: 0,
     guides: [{ x: 306 }],
   });
+});
+
+it('leaves the columns of a table with joined cells alone, and its rows when they are joined too', () => {
+  draw('<table><tbody><tr><td colspan="2">가</td></tr><tr><td>1</td><td>2</td></tr></tbody></table>');
+  const table = at('table') as HTMLTableElement;
+  expect(changeTable(table, null, 'removeColumn')).toBe(false);
+  expect(changeTable(table, null, 'addRow')).toBe(true);
+  expect(Array.from(table.rows).map(row => row.cells.length)).toEqual([1, 2, 2]);
+  table.rows[1].cells[0].rowSpan = 2;
+  expect(changeTable(table, null, 'removeRow')).toBe(false);
+});
+
+it('goes through everything on a slide for the keyboard, and not into the notes', () => {
+  const section = draw(
+    '<div><h2>가 <b>나</b></h2><p>다</p></div><div id="shape"></div><svg><path/></svg><table><tbody><tr><td>칸</td></tr></tbody></table><aside><p>메모</p></aside>',
+  );
+  expect(objectsOf(section).map(item => item.tagName)).toEqual(['H2', 'P', 'DIV', 'svg', 'TABLE']);
 });

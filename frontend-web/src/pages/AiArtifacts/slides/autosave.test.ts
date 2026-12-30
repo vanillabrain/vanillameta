@@ -255,3 +255,17 @@ it('saves an undo from an editor that closed before the lost answer was made up 
   expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'A' }]);
   expect(second.result.current.state).toBe('saved');
 });
+
+it('keeps an undo to the saved text while a save is still on its way', async () => {
+  const { result } = start();
+  let finish: (revision: number) => void;
+  update.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
+  act(() => result.current.write(text('B')));
+  await pass(1500);
+  act(() => result.current.write(text('A')));
+  expect(keptDraft(key)?.draft).toEqual({ kind: 'slides', text: 'A' });
+  await act(async () => finish(6));
+  await pass(1500);
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'A' }]);
+  expect(result.current.state).toBe('saved');
+});

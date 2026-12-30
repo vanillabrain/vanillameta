@@ -23,6 +23,14 @@ export function objectOf(element: Element | null, section: Element): HTMLElement
   return found === section ? null : (found as HTMLElement);
 }
 
+/** Everything on the slide that can be picked, one after the other. What holds several is reached from inside. */
+export function objectsOf(section: Element): HTMLElement[] {
+  const inner = Array.from(section.querySelectorAll('*')).filter(
+    element => !element.closest('aside, style') && (!element.children.length || /^(svg|table)$/i.test(element.tagName)),
+  );
+  return Array.from(new Set(inner.map(element => objectOf(element, section)).filter(Boolean)));
+}
+
 /** The boxes with words of their own, in reading order: where someone types, and what a text style is set on. */
 export function textBoxes(root: Element): HTMLElement[] {
   const found = new Set<HTMLElement>();
@@ -46,7 +54,8 @@ export function textBoxAt(element: Element | null, section: Element): HTMLElemen
   const boxes = textBoxes(hit);
   if (boxes.length === 1 || boxes[0] === hit) return boxes[0];
   // An empty box, such as a new cell of a table, takes words too.
-  return boxes.length || hit.children.length ? null : (hit as HTMLElement);
+  const filled = Array.from(hit.children).some(child => child.tagName !== 'BR');
+  return boxes.length || filled ? null : (hit as HTMLElement);
 }
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -211,7 +220,7 @@ export function styleText(root: HTMLElement, name: TextStyle, value: string) {
   const boxes = textBoxes(root);
   for (const box of boxes.length ? boxes : [root]) {
     box.style[name] = value;
-    if (name === 'fontSize' || name === 'textAlign') continue;
+    if (name === 'textAlign') continue;
     for (const inner of Array.from(box.querySelectorAll<HTMLElement>('*')))
       if (isInline(inner)) inner.style[name] = name === 'textDecorationLine' ? 'none' : 'inherit';
   }
@@ -290,8 +299,15 @@ export function slideText(section: HTMLElement, skipped: boolean) {
 
 export type TableChange = 'addRow' | 'addColumn' | 'removeRow' | 'removeColumn';
 
+/** Cells that reach over others have no plain place in a row or a column. */
+export function canChange(table: HTMLTableElement, change: TableChange) {
+  const cells = Array.from(table.rows).flatMap(row => Array.from(row.cells));
+  return !cells.some(({ colSpan, rowSpan }) => rowSpan > 1 || (change.endsWith('Column') && colSpan > 1));
+}
+
 /** At the cell someone types in, or at the end of the table. False when nothing would be left of it. */
 export function changeTable(table: HTMLTableElement, cell: HTMLTableCellElement | null, change: TableChange) {
+  if (!canChange(table, change)) return false;
   const rows = Array.from(table.rows);
   const row = cell ? (cell.parentElement as HTMLTableRowElement) : rows[rows.length - 1];
   const column = cell ? cell.cellIndex : row.cells.length - 1;

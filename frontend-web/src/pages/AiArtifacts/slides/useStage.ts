@@ -9,6 +9,7 @@ import {
   moveBy,
   NewObject,
   objectOf,
+  objectsOf,
   putCopy,
   resizeTo,
   sectionOf,
@@ -145,6 +146,7 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
 
   const add = (kind: NewObject, options?: Parameters<typeof insert>[2]) => {
     if (!section) return;
+    stopTyping();
     const element = insert(section, kind, options);
     commit();
     if (kind === 'text') type(element);
@@ -330,8 +332,26 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     const command = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
     const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
-    if (!selected.length) return;
-    if (step && !command) {
+    if (!section) return;
+    if (!selected.length) {
+      // From here on Tab goes through the slide, and Escape lets go of it again.
+      if (key !== 'enter') return;
+      select(objectsOf(section).slice(0, 1));
+    } else if (key === 'tab') {
+      const all = objectsOf(section);
+      const now = all.findIndex(item => selected[0].contains(item));
+      const next = all[now + (event.shiftKey ? -1 : 1)];
+      if (!next) return;
+      select([next]);
+    } else if (step && event.altKey) {
+      const by = event.shiftKey ? 10 : 1;
+      const grown = (item: HTMLElement) => {
+        const box = boxOf(item);
+        const [width, height] = [box.width + step[0] * by, box.height + step[1] * by];
+        return { ...box, width: Math.max(SMALLEST, width), height: Math.max(SMALLEST, height) };
+      };
+      each(item => resizeTo(item, grown(item)), 'size');
+    } else if (step && !command) {
       const by = event.shiftKey ? 10 : 1;
       each(item => moveBy(item, step[0] * by, step[1] * by), 'nudge');
     } else if (key === 'delete' || key === 'backspace') remove();

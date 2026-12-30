@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { fillOf, hexOf, textLook } from './edit';
+import { canChange, fillOf, hexOf, textLook } from './edit';
 import type { Stage } from './useStage';
 
 const SIZES = { min: 8, max: 400 };
@@ -200,6 +200,7 @@ export default function FormatBar({ stage, onImage, busy }: { stage: Stage; onIm
               type="button"
               variant="ghost"
               size="sm"
+              disabled={!canChange(table, change)}
               onMouseDown={event => event.preventDefault()}
               onClick={() => stage.tableChange(change)}
             >

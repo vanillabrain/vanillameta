@@ -41,9 +41,14 @@ const htmlContent = z.object({ html: z.string().min(1).max(200_000) }).strict();
 const slidesContent = z
   .object({ html: z.string().min(1).max(200_000) })
   .strict()
-  .refine(({ html }) => /<section[\s>]/i.test(html) && /<\/section>/i.test(html), {
-    message: 'slides need at least one <section>',
-  });
+  .refine(
+    ({ html }) => {
+      // What stands in a comment or in the rules is no slide.
+      const drawn = html.replace(/<!--[\s\S]*?(-->|$)|<style[\s>][\s\S]*?(<\/style>|$)/gi, '');
+      return /<section[\s>][\s\S]*<\/section>/i.test(drawn);
+    },
+    { message: 'slides need at least one <section>' },
+  );
 const documentContent = z.object({ markdown: z.string().min(1).max(200_000) }).strict();
 const cell = z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()]);
 const sheetContent = z

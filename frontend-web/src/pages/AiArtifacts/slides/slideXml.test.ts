@@ -2,7 +2,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { expect, it } from 'vitest';
 import { pptxFile } from '../artifactPptx';
 import type { Item, Run } from './measure';
-import { gradientOf } from './measure';
+import { gradientOf, ordinalOf } from './measure';
 import { drawnSlide, fillXml } from './slideXml';
 
 const black = { color: '000000', alpha: 1 };
@@ -115,4 +115,19 @@ it('reads the gradients of CSS', () => {
   // 360 degrees is no angle in the format: it is 0.
   expect(fillXml({ ...slanted, angle: 89.7 })).toContain('<a:lin ang="0"');
   expect(fillXml(gradientOf('radial-gradient(circle, rgb(0, 0, 0), rgb(9, 9, 9))', () => black))).toContain('path="circle"');
+});
+
+it('places the colours of a gradient as CSS does', () => {
+  const places = (list: string) =>
+    (gradientOf(`linear-gradient(90deg, ${list})`, () => black) as { stops: { at: number }[] }).stops.map(stop => stop.at);
+  expect(places('#111111 80%, #222222 20%')).toEqual([0.8, 0.8]);
+  expect(places('#111111, #222222 60%, #333333, #444444')).toEqual([0, 0.6, 0.8, 1]);
+});
+
+it('counts the lines of a list as the page does', () => {
+  const count = (list: string) =>
+    Array.from(new DOMParser().parseFromString(list, 'text/html').querySelectorAll('li')).map(ordinalOf);
+  expect(count('<ol><li>a<li>b</ol>')).toEqual([1, 2]);
+  expect(count('<ol start="5"><li>a<li value="9">b<li>c</ol>')).toEqual([5, 9, 10]);
+  expect(count('<ol reversed><li>a<li>b<li>c</ol>')).toEqual([3, 2, 1]);
 });

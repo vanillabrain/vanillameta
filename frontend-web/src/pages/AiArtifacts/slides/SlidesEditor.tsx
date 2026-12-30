@@ -405,6 +405,8 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
             <Textarea
               key={`${now.at}:${drawnNotes}`}
               defaultValue={notes}
+              // They are written into the slide, which takes a moment to load.
+              disabled={!stage.page}
               rows={3}
               className="bg-background text-sm font-normal text-foreground"
               placeholder={t('aiArtifact.slides.notesHint')}

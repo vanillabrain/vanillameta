@@ -25,10 +25,7 @@ const colorXml = ({ color, alpha }: Paint) =>
 export function fillXml(fill: Fill | null) {
   if (!fill) return '<a:noFill/>';
   if (!('stops' in fill)) return `<a:solidFill>${colorXml(fill)}</a:solidFill>`;
-  const stops = [...fill.stops]
-    .sort((one, other) => one.at - other.at)
-    .map(stop => `<a:gs pos="${Math.round(stop.at * 100000)}">${colorXml(stop)}</a:gs>`)
-    .join('');
+  const stops = fill.stops.map(stop => `<a:gs pos="${Math.round(stop.at * 100000)}">${colorXml(stop)}</a:gs>`).join('');
   // CSS counts from the top, PowerPoint from the left. Both go round like a clock.
   const way =
     fill.angle === null
@@ -79,6 +76,9 @@ function wordsXml({ lines, align, lineHeight }: Words, bullet: string | null = n
     ? '<a:buNone/>'
     : bullet === '•'
     ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>'
+    : parseInt(bullet, 10) < 1
+    ? // The numbers of PowerPoint start at 1.
+      `<a:buFont typeface="+mj-lt"/><a:buChar char="${bullet}"/>`
     : `<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod" startAt="${parseInt(bullet, 10)}"/>`;
   const indent = bullet ? ` marL="${emu(size * BULLET_EMS)}" indent="${-emu(size * BULLET_EMS)}"` : '';
   // A line that the text itself ends stays in the paragraph, as it does on the slide.

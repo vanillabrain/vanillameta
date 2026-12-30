@@ -90,9 +90,17 @@ export function gradientOf(image: string, paint: (color: string) => Paint): Fill
     const [, color, place] = /^(.*?\)|#\w+)\s*(-?[\d.]+%)?/.exec(part) ?? [part, part];
     return { ...paint(color), at: place ? parseFloat(place) / 100 : NaN };
   });
+  // As CSS places them: none before the one it follows, and those without a place evenly between their neighbours.
+  if (Number.isNaN(stops[0].at)) stops[0].at = 0;
+  if (Number.isNaN(stops[stops.length - 1].at)) stops[stops.length - 1].at = 1;
+  let placed = 0;
   stops.forEach((stop, index) => {
-    if (Number.isNaN(stop.at)) stop.at = stops.length > 1 ? index / (stops.length - 1) : 0; // eslint-disable-line no-param-reassign
-    stop.at = Math.min(1, Math.max(0, stop.at)); // eslint-disable-line no-param-reassign
+    if (Number.isNaN(stop.at)) return;
+    const { at } = stops[placed];
+    stop.at = Math.min(1, Math.max(0, at, stop.at)); // eslint-disable-line no-param-reassign
+    for (let between = placed + 1; between < index; between += 1)
+      stops[between].at = at + ((stop.at - at) * (between - placed)) / (index - placed);
+    placed = index;
   });
   return stops.length === 1 || kind === 'conic' ? stops[0] : { stops, angle };
 }
@@ -155,7 +163,7 @@ function written(canvas: HTMLCanvasElement) {
   return canvas.toDataURL('image/jpeg', 0.92);
 }
 
-async function drawingUrl(svg: SVGElement, { width, height }: Box) {
+async function drawingUrl(svg: SVGElement, { width, height }: Box, opacity: number) {
   const view = svg.ownerDocument.defaultView;
   const copy = svg.cloneNode(true) as SVGElement;
   // Where the drawing stands on the slide would move it out of its own picture.
@@ -168,7 +176,7 @@ async function drawingUrl(svg: SVGElement, { width, height }: Box) {
     DRAWING_STYLE.forEach(name => to[index].style.setProperty(name, look.getPropertyValue(name)));
   });
   copy.style.display = 'block';
-  copy.style.opacity = '1';
+  copy.style.opacity = String(opacity);
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   copy.setAttribute('width', String(width));
   copy.setAttribute('height', String(height));
@@ -180,7 +188,7 @@ async function drawingUrl(svg: SVGElement, { width, height }: Box) {
   return canvas.toDataURL('image/png');
 }
 
-async function pictureUrl(source: string, { width, height }: Box, fit: string) {
+async function pictureUrl(source: string, { width, height }: Box, fit: string, opacity = 1) {
   const picture = await loaded(source);
   const { canvas, context } = canvasOf(width, height);
   const across = canvas.width / picture.naturalWidth;
@@ -188,11 +196,30 @@ async function pictureUrl(source: string, { width, height }: Box, fit: string) {
   const scale = { cover: Math.max(across, down), contain: Math.min(across, down), none: canvas.width / width }[fit];
   const wide = scale ? picture.naturalWidth * scale : canvas.width;
   const high = scale ? picture.naturalHeight * scale : canvas.height;
+  context.globalAlpha = opacity;
   context.drawImage(picture, (canvas.width - wide) / 2, (canvas.height - high) / 2, wide, high);
   return written(canvas);
 }
 
 const number = (value: string) => parseFloat(value) || 0;
+
+/** The number that a line of an <ol> has. */
+export function ordinalOf(line: Element) {
+  const list = line.parentElement;
+  const lines = Array.from(list.children).filter(item => item.tagName === 'LI');
+  const said = (element: Element, name: string) => {
+    const value = parseInt(element.getAttribute(name) ?? '', 10);
+    return Number.isNaN(value) ? null : value;
+  };
+  const step = list.hasAttribute('reversed') ? -1 : 1;
+  let next = said(list, 'start') ?? (step < 0 ? lines.length : 1);
+  for (const item of lines) {
+    const own = said(item, 'value') ?? next;
+    if (item === line) return own;
+    next = own + step;
+  }
+  return next;
+}
 
 export async function measureSlide(section: HTMLElement): Promise<{ background: Fill; items: Item[] }> {
   writeOutPseudo(section);
@@ -355,7 +382,8 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
     };
   };
 
-  const walk = async (element: HTMLElement, above: number): Promise<void> => {
+  /** `turned`: inside something that stands at an angle. */
+  const walk = async (element: HTMLElement, above: number, turned = false): Promise<void> => {
     const look = view.getComputedStyle(element);
     if (look.display === 'none' || element.tagName === 'ASIDE' || element.tagName === 'STYLE') return;
     const opacity = above * Number(look.opacity || 1);
@@ -368,14 +396,15 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
       (/^-?[\d.]+deg$/.test(look.rotate) ? number(look.rotate) : 0);
     if (element !== section && Math.abs(degrees) > 0.1) {
       const seen = boxOf(element);
-      const { transform, rotate } = element.style;
-      element.style.transform = 'none';
-      element.style.rotate = 'none';
+      const style = element.getAttribute('style');
+      // Over the rules of the deck too, or it would be turned again and again.
+      element.style.setProperty('transform', 'none', 'important');
+      element.style.setProperty('rotate', 'none', 'important');
       const straight = boxOf(element);
       const from = items.length;
-      await walk(element, above);
-      element.style.transform = transform;
-      element.style.rotate = rotate;
+      await walk(element, above, true);
+      if (style === null) element.removeAttribute('style');
+      else element.setAttribute('style', style);
       const center = { x: straight.x + straight.width / 2, y: straight.y + straight.height / 2 };
       const shift = { x: seen.x + seen.width / 2 - center.x, y: seen.y + seen.height / 2 - center.y };
       const angle = (degrees * Math.PI) / 180;
@@ -393,7 +422,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
     }
 
     const at = boxOf(element);
-    const seen = at.width > 0 && at.height > 0 && !hidden;
+    const seen = at.width > 0 && at.height > 0 && !hidden && opacity > 0;
     const radius = Math.min(
       /%$/.test(look.borderTopLeftRadius)
         ? (number(look.borderTopLeftRadius) / 100) * Math.min(at.width, at.height)
@@ -406,7 +435,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
           kind: 'image',
           at,
           turn: 0,
-          url: await drawingUrl(element as unknown as SVGElement, at),
+          url: await drawingUrl(element as unknown as SVGElement, at, opacity),
           alt: element.querySelector('title')?.textContent ?? element.getAttribute('aria-label') ?? '',
           radius: 0,
         });
@@ -436,7 +465,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
           kind: 'image',
           at,
           turn: 0,
-          url: await pictureUrl(url, at, look.backgroundSize === 'contain' ? 'contain' : 'cover'),
+          url: await pictureUrl(url, at, look.backgroundSize === 'contain' ? 'contain' : 'cover', opacity),
           alt: '',
           radius,
         });
@@ -463,11 +492,12 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
     if (element.tagName === 'IMG') {
       const source = (element as HTMLImageElement).currentSrc || (element as HTMLImageElement).src;
       // A picture that is gone leaves its place empty, as on the slide.
-      const url = seen && /^data:/.test(source) && (await pictureUrl(source, at, look.objectFit).catch(() => null));
+      const url = seen && /^data:/.test(source) && (await pictureUrl(source, at, look.objectFit, opacity).catch(() => null));
       if (url) items.push({ kind: 'image', at, turn: 0, url, alt: element.getAttribute('alt') ?? '', radius });
       return;
     }
-    const grid = element.tagName === 'TABLE' && table(element as HTMLTableElement, opacity);
+    // PowerPoint turns no table: at an angle it becomes boxes and words.
+    const grid = element.tagName === 'TABLE' && !turned && table(element as HTMLTableElement, opacity);
     if (grid) {
       items.push(grid);
       return;
@@ -480,14 +510,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
       const title = !titled && /^H[12]$/.test(element.tagName);
       titled = titled || title;
       const listed = look.display === 'list-item' && look.listStyleType !== 'none';
-      const place =
-        listed && element.parentElement.tagName === 'OL'
-          ? `${
-              Array.from(element.parentElement.children)
-                .filter(item => item.tagName === 'LI')
-                .indexOf(element) + 1
-            }.`
-          : '•';
+      const place = listed && element.parentElement.tagName === 'OL' ? `${ordinalOf(element)}.` : '•';
       const inside = {
         x: at.x + number(look.paddingLeft) + number(look.borderLeftWidth),
         width:
@@ -513,7 +536,7 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
     const children = Array.from(element.children) as HTMLElement[];
     const levels = new Map(children.map(child => [child, level(child)]));
     children.sort((one, other) => levels.get(one) - levels.get(other));
-    for (const child of children) await walk(child, opacity); // eslint-disable-line no-await-in-loop
+    for (const child of children) await walk(child, opacity, turned); // eslint-disable-line no-await-in-loop
   };
 
   await walk(section, 1);

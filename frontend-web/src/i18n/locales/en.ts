@@ -207,6 +207,7 @@ export default {
       previous: 'Previous slide',
       next: 'Next slide',
       present: 'Present',
+      leave: 'Stop presenting',
       skipped: 'Skipped when presenting',
       notes: 'Speaker notes',
       notesHint: 'Write what you will say. Everyone who can open these slides can read the notes.',
@@ -221,7 +222,7 @@ export default {
       remove: 'Delete',
       stage: 'Edit the slide',
       stageHint:
-        'Press to select and drag to move. Press twice, or press Enter, to change the words. Arrow keys move and Delete removes.',
+        'Press to select and drag to move. Press twice to change the words. With the keyboard, Enter selects and then changes the words, Tab goes to the next object, arrow keys move, Alt with arrow keys changes the size, Delete removes and Escape lets go.',
       hint: 'Press to select. Press twice to change the words.',
       tools: 'Editing tools',
       addText: 'Add text',
