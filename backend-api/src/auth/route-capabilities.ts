@@ -222,6 +222,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'LoginController.create': 'public',
   'LoginController.logIn': 'public',
   'LoginController.signOut': 'public',
+  'McpArtifactImageController.upload': 'public',
   'McpController.handle': 'public',
   'McpOAuthController.revoke': 'public',
   'McpOAuthController.token': 'public',
