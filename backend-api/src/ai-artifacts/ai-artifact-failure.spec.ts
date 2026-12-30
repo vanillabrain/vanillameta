@@ -106,7 +106,10 @@ describe('a page that fails on the screen of a colleague', () => {
     await sharing.reportFailure(mate, id, { revision: 1 });
     const content = { html: '<script>boom()</script>' };
     await artifacts.update({ actorId: owner }, { id, expectedRevision: 1, title: 'New' });
-    await artifacts.update({ actorId: owner }, { id, expectedRevision: 2, title: 'Newer', content });
+    await artifacts.update(
+      { actorId: owner },
+      { id, expectedRevision: 2, title: 'Newer', content },
+    );
     expect((await seenByOwner()).screen).toBe(true);
   });
 
