@@ -28,7 +28,7 @@ export default {
       attached: 'Attached: {{names}}',
       selected: 'Selected part',
       selectedAsk: 'Edit the selection with AI',
-      fix: 'Fix with AI',
+      fix: 'Fix the error with AI',
       fixRequest: 'Something fails while the page is used. Find the cause and fix it.',
       fixWhat: '{{kind}}: {{message}}',
       fixAt: 'Line {{line}}, {{kind}}: {{message}}',

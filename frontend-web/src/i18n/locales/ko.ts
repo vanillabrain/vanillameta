@@ -28,7 +28,7 @@ export default {
       attached: '첨부: {{names}}',
       selected: '선택한 부분',
       selectedAsk: '선택한 부분 AI로 고치기',
-      fix: 'AI로 고치기',
+      fix: '오류를 AI로 고치기',
       fixRequest: '페이지를 쓰는 동안 오류가 납니다. 원인을 찾아 고쳐 주세요.',
       fixWhat: '{{kind}}: {{message}}',
       fixAt: '{{line}}번째 줄, {{kind}}: {{message}}',
