@@ -184,6 +184,8 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
     before.current = savers.get(keepAs);
     if (before.current === me) before.current = undefined;
     savers.set(keepAs, me);
+    // Known from the start: a text undone to what is on screen is then not taken for saved.
+    if (before.current) me.unanswered = before.current.unanswered;
     if (kept) void run();
     return () => {
       // Leaving the editor saves at once. What does not get through is still kept in the page.

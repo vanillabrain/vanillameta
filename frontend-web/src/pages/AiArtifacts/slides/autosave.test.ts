@@ -239,3 +239,19 @@ it('counts as saved after the person let go of the text', async () => {
   expect(await result.current.flush()).toBe(true);
   expect(update).not.toHaveBeenCalled();
 });
+
+it('saves an undo from an editor that closed before the lost answer was made up for', async () => {
+  const first = start();
+  update.mockReset().mockRejectedValue(new Error('offline'));
+  act(() => first.result.current.write(text('B')));
+  await pass(1500);
+  act(() => first.result.current.write(text('A')));
+  first.unmount();
+  await pass(0);
+  detail.mockResolvedValue({ ...artifact, content: { html: 'B' }, revision: 6 } as any);
+  update.mockReset().mockRejectedValueOnce(refusal(409)).mockResolvedValue(7);
+  const second = start({ kept: keptNow() });
+  await pass(0);
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'A' }]);
+  expect(second.result.current.state).toBe('saved');
+});
