@@ -45,11 +45,16 @@ describe('copying an AI artifact', () => {
       .insert({ userId: user.id, organizationId: ORG, role: role as any, team: '' });
     return user.id;
   };
-  const copy = (actorId: number, artifactId = id, organizationId?: number) =>
+  const copy = (
+    actorId: number,
+    artifactId = id,
+    organizationId?: number,
+    kind: 'user' | 'ai' = 'user',
+  ) =>
     metadataTransaction(db, manager =>
       copyArtifact(
         manager,
-        { id: actorId, kind: 'user', clientName: null },
+        { id: actorId, kind, clientName: null },
         { id: artifactId, organizationId },
       ),
     );
@@ -208,6 +213,36 @@ describe('copying an AI artifact', () => {
       ownerName: 'minji',
     });
     expect((await sharing.view(owner, (await copy(owner)).id)).copiedFrom).toBeNull();
+  });
+
+  it('keeps a copy of my own in the organization it was made in, after I moved to another', async () => {
+    await share();
+    const made = await copy(mate);
+    await db
+      .getRepository(EnterpriseMembership)
+      .update({ userId: mate }, { organizationId: ORG + 1 });
+
+    expect((await copy(mate, made.id)).organizationId).toBe(ORG);
+    const again = await copy(mate, made.id, ORG + 1);
+    expect(again.organizationId).toBe(ORG);
+    const neighbour = await person('neighbour');
+    await db
+      .getRepository(EnterpriseMembership)
+      .update({ userId: neighbour }, { organizationId: ORG + 1 });
+    await expect(sharing.share(mate, again.id, { recipientId: neighbour })).rejects.toMatchObject({
+      status: expect.any(Number),
+    });
+  });
+
+  it('counts who made the copy, and the original as opened by the person it was shared with', async () => {
+    const events = async (artifactId: string) =>
+      (await db.getRepository(AiArtifactWeek).findBy({ artifactId })).map(row => row.event).sort();
+    await copy(owner);
+    expect(await events(id)).not.toContain('opened');
+    await share();
+    expect(await events((await copy(mate, id, ORG, 'ai')).id)).toEqual(['made_mcp']);
+    expect(await events((await copy(mate)).id)).toEqual(['made_app']);
+    expect(await events(id)).toContain('opened');
   });
 
   it('keeps a title at the longest length whole', async () => {

@@ -32,8 +32,7 @@ const copyTitle = (title: string) =>
 /**
  * A copy that belongs to the actor: the current content and its pictures, without versions, comments,
  * conversations, shares or what people saved in the page. The caller's transaction has checked the
- * account and its grade. `organizationId` is that of an MCP connection; without it the copy belongs to
- * the organization the account is in now.
+ * account and its grade. `organizationId` is that of an MCP connection.
  */
 export async function copyArtifact(
   manager: EntityManager,
@@ -63,7 +62,8 @@ export async function copyArtifact(
   const copy: AiArtifact = {
     id: randomUUID(),
     ownerId: actor.id,
-    organizationId: organizationId ?? member?.organizationId ?? null,
+    // One's own stays where it was made, so a copy is no way to take it along and share it elsewhere.
+    organizationId: original.organizationId ?? organizationId ?? member?.organizationId ?? null,
     kind: original.kind,
     title: copyTitle(original.title),
     content: original.content,
@@ -80,6 +80,10 @@ export async function copyArtifact(
   await manager.insert(AiArtifact, copy as never);
   await copyImages(manager, original, copy.id);
   await recordArtifactEvent(manager, copy.id, actor.kind === 'ai' ? 'made_mcp' : 'made_app');
-  if (!owned) await notifyArtifactCopied(manager, { original, actor, now });
+  if (!owned) {
+    // An AI may copy without reading first; the content has reached the person all the same.
+    await recordArtifactEvent(manager, original.id, 'opened');
+    await notifyArtifactCopied(manager, { original, actor, now });
+  }
   return copy;
 }

@@ -26,9 +26,10 @@ const detailSchema = summarySchema.extend({
   canEdit: z.boolean(),
   canShare: z.boolean(),
   canDelete: z.boolean(),
-  canCopy: z.boolean(),
+  /** Defaults, here and below: a server from before copying does not send them. */
+  canCopy: z.boolean().default(false),
   /** For a copy: the original it was made from. `ownerName` is null for someone who has left. */
-  copiedFrom: z.object({ title: z.string(), ownerName: z.string().nullable() }).nullable(),
+  copiedFrom: z.object({ title: z.string(), ownerName: z.string().nullable() }).nullable().default(null),
   /** What people with the public link see; null without an open link, and for anyone but the owner. */
   publishedRevision: z.number().int().positive().nullable(),
 });
@@ -288,7 +289,7 @@ export const aiArtifactService = {
   async shares(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z
-      .object({ copyable: z.boolean(), items: z.array(shareSchema), link: linkSchema.nullable() })
+      .object({ copyable: z.boolean().default(true), items: z.array(shareSchema), link: linkSchema.nullable() })
       .parse(response.data);
   },
   /** `expectedRevision`: what the owner is looking at; 409 when somebody saved another one meanwhile. */

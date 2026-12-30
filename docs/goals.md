@@ -95,6 +95,8 @@ sqlite3 -readonly -header "$SQLITE_PATH" < scripts/measure-goals.sql   # 로컬
 | `made_by_mcp` | 그 주에 만든 아티팩트 중 외부 AI(MCP)로 만든 것 |
 | `artifact_reads_metric` | 남아 있는 아티팩트 중 지금 페이지가 사내 지표를 읽는 것. 월별이고 본문에 `vanillameta.metric(`이 있는지로 센다 |
 
+복제본도 만든 아티팩트로 센다. 혼자 쓰려고 복제한 것이 많으면 `artifact_delivered`가 낮아지고, 복제만 한 사람도 `people_delivered`의 분모에 든다.
+
 이미 공유한 아티팩트를 고쳐 저장하는 것은 전달로 세지 않는다. 받은 사람에게는 새 내용이 바로 보이므로, 같은 보고서를 매주 고치는 사람은 `people_delivered`에 첫 주만 든다. 링크를 다시 게시하는 것은 매번 센다.
 
 아직 못 재는 것: 로그인 없이 공개 링크를 연 사람. 외부 AI로 만든 뒤 화면에서만 고친 경우도 `made_by_mcp`에 든다.

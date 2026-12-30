@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CopyPlus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -18,12 +18,21 @@ export default function CopyArtifact({ id, disabled }: { id: string; disabled?: 
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const copy = async () => {
     setBusy(true);
     setFailure(null);
     try {
       const made = await aiArtifactService.copy(id);
       void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+      // Whoever went on to another page or the editor stays there; the copy is in their list.
+      if (!mounted.current) return;
       navigate(link(`/ai-artifacts/${made.id}`));
       window.scrollTo(0, 0);
     } catch (error) {

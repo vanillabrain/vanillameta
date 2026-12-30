@@ -1712,3 +1712,31 @@ it('lets the owner turn copying off, and without a sharing grade only off', asyn
   expect(aiArtifactService.setCopyable).toHaveBeenCalledWith(id, false);
   expect((allow as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('holds copying back while the AI changes the page, since leaving would cancel that request', async () => {
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...mineNow, canEdit: true });
+  vi.mocked(aiArtifactService.editByAi).mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+  show('/ai-artifacts/' + otherId);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeEnabled();
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeDisabled());
+
+  refuse(refusal(400));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeEnabled());
+});
+
+it('does not pull someone who went on elsewhere back to the finished copy', async () => {
+  let finish: (made: typeof mineNow) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(received);
+  vi.mocked(aiArtifactService.copy).mockImplementation(() => new Promise(resolve => (finish = resolve)));
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.copy.action' }));
+  fireEvent.click(screen.getByRole('link', { name: 'go elsewhere' }));
+  vi.mocked(aiArtifactService.detail).mockClear();
+  await act(async () => finish(mineNow));
+  expect(aiArtifactService.detail).not.toHaveBeenCalled();
+});

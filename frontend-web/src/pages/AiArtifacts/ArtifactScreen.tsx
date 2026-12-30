@@ -190,7 +190,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                 )}
               {commentsButton}
               {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} />}
-              {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview} />}
+              {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
                 button(
                   'share',
