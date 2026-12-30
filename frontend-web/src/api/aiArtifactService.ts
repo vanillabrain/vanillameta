@@ -6,7 +6,7 @@ import { AttachedImage, sentImage } from '@/pages/AiArtifacts/files/attachedImag
 
 const summarySchema = z.object({
   id: z.string().uuid(),
-  kind: z.enum(['html', 'document', 'sheet', 'chart']),
+  kind: z.enum(['html', 'document', 'sheet', 'chart', 'slides']),
   title: z.string().max(200),
   revision: z.number().int().positive(),
   updatedAt: z.string(),
@@ -233,16 +233,20 @@ export const aiArtifactService = {
   async undoTurn(id: string, turnId: number, expectedRevision: number): Promise<void> {
     await post(`${artifactPath(id)}/ai/${turnSchema.shape.id.parse(turnId)}/undo`, { expectedRevision }, once);
   },
-  /** Refused with 409 when the artifact moved past `expectedRevision`. */
+  /**
+   * Refused with 409 when the artifact moved past `expectedRevision`. `continues`: this goes on with this person's
+   * own last save, which then is no version of its own. Gives back the new revision.
+   */
   async update(
     id: string,
     expectedRevision: number,
     title: string,
     content: Record<string, unknown>,
     images: AttachedImage[] = [],
-  ): Promise<void> {
-    const body = { expectedRevision, title, content, images: images.map(sentImage) };
-    await put(artifactPath(id), body, images.length ? UPLOAD : undefined);
+    continues = false,
+  ): Promise<number> {
+    const body = { expectedRevision, title, content, images: images.map(sentImage), ...(continues && { continues }) };
+    return summarySchema.parse((await put(artifactPath(id), body, images.length ? UPLOAD : undefined)).data).revision;
   },
   // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
   async entries(id: string, list: unknown) {

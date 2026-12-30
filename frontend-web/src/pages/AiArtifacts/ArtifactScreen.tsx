@@ -17,6 +17,7 @@ import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
+import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
 type Panel = 'versions' | 'comments' | 'share' | 'ai';
@@ -39,9 +40,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again, also after the right to edit was taken away:
   // saving then says so and keeps the text.
-  const [editing, setEditing] = useState(() => !!keptDraft(keepAs));
+  const arrived = useLocation().state as { aiPanel?: boolean; editing?: boolean } | null;
+  const [editing, setEditing] = useState(() => !!keptDraft(keepAs) || (arrived?.editing === true && canEdit));
+  const slideAt = useRef(0);
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
-  const openAi = (useLocation().state as { aiPanel?: boolean } | null)?.aiPanel === true;
+  const openAi = arrived?.aiPanel === true;
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
@@ -119,7 +122,16 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   return (
     <div className="flex min-w-0 flex-1 items-start">
       <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        {editing ? (
+        {editing && artifact.kind === 'slides' ? (
+          <SlidesEditor
+            artifact={artifact}
+            keepAs={keepAs}
+            actions={commentsButton}
+            at={slideAt}
+            onReload={onReload}
+            onClose={() => setEditing(false)}
+          />
+        ) : editing ? (
           <EditArtifact
             artifact={artifact}
             keepAs={keepAs}
@@ -214,6 +226,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
                       entries={{ id, owned }}
+                      slideAt={slideAt}
                     />
                   </div>
                   {canEdit && marked && !preview && !aiBusy && (

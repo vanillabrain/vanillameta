@@ -15,6 +15,7 @@ import ClearEntries from './ClearEntries';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
 import { sheetSchema } from './sheetSchema';
+import SlidesView from './slides/SlidesView';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -26,6 +27,8 @@ type OnSelect = (part: SelectedPart | null) => void;
 /** The artifact whose saved entries an html page may use, and whether this person owns it. */
 type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
+/** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
+type SlidesProps = { slideAt?: React.MutableRefObject<number> };
 type HtmlProps = { reader: Reader; onSelect?: OnSelect; entries?: Entries };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
@@ -306,9 +309,11 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, ...rest }: HtmlProps & { artifact: Drawn }) {
+function Content({ artifact, slideAt, ...rest }: HtmlProps & SlidesProps & { artifact: Drawn }) {
   const { content, images } = artifact;
   if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
+  if (artifact.kind === 'slides')
+    return <SlidesView html={htmlSchema.parse(content).html} images={images} at={slideAt} onSelect={rest.onSelect} />;
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
   return <ChartBody content={artifact.content} />;
@@ -321,7 +326,8 @@ export default function ArtifactBody({
   title,
   onSelect,
   entries,
-}: {
+  slideAt,
+}: SlidesProps & {
   artifact: Drawn;
   reader: Reader;
   /** Printed above the content, because the bar that shows it on the screen is not printed. */
@@ -333,8 +339,9 @@ export default function ArtifactBody({
 }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
+  const framed = artifact.kind === 'html' || artifact.kind === 'slides';
   const shown = useRef<HTMLDivElement>(null);
-  useSelectedPart(shown, !!onSelect && artifact.kind !== 'html', part => onSelect?.(part));
+  useSelectedPart(shown, !!onSelect && !framed, part => onSelect?.(part));
   const body = (
     <ChartErrorBoundary
       resetKey={artifact.content}
@@ -345,11 +352,11 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} />
+      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} slideAt={slideAt} />
     </ChartErrorBoundary>
   );
-  // A web page runs in a frame, which prints only what is in sight.
-  if (artifact.kind === 'html') return body;
+  // A frame prints only what is in sight. Slides have a print of their own.
+  if (framed) return body;
   return (
     <div ref={shown} data-print-area className="flex min-w-0 flex-col">
       {/* A document that starts with its own title needs no second one. */}

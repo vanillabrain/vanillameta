@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AppWindow, ChartColumn, FileText, LucideIcon, Table2 } from 'lucide-react';
+import { AppWindow, ChartColumn, FileText, LucideIcon, Presentation, Table2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { AiArtifactKind, aiArtifactService } from '@/api/aiArtifactService';
@@ -11,6 +11,9 @@ import ArtifactToolbar from './ArtifactToolbar';
 import CreateByAi from './CreateByAi';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { draftKey } from './keptDrafts';
+import { deckText } from './slides/deck';
+import { firstDeck } from './slides/layouts';
+import { slideWords } from './slides/SlidesEditor';
 import { useSessionScope } from './useSessionScope';
 
 const KINDS: [AiArtifactKind, LucideIcon][] = [
@@ -19,6 +22,57 @@ const KINDS: [AiArtifactKind, LucideIcon][] = [
   ['chart', ChartColumn],
   ['html', AppWindow],
 ];
+
+const CARD =
+  'flex h-full w-full items-start gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60';
+
+function KindCard({ kind, icon: Icon }: { kind: AiArtifactKind; icon: LucideIcon }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
+        <Icon aria-hidden="true" className="size-5" />
+      </span>
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="font-semibold">{t(`aiArtifact.new.${kind}`)}</span>
+        <span className="text-sm text-muted-foreground">{t(`aiArtifact.new.${kind}Hint`)}</span>
+      </span>
+    </>
+  );
+}
+
+/** Slides are saved as one goes, so there is one from the start. */
+function NewSlides() {
+  const { t } = useTranslation();
+  const { link } = artifactListNavigation(useLocation());
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [state, setState] = useState<'busy' | 'failed' | null>(null);
+  const make = async () => {
+    setState('busy');
+    try {
+      const deck = firstDeck(slideWords(t));
+      const made = await aiArtifactService.create('slides', t('aiArtifact.slides.untitled'), { html: deckText(deck) });
+      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
+      navigate(link(`/ai-artifacts/${made.id}`), { state: { editing: true } });
+      window.scrollTo(0, 0);
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <>
+      <button type="button" className={CARD} disabled={state === 'busy'} onClick={() => void make()}>
+        <KindCard kind="slides" icon={Presentation} />
+      </button>
+      {state === 'failed' && (
+        <p role="alert" className="mt-2 text-sm text-destructive">
+          {t('aiArtifact.slides.notMade')}
+        </p>
+      )}
+    </>
+  );
+}
 
 export default function NewArtifact() {
   const { t } = useTranslation();
@@ -56,22 +110,16 @@ export default function NewArtifact() {
         <>
           <ArtifactToolbar title={<h1 className="text-base font-semibold">{t('aiArtifact.new.title')}</h1>} />
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-16">
-            <CreateByAi examples={[t('aiArtifact.ai.example1'), t('aiArtifact.ai.example2'), t('aiArtifact.ai.example3')]} />
+            <CreateByAi examples={[1, 2, 3, 4].map(number => t(`aiArtifact.ai.example${number}`))} />
             <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
-              {KINDS.map(([item, Icon]) => (
+              <li>
+                <NewSlides />
+              </li>
+              {KINDS.map(([item, icon]) => (
                 <li key={item}>
-                  <Link
-                    to={link(`/ai-artifacts/new?kind=${item}`)}
-                    className="flex h-full items-start gap-4 rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
-                  >
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
-                      <Icon aria-hidden="true" className="size-5" />
-                    </span>
-                    <span className="flex min-w-0 flex-col gap-1">
-                      <span className="font-semibold">{t(`aiArtifact.new.${item}`)}</span>
-                      <span className="text-sm text-muted-foreground">{t(`aiArtifact.new.${item}Hint`)}</span>
-                    </span>
+                  <Link to={link(`/ai-artifacts/new?kind=${item}`)} className={CARD}>
+                    <KindCard kind={item} icon={icon} />
                   </Link>
                 </li>
               ))}

@@ -19,11 +19,12 @@ import {
 } from './artifactSlides';
 import { XML_HEAD, xmlEscape } from './exportFile';
 import type { MarkdownTree } from './parseMarkdown';
+import type { DrawnSlide } from './slides/slideXml';
 
 export const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 
 type Chart = ReturnType<typeof chartSchema.parse>;
-type AnySlide = Slide | { kind: 'chart'; title: string; chart: Chart; category: string };
+type AnySlide = Slide | DrawnSlide | { kind: 'chart'; title: string; chart: Chart; category: string };
 
 const OPEN_XML = 'http://schemas.openxmlformats.org';
 const DRAWING = `${OPEN_XML}/drawingml/2006`;
@@ -159,7 +160,36 @@ const TREE_START =
   '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
 const LAYOUT = { cover: 1, text: 2, table: 3, chart: 3 };
 
-function slideFiles(slide: AnySlide, number: number, chartNumber: number) {
+function drawnFiles(slide: DrawnSlide, number: number, notesNumber: number | null) {
+  const { background, shapes, media, hidden, notes } = slide;
+  const files: Record<string, string | Uint8Array> = {};
+  media.forEach(({ type, data }, index) => {
+    files[`ppt/media/slide${number}-${index + 1}.${type}`] = data;
+  });
+  files[`ppt/slides/slide${number}.xml`] = `<p:sld ${NAMES}${
+    hidden ? ' show="0"' : ''
+  }><p:cSld><p:bg><p:bgPr>${background}<a:effectLst/></p:bgPr></p:bg><p:spTree>${TREE_START}${shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`;
+  files[`ppt/slides/_rels/slide${number}.xml.rels`] = relations([
+    { type: 'slideLayout', target: `../slideLayouts/slideLayout${LAYOUT.table}.xml` },
+    ...media.map(({ type }, index) => ({ type: 'image', target: `../media/slide${number}-${index + 1}.${type}` })),
+    ...(notesNumber ? [{ type: 'notesSlide', target: `../notesSlides/notesSlide${notesNumber}.xml` }] : []),
+  ]);
+  if (notesNumber) {
+    files[
+      `ppt/notesSlides/notesSlide${notesNumber}.xml`
+    ] = `<p:notes ${NAMES}><p:cSld><p:spTree>${TREE_START}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${notes
+      .split('\n')
+      .map(line => `<a:p>${line ? `<a:r><a:rPr lang="ko-KR"/><a:t>${xmlEscape(line)}</a:t></a:r>` : ''}</a:p>`)
+      .join('')}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>`;
+    files[`ppt/notesSlides/_rels/notesSlide${notesNumber}.xml.rels`] = relations([
+      { type: 'notesMaster', target: '../notesMasters/notesMaster1.xml' },
+      { type: 'slide', target: `../slides/slide${number}.xml` },
+    ]);
+  }
+  return files;
+}
+
+function slideFiles(slide: Exclude<AnySlide, DrawnSlide>, number: number, chartNumber: number) {
   const addresses: Addresses = [];
   let body = '';
   if (slide.kind === 'text')
@@ -321,6 +351,24 @@ const MASTER = `<p:sldMaster ${NAMES}><p:cSld><p:bg><p:bgPr>${solid(
   false,
 )}</p:bodyStyle><p:otherStyle>${level(SIZE.text, false)}</p:otherStyle></p:txStyles></p:sldMaster>`;
 
+/** In inches of a page: the picture of the slide above its notes. */
+const NOTES_MASTER = `<p:notesMaster ${NAMES}><p:cSld><p:bg><p:bgPr>${solid(
+  'bg1',
+)}<a:effectLst/></p:bgPr></p:bg><p:spTree>${TREE_START}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg" idx="2"/></p:nvPr></p:nvSpPr><p:spPr>${box(
+  54,
+  54,
+  432,
+  243,
+)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" sz="quarter" idx="3"/></p:nvPr></p:nvSpPr><p:spPr>${box(
+  54,
+  324,
+  432,
+  342,
+)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR"/></a:p></p:txBody></p:sp></p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:notesStyle>${level(
+  12,
+  false,
+)}</p:notesStyle></p:notesMaster>`;
+
 export function pptxFile(slides: AnySlide[]) {
   const files: Record<string, string | Uint8Array> = {};
   const types = [
@@ -330,6 +378,7 @@ export function pptxFile(slides: AnySlide[]) {
     ['/ppt/theme/theme1.xml', 'theme'],
   ];
   let charts = 0;
+  let notes = 0;
   slides.forEach((slide, index) => {
     if (slide.kind === 'chart') {
       charts += 1;
@@ -341,21 +390,37 @@ export function pptxFile(slides: AnySlide[]) {
       files[`ppt/embeddings/Microsoft_Excel_Sheet${charts}.xlsx`] = excelFile('Sheet1', table);
       types.push([`/ppt/charts/chart${charts}.xml`, 'drawingml.chart']);
     }
-    Object.assign(files, slideFiles(slide, index + 1, charts));
+    if (slide.kind === 'drawn') {
+      if (slide.notes) {
+        notes += 1;
+        types.push([`/ppt/notesSlides/notesSlide${notes}.xml`, 'presentationml.notesSlide']);
+      }
+      Object.assign(files, drawnFiles(slide, index + 1, slide.notes ? notes : null));
+    } else Object.assign(files, slideFiles(slide, index + 1, charts));
     types.push([`/ppt/slides/slide${index + 1}.xml`, 'presentationml.slide']);
   });
+  if (notes) {
+    // A master of notes needs a theme of its own, also when it is the same one.
+    files['ppt/notesMasters/notesMaster1.xml'] = NOTES_MASTER;
+    files['ppt/notesMasters/_rels/notesMaster1.xml.rels'] = relations([{ type: 'theme', target: '../theme/theme2.xml' }]);
+    files['ppt/theme/theme2.xml'] = THEME;
+    types.push(['/ppt/notesMasters/notesMaster1.xml', 'presentationml.notesMaster'], ['/ppt/theme/theme2.xml', 'theme']);
+  }
   Object.assign(files, {
-    '[Content_Types].xml': `<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xlsx" ContentType="${OFFICE}.spreadsheetml.sheet"/>${types
+    '[Content_Types].xml': `<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xlsx" ContentType="${OFFICE}.spreadsheetml.sheet"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>${types
       .map(([part, type]) => `<Override PartName="${part}" ContentType="${OFFICE}.${type}+xml"/>`)
       .join('')}</Types>`,
     '_rels/.rels': relations([{ type: 'officeDocument', target: 'ppt/presentation.xml' }]),
-    'ppt/presentation.xml': `<p:presentation ${NAMES}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>${slides
+    'ppt/presentation.xml': `<p:presentation ${NAMES}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>${
+      notes ? `<p:notesMasterIdLst><p:notesMasterId r:id="rId${slides.length + 3}"/></p:notesMasterIdLst>` : ''
+    }<p:sldIdLst>${slides
       .map((_, index) => `<p:sldId id="${256 + index}" r:id="rId${index + 3}"/>`)
       .join('')}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
     'ppt/_rels/presentation.xml.rels': relations([
       { type: 'slideMaster', target: 'slideMasters/slideMaster1.xml' },
       { type: 'theme', target: 'theme/theme1.xml' },
       ...slides.map((_, index) => ({ type: 'slide', target: `slides/slide${index + 1}.xml` })),
+      ...(notes ? [{ type: 'notesMaster', target: 'notesMasters/notesMaster1.xml' }] : []),
     ]),
     'ppt/theme/theme1.xml': THEME,
     'ppt/slideMasters/slideMaster1.xml': MASTER,

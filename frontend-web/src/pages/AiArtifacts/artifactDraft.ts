@@ -9,6 +9,7 @@ export type Grid = { columns: string[]; rows: Cell[][] };
 export type Draft =
   | { kind: 'document'; text: string }
   | { kind: 'html'; text: string }
+  | { kind: 'slides'; text: string }
   | { kind: 'sheet'; grid: Grid }
   | { kind: 'chart'; chartType: ChartType; grid: Grid };
 
@@ -24,7 +25,7 @@ const CELL_LIMIT = { sheet: { name: 200, cell: 10_000 }, chart: { name: 100, cel
 export function draftOf(kind: AiArtifactKind, content: Record<string, unknown>): Draft {
   const value = content as any;
   if (kind === 'document') return { kind, text: value.markdown };
-  if (kind === 'html') return { kind, text: value.html };
+  if (kind === 'html' || kind === 'slides') return { kind, text: value.html };
   if (kind === 'sheet') return { kind, grid: { columns: value.columns, rows: value.rows } };
   return {
     kind,
@@ -38,7 +39,7 @@ export function draftOf(kind: AiArtifactKind, content: Record<string, unknown>):
 
 export function emptyDraft(kind: AiArtifactKind, columnName: (column: number) => string): Draft {
   const blank = (columns: number) => Array.from({ length: 3 }, () => Array<Cell>(columns).fill(null));
-  if (kind === 'document' || kind === 'html') return { kind, text: '' };
+  if (kind === 'document' || kind === 'html' || kind === 'slides') return { kind, text: '' };
   if (kind === 'sheet') return { kind, grid: { columns: [1, 2, 3].map(columnName), rows: blank(3) } };
   return { kind, chartType: 'bar', grid: { columns: ['', columnName(1)], rows: blank(2) } };
 }
@@ -63,7 +64,7 @@ function chartNumber(cell: Cell): number | null {
 const isBlank = (row: Cell[]) => row.every(cell => cellText(cell).trim() === '');
 
 export function contentOf(draft: Draft): Outcome {
-  if (draft.kind === 'document' || draft.kind === 'html') {
+  if (draft.kind === 'document' || draft.kind === 'html' || draft.kind === 'slides') {
     if (!draft.text.trim()) return { problem: { key: 'emptyText' } };
     if (draft.text.length > TEXT_LIMIT) return { problem: { key: 'tooLong' } };
     return { content: draft.kind === 'document' ? { markdown: draft.text } : { html: draft.text } };

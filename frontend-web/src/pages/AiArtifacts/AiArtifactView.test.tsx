@@ -1053,9 +1053,9 @@ it('keeps unsaved text, and the revision it was written over, when the person lo
 });
 
 it('takes no typing while a save is running', async () => {
-  let finish: () => void = () => undefined;
+  let finish: (revision: number) => void = () => undefined;
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<void>(resolve => (finish = resolve)));
+  vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<number>(resolve => (finish = resolve)));
   show('/ai-artifacts/' + id);
   await startEditing();
   type('aiArtifact.edit.markdown', 'Mine');
@@ -1063,7 +1063,7 @@ it('takes no typing while a save is running', async () => {
 
   expect(screen.getByLabelText('aiArtifact.edit.markdown').matches(':disabled')).toBe(true);
   expect(screen.getByLabelText('aiArtifact.edit.title').matches(':disabled')).toBe(true);
-  await act(async () => finish());
+  await act(async () => finish(3));
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
 });
 
