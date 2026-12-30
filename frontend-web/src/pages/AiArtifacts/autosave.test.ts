@@ -2,8 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
-import { dropDraft, keptDraft } from '../keptDrafts';
-import { useAutosave } from './autosave';
+import { dropDraft, keptDraft } from './keptDrafts';
+import { SLIDES, useAutosave } from './autosave';
 
 vi.mock('@/api/aiArtifactService', () => ({ aiArtifactService: { update: vi.fn(), detail: vi.fn() } }));
 const update = vi.mocked(aiArtifactService.update);
@@ -14,12 +14,12 @@ const scope = vi.mocked(personalLibrarySessionScope);
 const key = 'slides-test';
 const keptNow = () => {
   const { title, draft, base } = keptDraft(key);
-  return { written: { title, html: (draft as any).text }, base, images: [] };
+  return { written: { title, text: (draft as any).text }, base, images: [] };
 };
-const start = (more = {}) => renderHook(() => useAutosave({ artifact, keepAs: key, ...more }));
+const start = (more = {}) => renderHook(() => useAutosave({ form: SLIDES, artifact, keepAs: key, ...more }));
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const refusal = (status: number) => Object.assign(new Error(), { response: { status } });
-const text = (html: string) => ({ title: '제목', html });
+const text = (body: string) => ({ title: '제목', text: body });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -113,7 +113,7 @@ it('takes a refusal over its own lost save for saved', async () => {
 
 it('waits for a title and says when the text is too long', async () => {
   const { result } = start();
-  act(() => result.current.write({ title: ' ', html: 'B' }));
+  act(() => result.current.write({ title: ' ', text: 'B' }));
   await pass(1500);
   expect(result.current.state).toBe('noTitle');
   act(() => result.current.write(text('x'.repeat(200_001))));
@@ -182,7 +182,7 @@ it('tells what it saved, also after the editor closed', async () => {
   act(() => result.current.write(text('B')));
   unmount();
   await pass(0);
-  expect(onSaved.mock.calls).toEqual([[{ title: '제목', html: 'B', revision: 6, images: [] }]]);
+  expect(onSaved.mock.calls).toEqual([[{ title: '제목', content: { html: 'B' }, revision: 6, images: [] }]]);
 });
 
 it('goes on from a save whose answer was lost, here and in the next editor', async () => {

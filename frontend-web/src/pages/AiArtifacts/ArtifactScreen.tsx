@@ -18,7 +18,7 @@ import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
-import type { Saved } from './slides/autosave';
+import type { Saved } from './autosave';
 import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 

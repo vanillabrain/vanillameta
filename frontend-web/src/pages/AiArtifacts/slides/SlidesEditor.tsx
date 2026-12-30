@@ -6,11 +6,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ArtifactToolbar from '../ArtifactToolbar';
+import { Saved, SaveState, SLIDES, useAutosave } from '../autosave';
 import { AttachedImage, IMAGE_TYPES, isImage, pastedImages } from '../files/attachedImage';
 import { MAX_FILE_MB, readAttachedFile } from '../files/attachedFile';
 import { keptDraft } from '../keptDrafts';
 import type { ShownImages } from '../shownImages';
-import { Saved, SaveState, useAutosave } from './autosave';
 import { deckText, freeId, isSkipped, namedImages, notesOf, readDeck, withId, withSkipped } from './deck';
 import { hexOf, sectionOf } from './edit';
 import FormatBar from './FormatBar';
@@ -107,11 +107,12 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
   const picker = useRef<HTMLInputElement>(null);
   const standing = useRef<string | null>(null);
   const save = useAutosave({
+    form: SLIDES,
     artifact,
     keepAs,
     onSaved,
     kept: earlier && {
-      written: { title: earlier.title, html: earlier.html },
+      written: { title: earlier.title, text: earlier.html },
       base: earlier.base ?? artifact.revision,
       images: earlier.images ?? [],
     },
@@ -121,7 +122,7 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
     latest.current = step;
     setNow(step);
     if (kept) kept.current = step.at;
-    save.write({ title: name, html: deckText({ style, slides: step.slides }) }, added);
+    save.write({ title: name, text: deckText({ style, slides: step.slides }) }, added);
   };
   const change = (step: Step, tag?: string, added?: AttachedImage[]) => {
     if (!tag || tag !== lastTag.current) past.current = [...past.current, latest.current].slice(-STEPS);
