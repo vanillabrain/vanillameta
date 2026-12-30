@@ -1,5 +1,5 @@
 import { Model } from '@ironcalc/wasm';
-import { amountIn, Cell, FIRST_ROW, hasFormula, isFormula, SheetContent, Value } from './sheetCells';
+import { amountIn, Cell, dayIn, FIRST_ROW, hasFormula, isFormula, SheetContent, Value } from './sheetCells';
 
 const NUMBER = 1;
 const TEXT = 2;
@@ -9,7 +9,7 @@ const ERROR = 16;
 function input(cell: unknown) {
   if (typeof cell === 'boolean') return cell ? 'TRUE' : 'FALSE';
   if (typeof cell === 'number' || isFormula(cell)) return String(cell);
-  const amount = amountIn(String(cell));
+  const amount = amountIn(String(cell)) ?? dayIn(String(cell));
   // After a quote the engine takes a text as it is: it would read "007" as 7.
   return amount === null ? `'${cell}` : String(amount);
 }
@@ -39,6 +39,9 @@ function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
       row.map((cell, column) => {
         if (!isFormula(cell)) return cell;
         const at = [FIRST_ROW + index, column + 1] as const;
+        // Only its first value would show, while a total counts them all.
+        const { DynamicAnchor: [width, height] = [1, 1] } = Object(model.getCellArrayStructure(0, ...at));
+        if (width * height > 1) return { error: '#SPILL!' };
         const type = model.getCellType(0, ...at);
         if (type === NUMBER) return number(model, ...at);
         const text = model.getFormattedCellValue(0, ...at);
@@ -54,7 +57,7 @@ function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
 /** The calendar repeats after 400 years to the day: the same months, days of the week and leap years. */
 const YEARS = 400;
 const DAYS = 146_097;
-const YEAR_FIRST = /^([<>=]*)(\d{4})(?=([-/.])\d{1,2}\3\d{1,2}(?:[ T].*)?$)/;
+const YEAR_FIRST = /^([<>=]*)(\d{4})(?=[-/]\d{1,2}$|([-/.])\d{1,2}\3\d{1,2}(?:[ T].*)?$)/;
 const YEAR_LAST = /^([<>=]*\d{1,2}([-/])\d{1,2}\2)(\d{4})$/;
 const textLater = (text: string) =>
   text
@@ -66,7 +69,7 @@ function later(cell: Cell): Cell {
   if (typeof cell !== 'string') return cell;
   if (!isFormula(cell)) return textLater(cell);
   const open: string[] = [];
-  return cell.replace(/"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*))?\(|\)/gi, (token, text, name) => {
+  return cell.replace(/"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*)\s*)?\(|\)/gi, (token, text, name) => {
     if (token[0] === "'") return token;
     if (token[0] === '"') return `"${textLater(text)}"`;
     if (token === ')') {
@@ -100,8 +103,9 @@ export function calculate(content: SheetContent, timezone: string): Value[][] {
     row.map((value, column) => {
       const other = moved[index][column];
       if (!isFormula(content.rows[index][column]) || typeof value !== 'number' || typeof other !== 'number') return value;
+      // A count of days from a date that the engine read in some other way moves too, but is small: 10,000 is in 1927.
       // NOW() went on between the two, perhaps past midnight.
-      return value >= 1 && Math.abs(other - value - DAYS) < 1.5 ? dayText(value) : value;
+      return value >= 10_000 && Math.abs(other - value - DAYS) < 1.5 ? dayText(value) : value;
     }),
   );
 }

@@ -42,7 +42,7 @@ it('writes formulas with what they come to, and only those that were calculated'
   const rows = [
     ['1.50', '=SUM(A2:A3)'],
     ['007', '=IFS(A2>1,"IFS(1)",TRUE,"<b>")'],
-    [null, '=WEBSERVICE("https://example.com/"&A2)'],
+    ['2026-01-05', '=WEBSERVICE("https://example.com/"&A2)'],
     [null, '=1/0'],
     [null, '=DATE(2026,12,31)'],
     [null, '=B9'],
@@ -64,6 +64,7 @@ it('writes formulas with what they come to, and only those that were calculated'
     ['SUM(A2:A3)', '1.5', null],
     [null, null, '007'],
     ['_xlfn.IFS(A2>1,"IFS(1)",TRUE,"<b>")', 'IFS(1)', null],
+    [null, '46027', null],
     [null, null, '=WEBSERVICE("https://example.com/"&A2)'],
     ['1/0', '#DIV/0!', null],
     ['DATE(2026,12,31)', '2026-12-31', null],

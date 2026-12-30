@@ -88,6 +88,8 @@ it('tells a date from a number of days, whatever the formula', () => {
     ['=EOMONTH(B2,1)', '2026-02-28'],
     ['=DATE(YEAR(A2)+1,MONTH(A2),1)', '2026-01-01'],
     ['=DATEVALUE("2026-01-05")', '2026-01-05'],
+    ['=EOMONTH("2026-03"&"-01",0)', '2026-03-31'],
+    ['=DATE (2026,1,5)+1', '2026-01-06'],
     ['=DATE(2026,1,5)+0.5', '2026-01-05 12:00'],
     ['=COUNTIF(A2:B2,">2025-06-01")', 1],
     ['=100*2', 200],
@@ -111,4 +113,38 @@ it('tells a date from a number of days, whatever the formula', () => {
 it('counts amounts with a currency', () => {
   expect(come(['a'], [['1,200원'], ['₩3,000'], ['-$2.5'], ['3개'], ['=SUM(A2:A5)']])[4]).toEqual([4197.5]);
   expect(['1,200원', '₩3,000'].map(typedCell)).toEqual(['1,200원', '₩3,000']);
+});
+
+it('compares a typed date as a date', () => {
+  const rows = [
+    ['2026-01-05', 100, '=IF(A2<DATE(2026,6,1),"early","late")'],
+    ['2026-12-10', 200, '=SUMIFS(B2:B4,A2:A4,">=2026-12-01")'],
+    ['2027/2/1', 400, '=SUMPRODUCT((A2:A4>=DATE(2026,12,1))*B2:B4)'],
+    ['2026-02-30', null, '=MAX(A2:A4)'],
+  ];
+  const values = come(['due', 'cost', 'x'], rows);
+  expect(values.map(row => row[2])).toEqual(['early', 600, 600, '2027-02-01']);
+  // The cells themselves show what was typed.
+  expect(values.map(row => row[0])).toEqual(['2026-01-05', '2026-12-10', '2027/2/1', '2026-02-30']);
+});
+
+it('counts days from a date that only the engine can read, also from a month', () => {
+  const [[, short, month, end]] = come(
+    ['a', 'b', 'c', 'd'],
+    [['2026-03', '=DATE(2026,12,31)-"1/5/26"', '=DATE(2026,12,31)-DATEVALUE(A2&"-01")', '=EOMONTH(DATEVALUE(A2&"-01"),0)']],
+  );
+  expect([short, month]).toEqual([360, 305]);
+  expect(end).toBe('2026-03-31');
+});
+
+it('refuses a formula whose other values nobody would see', () => {
+  const values = come(
+    ['a', 'b'],
+    [
+      ['x', '=UNIQUE(A2:A4)'],
+      ['y', '=COUNTA(UNIQUE(A2:A4))'],
+      ['x', null],
+    ],
+  );
+  expect(values.map(row => row[1])).toEqual([{ error: '#SPILL!' }, 2, null]);
 });

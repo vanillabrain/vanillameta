@@ -3,7 +3,7 @@ import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { chartSchema } from './chartOption';
 import { Cell, Grid } from './artifactDraft';
 import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
-import { amountIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
+import { amountIn, dayIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
 import { isError } from './sheet/shownSheet';
 import { sheetSchema } from './sheetSchema';
 
@@ -136,6 +136,9 @@ export function excelFile(title: string, { columns, rows }: Grid, values: Value[
     const sign = amount === null ? -1 : CURRENCIES.findIndex(mark => String(cell).includes(mark));
     if (amount !== null && sign >= 0)
       return `<c r="${at}" s="${STYLE.currency + 2 * sign + (Number.isInteger(amount) ? 0 : 1)}"><v>${amount}</v></c>`;
+    // So is a date, which Excel would otherwise compare as a text.
+    const day = counted && typeof cell === 'string' ? dayIn(cell) : null;
+    if (day !== null) return `<c r="${at}" s="${STYLE.date}"><v>${day}</v></c>`;
     return cellXml(amount ?? cell, at, false);
   };
   const lines = [columns, ...rows].map(
