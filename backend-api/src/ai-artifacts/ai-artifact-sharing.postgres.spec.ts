@@ -34,6 +34,7 @@ import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
+import { imagesOf } from './ai-artifact-images';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -136,6 +137,18 @@ suite('AI artifact sharing on PostgreSQL', () => {
     await db?.destroy();
     await admins?.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
     await admins?.destroy();
+  });
+
+  it('keeps and gives back the pictures of a document, and counts them when it is saved again', async () => {
+    const data = Buffer.from('89504e470d0a1a0a00', 'hex').toString('base64');
+    const [image] = imagesOf([{ name: 'a.png', data }]);
+    const content = { markdown: `![a](vm-image:${image.id})` };
+    const input = { kind: 'document', title: 'Plan', content, images: [image] };
+    const { id } = await artifacts.create({ actorId: owner }, ORG, input);
+    await artifacts.update({ actorId: owner }, { id, expectedRevision: 1, content });
+    expect((await sharing.view(owner, id)).images).toEqual({
+      [image.id]: `data:image/png;base64,${data}`,
+    });
   });
 
   it('answers every sharing query', async () => {
