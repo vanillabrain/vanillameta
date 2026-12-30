@@ -10,7 +10,7 @@
 - 새 댓글은 헤더의 종 알림에 뜬다.
 - 범위 밖: 외부 공개 링크, 스크립트가 도는 HTML, 화면에서 HTML 편집, MCP로 회수, 본문 일부를 가리키는 댓글, 수정 제안.
 
-네 종류(html, document, sheet, chart)가 같은 길을 쓴다.
+모든 종류(html, document, sheet, chart, slides)가 같은 길을 쓴다.
 
 ## 권한
 
