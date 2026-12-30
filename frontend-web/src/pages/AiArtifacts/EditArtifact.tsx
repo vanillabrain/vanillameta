@@ -19,9 +19,9 @@ export default function EditArtifact({ artifact, keepAs, actions, onReload, onCl
       received={artifact.ownership === 'received'}
       keepAs={keepAs}
       actions={actions}
-      initial={{ title: artifact.title, content: artifact.content, revision: artifact.revision }}
-      onSave={async (title, content, base) => {
-        await aiArtifactService.update(artifact.id, base, title, content);
+      initial={{ title: artifact.title, content: artifact.content, images: artifact.images, revision: artifact.revision }}
+      onSave={async (title, content, base, images) => {
+        await aiArtifactService.update(artifact.id, base, title, content, images);
         return artifact.id;
       }}
       onDone={() => {

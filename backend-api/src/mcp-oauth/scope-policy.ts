@@ -43,6 +43,8 @@ export const MCP_SCOPE_POLICY: Readonly<
   'artifacts:share': { kind: 'write', capability: 'share' },
   // Bringing back an earlier revision, which may hold what was removed before sharing.
   'artifacts:restore': { kind: 'write', capability: 'write' },
+  // Sending files from the user's computer to one's own artifacts, which artifacts:write never did.
+  'artifacts:images': { kind: 'write', capability: 'write' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */

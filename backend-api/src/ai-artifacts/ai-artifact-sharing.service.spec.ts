@@ -19,6 +19,7 @@ import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
+import { AiArtifactImage } from './ai-artifact-image.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -60,6 +61,7 @@ describe('AI artifact sharing', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
       ],
@@ -349,6 +351,7 @@ describe('AI artifact sharing', () => {
       kind: 'document',
       title: 'Plan',
       content: { markdown: '# Plan' },
+      images: {},
       savedAt: items[1].savedAt,
     });
   });
@@ -397,7 +400,7 @@ describe('AI artifact sharing', () => {
     const closed = (token: string) =>
       expect(sharing.readLink(token)).rejects.toBeInstanceOf(NotFoundException);
 
-    it('opens for anyone holding the token, with only kind, title and content, and keeps the published revision', async () => {
+    it('opens for anyone holding the token, with only kind, title, content and its pictures, and keeps the published revision', async () => {
       const { token } = await make();
       expect(token).toMatch(TOKEN);
 
@@ -405,6 +408,7 @@ describe('AI artifact sharing', () => {
         kind: 'document',
         title: 'Plan',
         content: { markdown: '# Plan' },
+        images: {},
       });
       await revise(1, '# two', 'Plan two');
       await revise(2, '# three', 'Plan three');
@@ -412,6 +416,7 @@ describe('AI artifact sharing', () => {
         kind: 'document',
         title: 'Plan',
         content: { markdown: '# Plan' },
+        images: {},
       });
       expect((await sharing.shares(owner, artifactId)).link).toMatchObject({ revision: 1 });
       expect(await sharing.view(owner, artifactId)).toMatchObject({
@@ -463,6 +468,7 @@ describe('AI artifact sharing', () => {
         kind: 'document',
         title: 'Plan two',
         content: { markdown: '# two' },
+        images: {},
       });
       expect((await sharing.shares(owner, artifactId)).link).toMatchObject({
         revision: 2,

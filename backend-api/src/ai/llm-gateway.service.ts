@@ -30,9 +30,19 @@ export interface AiCaller {
   feature: string;
 }
 
+export interface LlmImage {
+  mediaType: string;
+  /** Base64. */
+  data: string;
+  /** Says in the prompt which picture this is. */
+  label: string;
+}
+
 export interface LlmRequest {
   system: string;
   prompt: string;
+  /** Pictures the model looks at, put before the prompt. */
+  images?: LlmImage[];
   /** The caller wants one JSON value back. The text is normalized and checked before it is returned. */
   jsonMode?: boolean;
   caller: AiCaller;
@@ -59,6 +69,13 @@ const MAX_TIMEOUT_MS = 180_000;
 const DEFAULT_MAX_INPUT_TOKENS = 60_000;
 const JSON_OUTPUT_TOKENS = 4096;
 const TEXT_OUTPUT_TOKENS = 2048;
+/** The most that one picture costs a current Claude model. OpenAI's cost less. */
+const IMAGE_TOKENS = 4_784;
+/** Whether a provider refused the pictures, not a wrong model name or an unpaid account. */
+const refusesImages = ({ statusCode, message, responseBody }: APICallError) =>
+  [413, 415].includes(statusCode) ||
+  ([400, 404, 422].includes(statusCode) &&
+    /image|vision|multi-?modal/i.test(`${message} ${responseBody ?? ''}`));
 const BUDGET_CACHE_MS = 30_000;
 
 const positive = (raw: string | undefined, fallback: number, cap = Infinity) => {
@@ -73,6 +90,18 @@ export const llmTimeoutMs = (
 ) => positive(env.AI_TIMEOUT_MS, Math.min(fallbackMs, MAX_TIMEOUT_MS), MAX_TIMEOUT_MS);
 
 type CallOptions = Parameters<typeof generateText>[0];
+
+/** Pictures first, each after its label: the order the providers advise. */
+const pictured = (images: LlmImage[], prompt: string) => ({
+  role: 'user' as const,
+  content: [
+    ...images.flatMap(({ label, data, mediaType }) => [
+      { type: 'text' as const, text: label },
+      { type: 'file' as const, data, mediaType },
+    ]),
+    { type: 'text' as const, text: prompt },
+  ],
+});
 
 /** Reads one streamed answer to its end. Throws when it did not end the way the provider ends an answer. */
 async function streamAnswer(options: CallOptions, onText: (delta: string) => void) {
@@ -188,13 +217,21 @@ export class LlmGateway implements OnModuleInit {
         message:
           'AI 설정이 바뀌어 보내지 않았습니다. 어떤 AI에 보낼지 확인하고 다시 요청해 주세요.',
       });
-    const { caller, system, prompt } = request;
+    const { caller, system, prompt, images = [] } = request;
+    const imagesRefused = () =>
+      new BadRequestException({
+        error: 'AI_IMAGES_REFUSED',
+        message:
+          'AI가 이미지를 넣은 요청을 받지 않아 저장하지 않았습니다. 이미지를 빼거나 다른 AI를 골라 다시 시도해 주세요.',
+      });
+    if (images.length && config.provider === 'codex') throw imagesRefused();
     // The compiler cannot tell a missing epoch from a number here (the project is not `strict`), and the
     // actor lock fails open for a caller that skips it.
     if (!Number.isSafeInteger(caller?.userId) || !Number.isSafeInteger(caller?.epoch))
       throw new Error('AI_CALLER_INVALID');
     const jsonMode = Boolean(request.jsonMode);
-    const estimatedInput = estimateTokens(system) + estimateTokens(prompt);
+    const estimatedInput =
+      estimateTokens(system) + estimateTokens(prompt) + images.length * IMAGE_TOKENS;
     const maxInput = positive(process.env.AI_MAX_INPUT_TOKENS, DEFAULT_MAX_INPUT_TOKENS);
     if (estimatedInput > maxInput)
       throw new BadRequestException({
@@ -250,7 +287,7 @@ export class LlmGateway implements OnModuleInit {
       const options = {
         model: this.modelFor(config, jsonMode),
         system,
-        prompt,
+        ...(images.length ? { messages: [pictured(images, prompt)] } : { prompt }),
         temperature: 0,
         maxRetries: 0,
         maxOutputTokens,
@@ -304,7 +341,10 @@ export class LlmGateway implements OnModuleInit {
       } else if (timedOut || (error as Error)?.message === 'LLM_CODEX_TIMEOUT')
         // The local Codex adapter keeps a clock of its own; to a caller both are the same timeout.
         throw new Error('LLM_TIMEOUT');
-      else if (APICallError.isInstance(error))
+      else if (images.length && APICallError.isInstance(error) && refusesImages(error)) {
+        this.logger.warn(`the AI refused a request with images: ${error.statusCode}`);
+        throw imagesRefused();
+      } else if (APICallError.isInstance(error))
         throw new Error(`LLM_API_ERROR_${error.statusCode ?? 'UNKNOWN'}`);
       else throw error;
     } finally {

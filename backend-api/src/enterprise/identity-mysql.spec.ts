@@ -6,6 +6,7 @@ import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
+import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { ARTIFACT_ENTITIES } from '../artifacts/artifact.entity';
 import { createHash } from 'crypto';
@@ -74,6 +75,7 @@ suite('UC051 isolated local MySQL identity integrity', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,

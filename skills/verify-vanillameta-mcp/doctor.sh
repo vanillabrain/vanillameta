@@ -26,7 +26,7 @@ curl --max-time 30 -sf "$VM_API_URL/health" >/dev/null && report ok "API health"
 [ "$(psql_in "SELECT to_regclass('public.ai_artifact')")" = ai_artifact ] && report ok "table ai_artifact exists" || report no "table ai_artifact exists"
 [ "$(psql_in "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'ai_artifact'")" = 10 ] \
   && report ok "ai_artifact has its 10 columns" || report no "ai_artifact has its 10 columns"
-for table in ai_artifact_share ai_artifact_link ai_artifact_version ai_artifact_turn ai_artifact_entry ai_artifact_week; do
+for table in ai_artifact_share ai_artifact_link ai_artifact_version ai_artifact_turn ai_artifact_entry ai_artifact_image ai_artifact_week; do
   [ "$(psql_in "SELECT to_regclass('public.$table')")" = "$table" ] && report ok "table $table exists" || report no "table $table exists"
 done
 

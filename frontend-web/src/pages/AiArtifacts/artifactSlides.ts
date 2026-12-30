@@ -74,8 +74,10 @@ function runsOf(node: Node, style: Style = {}): Run[] {
   if (tagName === 'br') return [{ text: '\n', ...style }];
   if (tagName === 'input') return [{ text: properties.checked ? '☑' : '☐', ...style }];
   if (tagName === 'img') {
-    const href = safeAddress(properties.src);
-    return [{ text: String(properties.alt || properties.src || ''), ...style, ...(href && { href }) }];
+    // A picture of the artifact itself is not put on the slide; its description says what is missing.
+    const own = String(properties.src).startsWith('vm-image:');
+    const href = own ? undefined : safeAddress(properties.src);
+    return [{ text: String(properties.alt || (own ? '' : properties.src) || ''), ...style, ...(href && { href }) }];
   }
   const href = tagName === 'a' ? safeAddress(properties.href) : undefined;
   // The way back from a footnote goes nowhere on a slide.

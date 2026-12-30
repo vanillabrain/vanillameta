@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Markdown, { Components } from 'react-markdown';
+import Markdown, { Components, defaultUrlTransform } from 'react-markdown';
 import { cn } from '@/lib/utils';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
+import { ImagesContext, imageAt } from './shownImages';
 
 const PAGE = 'flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words';
 
@@ -14,6 +15,18 @@ const heading = (Tag: 'h2' | 'h3' | 'h4' | 'h5' | 'h6', size: string) =>
   function Heading({ children }: HeadingProps) {
     return <Tag className={cn('font-semibold tracking-tight text-balance first:mt-0', size)}>{children}</Tag>;
   };
+
+/** The artifact's own pictures only: loading one from elsewhere would tell its server who opened it and when. */
+function Picture({ src, alt }: { src?: string; alt?: string }) {
+  const url = imageAt(src, useContext(ImagesContext));
+  if (url) return <img src={url} alt={alt ?? ''} className="h-auto max-w-full rounded-lg" />;
+  if (src?.startsWith('vm-image:')) return <span className="text-muted-foreground">{alt}</span>;
+  return (
+    <a href={src} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline">
+      {alt || src}
+    </a>
+  );
+}
 
 const components: Components = {
   h1: heading('h2', 'mt-8 text-[1.75rem] leading-9'),
@@ -33,12 +46,7 @@ const components: Components = {
       {children}
     </a>
   ),
-  // The document may be a teammate's. Loading an image would tell its server who opened it and when.
-  img: ({ src, alt }) => (
-    <a href={src} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline">
-      {alt || src}
-    </a>
-  ),
+  img: ({ src, alt }) => <Picture src={src} alt={alt} />,
   table: ({ children }) => (
     <div className="overflow-x-auto">
       <table className="w-full border-collapse text-sm">{children}</table>
@@ -74,9 +82,15 @@ const components: Components = {
   hr: () => <hr className="border-border" />,
 };
 
+const urlTransform = (url: string, name: string) =>
+  name === 'src' && url.startsWith('vm-image:') ? url : defaultUrlTransform(url);
+
 /** A parsed document. The worker's tree replaces the empty one that react-markdown makes here. */
 export function MarkdownPage({ tree }: { tree: MarkdownTree }) {
-  const page = useMemo(() => <Markdown rehypePlugins={[() => () => tree]} components={components} />, [tree]);
+  const page = useMemo(
+    () => <Markdown rehypePlugins={[() => () => tree]} components={components} urlTransform={urlTransform} />,
+    [tree],
+  );
   return <div className={PAGE}>{page}</div>;
 }
 

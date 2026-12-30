@@ -23,7 +23,7 @@ export default {
       example2: '이번 주 회의록을 문서로 정리해 줘',
       example3: '지역별 매출을 표로 만들어 줘',
       sentTo: '입력한 내용이 {{model}}에 보내집니다.',
-      sentToWithFiles: '입력한 내용과 첨부한 파일에서 읽은 글이 {{model}}에 보내집니다.',
+      sentToWithFiles: '입력한 내용과 첨부한 파일의 글, 이미지가 {{model}}에 보내집니다.',
       attached: '첨부: {{names}}',
       selected: '선택한 부분',
       selectedAsk: '선택한 부분 AI로 고치기',
@@ -38,7 +38,8 @@ export default {
         partial: '내용이 길어 앞부분만 보냅니다.',
         hidden: '엑셀에서 숨긴 시트, 행, 열은 보내지 않습니다.',
         count: '파일은 {{count}}개까지 첨부할 수 있습니다.',
-        type: '{{name}} 파일은 읽을 수 없습니다. 엑셀(xlsx), CSV, 워드(docx), 파워포인트(pptx), PDF, 텍스트 파일을 첨부해 주세요.',
+        type: '{{name}} 파일은 읽을 수 없습니다. 엑셀(xlsx), CSV, 워드(docx), 파워포인트(pptx), PDF, 텍스트, 이미지(PNG, JPG, WebP) 파일을 첨부해 주세요.',
+        image: '{{name}} 이미지를 읽지 못했습니다. PNG, JPG, WebP 파일인지 확인해 주세요.',
         size: '{{name}} 파일이 너무 큽니다. {{size}}MB까지 첨부할 수 있습니다.',
         tooMuch: '{{name}} 파일은 내용이 너무 많거나 읽는 데 너무 오래 걸립니다. 필요한 부분만 따로 저장해 첨부해 주세요.',
         empty: '{{name}} 파일에서 읽을 글을 찾지 못했습니다. 스캔한 PDF처럼 그림만 있는 파일은 읽을 수 없습니다.',
@@ -137,6 +138,11 @@ export default {
       markdown: '본문 (마크다운)',
       markdownHint: '# 제목, - 목록, **굵게**, | 표 | 를 쓸 수 있습니다.',
       html: 'HTML 코드',
+      addImage: '이미지 넣기',
+      imagesFull:
+        '저장하지 않았습니다. 한 버전에는 이미지를 20장, 10MB까지 넣을 수 있고, 한 아티팩트에는 모든 버전을 합쳐 100장까지 보관합니다. 큰 이미지를 여러 번 써도 넘을 수 있습니다. 이미지를 줄이거나 새 아티팩트를 만들어 주세요. 쓰던 내용은 그대로 두었습니다.',
+      imagesTooLarge:
+        '새로 넣은 이미지가 너무 큽니다. 몇 장을 빼고 저장한 뒤 나누어 넣어 주세요. 쓰던 내용은 그대로 두었습니다.',
       htmlHint: 'CSS와 스크립트는 이 안에 함께 넣습니다. 외부 주소의 파일은 불러오지 않습니다.',
       preview: '미리보기',
       runPreview: '미리보기 새로 고침',
@@ -329,6 +335,9 @@ export default {
     artifactsRestore: '내 아티팩트를 이전 버전으로 되돌리기',
     artifactsRestoreWarning:
       'AI가 내 아티팩트를 이전 버전으로 되돌릴 수 있습니다. 되돌린 내용은 공유받은 사람 모두에게 보입니다. 공유하기 전에 지운 내용이 다시 보일 수 있으니 연결한 AI에서 매번 확인하세요.',
+    artifactsImages: '내 컴퓨터의 이미지를 내 아티팩트에 넣기',
+    artifactsImagesWarning:
+      '연결한 AI가 고른 이미지 파일이 이 서버에 저장되고, 아티팩트를 공유받은 사람에게 보입니다. 어떤 파일을 보내는지 연결한 AI에서 매번 확인하세요.',
     artifactsShare: '내 아티팩트를 같은 조직 구성원에게 공유',
     artifactsShareWarning:
       'AI가 내 아티팩트를 같은 조직 구성원에게 공유할 수 있습니다. 회수는 화면에서 직접 합니다. 아티팩트·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',

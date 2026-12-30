@@ -16,6 +16,7 @@ import { AiArtifactSharingService } from '../ai-artifacts/ai-artifact-sharing.se
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
+import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
@@ -168,6 +169,7 @@ describe('AI artifacts shared through MCP', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
       ],
@@ -212,6 +214,7 @@ describe('AI artifacts shared through MCP', () => {
       'vm_share_artifact',
     ]);
     expect(await names(['artifacts:restore'])).toEqual(['vm_restore_artifact']);
+    expect(await names(['artifacts:images'])).toEqual(['vm_add_artifact_image']);
   });
 
   it('shares with a teammate, whose own connection then finds and reads it', async () => {

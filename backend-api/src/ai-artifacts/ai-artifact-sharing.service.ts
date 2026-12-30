@@ -20,6 +20,7 @@ import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import { MEMBER_ROLES, openLinks, openShares, publishedColumns } from './ai-artifact-access';
 import { notifyArtifactShared } from './ai-artifact-notification';
+import { imagesFor } from './ai-artifact-images';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -249,6 +250,7 @@ export class AiArtifactSharingService {
       revision: row.revision,
       updatedAt: row.updatedAt,
       content: row.content,
+      images: await imagesFor(manager, row.id, row.content),
       ownership: owned ? ('owned' as const) : ('received' as const),
       ownerName: owner?.userId ?? '',
       /** Who wrote this revision, when it was not the owner. `name` is null for someone who has left. */
@@ -322,6 +324,7 @@ export class AiArtifactSharingService {
       kind: artifact.kind,
       title: row.title,
       content: row.content,
+      images: await imagesFor(manager, artifact.id, row.content),
       savedAt: row.savedAt,
     };
   }
@@ -513,14 +516,17 @@ export class AiArtifactSharingService {
     const row = await openLinks(manager)
       .andWhere('l.tokenHash = :tokenHash', { tokenHash: hashLinkToken(rawToken) })
       .select('a.kind', 'kind')
+      .addSelect('a.id', 'id')
       .addSelect(publishedColumns.title, 'title')
       .addSelect(publishedColumns.content, 'content')
-      .getRawOne<{ kind: AiArtifactKind; title: string; content: string }>();
+      .getRawOne<{ id: string; kind: AiArtifactKind; title: string; content: string }>();
     if (!row) throw new NotFoundException();
+    const content = JSON.parse(row.content) as Record<string, unknown>;
     return {
       kind: row.kind,
       title: row.title,
-      content: JSON.parse(row.content) as Record<string, unknown>,
+      content,
+      images: await imagesFor(manager, row.id, content),
     };
   }
 

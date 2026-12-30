@@ -38,10 +38,10 @@ export default function NewArtifact() {
             key={`${scope}:${kind}`}
             kind={kind}
             keepAs={draftKey(scope, `new:${kind}`)}
-            onSave={async (title, content) => {
+            onSave={async (title, content, _base, images) => {
               // Requests carry whichever account is signed in now; this text belongs to the one that wrote it.
               if (scope !== personalLibrarySessionScope()) throw { response: { status: 401, data: null } };
-              const made = await aiArtifactService.create(kind, title, content);
+              const made = await aiArtifactService.create(kind, title, content, images);
               void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
               return made.id;
             }}

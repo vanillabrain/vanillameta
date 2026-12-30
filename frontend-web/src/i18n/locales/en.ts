@@ -23,7 +23,7 @@ export default {
       example2: 'Turn this week’s meeting notes into a document',
       example3: 'Make a table of sales by region',
       sentTo: 'What you type is sent to {{model}}.',
-      sentToWithFiles: 'What you type and the text of the attached files are sent to {{model}}.',
+      sentToWithFiles: 'What you type, the text of the attached files and the images are sent to {{model}}.',
       attached: 'Attached: {{names}}',
       selected: 'Selected part',
       selectedAsk: 'Edit the selection with AI',
@@ -38,7 +38,8 @@ export default {
         partial: 'This file is long, so only its beginning is sent.',
         hidden: 'Hidden sheets, rows and columns are not sent.',
         count: 'You can attach up to {{count}} files.',
-        type: '{{name}} cannot be read. Attach an Excel (xlsx), CSV, Word (docx), PowerPoint (pptx), PDF or text file.',
+        type: '{{name}} cannot be read. Attach an Excel (xlsx), CSV, Word (docx), PowerPoint (pptx), PDF, text or image (PNG, JPG, WebP) file.',
+        image: '{{name}} could not be read as an image. Check that it is a PNG, JPG or WebP file.',
         size: '{{name}} is too large. Files can be up to {{size}} MB.',
         tooMuch:
           '{{name}} holds too much or takes too long to read. Save the part you need as its own file and attach that.',
@@ -139,6 +140,11 @@ export default {
       markdown: 'Text (Markdown)',
       markdownHint: 'You can use # headings, - lists, **bold** and | tables |.',
       html: 'HTML code',
+      addImage: 'Add image',
+      imagesFull:
+        'Not saved. One version can show 20 images and 10 MB, and an artifact keeps up to 100 images over all its versions. Using a large image many times can also go over. Use fewer images or make a new artifact. What you wrote is still here.',
+      imagesTooLarge:
+        'The new images are too large together. Take some out, save, and add the rest after that. What you wrote is still here.',
       htmlHint: 'Put CSS and scripts in the page. Files from other addresses are not loaded.',
       preview: 'Preview',
       runPreview: 'Refresh preview',
@@ -333,6 +339,9 @@ export default {
     artifactsRestore: 'Restore an earlier version of my artifacts',
     artifactsRestoreWarning:
       'The AI can bring back an earlier version of my artifacts, and everyone the artifact is shared with sees it. It may show again what was removed before sharing, so confirm each restore in the connected AI.',
+    artifactsImages: 'Add images from my computer to my artifacts',
+    artifactsImagesWarning:
+      'Image files that the connected AI picks are stored on this server and seen by everyone the artifact is shared with. Confirm in the connected AI which file it sends each time.',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
       'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',

@@ -10,6 +10,11 @@ import { draftKey, dropDraft, keepDraft } from './keptDrafts';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { artifactCommentApi } from './artifactCommentApi';
 
+const readImage = vi.hoisted(() => vi.fn());
+vi.mock('./files/attachedImage', async importOriginal => ({
+  ...(await importOriginal<typeof import('./files/attachedImage')>()),
+  readAttachedImage: readImage,
+}));
 vi.mock('@/api/aiArtifactService', () => ({
   aiArtifactService: {
     detail: vi.fn(),
@@ -845,7 +850,7 @@ it('makes a document on the screen and opens it', async () => {
   click('aiArtifact.edit.save');
 
   await screen.findByRole('heading', { name: 'Alpha briefing' });
-  expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'Plan', { markdown: '# Goal' });
+  expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'Plan', { markdown: '# Goal' }, []);
 });
 
 it('makes a chart from typed numbers and shows it while typing', async () => {
@@ -871,11 +876,16 @@ it('makes a chart from typed numbers and shows it while typing', async () => {
   click('aiArtifact.edit.save');
 
   await waitFor(() =>
-    expect(aiArtifactService.create).toHaveBeenCalledWith('chart', 'Sales', {
-      chartType: 'pie',
-      labels: ['Jan', 'Feb'],
-      series: [{ name: 'aiArtifact.edit.defaultSeries', data: [1200, 30] }],
-    }),
+    expect(aiArtifactService.create).toHaveBeenCalledWith(
+      'chart',
+      'Sales',
+      {
+        chartType: 'pie',
+        labels: ['Jan', 'Feb'],
+        series: [{ name: 'aiArtifact.edit.defaultSeries', data: [1200, 30] }],
+      },
+      [],
+    ),
   );
 });
 
@@ -894,7 +904,7 @@ it('saves an edit over the revision on screen and shows the new content', async 
   click('aiArtifact.edit.save');
 
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
-  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Better body' });
+  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Better body' }, []);
   expect(await screen.findByText('Better body')).toBeTruthy();
 });
 
@@ -914,7 +924,7 @@ it('keeps the text when someone else saved first, and saves over it only when as
   click('aiArtifact.edit.overwrite');
 
   await waitFor(() =>
-    expect(aiArtifactService.update).toHaveBeenLastCalledWith(id, 5, 'Alpha briefing', { markdown: 'Mine' }),
+    expect(aiArtifactService.update).toHaveBeenLastCalledWith(id, 5, 'Alpha briefing', { markdown: 'Mine' }, []),
   );
 });
 
@@ -974,7 +984,7 @@ it('shows a pasted page at once, and says when later typing is not in the previe
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'html', content: { html: '<p>old</p>' } });
   show('/ai-artifacts/' + id);
   await startEditing();
-  fireEvent.paste(screen.getByLabelText('aiArtifact.edit.html'));
+  fireEvent.paste(screen.getByLabelText('aiArtifact.edit.html'), { clipboardData: { types: ['text/plain'], files: [] } });
   type('aiArtifact.edit.html', '<p>pasted</p>');
   await waitFor(() => expect(givenToFrame()).toContain('<p>pasted</p>'));
   expect(screen.queryByText('aiArtifact.edit.previewStale')).toBeNull();
@@ -1003,14 +1013,19 @@ it('fills a sheet from a table pasted from a spreadsheet', async () => {
   click('aiArtifact.edit.save');
 
   await waitFor(() =>
-    expect(aiArtifactService.create).toHaveBeenCalledWith('sheet', 'Regions', {
-      columns: ['Region', 'Sales', 'Code'],
-      rows: [
-        ['Seoul', 120, '007'],
-        ['Busan', 64, '008'],
-        ['Jeju', 9, '009'],
-      ],
-    }),
+    expect(aiArtifactService.create).toHaveBeenCalledWith(
+      'sheet',
+      'Regions',
+      {
+        columns: ['Region', 'Sales', 'Code'],
+        rows: [
+          ['Seoul', 120, '007'],
+          ['Busan', 64, '008'],
+          ['Jeju', 9, '009'],
+        ],
+      },
+      [],
+    ),
   );
 });
 
@@ -1032,7 +1047,7 @@ it('keeps unsaved text, and the revision it was written over, when the person lo
   click('aiArtifact.edit.save');
 
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
-  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Half written' });
+  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Half written' }, []);
   await leaveAndReturn();
   expect(await screen.findByRole('button', { name: 'aiArtifact.edit.action' })).toBeTruthy();
 });
@@ -1589,4 +1604,38 @@ it('shows who saved each earlier revision, and nobody for the owner’s own', as
   await openPanel('aiArtifact.versions.title');
 
   expect(await screen.findAllByText(/aiArtifact\.versions\.writtenBy/)).toHaveLength(1);
+});
+
+it('puts a picture where the caret is, shows it, and saves it with the text', async () => {
+  const image = { id: '0123456789abcdef', name: '로고.png', url: 'data:image/webp;base64,AAAA' };
+  let read: (value: unknown) => void = () => undefined;
+  readImage.mockReturnValue(new Promise(resolve => (read = resolve)));
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'html',
+    content: { html: '<p>a</p><p>b</p>' },
+  });
+  vi.mocked(aiArtifactService.update).mockRejectedValueOnce({
+    response: { status: 400, data: { data: { error: 'AI_ARTIFACT_IMAGES_FULL' } } },
+  });
+  show('/ai-artifacts/' + id);
+  await startEditing();
+  (screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).setSelectionRange(8, 8);
+  fireEvent.change(document.querySelector('input[type="file"]') as HTMLInputElement, {
+    target: { files: [new File(['x'], '로고.png')] },
+  });
+
+  // Neither a save nor typing gets ahead of a picture that is still being read.
+  expect(screen.getByRole('button', { name: 'aiArtifact.edit.save' })).toBeDisabled();
+  expect(screen.getByLabelText('aiArtifact.edit.html')).toHaveAttribute('readonly');
+  read(image);
+  await waitFor(() => expect(givenToFrame()).toContain(`<p>a</p><img src="${image.url}" alt="로고"`));
+  const area = screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement;
+  expect(area.value.slice(area.selectionStart)).toBe('<p>b</p>');
+  click('aiArtifact.edit.save');
+  await waitFor(() => expect(aiArtifactService.update).toHaveBeenCalled());
+  const [, , , content, images] = vi.mocked(aiArtifactService.update).mock.lastCall ?? [];
+  expect(content?.html).toMatch(/^<p>a<\/p><img src="vm-image:0123456789abcdef" alt="로고"[^>]*><p>b<\/p>$/);
+  expect(images).toEqual([image]);
+  expect(await screen.findByText('aiArtifact.edit.imagesFull')).toBeInTheDocument();
 });

@@ -1,7 +1,15 @@
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { Draft } from './artifactDraft';
+import { AttachedImage } from './files/attachedImage';
 
-export type KeptDraft = { title: string; draft: Draft; start: { title: string; draft: Draft }; base?: number };
+/** `images`: pictures put into the text and not saved yet. */
+export type KeptDraft = {
+  title: string;
+  draft: Draft;
+  images?: AttachedImage[];
+  start: { title: string; draft: Draft };
+  base?: number;
+};
 
 /**
  * Unsaved text by session and artifact. It outlives the editor, so a menu, the back button or a look at the list

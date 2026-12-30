@@ -45,6 +45,8 @@ const ANONYMOUS_ROUTES: Record<string, string> = {
     'same share link capability as GET /artifacts/shared/:token',
   'ALL /mcp':
     'remote MCP; OAuth bearer checked in the handler (401 + WWW-Authenticate), Host/Origin pinned',
+  'PUT /mcp/artifact-images':
+    'signed 10-minute upload ticket; the connection, grade and owner are checked before the file is read',
   'GET /.well-known/oauth-authorization-server/v1/mcp-oauth':
     'RFC 8414 OAuth server metadata, public by design, no user data',
   'GET /.well-known/oauth-protected-resource/v1/mcp':

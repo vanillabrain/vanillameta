@@ -85,3 +85,18 @@ it.each([
   expect(screen.getByText('second', { selector: 'p' })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('draws the pictures of the artifact itself, and only links to others', async () => {
+  const [known, gone] = ['0123456789abcdef', 'ffffffffffffffff'];
+  const markdown = `![로고](vm-image:${known}) ![없음](vm-image:${gone}) ![밖](https://example.com/a.png)`;
+  const url = 'data:image/png;base64,AAAA';
+  const { container } = render(
+    <ArtifactBody artifact={{ kind: 'document', content: { markdown }, images: { [known]: url } }} reader="member" />,
+  );
+  await waitForElementToBeRemoved(() => screen.queryByRole('status'));
+  expect(Array.from(container.querySelectorAll('img'), image => [image.alt, image.getAttribute('src')])).toEqual([
+    ['로고', url],
+  ]);
+  expect(screen.getByText('없음').closest('a')).toBeNull();
+  expect(screen.getByRole('link', { name: '밖' }).getAttribute('href')).toBe('https://example.com/a.png');
+});

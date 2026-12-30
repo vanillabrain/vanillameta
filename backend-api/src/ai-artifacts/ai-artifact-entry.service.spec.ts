@@ -4,6 +4,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
+import { AiArtifactImage } from './ai-artifact-image.entity';
 import { AiArtifactEntryService, ENTRY_LIMITS } from './ai-artifact-entry.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
@@ -55,6 +56,7 @@ describe('what people save through an html artifact', () => {
         AiUsageLedger,
         AiArtifact,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactLink,
         AiArtifactShare,
         AiArtifactTurn,

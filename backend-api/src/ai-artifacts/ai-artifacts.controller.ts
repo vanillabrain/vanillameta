@@ -6,6 +6,7 @@ import {
   Header,
   Headers,
   Param,
+  PayloadTooLargeException,
   Post,
   Put,
   Query,
@@ -17,6 +18,7 @@ import { UserThrottle, UserThrottleGuard } from '../common/throttle/user-throttl
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { requestEpoch } from '../ai/ai-caller';
 import { serveRun } from '../common/ndjson-stream';
+import { imagesOf } from './ai-artifact-images';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactActor, AiArtifactsService } from './ai-artifacts.service';
@@ -25,6 +27,15 @@ type AiArtifactRequest = { user: { accessKeyData: { id: number; authVersion?: nu
 
 function actorOf(request: AiArtifactRequest): AiArtifactActor {
   return { actorId: request.user.accessKeyData.id };
+}
+
+/** The request may be larger than this because of its images; what is typed may not. */
+const MAX_CONTENT_BYTES = 1_000_000;
+
+function typedContent(content: unknown): unknown {
+  if (content !== undefined && Buffer.byteLength(JSON.stringify(content)) > MAX_CONTENT_BYTES)
+    throw new PayloadTooLargeException();
+  return content;
 }
 
 @UseGuards(JwtAuthGuard, UserThrottleGuard)
@@ -79,12 +90,13 @@ export class AiArtifactsController {
   @Post()
   create(
     @Req() req: AiArtifactRequest,
-    @Body() body: { kind?: unknown; title?: unknown; content?: unknown },
+    @Body() body: { kind?: unknown; title?: unknown; content?: unknown; images?: unknown },
   ) {
     return this.artifacts.createOwn(actorOf(req), {
       kind: body?.kind,
       title: body?.title,
-      content: body?.content,
+      content: typedContent(body?.content),
+      images: imagesOf(body?.images),
     });
   }
 
@@ -97,7 +109,13 @@ export class AiArtifactsController {
   createByAi(
     @Req() req: AiArtifactRequest,
     @Body()
-    body: { instruction?: unknown; modelId?: unknown; files?: unknown; metricSource?: unknown },
+    body: {
+      instruction?: unknown;
+      modelId?: unknown;
+      files?: unknown;
+      metricSource?: unknown;
+      images?: unknown;
+    },
     @Res({ passthrough: true }) res?,
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
@@ -109,6 +127,7 @@ export class AiArtifactsController {
         body?.modelId,
         body?.files,
         body?.metricSource,
+        body?.images,
       ),
     );
   }
@@ -126,6 +145,7 @@ export class AiArtifactsController {
       files?: unknown;
       selected?: unknown;
       metricSource?: unknown;
+      images?: unknown;
     },
     @Res({ passthrough: true }) res?,
   ) {
@@ -141,6 +161,7 @@ export class AiArtifactsController {
         body?.files,
         body?.selected,
         body?.metricSource,
+        body?.images,
       ),
     );
   }
@@ -167,14 +188,16 @@ export class AiArtifactsController {
   update(
     @Req() req: AiArtifactRequest,
     @Param('id') id: string,
-    @Body() body: { expectedRevision?: unknown; title?: unknown; content?: unknown },
+    @Body()
+    body: { expectedRevision?: unknown; title?: unknown; content?: unknown; images?: unknown },
   ) {
     const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
     return this.writer.save(actor, {
       id,
       expectedRevision: body?.expectedRevision,
       title: body?.title,
-      content: body?.content,
+      content: typedContent(body?.content),
+      images: imagesOf(body?.images),
     });
   }
 

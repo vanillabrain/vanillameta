@@ -497,6 +497,59 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     });
   });
 
+  describe('with pictures', () => {
+    const images = [
+      { mediaType: 'image/png', data: 'AAAA', label: 'Image 1' },
+      { mediaType: 'image/webp', data: 'BBBB', label: 'Image 2' },
+    ];
+
+    it('puts each picture after its label and before the prompt, and counts them as input', async () => {
+      answer('ok', {});
+      await ask({ images });
+      const sent = generate.mock.calls[0][0];
+      expect(sent.prompt).toBeUndefined();
+      expect(sent.messages).toEqual([
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Image 1' },
+            { type: 'file', data: 'AAAA', mediaType: 'image/png' },
+            { type: 'text', text: 'Image 2' },
+            { type: 'file', data: 'BBBB', mediaType: 'image/webp' },
+            { type: 'text', text: 'hello' },
+          ],
+        },
+      ]);
+      expect((await rows())[0].inputTokens).toBeGreaterThan(9_000);
+    });
+
+    it('does not ask an AI that takes no pictures', async () => {
+      process.env.AI_PROVIDER = 'codex';
+      await expect(ask({ images })).rejects.toMatchObject({
+        response: { error: 'AI_IMAGES_REFUSED' },
+      });
+      expect(generate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [400, 'No endpoints found that support image input', 'AI_IMAGES_REFUSED'],
+      [413, 'too large', 'AI_IMAGES_REFUSED'],
+      [404, 'model not found', undefined],
+      [400, 'credit balance is too low', undefined],
+      [401, 'image', undefined],
+    ])(
+      'tells of pictures only when they are the reason: %s %s',
+      async (statusCode, responseBody, error) => {
+        generate.mockRejectedValue(
+          Object.assign(new (APICallError as any)('no'), { statusCode, responseBody }),
+        );
+        const failure = await ask({ images }).catch(cause => cause);
+        expect(failure.response?.error).toBe(error);
+        if (!error) expect(failure.message).toBe(`LLM_API_ERROR_${statusCode}`);
+      },
+    );
+  });
+
   it('refuses an oversized input before reserving anything', async () => {
     process.env.AI_MAX_INPUT_TOKENS = '10';
     await expect(ask({ prompt: 'x'.repeat(200) })).rejects.toBeInstanceOf(BadRequestException);
