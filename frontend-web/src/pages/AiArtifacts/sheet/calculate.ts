@@ -1,5 +1,5 @@
 import { Model } from '@ironcalc/wasm';
-import { amountIn, Cell, dayIn, FIRST_ROW, hasFormula, isFormula, SheetContent, Value } from './sheetCells';
+import { amountIn, CALLS, Cell, dayIn, FIRST_ROW, hasFormula, isFormula, SheetContent, Value, withDays } from './sheetCells';
 
 const NUMBER = 1;
 const TEXT = 2;
@@ -8,7 +8,8 @@ const ERROR = 16;
 
 function input(cell: unknown) {
   if (typeof cell === 'boolean') return cell ? 'TRUE' : 'FALSE';
-  if (typeof cell === 'number' || isFormula(cell)) return String(cell);
+  if (typeof cell === 'number') return String(cell);
+  if (isFormula(cell)) return withDays(cell);
   const amount = amountIn(String(cell)) ?? dayIn(String(cell));
   // After a quote the engine takes a text as it is: it would read "007" as 7.
   return amount === null ? `'${cell}` : String(amount);
@@ -57,7 +58,8 @@ function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
 /** The calendar repeats after 400 years to the day: the same months, days of the week and leap years. */
 const YEARS = 400;
 const DAYS = 146_097;
-const YEAR_FIRST = /^([<>=]*)(\d{4})(?=[-/]\d{1,2}$|([-/.])\d{1,2}\3\d{1,2}(?:[ T].*)?$)/;
+const YEAR_FIRST =
+  /^([<>=]*)(\d{4})(?=[-/]\d{1,2}$|([-/.])\d{1,2}\3\d{1,2}(?:[ T].*)?$|\.\s*\d{1,2}\.\s*\d{1,2}\.?(?:[ T].*)?$)/;
 const YEAR_LAST = /^([<>=]*\d{1,2}([-/])\d{1,2}\2)(\d{4})$/;
 const textLater = (text: string) =>
   text
@@ -72,7 +74,7 @@ function later(cell: Cell): Cell {
     return day === null ? textLater(cell) : day + DAYS;
   }
   const open: string[] = [];
-  return cell.replace(/"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*)\s*)?\(|\)/gi, (token, text, name) => {
+  return cell.replace(CALLS, (token, text, name) => {
     if (token[0] === "'") return token;
     if (token[0] === '"') return `"${textLater(text)}"`;
     if (token === ')') {

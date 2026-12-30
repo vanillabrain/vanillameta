@@ -118,8 +118,15 @@ it('gives the values of a chart, and nothing for a document', () => {
 });
 
 it('keeps the currency of an amount that a total counts, and names every newer function in full', () => {
-  const rows = [['₩3,000'], ['1,200.5원'], ['=SUM(A2:A3)'], ['=NORM.DIST(1,0,1,TRUE)'], ['=NETWORKDAYS.INTL(1,2)']];
-  const files = unzipSync(excelFile('x', { columns: ['a'], rows }, [...rows.slice(0, 2), [4200.5], [0.84], [2]]));
+  const rows = [
+    ['₩3,000'],
+    ['1,200.5원'],
+    ['=SUM(A2:A3)'],
+    ['=NORM.DIST(1,0,1,TRUE)'],
+    ['=NETWORKDAYS.INTL(1,2)'],
+    ['=COUNTIF(A2:A3,">=2026. 1. 5")'],
+  ];
+  const files = unzipSync(excelFile('x', { columns: ['a'], rows }, [...rows.slice(0, 2), [4200.5], [0.84], [2], [0]]));
   const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'text/xml');
   const styles = read('xl/styles.xml');
   const looks = Array.from(styles.querySelectorAll('cellXfs > xf'));
@@ -136,5 +143,6 @@ it('keeps the currency of an amount that a total counts, and names every newer f
   expect(cells.slice(3).map(cell => cell.querySelector('f')?.textContent)).toEqual([
     '_xlfn.NORM.DIST(1,0,1,TRUE)',
     'NETWORKDAYS.INTL(1,2)',
+    'COUNTIF(A2:A3,">=46027")',
   ]);
 });

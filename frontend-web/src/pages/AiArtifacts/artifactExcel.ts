@@ -3,7 +3,7 @@ import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { chartSchema } from './chartOption';
 import { Cell, Grid } from './artifactDraft';
 import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
-import { amountIn, dayIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
+import { amountIn, dayIn, hasFormula, isFormula, Value, withDays } from './sheet/sheetCells';
 import { isError } from './sheet/shownSheet';
 import { sheetSchema } from './sheetSchema';
 
@@ -71,7 +71,7 @@ const NEWER = new RegExp(
   'gi',
 );
 const excelFormula = (formula: string) =>
-  formula
+  withDays(formula)
     .slice(1)
     .replace(NEWER, (name, sheets) => (name[0] === '"' ? name : `_xlfn.${sheets ? '_xlws.' : ''}${name.toUpperCase()}`));
 const EXCEL_ERRORS = ['#DIV/0!', '#N/A', '#NUM!', '#REF!', '#VALUE!'];

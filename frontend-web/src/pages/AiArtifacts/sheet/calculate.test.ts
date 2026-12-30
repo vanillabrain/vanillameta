@@ -170,3 +170,17 @@ it('takes no version, impossible time or longer text for a date', () => {
   const texts = ['2026.13.1', '2026-01-05 25:00', '1.2.3', '2026-01-05 상반기'];
   expect(come(['a'], [...texts.map(text => [text]), ['=COUNT(A2:A5)']])[4]).toEqual([0]);
 });
+
+it.each([
+  ['2026. 1. 5', '2026. 12. 10', '2027. 2. 1', '2026. 12. 1', '2026. 12. 31', '2026-12-10'],
+  ['2026-01-05 09:30', '2026-12-10 10:00', '2027-02-01 11:00', '2026-12-10 09:00', '2026-12-10 12:00', '2026-12-10 10:00'],
+])('finds dates by a condition written like the cells: %s', (first, second, third, from, to, found) => {
+  const between = `A2:A4,">=${from}",A2:A4,"<=${to}"`;
+  const rows = [
+    [first, 100, `=SUMIFS(B2:B4,${between})`],
+    [second, 200, `=COUNTIF(A2:A4,"${second}")`],
+    [third, 400, `=MAXIFS(A2:A4,${between})`],
+    [null, null, `=IF(COUNTIF(A2:A4,"<${to}")=2,"${to}","")`],
+  ];
+  expect(come(['due', 'cost', 'x'], rows).map(row => row[2])).toEqual([200, 1, found, to]);
+});

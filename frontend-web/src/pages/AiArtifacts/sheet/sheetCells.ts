@@ -48,6 +48,29 @@ export function dayIn(text: string): number | null {
   return (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000 + (hour * 3600 + minute * 60 + second) / 86_400;
 }
 
+/** The texts of a formula, and its brackets with the function before them. */
+export const CALLS = /"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*)\s*)?\(|\)/gi;
+const KNOWN_DAY = /^\d{4}([-/])\d{1,2}\1\d{1,2}$/;
+
+/**
+ * The formula with the days in the conditions of COUNTIF and the like as numbers. There the engine and Excel read
+ * "2026-12-01" as a date, but not "2026. 12. 1" or one with a time, and would find no cell.
+ */
+export function withDays(formula: string): string {
+  const open: boolean[] = [];
+  return formula.replace(CALLS, (token, text, name) => {
+    if (token[0] === "'") return token;
+    if (token[0] === '"') {
+      const [, sign, rest] = /^([<>=]*)([\s\S]*)$/.exec(text) as RegExpExecArray;
+      const day = open[open.length - 1] && !KNOWN_DAY.test(rest) ? dayIn(rest) : null;
+      return day === null ? token : `"${sign}${day}"`;
+    }
+    if (token === ')') open.pop();
+    else open.push(/^(COUNT|SUM|AVERAGE|MAX|MIN)IFS?$/i.test(name ?? ''));
+    return token;
+  });
+}
+
 /** What a person typed or pasted into a sheet, as it is stored. "1.50" keeps its zero, and still counts as 1.5. */
 export function typedCell(text: string): Cell {
   if (text === '') return null;
