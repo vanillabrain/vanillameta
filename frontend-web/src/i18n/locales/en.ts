@@ -127,6 +127,10 @@ export default {
       sortedForMe: 'Only you see this order.',
       showAll: 'Show as saved',
       sortWaits: 'Some formulas are not calculated yet, so nothing was sorted. Try again in a moment.',
+      sortMetric:
+        'Nothing was sorted. The saved order would show which row has more to those who may not read the metric. You can sort for yourself in the reading view.',
+      cellCut:
+        'A cell holds {{cell}} characters and a column name {{name}}. The rest was cut off. Undo brings back what was there.',
       sortTorn: 'A formula covers only a part of the list, so nothing was sorted. Sorting would change its value.',
       columnBefore: 'Add a column to the left',
       columnAfter: 'Add a column to the right',

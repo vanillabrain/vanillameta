@@ -53,7 +53,7 @@ describe('the formulas of a sheet on the server', () => {
     const screen = path.join(__dirname, '../../../frontend-web/src/pages/AiArtifacts/sheet', there);
     const plain = (file: string) =>
       readFileSync(file, 'utf8')
-        .replace(/^(import|type Cell) .*$/gm, '')
+        .replace(/^(import|export type (Cell|\{ Cell \}))[^;]*;$/gm, '')
         .replace(/\s+/g, '')
         .replace(/,(?=[)\]}])/g, '')
         // The two packages are formatted differently, and only in their parentheses.

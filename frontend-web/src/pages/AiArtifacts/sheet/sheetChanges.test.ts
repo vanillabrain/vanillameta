@@ -118,3 +118,16 @@ it('changes no value when it changes the order, and refuses where it would', () 
   expect(refused).toBeGreaterThan(5);
   expect(refused).toBeLessThan(200);
 });
+
+it('sorts amounts with a currency by the amount, and takes no company called Total for a total', () => {
+  const rows = [['₩3,000'], ['900원'], ['1,200원']];
+  expect(sortedPlaces({ columns: ['a'], rows }, rows, { column: 0, descending: false })).toEqual([1, 2, 0]);
+  const last = (name: string) =>
+    listLength([
+      ['a', 1],
+      ['b', 2],
+      [name, 3],
+    ]);
+  expect(['Total Energy Ltd.', 'Average Joe', 'Summer'].map(last)).toEqual([3, 3, 3]);
+  expect(['Total', 'Grand total:', 'Total (KRW)', '합계(원)', '총 합계'].map(last)).toEqual([2, 2, 2, 2, 2]);
+});

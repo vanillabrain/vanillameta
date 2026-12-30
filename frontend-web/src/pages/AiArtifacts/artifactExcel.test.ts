@@ -115,3 +115,25 @@ it('gives the values of a chart, and nothing for a document', () => {
   });
   expect(excelTable({ kind: 'document', content: { markdown: '# a' } }, '구분')).toBeNull();
 });
+
+it('keeps the currency of an amount that a total counts, and names every newer function in full', () => {
+  const rows = [['₩3,000'], ['1,200.5원'], ['=SUM(A2:A3)'], ['=NORM.DIST(1,0,1,TRUE)'], ['=NETWORKDAYS.INTL(1,2)']];
+  const files = unzipSync(excelFile('x', { columns: ['a'], rows }, [...rows.slice(0, 2), [4200.5], [0.84], [2]]));
+  const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'text/xml');
+  const styles = read('xl/styles.xml');
+  const looks = Array.from(styles.querySelectorAll('cellXfs > xf'));
+  const formatOf = (cell: Element) =>
+    styles
+      .querySelector(`numFmt[numFmtId="${looks[Number(cell.getAttribute('s'))].getAttribute('numFmtId')}"]`)
+      ?.getAttribute('formatCode');
+  const cells = Array.from(read('xl/worksheets/sheet1.xml').querySelectorAll('c')).slice(1);
+  expect(cells.slice(0, 2).map(cell => [cell.textContent, formatOf(cell)])).toEqual([
+    ['3000', '"₩"#,##0'],
+    ['1200.5', '#,##0.00##"원"'],
+  ]);
+  expect(looks).toHaveLength(Number(styles.querySelector('cellXfs')?.getAttribute('count')));
+  expect(cells.slice(3).map(cell => cell.querySelector('f')?.textContent)).toEqual([
+    '_xlfn.NORM.DIST(1,0,1,TRUE)',
+    'NETWORKDAYS.INTL(1,2)',
+  ]);
+});

@@ -1,6 +1,6 @@
 import type { Cell } from '../artifactDraft';
 import { mapReferences, Reference, referencesIn, span, spanning } from './references';
-import { FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
+import { amountIn, FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 
 type Axis = 'row' | 'column';
 type At = { row: number; column: number };
@@ -63,8 +63,7 @@ export const removeColumn = ({ columns, rows }: SheetContent, index: number): Sh
   rows: rewritten(rows, shrunk('column', index + 1)).map(row => without(row, index)),
 });
 
-const TOTAL =
-  /^\s*(총\s*)?(합계|총계|소계|누계|평균|(grand\s*)?total|subtotal|sum|average)\b|^\s*(총\s*)?(합계|총계|소계|누계|평균)/i;
+const TOTAL = /^\s*(총\s*)?(합계|총계|소계|누계|평균)|^\s*((grand\s+)?totals?|sub-?totals?|sum|average)\s*([:(].*)?$/i;
 
 /** How many rows from the top are the list. The totals under it keep their place when it is sorted or filtered. */
 export function listLength(rows: Cell[][]): number {
@@ -100,6 +99,10 @@ export function copied(cell: Cell, down: number, right: number): Cell {
   });
 }
 
+const collator = new Intl.Collator(undefined, { numeric: true });
+/** "₩3,000" goes by its amount. */
+const sortable = (value: Value | undefined) => (typeof value === 'string' ? amountIn(value) ?? value : value);
+
 export type Order = { column: number; descending: boolean };
 
 const rank = (value: Value | undefined) => {
@@ -113,15 +116,12 @@ export function sortedPlaces({ rows }: SheetContent, values: Value[][], { column
   const length = listLength(rows);
   const list = rows.slice(0, length).map((_, index) => index);
   list.sort((a, b) => {
-    const [left, right] = [values[a][column], values[b][column]];
+    const [left, right] = [sortable(values[a][column]), sortable(values[b][column])];
     const [leftRank, rightRank] = [rank(left), rank(right)];
     if (leftRank !== rightRank)
       return leftRank >= 2 || rightRank >= 2 || !descending ? leftRank - rightRank : rightRank - leftRank;
     if (leftRank >= 2) return a - b;
-    const order =
-      leftRank === 0
-        ? Number(left) - Number(right)
-        : String(left).localeCompare(String(right), undefined, { numeric: true });
+    const order = leftRank === 0 ? Number(left) - Number(right) : collator.compare(String(left), String(right));
     return (descending ? -order : order) || a - b;
   });
   return [...list, ...rows.slice(length).map((_, index) => length + index)];

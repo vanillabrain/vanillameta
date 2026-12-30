@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDownAZ, ArrowUpAZ, ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -54,6 +54,9 @@ export const rangeOf = (a: Place, b: Place): Range => ({
 });
 const isIn = ({ from, to }: Range, row: number, column: number) =>
   row >= from.row && row <= to.row && column >= from.column && column <= to.column;
+
+/** Safari ends the composition before it tells of the key that ended it, and marks that key with 229. */
+export const isComposing = ({ nativeEvent }: React.KeyboardEvent) => nativeEvent.isComposing || nativeEvent.keyCode === 229;
 
 const quoted = (text: string) => (/[\t\n"]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
 
@@ -132,6 +135,10 @@ export default React.forwardRef<GridHandle, Props>(function SheetGrid(
     onType(null);
     if (text !== cellText(cell)) onAction({ do: 'write', at, text });
   };
+  const latest = useRef({ finish, onAction });
+  latest.current = { finish, onAction };
+  // Back in the browser takes the field away without a blur. The editor around it saves after this.
+  useLayoutEffect(() => () => latest.current.finish(), []);
   const open = () => {
     opened.current = true;
     onType(cellText(cell));
@@ -150,7 +157,7 @@ export default React.forwardRef<GridHandle, Props>(function SheetGrid(
   };
   const onKeyDown = (event: React.KeyboardEvent) => {
     // Enter that ends Korean input does nothing else.
-    if (event.nativeEvent.isComposing) return;
+    if (isComposing(event)) return;
     const { key, shiftKey } = event;
     const typing = typed !== null;
     const done = (work: () => void) => {
@@ -222,40 +229,135 @@ export default React.forwardRef<GridHandle, Props>(function SheetGrid(
     const [row, column] = mark.split(':').map(Number);
     return { row, column };
   };
-  const classesOf = (row: number) =>
-    columns.map((_, column) =>
-      cn(
-        CELL,
-        row < 0 ? 'bg-muted font-semibold' : 'bg-card',
-        row >= 0 && numeric[column] && 'text-right tabular-nums whitespace-nowrap',
-        row >= 0 && isError(values[row]?.[column]) && 'text-destructive',
-        anchor && isIn(range, row, column) && 'bg-accent',
-      ),
-    );
-  const menu = (label: string, items: React.ReactNode, face: React.ReactNode) => (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={label}
-          className="flex h-full w-full items-center justify-center gap-0.5 px-1 py-1.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-          onPointerDown={finish}
+  const marked = anchor && range;
+  // Not drawn again for every letter that is typed: a full sheet has 40,000 cells.
+  const table = useMemo(() => {
+    const act = (action: GridAction) => latest.current.onAction(action);
+    const classesOf = (row: number) =>
+      columns.map((_, column) =>
+        cn(
+          CELL,
+          row < 0 ? 'bg-muted font-semibold' : 'bg-card',
+          row >= 0 && numeric[column] && 'text-right tabular-nums whitespace-nowrap',
+          row >= 0 && isError(values[row]?.[column]) && 'text-destructive',
+          marked && isIn(marked, row, column) && 'bg-accent',
+        ),
+      );
+    const menu = (label: string, items: React.ReactNode, face: React.ReactNode) => (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={label}
+            className="flex h-full w-full items-center justify-center gap-0.5 px-1 py-1.5 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+            onPointerDown={() => latest.current.finish()}
+          >
+            {face}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="start"
+          className="w-52"
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            field.current?.focus({ preventScroll: true });
+          }}
         >
-          {face}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="start"
-        className="w-52"
-        onCloseAutoFocus={event => {
-          event.preventDefault();
-          field.current?.focus({ preventScroll: true });
-        }}
+          {items}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+    return (
+      <table
+        role="grid"
+        aria-label={t('aiArtifact.new.sheet')}
+        aria-rowcount={rows.length + 1}
+        aria-colcount={columns.length}
+        className="border-separate border-spacing-0 text-sm"
       >
-        {items}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+        <thead>
+          <tr>
+            <th className={cn(EDGE, 'sticky top-0 left-0 z-20 w-12')} />
+            {columns.map((column, index) => (
+              <th key={index} scope="col" className={cn(EDGE, 'sticky top-0 z-10 p-0')}>
+                {menu(
+                  t('aiArtifact.sheet.columnMenu', { column: columnLetters(index + 1), name: column }),
+                  <>
+                    <DropdownMenuItem onSelect={() => act({ do: 'sort', column: index, descending: false })}>
+                      <ArrowDownAZ />
+                      {t('aiArtifact.sheet.sortUp')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => act({ do: 'sort', column: index, descending: true })}>
+                      <ArrowUpAZ />
+                      {t('aiArtifact.sheet.sortDown')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem disabled={full.columns} onSelect={() => act({ do: 'insertColumn', index })}>
+                      <Plus />
+                      {t('aiArtifact.sheet.columnBefore')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={full.columns} onSelect={() => act({ do: 'insertColumn', index: index + 1 })}>
+                      <Plus />
+                      {t('aiArtifact.sheet.columnAfter')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={columns.length === 1}
+                      onSelect={() => act({ do: 'removeColumn', index })}
+                    >
+                      <Trash2 />
+                      {t('aiArtifact.sheet.removeColumn')}
+                    </DropdownMenuItem>
+                  </>,
+                  <>
+                    {columnLetters(index + 1)}
+                    <ChevronDown className="size-3" aria-hidden />
+                  </>,
+                )}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row" className={cn(EDGE, 'sticky left-0 z-10')}>
+              1
+            </th>
+            <Cells cells={columns} row={-1} classes={classesOf(-1)} />
+          </tr>
+          {shown.map((cells, row) => (
+            <tr key={row}>
+              <th scope="row" className={cn(EDGE, 'sticky left-0 z-10 p-0')}>
+                {menu(
+                  t('aiArtifact.sheet.rowMenu', { row: row + FIRST_ROW }),
+                  <>
+                    <DropdownMenuItem disabled={full.rows} onSelect={() => act({ do: 'insertRow', index: row })}>
+                      <Plus />
+                      {t('aiArtifact.sheet.rowAbove')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={full.rows} onSelect={() => act({ do: 'insertRow', index: row + 1 })}>
+                      <Plus />
+                      {t('aiArtifact.sheet.rowBelow')}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={rows.length === 1}
+                      onSelect={() => act({ do: 'removeRow', index: row })}
+                    >
+                      <Trash2 />
+                      {t('aiArtifact.sheet.removeRow')}
+                    </DropdownMenuItem>
+                  </>,
+                  row + FIRST_ROW,
+                )}
+              </th>
+              <Cells cells={cells} row={row} classes={classesOf(row)} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    );
+  }, [sheet, shown, values, numeric, full.rows, full.columns, t, anchor, anchor && at]);
   const name = `${columnLetters(at.column + 1)}${at.row + FIRST_ROW}`;
 
   return (
@@ -277,97 +379,7 @@ export default React.forwardRef<GridHandle, Props>(function SheetGrid(
           if (place) go(place.row, place.column, true);
         }}
       >
-        <table
-          role="grid"
-          aria-label={t('aiArtifact.new.sheet')}
-          aria-rowcount={rows.length + 1}
-          aria-colcount={columns.length}
-          className="border-separate border-spacing-0 text-sm"
-        >
-          <thead>
-            <tr>
-              <th className={cn(EDGE, 'sticky top-0 left-0 z-20 w-12')} />
-              {columns.map((column, index) => (
-                <th key={index} scope="col" className={cn(EDGE, 'sticky top-0 z-10 p-0')}>
-                  {menu(
-                    t('aiArtifact.sheet.columnMenu', { column: columnLetters(index + 1), name: column }),
-                    <>
-                      <DropdownMenuItem onSelect={() => onAction({ do: 'sort', column: index, descending: false })}>
-                        <ArrowDownAZ />
-                        {t('aiArtifact.sheet.sortUp')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => onAction({ do: 'sort', column: index, descending: true })}>
-                        <ArrowUpAZ />
-                        {t('aiArtifact.sheet.sortDown')}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem disabled={full.columns} onSelect={() => onAction({ do: 'insertColumn', index })}>
-                        <Plus />
-                        {t('aiArtifact.sheet.columnBefore')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={full.columns}
-                        onSelect={() => onAction({ do: 'insertColumn', index: index + 1 })}
-                      >
-                        <Plus />
-                        {t('aiArtifact.sheet.columnAfter')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={columns.length === 1}
-                        onSelect={() => onAction({ do: 'removeColumn', index })}
-                      >
-                        <Trash2 />
-                        {t('aiArtifact.sheet.removeColumn')}
-                      </DropdownMenuItem>
-                    </>,
-                    <>
-                      {columnLetters(index + 1)}
-                      <ChevronDown className="size-3" aria-hidden />
-                    </>,
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row" className={cn(EDGE, 'sticky left-0 z-10')}>
-                1
-              </th>
-              <Cells cells={columns} row={-1} classes={classesOf(-1)} />
-            </tr>
-            {shown.map((cells, row) => (
-              <tr key={row}>
-                <th scope="row" className={cn(EDGE, 'sticky left-0 z-10 p-0')}>
-                  {menu(
-                    t('aiArtifact.sheet.rowMenu', { row: row + FIRST_ROW }),
-                    <>
-                      <DropdownMenuItem disabled={full.rows} onSelect={() => onAction({ do: 'insertRow', index: row })}>
-                        <Plus />
-                        {t('aiArtifact.sheet.rowAbove')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem disabled={full.rows} onSelect={() => onAction({ do: 'insertRow', index: row + 1 })}>
-                        <Plus />
-                        {t('aiArtifact.sheet.rowBelow')}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        disabled={rows.length === 1}
-                        onSelect={() => onAction({ do: 'removeRow', index: row })}
-                      >
-                        <Trash2 />
-                        {t('aiArtifact.sheet.removeRow')}
-                      </DropdownMenuItem>
-                    </>,
-                    row + FIRST_ROW,
-                  )}
-                </th>
-                <Cells cells={cells} row={row} classes={classesOf(row)} />
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {table}
         <textarea
           ref={field}
           rows={1}

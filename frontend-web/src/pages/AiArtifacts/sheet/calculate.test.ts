@@ -67,3 +67,48 @@ it('stores a typed amount as a number and everything else as it was typed', () =
     true,
   ]);
 });
+
+it('tells a date from a number of days, whatever the formula', () => {
+  const formulas: [string, unknown][] = [
+    ['=B2-A2', 365],
+    ['=(B2-A2)/365*2', 2],
+    ['=B2-A2+1', 366],
+    ['=SUM(E2:E2)', 365],
+    ['=D2-C2', 365],
+    ['=B2-C2', 365],
+    ['=D2-DATE(YEAR(C2),MONTH(C2),1)', 369],
+    ['=YEAR(A2)', 2025],
+    ['=MONTH(A2)', 1],
+    ['=DAYS(B2,A2)', 365],
+    ['=A2+30', '2025-02-04'],
+    ['=D2+1', '2026-01-06'],
+    ['=MAX(A2:B2)', '2026-01-05'],
+    ['=IF(B2>A2,B2,A2)', '2026-01-05'],
+    ['=EDATE(A2,1)', '2025-02-05'],
+    ['=EOMONTH(B2,1)', '2026-02-28'],
+    ['=DATE(YEAR(A2)+1,MONTH(A2),1)', '2026-01-01'],
+    ['=DATEVALUE("2026-01-05")', '2026-01-05'],
+    ['=DATE(2026,1,5)+0.5', '2026-01-05 12:00'],
+    ['=COUNTIF(A2:B2,">2025-06-01")', 1],
+    ['=100*2', 200],
+    ['=46027+0', 46027],
+  ];
+  const row = ['=DATE(2025,1,5)', '=DATE(2026,1,5)', '2025-01-05', '2026-01-05', ...formulas.map(([formula]) => formula)];
+  const names = row.map((_, index) => `c${index}`);
+  expect(come(names, [row])[0].slice(4)).toEqual(formulas.map(([, value]) => value));
+  // Also when what it refers to comes later.
+  expect(
+    come(
+      ['a', 'b'],
+      [
+        ['=A3', '=B3-A3'],
+        ['=DATE(2025,1,5)', '=DATE(2026,1,5)'],
+      ],
+    )[0],
+  ).toEqual(['2025-01-05', 365]);
+});
+
+it('counts amounts with a currency', () => {
+  expect(come(['a'], [['1,200원'], ['₩3,000'], ['-$2.5'], ['3개'], ['=SUM(A2:A5)']])[4]).toEqual([4197.5]);
+  expect(['1,200원', '₩3,000'].map(typedCell)).toEqual(['1,200원', '₩3,000']);
+});

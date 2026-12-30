@@ -88,7 +88,11 @@ export async function sheetValues(artifact: {
         'This sheet reads company metrics, whose values are shown only on the screen and are never sent to an AI.',
     };
   const failed = { valuesError: 'The formulas could not be calculated here.' };
-  if (waiting >= MAX_WAITING) return failed;
+  if (waiting >= MAX_WAITING)
+    return {
+      valuesError:
+        'Too many sheets are being calculated right now. Read this one again in a moment.',
+    };
   waiting += 1;
   const turn = last.then(() => calculateApart(content));
   last = turn.catch(() => undefined);

@@ -1,5 +1,5 @@
 import { Model } from '@ironcalc/wasm';
-import { amountIn, FIRST_ROW, hasFormula, isFormula, SheetContent, Value } from './sheetCells';
+import { amountIn, Cell, FIRST_ROW, hasFormula, isFormula, SheetContent, Value } from './sheetCells';
 
 const NUMBER = 1;
 const TEXT = 2;
@@ -14,24 +14,19 @@ function input(cell: unknown) {
   return amount === null ? `'${cell}` : String(amount);
 }
 
-/** The engine gives numbers only as they look in a cell, and there cuts them to 9 digits or writes a US date. */
-function number(model: Model, row: number, column: number): Value {
-  const { num_fmt } = model.getCellStyle(0, row, column).style;
-  const date = /[ymd]/i.test(num_fmt);
-  const format = date ? (/h/i.test(num_fmt) ? 'yyyy-mm-dd hh:mm' : 'yyyy-mm-dd') : '0.################';
-  model.updateRangeStyle({ sheet: 0, row, column, width: 1, height: 1 }, 'num_fmt', format);
-  const text = model.getFormattedCellValue(0, row, column);
-  return date ? text : Number(text);
+/** The engine gives numbers only as they look in a cell, and there cuts them to 9 digits. */
+function number(model: Model, row: number, column: number): number {
+  model.updateRangeStyle({ sheet: 0, row, column, width: 1, height: 1 }, 'num_fmt', '0.################');
+  return Number(model.getFormattedCellValue(0, row, column));
 }
 
-/** The rows with what their formulas come to. The engine has to be loaded. */
-export function calculate(content: SheetContent, timezone: string): Value[][] {
-  if (!hasFormula(content)) return content.rows;
+/** What every formula comes to, with a date as the number of its day. */
+function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
   const model = new Model('sheet', 'en', timezone, 'en');
   try {
     model.pauseEvaluation();
-    content.columns.forEach((name, column) => model.setUserInput(0, 1, column + 1, `'${name}`));
-    content.rows.forEach((row, index) =>
+    columns.forEach((name, column) => model.setUserInput(0, 1, column + 1, `'${name}`));
+    rows.forEach((row, index) =>
       row.forEach((cell, column) => {
         if (cell !== null) model.setUserInput(0, FIRST_ROW + index, column + 1, input(cell));
       }),
@@ -40,7 +35,7 @@ export function calculate(content: SheetContent, timezone: string): Value[][] {
     model.evaluate();
     // A changed look needs no new calculation.
     model.pauseEvaluation();
-    return content.rows.map((row, index) =>
+    return rows.map((row, index) =>
       row.map((cell, column) => {
         if (!isFormula(cell)) return cell;
         const at = [FIRST_ROW + index, column + 1] as const;
@@ -54,4 +49,59 @@ export function calculate(content: SheetContent, timezone: string): Value[][] {
   } finally {
     model.free();
   }
+}
+
+/** The calendar repeats after 400 years to the day: the same months, days of the week and leap years. */
+const YEARS = 400;
+const DAYS = 146_097;
+const YEAR_FIRST = /^([<>=]*)(\d{4})(?=([-/.])\d{1,2}\3\d{1,2}(?:[ T].*)?$)/;
+const YEAR_LAST = /^([<>=]*\d{1,2}([-/])\d{1,2}\2)(\d{4})$/;
+const textLater = (text: string) =>
+  text
+    .replace(YEAR_FIRST, (_, sign, year) => sign + (Number(year) + YEARS))
+    .replace(YEAR_LAST, (_, days, _mark, year) => days + (Number(year) + YEARS));
+
+/** The cell with every date in it moved on by 400 years. YEAR( still gives the number it gave. */
+function later(cell: Cell): Cell {
+  if (typeof cell !== 'string') return cell;
+  if (!isFormula(cell)) return textLater(cell);
+  const open: string[] = [];
+  return cell.replace(/"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*))?\(|\)/gi, (token, text, name) => {
+    if (token[0] === "'") return token;
+    if (token[0] === '"') return `"${textLater(text)}"`;
+    if (token === ')') {
+      const moved = open.pop();
+      return moved ? `)${moved})` : token;
+    }
+    const called = String(name ?? '').toUpperCase();
+    const moved = /^(DATE|TODAY|NOW)$/.test(called) ? `+${DAYS}` : called === 'YEAR' ? `-${YEARS}` : '';
+    open.push(moved);
+    return moved ? `(${token}` : token;
+  });
+}
+
+const dayText = (day: number) => {
+  const text = new Date(Date.UTC(1899, 11, 30) + Math.round(day * 86_400) * 1000).toISOString();
+  return Number.isInteger(day) ? text.slice(0, 10) : text.slice(0, 16).replace('T', ' ');
+};
+
+/**
+ * The rows with what their formulas come to. The engine has to be loaded. A date is a number to it, and it does not
+ * say which numbers are dates. So the sheet is calculated again with every date moved on: a date moves along, and the
+ * days between two dates stay.
+ */
+export function calculate(content: SheetContent, timezone: string): Value[][] {
+  if (!hasFormula(content)) return content.rows;
+  const values = run(content, timezone);
+  const rows = content.rows.map(row => row.map(later));
+  if (rows.every((row, index) => row.every((cell, column) => cell === content.rows[index][column]))) return values;
+  const moved = run({ columns: content.columns, rows }, timezone);
+  return values.map((row, index) =>
+    row.map((value, column) => {
+      const other = moved[index][column];
+      if (!isFormula(content.rows[index][column]) || typeof value !== 'number' || typeof other !== 'number') return value;
+      // NOW() went on between the two, perhaps past midnight.
+      return value >= 1 && Math.abs(other - value - DAYS) < 1.5 ? dayText(value) : value;
+    }),
+  );
 }

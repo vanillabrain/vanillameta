@@ -97,6 +97,7 @@ export function useAutosave({ form, artifact, keepAs, kept, onSaved }: Options) 
     !me.unanswered.length && latest.current.title === me.saved.title && latest.current.text === me.saved.text;
   const isMine = () => savers.get(keepAs) === me;
 
+  const start = useRef<{ of: Written; draft: { title: string; draft: Draft } }>();
   const keep = () => {
     if (!isMine()) return;
     if (isSaved()) {
@@ -104,9 +105,11 @@ export function useAutosave({ form, artifact, keepAs, kept, onSaved }: Options) 
       return;
     }
     const draft = ({ title, text }: Written) => ({ title, draft: form.draftOf(text) });
+    // Reading a full sheet takes a quarter of a second, and this one stays the same until the next save.
+    if (start.current?.of !== me.saved) start.current = { of: me.saved, draft: draft(me.saved) };
     keepDraft(keepAs, {
       ...draft(latest.current),
-      start: draft(me.saved),
+      start: start.current.draft,
       base: me.base,
       images: images.current,
     });

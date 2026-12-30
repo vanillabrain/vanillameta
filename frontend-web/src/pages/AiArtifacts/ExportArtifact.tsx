@@ -101,7 +101,7 @@ export default function ExportArtifact({
           )}
           {/* After the menu has closed: the print window stops the page. */}
           <DropdownMenuItem
-            disabled={disabled}
+            disabled={disabled || (kind === 'sheet' && !seen)}
             onSelect={() =>
               kind === 'slides'
                 ? void run(() => printDeck(readDeck(String(content.html)), images, title))

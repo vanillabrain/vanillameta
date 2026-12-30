@@ -1,5 +1,7 @@
 import type { Cell } from '../artifactDraft';
 
+export type { Cell };
+
 export type SheetContent = { columns: string[]; rows: Cell[][] };
 /** What a cell shows: its own value, or what its formula comes to. */
 export type Value = Cell | { error: string };
@@ -14,11 +16,14 @@ const GROUPED = /^[-+]?\d{1,3}(,\d{3})+(\.\d+)?$/;
 const DECIMAL = /^[-+]?(0|[1-9]\d*)(\.\d+)?$/;
 
 /**
- * The amount that a text stands for: "1,200" and "1.50" are ones, "007" is a name. A total that skipped them would be
+ * The amount that a text stands for: "1,200", "1.50" and "₩3,000" are ones, "007" is a name. A total that skipped them would be
  * wrong without a word. Past 15 digits a number changes, so a long id is a text too.
  */
 export function amountIn(text: string): number | null {
-  const typed = text.trim();
+  const typed = text
+    .trim()
+    .replace(/^([-+]?)[₩￦$€£¥]\s*(?=\d)/, '$1')
+    .replace(/(\d)\s*원$/, '$1');
   if (!GROUPED.test(typed) && !DECIMAL.test(typed)) return null;
   const digits = typed.replace(/[-+,]/g, '');
   return digits.replace('.', '').length > 15 ? null : Number(typed.replace(/,/g, ''));

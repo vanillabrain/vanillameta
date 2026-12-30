@@ -4,15 +4,16 @@ import { useTranslation } from 'react-i18next';
 import type { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cellText, GRID_LIMITS, pasteTable } from '../artifactDraft';
+import { cellText, GRID_LIMITS, MAX_CELL, MAX_NAME, nameOf, pasteTable } from '../artifactDraft';
 import ArtifactToolbar from '../ArtifactToolbar';
 import { Form, Saved, STUCK, useAutosave } from '../autosave';
 import { keptDraft } from '../keptDrafts';
 import { sheetSchema } from '../sheetSchema';
 import { columnLetters } from './references';
+import { showsMetrics } from './metricCells';
 import { FIRST_ROW, isFormula, SheetContent, typedCell } from './sheetCells';
 import { insertColumn, insertRow, removeColumn, removeRow, reordered, sortedPlaces } from './sheetChanges';
-import SheetGrid, { GridAction, GridHandle, Place, Range } from './SheetGrid';
+import SheetGrid, { GridAction, GridHandle, isComposing, Place, Range } from './SheetGrid';
 import { shownSheet } from './shownSheet';
 import { useCalculatedSheet } from './useCalculatedSheet';
 
@@ -42,8 +43,6 @@ const SHEET: Form = {
   draftOf: text => ({ kind: 'sheet', grid: read(text) }),
   limit: Infinity,
 };
-const MAX_CELL = 10_000;
-const MAX_NAME = 200;
 
 /** A sheet changed in its own table, and saved as one goes. */
 export default function SheetEditor({ artifact, keepAs, actions, onReload, onSaved, onClose }: Props) {
@@ -124,7 +123,7 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
   });
   const written = ({ columns, rows: cells }: SheetContent, { row, column }: Place, text: string): SheetContent => {
     if (row < 0) {
-      const name = text.trim().slice(0, MAX_NAME) || columnName(column + 1);
+      const name = nameOf(text) || columnName(column + 1);
       return { columns: columns.map((old, index) => (index === column ? name : old)), rows: cells };
     }
     const cell = typedCell(text.slice(0, MAX_CELL));
@@ -133,11 +132,16 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
       rows: cells.map((old, index) => (index === row ? old.map((value, place) => (place === column ? cell : value)) : old)),
     };
   };
+  const tellCut = (table: string[][], row: number) => {
+    const isCut = table.some((cells, down) => cells.some(text => text.length > (row + down < 0 ? MAX_NAME : MAX_CELL)));
+    if (isCut) setRefused(t('aiArtifact.sheet.cellCut', { cell: MAX_CELL.toLocaleString(), name: MAX_NAME }));
+  };
   const act = (action: GridAction) => {
     const { sheet: current, at: here } = latest.current;
     switch (action.do) {
       case 'write':
-        return change(written(current, action.at, action.text));
+        change(written(current, action.at, action.text));
+        return tellCut([[action.text]], action.at.row);
       case 'clear':
         return change(cleared(current, action.range));
       case 'insertRow':
@@ -152,10 +156,17 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
       case 'removeColumn':
         return change(removeColumn(current, action.index));
       case 'paste': {
-        const next = pasteTable(current, action.at, action.table, GRID_LIMITS.sheet, columnName, typedCell);
-        return next ? change(next) : setRefused(t('aiArtifact.edit.pasteCut', GRID_LIMITS.sheet));
+        const next = pasteTable(current, action.at, action.table, GRID_LIMITS.sheet, columnName, text =>
+          typedCell(text.slice(0, MAX_CELL)),
+        );
+        if (!next) return setRefused(t('aiArtifact.edit.pasteCut', GRID_LIMITS.sheet));
+        change(next);
+        return tellCut(action.table, action.at.row);
       }
       default: {
+        // The saved order would tell whoever may not read the metric which row has more.
+        if (showsMetrics(current) && current.rows.some(row => isFormula(row[action.column])))
+          return setRefused(t('aiArtifact.sheet.sortMetric'));
         // Without the values the order would be a guess.
         if (!values) return setRefused(t('aiArtifact.sheet.sortWaits'));
         const next = reordered(current, sortedPlaces(current, values, action));
@@ -239,7 +250,7 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
                 onChange={event => setTyped(event.target.value)}
                 onBlur={() => grid.current?.finish()}
                 onKeyDown={event => {
-                  if (event.nativeEvent.isComposing) return;
+                  if (isComposing(event)) return;
                   if (event.key === 'Escape') setTyped(null);
                   else if (event.key === 'Enter') grid.current?.finish();
                   else return;

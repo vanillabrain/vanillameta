@@ -118,6 +118,11 @@ export function clipboardTable(text: string): string[][] {
   }
 }
 
+export const MAX_CELL = 10_000;
+export const MAX_NAME = 200;
+/** A column name as the server takes it. */
+export const nameOf = (text: string) => text.replace(/\n/g, ' ').trim().slice(0, MAX_NAME).trim();
+
 /** Puts a table with its corner at a cell (row -1 is the header), growing the grid. Null when it does not fit. */
 export function pasteTable(
   grid: Grid,
@@ -138,7 +143,7 @@ export function pasteTable(
   );
   table.forEach((cells, down) =>
     cells.forEach((text, across) => {
-      if (at.row + down < 0) columns[at.column + across] = text.replace(/\n/g, ' ');
+      if (at.row + down < 0) columns[at.column + across] = nameOf(text) || columnName(at.column + across + 1);
       else rows[at.row + down][at.column + across] = read(text);
     }),
   );

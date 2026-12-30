@@ -25,7 +25,16 @@ const LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationshi
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
 const PART = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
 /** Positions in cellXfs below. */
-const STYLE = { plain: 0, heading: 1, wrapped: 2, longNumber: 3, date: 4, time: 5 };
+const STYLE = { plain: 0, heading: 1, wrapped: 2, longNumber: 3, date: 4, time: 5, currency: 6 };
+/** Each has two styles from STYLE.currency on: for whole amounts, and for others. */
+const CURRENCIES = ['₩', '￦', '$', '€', '£', '¥', '원'];
+const CURRENCY_FORMATS = CURRENCIES.reduce<string[]>(
+  (all, sign) => [
+    ...all,
+    ...['#,##0', '#,##0.00##'].map(digits => (sign === '원' ? `${digits}"${sign}"` : `"${sign}"${digits}`)),
+  ],
+  [],
+);
 /** From 12 digits on Excel shows 1.23E+11 unless told otherwise. Past 15 digits it keeps no more of them anyway. */
 const isLong = (value: number) => Number.isInteger(value) && Math.abs(value) >= 1e11 && Math.abs(value) < 1e15;
 
@@ -37,8 +46,28 @@ const letters = (column: number): string =>
   (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
 
 /** Excel knows these only by a longer name in the file, and shows #NAME? for the short one. */
+const NEWER_NAMES = `
+  ACOT ACOTH AGGREGATE ANCHORARRAY ARABIC ARRAYTOTEXT BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE
+  BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH CEILING.PRECISE CHISQ.DIST
+  CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM
+  CONFIDENCE.T COT COTH COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ENCODEURL ERF.PRECISE
+  ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST FILTERXML FLOOR.MATH FLOOR.PRECISE
+  FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA
+  GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS IMAGE IMCOSH IMCOT IMCSC IMCSCH
+  IMPORTCSV IMPORTTEXT IMSEC IMSECH IMSINH IMTAN ISFORMULA ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST
+  LOGNORM.INV MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV NORM.S.DIST
+  NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC
+  PERMUTATIONA PHI PIVOTBY POISSON.DIST QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE
+  REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET SHEETS SINGLE SKEW.P SORTBY STDEV.P STDEV.S
+  STOCKHISTORY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN
+  TEXTSPLIT TOCOL TOROW TRANSLATE TRIMRANGE UNICHAR UNICODE UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE
+  WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST
+`;
 const NEWER = new RegExp(
-  String.raw`"(?:[^"]|"")*"|(?<![\w.])(?:(FILTER|SORT)|ARRAYTOTEXT|BYCOL|BYROW|CHOOSECOLS|CHOOSEROWS|CONCAT|COVARIANCE\.[PS]|DROP|EXPAND|FORECAST\.LINEAR|HSTACK|IFNA|IFS|LET|MAKEARRAY|MAP|MAXIFS|MINIFS|MODE\.(?:MULT|SNGL)|NUMBERVALUE|PERCENTILE\.(?:EXC|INC)|PERCENTRANK\.(?:EXC|INC)|QUARTILE\.(?:EXC|INC)|RANDARRAY|RANK\.(?:AVG|EQ)|REDUCE|SCAN|SEQUENCE|SORTBY|STDEV\.[PS]|SWITCH|TAKE|TEXTAFTER|TEXTBEFORE|TEXTJOIN|TEXTSPLIT|TOCOL|TOROW|UNIQUE|VALUETOTEXT|VAR\.[PS]|VSTACK|WRAPCOLS|WRAPROWS|XLOOKUP|XMATCH|XOR|DAYS|ISOWEEKNUM)(?=\()`,
+  String.raw`"(?:[^"]|"")*"|(?<![\w.])(?:(FILTER|SORT)|${NEWER_NAMES.trim()
+    .replace(/\./g, '\\.')
+    .split(/\s+/)
+    .join('|')})(?=\()`,
   'gi',
 );
 const excelFormula = (formula: string) =>
@@ -104,6 +133,9 @@ export function excelFile(title: string, { columns, rows }: Grid, values: Value[
     }
     // A total here counts "1.50". Excel would leave the text out, and come to another total.
     const amount = counted && typeof cell === 'string' ? amountIn(cell) : null;
+    const sign = amount === null ? -1 : CURRENCIES.findIndex(mark => String(cell).includes(mark));
+    if (amount !== null && sign >= 0)
+      return `<c r="${at}" s="${STYLE.currency + 2 * sign + (Number.isInteger(amount) ? 0 : 1)}"><v>${amount}</v></c>`;
     return cellXml(amount ?? cell, at, false);
   };
   const lines = [columns, ...rows].map(
@@ -129,7 +161,17 @@ export function excelFile(title: string, { columns, rows }: Grid, values: Value[
       sheetName(title),
     )}" sheetId="1" r:id="rId1"/></sheets>${counted ? '<calcPr fullCalcOnLoad="1"/>' : ''}</workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="rId1" Type="${LINKS}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${LINKS}/styles" Target="styles.xml"/></Relationships>`,
-    'xl/styles.xml': `<styleSheet xmlns="${MAIN}"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd\\ hh:mm"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="6"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf xfId="0" numFmtId="1" applyNumberFormat="1"/><xf xfId="0" numFmtId="164" applyNumberFormat="1"/><xf xfId="0" numFmtId="165" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
+    'xl/styles.xml': `<styleSheet xmlns="${MAIN}"><numFmts count="${
+      2 + CURRENCY_FORMATS.length
+    }"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd\\ hh:mm"/>${CURRENCY_FORMATS.map(
+      (format, index) => `<numFmt numFmtId="${166 + index}" formatCode="${xmlEscape(format)}"/>`,
+    ).join(
+      '',
+    )}</numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${
+      6 + CURRENCY_FORMATS.length
+    }"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf xfId="0" numFmtId="1" applyNumberFormat="1"/><xf xfId="0" numFmtId="164" applyNumberFormat="1"/><xf xfId="0" numFmtId="165" applyNumberFormat="1"/>${CURRENCY_FORMATS.map(
+      (_, index) => `<xf xfId="0" numFmtId="${166 + index}" applyNumberFormat="1"/>`,
+    ).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     'xl/worksheets/sheet1.xml': `<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.join(
       '',
     )}</cols><sheetData>${lines.join('')}</sheetData></worksheet>`,

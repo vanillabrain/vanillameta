@@ -177,3 +177,35 @@ it('adds and removes rows with the totals following', async () => {
   expect(saved().rows.map(row => row[3])).toEqual(['=B2*C2', '=B3*C3', null, '=SUM(D2:D4)']);
   expect(saved().rows[2][0]).toBe('c');
 });
+
+it('keeps what is being typed when Back in the browser takes the editor away', async () => {
+  const { unmount } = open();
+  type('typed');
+  unmount();
+  await waitFor(() => expect(saved().rows[0][0]).toBe('typed'));
+});
+
+it('cuts what the server would refuse, and says so', async () => {
+  open();
+  fireEvent.paste(field(), { clipboardData: { getData: () => 'x'.repeat(10_001) } });
+  expect(screen.getByText(/^cellCut/)).toBeVisible();
+  press('ArrowUp');
+  fireEvent.paste(field(), { clipboardData: { getData: () => `\t${'n'.repeat(201)}` } });
+  expect(screen.getByText(/^cellCut/)).toBeVisible();
+  await done();
+  expect(saved().rows[0][0]).toHaveLength(10_000);
+  expect(saved().columns.slice(0, 2)).toEqual(['defaultColumn 1', 'n'.repeat(200)]);
+});
+
+it('does not save an order that gives a company metric away', async () => {
+  open({
+    columns: ['item', 'sales'],
+    rows: [
+      ['a', '=METRIC(1,"city","a")'],
+      ['b', '=B2*2'],
+    ],
+  });
+  await pick('columnMenu sales B', 'sortDown');
+  expect(await screen.findByText('sortMetric')).toBeVisible();
+  expect(column(0)).toEqual(['item', 'a', 'b']);
+});

@@ -3,6 +3,7 @@ import SheetWorker from './sheet.worker?worker';
 import { hasFormula, SheetContent, Value } from './sheetCells';
 
 const LIMIT_MS = 10_000;
+const LOAD_MS = 60_000;
 
 /**
  * Calculates in a worker, because one formula over a million cells takes many seconds, and whoever opens a sheet did
@@ -10,7 +11,6 @@ const LIMIT_MS = 10_000;
  */
 export function calculateApart(content: SheetContent, onAnswer: (values: Value[][] | null) => void) {
   const worker = new SheetWorker();
-  let limit: ReturnType<typeof setTimeout>;
   const stop = () => {
     clearTimeout(limit);
     worker.terminate();
@@ -22,10 +22,13 @@ export function calculateApart(content: SheetContent, onAnswer: (values: Value[]
     stop();
     onAnswer(values);
   };
+  let limit = setTimeout(() => finish(null), LOAD_MS);
   worker.onmessage = ({ data }: MessageEvent<'ready' | { values: Value[][] | null }>) => {
     // The limit is for the formulas, not for a slow network that is still loading the engine.
-    if (data === 'ready') limit = setTimeout(() => finish(null), LIMIT_MS);
-    else finish(data.values);
+    if (data === 'ready') {
+      clearTimeout(limit);
+      limit = setTimeout(() => finish(null), LIMIT_MS);
+    } else finish(data.values);
   };
   worker.onerror = () => finish(null);
   worker.postMessage({ content, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
