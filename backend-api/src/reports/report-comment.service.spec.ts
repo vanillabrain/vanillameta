@@ -1268,7 +1268,10 @@ describe(`report comments and suggestions with real ${
 
     it('pages newest first and trims rows older than 90 days or past the newest 500', async () => {
       const tid = (await service.createThread(id, thread(1), owner)).thread.id;
-      const at = (minute: number) => new Date(Date.UTC(2026, 10, 1, 0, minute)).toISOString();
+      // From now: rows with a fixed date pass the 90 days one day.
+      const DAY = 86_400_000;
+      const start = Date.now() - DAY;
+      const at = (minute: number) => new Date(start + minute * 60_000).toISOString();
       const row = (createdAt: string) => ({
         id: randomUUID(),
         recipientId: 7,
@@ -1300,7 +1303,7 @@ describe(`report comments and suggestions with real ${
       await db.manager.insert(
         ArtifactCommentNotification,
         Array.from({ length: 480 }, (_, i) =>
-          row(new Date(Date.UTC(2026, 9, 1, 0, 0, i)).toISOString()),
+          row(new Date(start - 30 * DAY + i * 1000).toISOString()),
         ),
       );
       await notifications.list(owner);
