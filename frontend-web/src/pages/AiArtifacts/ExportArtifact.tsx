@@ -9,6 +9,8 @@ import { artifactSlides, PPTX_MIME, pptxFile } from './artifactPptx';
 import { exportFileName, saveFile } from './exportFile';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
+import { readDeck } from './slides/deck';
+import { drawnDeck, printDeck } from './slides/drawnDeck';
 
 const treeOf = (markdown: string) =>
   new Promise<MarkdownTree>((resolve, reject) => {
@@ -22,33 +24,36 @@ export default function ExportArtifact({
   artifact,
   disabled,
 }: {
-  artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'>;
+  artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'> & Partial<Pick<AiArtifactDetail, 'images'>>;
   /** While something else is on the screen: printing prints what is seen. */
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const { kind, title, content } = artifact;
+  const { kind, title, content, images = {} } = artifact;
   // A web page runs in a frame that may not open the print window.
   if (kind === 'html') return null;
 
-  const save = async (make: () => Blob | Promise<Blob>, extension: string) => {
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setFailed(false);
     try {
-      saveFile(await make(), exportFileName(title, extension));
+      await work();
     } catch {
       setFailed(true);
     }
     setBusy(false);
   };
+  const save = (make: () => Blob | Promise<Blob>, extension: string) =>
+    run(async () => saveFile(await make(), exportFileName(title, extension)));
   const excel = () => {
     const table = excelTable(artifact, t('aiArtifact.category'));
     if (!table) throw new Error('No table');
     return blobOf(excelFile(title, table), EXCEL_MIME);
   };
   const pptx = async () => {
+    if (kind === 'slides') return blobOf(pptxFile(await drawnDeck(readDeck(String(content.html)), images)), PPTX_MIME);
     const tree = kind === 'document' ? await treeOf(String(content.markdown)) : undefined;
     return blobOf(pptxFile(artifactSlides(artifact, { tree, category: t('aiArtifact.category') })), PPTX_MIME);
   };
@@ -73,7 +78,7 @@ export default function ExportArtifact({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
-          {kind !== 'document' && (
+          {kind !== 'document' && kind !== 'slides' && (
             <DropdownMenuItem disabled={disabled} onSelect={() => void save(excel, 'xlsx')}>
               <FileSpreadsheet />
               {t('aiArtifact.export.excel')}
@@ -86,7 +91,14 @@ export default function ExportArtifact({
             </DropdownMenuItem>
           )}
           {/* After the menu has closed: the print window stops the page. */}
-          <DropdownMenuItem disabled={disabled} onSelect={() => void setTimeout(() => window.print(), 200)}>
+          <DropdownMenuItem
+            disabled={disabled}
+            onSelect={() =>
+              kind === 'slides'
+                ? void run(() => printDeck(readDeck(String(content.html)), images, title))
+                : void setTimeout(() => window.print(), 200)
+            }
+          >
             <Printer />
             {t('aiArtifact.export.pdf')}
           </DropdownMenuItem>

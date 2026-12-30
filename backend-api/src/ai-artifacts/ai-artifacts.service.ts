@@ -37,6 +37,20 @@ export type AiArtifactWriteScope = 'owner' | 'editor';
 export const MAX_VERSIONS = 100;
 
 const htmlContent = z.object({ html: z.string().min(1).max(200_000) }).strict();
+/** One <style> for the whole deck, then one <section> a slide. The web app draws and edits it (slides/deck.ts). */
+const slidesContent = z
+  .object({ html: z.string().min(1).max(200_000) })
+  .strict()
+  .refine(
+    ({ html }) => {
+      // What stands in a comment or in the rules is no slide.
+      const drawn = html.replace(/<!--[\s\S]*?(-->|$)|<style[\s>][\s\S]*?(<\/style>|$)/gi, '');
+      // Two steps: one expression for both would take seconds on a long text that never closes.
+      const from = drawn.search(/<section[\s>]/i);
+      return from >= 0 && /<\/section>/i.test(drawn.slice(from));
+    },
+    { message: 'slides need at least one <section>' },
+  );
 const documentContent = z.object({ markdown: z.string().min(1).max(200_000) }).strict();
 const cell = z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()]);
 const sheetContent = z
@@ -78,9 +92,10 @@ export const aiArtifactContentSchemas: Record<AiArtifactKind, z.ZodTypeAny> = {
   document: documentContent,
   sheet: sheetContent,
   chart: chartContent,
+  slides: slidesContent,
 };
 
-const kindSchema = z.enum(['html', 'document', 'sheet', 'chart']);
+const kindSchema = z.enum(['html', 'document', 'sheet', 'chart', 'slides']);
 const titleSchema = z.string().trim().min(1).max(200);
 const idSchema = z.string().uuid();
 const revisionSchema = z.number().int().positive();
@@ -242,6 +257,11 @@ export class AiArtifactsService {
       title?: unknown;
       content?: unknown;
       images?: SentImage[];
+      /**
+       * Goes on with the change that made `expectedRevision`: what this replaces is a step of the same work
+       * and is not kept. Only over the person's own revision.
+       */
+      continues?: boolean;
     },
     manager?: EntityManager,
     scope: AiArtifactWriteScope = 'owner',
@@ -283,21 +303,36 @@ export class AiArtifactsService {
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
     await keepImages(manager, id, content, input.images);
-    // Only after the conditional update: `current` is what it replaced.
-    await manager.insert(AiArtifactVersion, {
-      artifactId: id,
-      revision: current.revision,
-      title: current.title,
-      content: current.content,
-      savedAt: current.updatedAt,
-      savedBy: current.updatedBy,
-    });
     await holdPublished(manager, current);
-    await manager.delete(AiArtifactVersion, {
-      artifactId: id,
-      revision: LessThanOrEqual(current.revision - MAX_VERSIONS),
-    });
+    if (!input.continues || current.updatedBy !== actor.actorId)
+      await this.keepReplaced(manager, current);
     return this.summary({ ...current, title, content, revision, updatedAt });
+  }
+
+  /** Only after the conditional update: `replaced` is what it replaced. */
+  private async keepReplaced(manager: EntityManager, replaced: AiArtifact) {
+    const { id: artifactId, revision, title, content, updatedAt, updatedBy } = replaced;
+    await manager.insert(AiArtifactVersion, {
+      artifactId,
+      revision,
+      title,
+      content,
+      savedAt: updatedAt,
+      savedBy: updatedBy,
+    });
+    // Counted, because the numbers of the kept revisions have gaps where a save went on with another.
+    const [dropped] = await manager.find(AiArtifactVersion, {
+      select: { artifactId: true, revision: true },
+      where: { artifactId },
+      order: { revision: 'DESC' },
+      skip: MAX_VERSIONS,
+      take: 1,
+    });
+    if (dropped)
+      await manager.delete(AiArtifactVersion, {
+        artifactId,
+        revision: LessThanOrEqual(dropped.revision),
+      });
   }
 
   /** For the owner, and only for the kinds that can show a picture. */
@@ -309,8 +344,8 @@ export class AiArtifactsService {
       deletedAt: IsNull(),
     });
     if (!found) throw new NotFoundException('The artifact does not exist or is not yours.');
-    if (found.kind !== 'html' && found.kind !== 'document')
-      throw new BadRequestException('Only html and document artifacts can show pictures.');
+    if (found.kind === 'sheet' || found.kind === 'chart')
+      throw new BadRequestException('Only html, document and slides artifacts can show pictures.');
   }
 
   /** Keeps a picture for a later revision to show. It does not change the artifact. */

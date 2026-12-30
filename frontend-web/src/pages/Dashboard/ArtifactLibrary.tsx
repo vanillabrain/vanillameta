@@ -48,6 +48,7 @@ const iconFor = (row: Row) => {
     if (row.item.kind === 'html') return FileText;
     if (row.item.kind === 'document') return FileType2;
     if (row.item.kind === 'sheet') return Sheet;
+    if (row.item.kind === 'slides') return Presentation;
     return LayoutDashboard;
   }
   return row.kind === 'delivery'
@@ -414,6 +415,7 @@ function ArtifactRow({
           document: 'artifact.aiDocument',
           sheet: 'artifact.aiSheet',
           chart: 'artifact.aiChart',
+          slides: 'artifact.aiSlides',
         }[row.item.kind]
       : undefined;
   const detail =

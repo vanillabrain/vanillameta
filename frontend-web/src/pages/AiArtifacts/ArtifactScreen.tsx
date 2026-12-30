@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -18,6 +18,8 @@ import ExportArtifact from './ExportArtifact';
 import { draftKey, keptDraft } from './keptDrafts';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
+import type { Saved } from './slides/autosave';
+import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
 type Panel = 'versions' | 'comments' | 'share' | 'ai';
@@ -26,11 +28,13 @@ type Props = {
   scope: string | null;
   /** Reads the artifact again and gives back what it found. */
   onReload: () => Promise<{ data?: AiArtifactDetail; isError: boolean }>;
+  /** What an editor saved on its own while it stays open. */
+  onSaved: (saved: Saved) => void;
   onDeleted: (stillHere: boolean) => void;
 };
 
 /** One artifact in one session. The page gives it a key of both, so nothing here outlives either. */
-export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }: Props) {
+export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onDeleted }: Props) {
   const { t, i18n } = useTranslation();
   const { id, revision, canEdit } = artifact;
   const owned = artifact.ownership === 'owned';
@@ -40,9 +44,17 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again, also after the right to edit was taken away:
   // saving then says so and keeps the text.
-  const [editing, setEditing] = useState(() => !!keptDraft(keepAs));
+  const navigate = useNavigate();
+  const location = useLocation();
+  const arrived = location.state as { aiPanel?: boolean; editing?: boolean } | null;
+  const [editing, setEditing] = useState(() => !!keptDraft(keepAs) || (arrived?.editing === true && canEdit));
+  useEffect(() => {
+    // Only on arrival: reading the page again, or coming back to it, must not open the editor again.
+    if (arrived?.editing) navigate(location, { replace: true });
+  }, []);
+  const slideAt = useRef(0);
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
-  const openAi = (useLocation().state as { aiPanel?: boolean } | null)?.aiPanel === true;
+  const openAi = arrived?.aiPanel === true;
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
   // A request still running holds back what would change the artifact under it.
   const [aiBusy, setAiBusy] = useState(false);
@@ -120,7 +132,17 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   return (
     <div className="flex min-w-0 flex-1 items-start">
       <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        {editing ? (
+        {editing && artifact.kind === 'slides' ? (
+          <SlidesEditor
+            artifact={artifact}
+            keepAs={keepAs}
+            actions={commentsButton}
+            at={slideAt}
+            onReload={onReload}
+            onSaved={onSaved}
+            onClose={() => setEditing(false)}
+          />
+        ) : editing ? (
           <EditArtifact
             artifact={artifact}
             keepAs={keepAs}
@@ -227,6 +249,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
                       entries={{ id, owned }}
+                      slideAt={slideAt}
                     />
                   </div>
                   {canEdit && marked && !preview && !aiBusy && (

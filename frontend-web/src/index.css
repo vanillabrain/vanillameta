@@ -123,6 +123,8 @@
   :root {
     /* What is left of the window below the app header and an artifact's bar. */
     --artifact-height: max(420px, calc(100dvh - 10.5rem));
+    /* A whole slide in sight, with the bar over it and the first line of its notes. */
+    --slide-width: calc((max(420px, 100dvh - 10.5rem) - 7rem) * 16 / 9);
   }
   button:not(:disabled),
   [role='button']:not([aria-disabled='true']) {

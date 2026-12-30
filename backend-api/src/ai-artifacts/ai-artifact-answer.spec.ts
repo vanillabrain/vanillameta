@@ -1,4 +1,5 @@
 import {
+  CHANGE_MARKS,
   ArtifactDraftEvent,
   ArtifactDraftReader,
   parseArtifactAnswer,
@@ -323,5 +324,27 @@ describe('parseArtifactAnswer', () => {
     ['a sheet that is not JSON', 'kind: sheet\ntitle: x\n---\nx'],
   ])('refuses %s', (_, answer) => {
     expect(parseArtifactAnswer(answer)).toBeNull();
+  });
+});
+
+describe('slides', () => {
+  const deck =
+    '<style>.t{}</style>\n<section id="s1"><h1>One</h1></section>\n<section id="s2"><h1>Two</h1></section>';
+  const head = 'reply: Done.\nkind: slides\ntitle: Deck\n---\n';
+
+  it('reads a whole deck, also in a fence', () => {
+    const wanted = { kind: 'slides', title: 'Deck', content: { html: deck } };
+    expect(parseArtifactAnswer(head + deck)).toEqual(wanted);
+    expect(parseArtifactAnswer(`${head}\`\`\`html\n${deck}\n\`\`\``)).toEqual(wanted);
+  });
+
+  it('changes one slide by blocks, and takes a remark for no deck', () => {
+    const { find, replace, end } = CHANGE_MARKS;
+    const current = { title: 'Deck', body: deck };
+    const slide = (title: string) => `<section id="s2"><h1>${title}</h1></section>`;
+    const block = [find, slide('Two'), replace, slide('Second'), end].join('\n');
+    const edited = parseArtifactEdit(head + block, current);
+    expect(edited.content.html).toBe(deck.replace('Two', 'Second'));
+    expect(parseArtifactEdit(`${head}I changed <b>one</b> slide.`, current)).toBeNull();
   });
 });

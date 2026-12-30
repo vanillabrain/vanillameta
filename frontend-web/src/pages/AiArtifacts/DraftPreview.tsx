@@ -8,6 +8,8 @@ import { MarkdownPage } from './ArtifactMarkdown';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
 import { ImagesContext, ShownImages } from './shownImages';
+import { finishedSlides } from './slides/deck';
+import SlidesView from './slides/SlidesView';
 
 function Nothing() {
   const { t } = useTranslation();
@@ -59,6 +61,11 @@ function DraftData({ kind, text }: { kind: 'sheet' | 'chart'; text: string }) {
   return artifact ? <ArtifactBody artifact={artifact} reader="member" /> : <Nothing />;
 }
 
+function DraftSlides({ text, images }: { text: string; images: ShownImages }) {
+  const html = finishedSlides(text);
+  return html ? <SlidesView html={html} images={images} follow /> : <Nothing />;
+}
+
 /** The answer while the AI writes it. Nothing here is saved; the finished artifact takes its place. */
 export default function DraftPreview({ draft, images }: { draft: AiArtifactDraft; images?: ShownImages }) {
   const { t } = useTranslation();
@@ -74,6 +81,8 @@ export default function DraftPreview({ draft, images }: { draft: AiArtifactDraft
       <ChartErrorBoundary resetKey={text} fallback={<Nothing />}>
         {kind === 'html' ? (
           <DraftCode text={text} />
+        ) : kind === 'slides' ? (
+          <DraftSlides text={text} images={shown} />
         ) : kind === 'document' ? (
           <ImagesContext.Provider value={shown}>
             <DraftDocument text={text} />

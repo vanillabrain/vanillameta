@@ -2,7 +2,7 @@ import React from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { aiArtifactService } from '@/api/aiArtifactService';
+import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
@@ -54,6 +54,25 @@ export default function AiArtifactView() {
           onReload={() => {
             void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
             return query.refetch();
+          }}
+          // Saved by hand as one goes: the next look at it, and a comment on it, start from this revision.
+          onSaved={async ({ revision, title, html, images }) => {
+            const queryKey = ['ai-artifact', scope, id];
+            // A read that started before must not put the older text back. The first read has nothing to go back to.
+            if (queryClient.getQueryData(queryKey)) await queryClient.cancelQueries({ queryKey, exact: true });
+            queryClient.setQueryData<AiArtifactDetail>(queryKey, known =>
+              known && known.revision < revision
+                ? {
+                    ...known,
+                    revision,
+                    title,
+                    content: { html },
+                    images: { ...known.images, ...Object.fromEntries(images.map(image => [image.id, image.url])) },
+                    updatedAt: new Date().toISOString(),
+                  }
+                : known,
+            );
+            void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
           }}
           onDeleted={stillHere => {
             queryClient.removeQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
