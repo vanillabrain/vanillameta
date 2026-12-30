@@ -1729,6 +1729,25 @@ it('holds copying back while the AI changes the page, since leaving would cancel
   await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeEnabled());
 });
 
+it('stays with an AI request that was started while the copy was being made, and says the copy is there', async () => {
+  let finish: (made: typeof mineNow) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...mineNow, canEdit: true });
+  vi.mocked(aiArtifactService.copy).mockImplementation(() => new Promise(resolve => (finish = resolve)));
+  vi.mocked(aiArtifactService.editByAi).mockImplementation(() => new Promise(() => undefined));
+  show('/ai-artifacts/' + otherId);
+  await openPanel('aiArtifact.ai.open');
+  click('aiArtifact.copy.action');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), {
+    target: { value: 'Shorter' },
+  });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+  vi.mocked(aiArtifactService.detail).mockClear();
+  await act(async () => finish({ ...mineNow, id }));
+  expect(screen.getByText(/aiArtifact\.copy\.made/)).toBeTruthy();
+  expect(aiArtifactService.detail).not.toHaveBeenCalled();
+});
+
 it('does not pull someone who went on elsewhere back to the finished copy', async () => {
   let finish: (made: typeof mineNow) => void = () => undefined;
   vi.mocked(aiArtifactService.detail).mockResolvedValue(received);

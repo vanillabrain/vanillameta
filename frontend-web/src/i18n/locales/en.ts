@@ -200,6 +200,7 @@ export default {
       from: 'Copied from “{{title}}” by {{name}}',
       failed: 'The copy was not made. Try again.',
       refused: 'You cannot copy this. Its owner may have turned copying off or stopped sharing it.',
+      made: 'The copy is made. You can open it from your list.',
       unconfirmed: 'It is not known whether the copy was made. Check your list before you try again.',
       allow: 'People who can only view may copy',
       allowHint:

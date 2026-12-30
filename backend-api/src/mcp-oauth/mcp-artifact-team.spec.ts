@@ -252,6 +252,11 @@ describe('AI artifacts shared through MCP', () => {
     await sharing.share(owner, artifactId, { recipientId: mate });
     const scopes: McpScope[] = ['artifacts:read-shared', 'artifacts:copy'];
     const mine = await connect(peer, scopes);
+    const tools = await mine.tools();
+    // This connection has no list of its own artifacts to look in.
+    expect(tools.find(tool => tool.name === 'vm_copy_artifact').description).not.toContain(
+      'vm_list_artifacts',
+    );
     const { json } = await mine.call('vm_copy_artifact', { id: artifactId });
     expect(json).toEqual({
       id: expect.any(String),

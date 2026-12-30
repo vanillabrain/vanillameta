@@ -930,7 +930,11 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         description:
           'Make a copy of an artifact a teammate shared with you, or of one of your own. The copy belongs to the user, starts private, and can be changed with vm_update_artifact; the original stays as it is. ' +
           'The copy shows the title and the owner of the original, and the owner is told who copied it. Pictures come along, what people saved in the page does not. The owner of the original can turn copying off. ' +
-          'Each call makes another copy, so after a timeout look in vm_list_artifacts first. Returns the id, title, revision and browser URL of the copy.',
+          `Each call makes another copy, so after a timeout ${
+            has('artifacts:read')
+              ? 'look in vm_list_artifacts first'
+              : 'ask the user to check their artifact list in the browser first'
+          }. Returns the id, title, revision and browser URL of the copy.`,
         inputSchema: z.object({ id: uuid() }).strict(),
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
       },

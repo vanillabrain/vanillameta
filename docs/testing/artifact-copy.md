@@ -27,8 +27,8 @@
 ## 확인
 
 ```bash
-cd backend-api && npx jest src/ai-artifacts/ai-artifact-copy src/mcp-oauth/mcp-artifact-team
-cd frontend-web && npx vitest run src/pages/AiArtifacts/AiArtifactView.test.tsx
+(cd backend-api && npx jest src/ai-artifacts/ai-artifact-copy src/mcp-oauth/mcp-artifact-team)
+(cd frontend-web && npx vitest run src/pages/AiArtifacts/AiArtifactView.test.tsx)
 ```
 
 회수나 끄기가 복제와 겹칠 때는 `ai-artifact-sharing.postgres.spec.ts`가 PostgreSQL에서 확인한다.
