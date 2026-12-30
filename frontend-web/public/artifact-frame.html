@@ -20,6 +20,9 @@
   A page may ask the app for a metric. This page passes the question on as { metric, sealed } and the answer back as
   { metricAnswer }. sealed: the probe was refused, so what the page learns cannot leave the browser. The app gives
   numbers only then, and only to someone who is signed in.
+
+  The first thing that fails in a page is told as { failed: { kind, line, message } }, for a public page only as
+  { failed: true }. The page can make that up too.
 -->
 <html lang="en">
   <head>
@@ -280,6 +283,7 @@
       /** Runs in a member's page. */
       function tellSelection() {
         'use strict';
+        const { parent } = window;
         const AROUND = 300;
         /** The same steps as wordsOf in selectedPart.ts. */
         const wordsOf = marked => {
@@ -315,12 +319,44 @@
         document.currentScript.remove();
       }
 
+      /** Runs first, so it also sees a script that cannot be read. `line` counts from the top of the whole document. */
+      function tellFailure() {
+        'use strict';
+        // A page may use these names for something of its own.
+        const { parent, setTimeout } = window;
+        const lineIn = error => Number(/about:srcdoc:(\d+)/.exec(error?.stack ?? '')?.[1]) || null;
+        const tell = (event, error, line) =>
+          // After the page's own handlers: what they took care of is no failure.
+          setTimeout(() => {
+            if (event.defaultPrevented) return;
+            let failed = { kind: 'Error', line, inStack: null, message: '' };
+            try {
+              const { name = 'Error', message = error } = error ?? {};
+              failed = { kind: String(name), line, inStack: lineIn(error), message: String(message) };
+            } catch {
+              // A page can throw something that has no text.
+            }
+            parent.postMessage({ failed }, '*');
+          }, 0);
+        // A picture or file that does not load is no ErrorEvent. The page may have another one ready, and a script
+        // that needed it fails by itself.
+        addEventListener('error', event => {
+          if (!(event instanceof ErrorEvent)) return;
+          // Browsers report this one for pages that work.
+          if (!event.error && /^ResizeObserver loop/.test(event.message)) return;
+          tell(event, event.error ?? event.message, event.lineno);
+        });
+        addEventListener('unhandledrejection', event => tell(event, event.reason, null));
+        document.currentScript.remove();
+      }
+
       /**
        * Gives the page vanillameta.metric, and entries, save and remove for what people enter. It has no rights of
        * its own: the app decides what to answer.
        */
       function askTheApp() {
         'use strict';
+        const { parent } = window;
         const waiting = new Map();
         let last = 0;
         const askFor = (kind, question) =>
@@ -371,16 +407,28 @@
           .replace(/(<\/?)link(?=[\t\n\f\r \/>])/gi, '$1basefont')
           .replace(/(<\/?)(?=(?:iframe|model)[\t\n\f\r \/>])/gi, '$1blocked-')
           .replace(/shadowrootmode/gi, 'data-$&');
-        const scripts = telling ? [askTheApp, tellSelection] : [askTheApp];
-        return doctype + head + scripts.map(script => `<script>(${script})()<\/script>`).join('') + safe;
+        const scripts = telling ? [tellFailure, askTheApp, tellSelection] : [tellFailure, askTheApp];
+        const added = head + scripts.map(script => `<script>(${script})()<\/script>`).join('');
+        return { source: doctype + added + safe, addedLines: added.split('\n').length - 1 };
       }
 
       let content = null;
       let tells = false;
-      const fromContent = async ({ selected, metric, entry }) => {
+      let addedLines = 0;
+      let failed = false;
+      /** One failure often brings many more, so only the first is told. */
+      const tellFailed = ({ kind, line, inStack, message }) => {
+        if (failed) return;
+        failed = true;
+        // JSON.parse gives a line of its own text, which lies above the page. The stack then has the line.
+        const at = [line, inStack].map(each => Number(each) - addedLines).find(each => each > 0) ?? null;
+        parent.postMessage({ failed: tells ? { kind, line: at, message } : true }, '*');
+      };
+      const fromContent = async ({ selected, metric, entry, failed: failure }) => {
         // Only a press in the content reaches this window, not one in the app. The content cannot forge it.
         const pressed = navigator.userActivation?.isActive === true;
         if (tells && selected !== undefined) parent.postMessage({ selected }, '*');
+        if (failure) tellFailed(failure);
         if (metric !== undefined) parent.postMessage({ metric, sealed: (await refusal) === true }, '*');
         if (entry !== undefined) parent.postMessage({ entry, pressed, sealed: (await refusal) === true }, '*');
       };
@@ -399,10 +447,13 @@
         const frame = document.createElement('iframe');
         frame.title = 'content';
         frame.setAttribute('sandbox', runs ? 'allow-scripts allow-forms' : '');
-        frame.srcdoc = pageOf(html, member);
+        const page = pageOf(html, member);
+        frame.srcdoc = page.source;
         document.body.replaceChildren(frame);
         content = frame;
         tells = member;
+        addedLines = page.addedLines;
+        failed = false;
         if (!runs) parent.postMessage({ scriptsOff: true }, '*');
       });
     </script>

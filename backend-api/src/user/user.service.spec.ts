@@ -84,6 +84,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
     copyable: true,
     sourceTitle: null,
     sourceOwnerId: null,
+    failedRevision: null,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

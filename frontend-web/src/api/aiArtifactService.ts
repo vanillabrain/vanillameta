@@ -32,6 +32,8 @@ const detailSchema = summarySchema.extend({
   copiedFrom: z.object({ title: z.string(), ownerName: z.string().nullable() }).nullable().default(null),
   /** What people with the public link see; null without an open link, and for anyone but the owner. */
   publishedRevision: z.number().int().positive().nullable(),
+  /** For the owner: this revision of the page failed on the screen of someone it is shared with. */
+  failedForOthers: z.boolean().default(false),
 });
 const versionSummarySchema = z.object({
   revision: z.number().int().positive(),
@@ -285,6 +287,10 @@ export const aiArtifactService = {
   /** A copy that belongs to this person. Not sent twice: each request makes another one. */
   async copy(id: string): Promise<AiArtifactSummary> {
     return summarySchema.parse((await post(`${artifactPath(id)}/copy`, {}, once)).data);
+  },
+  /** This revision of a colleague's page failed on this screen. */
+  async reportFailure(id: string, revision: number): Promise<void> {
+    await post(`${artifactPath(id)}/failed`, { revision }, once);
   },
   /** Whether people who may only view it can copy it. */
   async setCopyable(id: string, copyable: boolean): Promise<void> {

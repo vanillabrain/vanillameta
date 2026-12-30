@@ -27,7 +27,7 @@ import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
-import { MAX_VERSIONS } from './ai-artifacts.service';
+import { failedForOthers, MAX_VERSIONS } from './ai-artifacts.service';
 
 const MAX_RECIPIENTS = 50;
 const PEER_PAGE = 20;
@@ -42,6 +42,9 @@ const shareSchema = z
     permission: permissionSchema.optional(),
     onlyIfOpen: z.boolean().default(false),
   })
+  .strict();
+const failedSchema = z
+  .object({ revision: z.number().int().positive().max(2_147_483_647) })
   .strict();
 const copyableSchema = z.object({ copyable: z.boolean() }).strict();
 const peerSchema = z
@@ -266,6 +269,7 @@ export class AiArtifactSharingService {
       copiedFrom: row.sourceOwnerId === null ? null : await this.sourceOf(manager, row),
       /** For the owner: the revision that people with the open link see; null without one. */
       publishedRevision: owned ? await this.publishedRevision(manager, row.id) : null,
+      failedForOthers: owned && failedForOthers(row),
     };
   }
 
@@ -756,6 +760,23 @@ export class AiArtifactSharingService {
       if (copyable) await this.assertMayShare(manager, artifact);
       await manager.update(AiArtifact, { id: artifact.id }, { copyable });
       return { copyable };
+    });
+  }
+
+  /**
+   * From the screen of someone the page is shared with: this revision failed there. A report about a
+   * revision that was replaced meanwhile changes nothing.
+   */
+  async reportFailure(actorId: number, rawId: string, body: unknown) {
+    const { revision } = parse(failedSchema, body);
+    const id = parse(idSchema, rawId);
+    return metadataTransaction(this.manager, async manager => {
+      await this.received(manager, actorId, id);
+      await manager.update(
+        AiArtifact,
+        { id, revision, kind: 'html' },
+        { failedRevision: revision },
+      );
     });
   }
 

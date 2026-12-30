@@ -5,6 +5,7 @@ import { useLocation, useSearchParams } from 'react-router-dom';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/comments/CommentThread';
 import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
+import { Proposal } from '@/components/useProposal';
 import { Button } from '@/components/ui/button';
 import { ArtifactCommentList, ArtifactCommentWrite, artifactCommentApi } from './artifactCommentApi';
 
@@ -44,6 +45,7 @@ export default function ArtifactComments({
   id,
   revision,
   scope,
+  proposal,
   pausedOnEarlier = false,
   onStale,
 }: {
@@ -51,6 +53,8 @@ export default function ArtifactComments({
   /** The revision on screen: a new comment is about this one. */
   revision: number;
   scope: string | null;
+  /** A comment the screen wrote for the person to read, change and send. */
+  proposal?: Proposal;
   /** An earlier revision is on screen, so a new comment would be filed against content it is not about. */
   pausedOnEarlier?: boolean;
   /** Reads the artifact again and says whether that worked. */
@@ -194,6 +198,7 @@ export default function ArtifactComments({
                 submit={t('aiArtifact.comments.send')}
                 disabled={busy || pausedOnEarlier}
                 scope={String(revision)}
+                proposal={proposal}
                 send={(body, requestId) => run(() => artifactCommentApi.createThread(id, { requestId, revision, body }))}
               />
             </div>

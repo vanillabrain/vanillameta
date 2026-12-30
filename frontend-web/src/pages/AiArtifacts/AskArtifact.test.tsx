@@ -279,3 +279,24 @@ it('sends the picked source of company metrics, says what goes with it, and keep
   expect(run).toHaveBeenCalledWith('월별 매출', expect.any(AbortSignal), undefined, { files: undefined, metricSource: 3 });
   expect(picker).toHaveValue('3');
 });
+
+it('puts a proposed request into the field without sending it, and keeps what was typed', () => {
+  const run = vi.fn(async () => true);
+  const ask = (proposal?: { text: string }) => (
+    <AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} proposal={proposal} />
+  );
+  const { rerender } = render(ask());
+  fireEvent.change(field(), { target: { value: 'Mine' } });
+  rerender(ask({ text: 'Fix it' }));
+  rerender(ask({ text: 'Fix it' }));
+  expect(field().value).toBe('Mine\nFix it');
+  expect(field()).toHaveFocus();
+  rerender(ask());
+  expect(field().value).toBe('Mine');
+
+  fireEvent.change(field(), { target: { value: 'Do not say Fix it again.' } });
+  rerender(ask({ text: 'Fix it' }));
+  rerender(ask());
+  expect(field().value).toBe('Do not say Fix it again.');
+  expect(run).not.toHaveBeenCalled();
+});
