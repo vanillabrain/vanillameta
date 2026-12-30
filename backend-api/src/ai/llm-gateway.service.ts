@@ -71,8 +71,11 @@ const JSON_OUTPUT_TOKENS = 4096;
 const TEXT_OUTPUT_TOKENS = 2048;
 /** The most that one picture costs a current Claude model. OpenAI's cost less. */
 const IMAGE_TOKENS = 4_784;
-/** The answers of a provider that does not take the request as it is. */
-const REFUSED_STATUS = [400, 404, 413, 415, 422];
+/** Whether a provider refused the pictures, not a wrong model name or an unpaid account. */
+const refusesImages = ({ statusCode, message, responseBody }: APICallError) =>
+  [413, 415].includes(statusCode) ||
+  ([400, 404, 422].includes(statusCode) &&
+    /image|vision|multi-?modal/i.test(`${message} ${responseBody ?? ''}`));
 const BUDGET_CACHE_MS = 30_000;
 
 const positive = (raw: string | undefined, fallback: number, cap = Infinity) => {
@@ -338,11 +341,7 @@ export class LlmGateway implements OnModuleInit {
       } else if (timedOut || (error as Error)?.message === 'LLM_CODEX_TIMEOUT')
         // The local Codex adapter keeps a clock of its own; to a caller both are the same timeout.
         throw new Error('LLM_TIMEOUT');
-      else if (
-        images.length &&
-        APICallError.isInstance(error) &&
-        REFUSED_STATUS.includes(error.statusCode)
-      ) {
+      else if (images.length && APICallError.isInstance(error) && refusesImages(error)) {
         this.logger.warn(`the AI refused a request with images: ${error.statusCode}`);
         throw imagesRefused();
       } else if (APICallError.isInstance(error))

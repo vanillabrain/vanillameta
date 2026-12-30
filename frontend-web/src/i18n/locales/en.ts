@@ -141,6 +141,8 @@ export default {
       markdownHint: 'You can use # headings, - lists, **bold** and | tables |.',
       html: 'HTML code',
       addImage: 'Add image',
+      imagesFull:
+        'Not saved. One version can show 20 images and 10 MB, and an artifact keeps up to 100 images over all its versions. Use fewer images or make a new artifact. What you wrote is still here.',
       imagesTooLarge:
         'The new images are too large together. Take some out, save, and add the rest after that. What you wrote is still here.',
       htmlHint: 'Put CSS and scripts in the page. Files from other addresses are not loaded.',

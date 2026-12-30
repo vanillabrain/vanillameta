@@ -185,6 +185,35 @@ describe('pictures of an artifact', () => {
     expect((await sharing.view(owner, id)).revision).toBe(1);
   });
 
+  it('refuses a revision that brings too many kept pictures together', async () => {
+    const ids = Array.from({ length: MAX_SHOWN.images + 1 }, (_, index) => picture(`${index}`));
+    const half = ids.slice(0, 11);
+    const { id } = await make(shows(...half.map(image => image.id)), half);
+    const rest = ids.slice(11);
+    const save = (expectedRevision: number, shown: typeof ids, images: typeof ids) =>
+      artifacts.update(
+        { actorId: owner },
+        { id, expectedRevision, content: shows(...shown.map(image => image.id)), images },
+      );
+    await save(1, rest, rest);
+    await expect(save(2, ids, [])).rejects.toMatchObject({
+      response: { error: 'AI_ARTIFACT_IMAGES_FULL' },
+    });
+    await save(2, ids.slice(1), []);
+    expect(Object.keys((await sharing.view(owner, id)).images)).toHaveLength(MAX_SHOWN.images);
+  });
+
+  it('counts a picture each time a page uses it, and no address that is none', async () => {
+    const large = picture('large', 1_000_000);
+    const uses = (count: number) => shows(...Array(count).fill(large.id));
+    await expect(make(uses(40), [large])).rejects.toMatchObject({
+      response: { error: 'AI_ARTIFACT_IMAGES_FULL' },
+    });
+    const unknown = Array.from({ length: 30 }, (_, index) => String(index).padStart(16, '0'));
+    const { id } = await make(shows(...unknown, one.id));
+    expect((await sharing.view(owner, id)).images).toEqual({ [one.id]: url(one) });
+  });
+
   it('removes them with the artifact', async () => {
     const { id } = await make(shows(one.id));
     await artifacts.delete({ actorId: owner }, { id, expectedRevision: 1 });

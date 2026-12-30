@@ -1608,13 +1608,16 @@ it('shows who saved each earlier revision, and nobody for the owner’s own', as
 
 it('puts a picture where the caret is, shows it, and saves it with the text', async () => {
   const image = { id: '0123456789abcdef', name: '로고.png', url: 'data:image/webp;base64,AAAA' };
-  readImage.mockResolvedValue(image);
+  let read: (value: unknown) => void = () => undefined;
+  readImage.mockReturnValue(new Promise(resolve => (read = resolve)));
   vi.mocked(aiArtifactService.detail).mockResolvedValue({
     ...briefing,
     kind: 'html',
     content: { html: '<p>a</p><p>b</p>' },
   });
-  vi.mocked(aiArtifactService.update).mockResolvedValue(undefined);
+  vi.mocked(aiArtifactService.update).mockRejectedValueOnce({
+    response: { status: 400, data: { data: { error: 'AI_ARTIFACT_IMAGES_FULL' } } },
+  });
   show('/ai-artifacts/' + id);
   await startEditing();
   (screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).setSelectionRange(8, 8);
@@ -1622,6 +1625,10 @@ it('puts a picture where the caret is, shows it, and saves it with the text', as
     target: { files: [new File(['x'], '로고.png')] },
   });
 
+  // Neither a save nor typing gets ahead of a picture that is still being read.
+  expect(screen.getByRole('button', { name: 'aiArtifact.edit.save' })).toBeDisabled();
+  expect(screen.getByLabelText('aiArtifact.edit.html')).toHaveAttribute('readonly');
+  read(image);
   await waitFor(() => expect(givenToFrame()).toContain(`<p>a</p><img src="${image.url}" alt="로고"`));
   const area = screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement;
   expect(area.value.slice(area.selectionStart)).toBe('<p>b</p>');
@@ -1630,4 +1637,5 @@ it('puts a picture where the caret is, shows it, and saves it with the text', as
   const [, , , content, images] = vi.mocked(aiArtifactService.update).mock.lastCall ?? [];
   expect(content?.html).toMatch(/^<p>a<\/p><img src="vm-image:0123456789abcdef" alt="로고"[^>]*><p>b<\/p>$/);
   expect(images).toEqual([image]);
+  expect(await screen.findByText('aiArtifact.edit.imagesFull')).toBeInTheDocument();
 });

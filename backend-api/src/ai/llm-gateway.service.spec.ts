@@ -532,15 +532,22 @@ describe('LlmGateway (real SQLite ledger, mocked model call)', () => {
     });
 
     it.each([
-      [400, 'AI_IMAGES_REFUSED'],
-      [401, undefined],
-      [529, undefined],
-    ])('tells of pictures only when they can be the reason: %s', async (statusCode, error) => {
-      generate.mockRejectedValue(Object.assign(new (APICallError as any)('no'), { statusCode }));
-      const failure = await ask({ images }).catch(cause => cause);
-      expect(failure.response?.error).toBe(error);
-      if (!error) expect(failure.message).toBe(`LLM_API_ERROR_${statusCode}`);
-    });
+      [400, 'No endpoints found that support image input', 'AI_IMAGES_REFUSED'],
+      [413, 'too large', 'AI_IMAGES_REFUSED'],
+      [404, 'model not found', undefined],
+      [400, 'credit balance is too low', undefined],
+      [401, 'image', undefined],
+    ])(
+      'tells of pictures only when they are the reason: %s %s',
+      async (statusCode, responseBody, error) => {
+        generate.mockRejectedValue(
+          Object.assign(new (APICallError as any)('no'), { statusCode, responseBody }),
+        );
+        const failure = await ask({ images }).catch(cause => cause);
+        expect(failure.response?.error).toBe(error);
+        if (!error) expect(failure.message).toBe(`LLM_API_ERROR_${statusCode}`);
+      },
+    );
   });
 
   it('refuses an oversized input before reserving anything', async () => {

@@ -11,8 +11,11 @@ export type SentImage = { id: string; name: string; mediaType: string; data: str
 export const MAX_IMAGE_BYTES = 1_500_000;
 /** What one save may add, together. */
 export const MAX_SENT_BYTES = 5_000_000;
-/** What one revision may show: its reader gets all of it at once. */
-export const MAX_SHOWN = { images: 20, bytes: 10_000_000 };
+/**
+ * What one revision may show: its reader gets all of it at once. `drawn` counts an image each time it is
+ * used, because the browser writes it into the page in every place.
+ */
+export const MAX_SHOWN = { images: 20, bytes: 10_000_000, drawn: 40_000_000 };
 /** What an artifact keeps over all its revisions. */
 export const MAX_KEPT = 100;
 
@@ -71,11 +74,13 @@ export function imagesOf(value: unknown): SentImage[] {
   return images;
 }
 
-/** The images that a page or a document names, each once. */
-export function shownImages(content: Record<string, unknown>): string[] {
+/** The images that a page or a document names, and how many times. */
+function shownImages(content: Record<string, unknown>): Map<string, number> {
   const text = content.html ?? content.markdown;
-  if (typeof text !== 'string') return [];
-  return [...new Set([...text.matchAll(REFERENCE)].map(([, id]) => id))];
+  const uses = new Map<string, number>();
+  if (typeof text === 'string')
+    for (const [, id] of text.matchAll(REFERENCE)) uses.set(id, (uses.get(id) ?? 0) + 1);
+  return uses;
 }
 
 /** Keeps the sent images that the new content shows. The others were only for the AI to look at. */
@@ -85,30 +90,39 @@ export async function keepImages(
   content: Record<string, unknown>,
   sent: SentImage[] = [],
 ): Promise<void> {
-  const shown = shownImages(content);
-  const added = new Map(
-    sent.filter(({ id }) => shown.includes(id)).map(image => [image.id, image]),
-  );
-  if (!added.size) return;
-  const known = await manager.find(AiArtifactImage, {
-    where: { artifactId, id: In(shown) },
+  const uses = shownImages(content);
+  if (!uses.size) return;
+  const known: { id: string; length: number | string }[] = await manager
+    .createQueryBuilder(AiArtifactImage, 'i')
+    .select('i.id', 'id')
+    .addSelect('LENGTH(i.data)', 'length')
+    .where({ artifactId, id: In([...uses.keys()]) })
+    .getRawMany();
+  const sizes = new Map(known.map(({ id, length }) => [id, Number(length)]));
+  const added = sent.filter(({ id, data }) => {
+    if (!uses.has(id) || sizes.has(id)) return false;
+    sizes.set(id, data.length);
+    return true;
   });
-  known.forEach(({ id }) => added.delete(id));
-  if (!added.size) return;
-  const bytes = [...known, ...added.values()].reduce((total, { data }) => total + bytesOf(data), 0);
+  // Also without a new image: earlier ones can be brought together in one revision.
+  const shown = [...sizes].reduce((total, [, length]) => total + (length * 3) / 4, 0);
+  const drawn = [...sizes].reduce((total, [id, length]) => total + length * uses.get(id), 0);
   if (
-    known.length + added.size > MAX_SHOWN.images ||
-    bytes > MAX_SHOWN.bytes ||
-    (await manager.countBy(AiArtifactImage, { artifactId })) + added.size > MAX_KEPT
+    sizes.size > MAX_SHOWN.images ||
+    shown > MAX_SHOWN.bytes ||
+    drawn > MAX_SHOWN.drawn ||
+    (added.length &&
+      (await manager.countBy(AiArtifactImage, { artifactId })) + added.length > MAX_KEPT)
   )
     throw refuse(
       'AI_ARTIFACT_IMAGES_FULL',
       '이 아티팩트에 넣을 수 있는 이미지의 수나 크기를 넘어 저장하지 않았습니다. 이미지를 줄이거나 새 아티팩트를 만들어 주세요.',
     );
+  if (!added.length) return;
   const createdAt = new Date().toISOString();
   await manager.insert(
     AiArtifactImage,
-    [...added.values()].map(({ id, mediaType, data }) => ({
+    added.map(({ id, mediaType, data }) => ({
       artifactId,
       id,
       mediaType,
@@ -127,7 +141,7 @@ export async function imagesFor(
   artifactId: string,
   content: Record<string, unknown>,
 ): Promise<Record<string, string>> {
-  const shown = shownImages(content).slice(0, MAX_SHOWN.images);
+  const shown = [...shownImages(content).keys()];
   if (!shown.length) return {};
   const rows = await manager.findBy(AiArtifactImage, { artifactId, id: In(shown) });
   return Object.fromEntries(

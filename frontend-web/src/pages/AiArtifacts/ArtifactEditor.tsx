@@ -52,6 +52,8 @@ type Props = {
   actions?: React.ReactNode;
 };
 
+const imagesFull = (error: any) => error?.response?.data?.data?.error === 'AI_ARTIFACT_IMAGES_FULL';
+
 export default function ArtifactEditor({
   kind,
   initial,
@@ -172,6 +174,8 @@ export default function ArtifactEditor({
             ? 'refused'
             : status === 413
             ? 'tooLarge'
+            : imagesFull(error)
+            ? 'imagesFull'
             : 'rejected',
       });
       setSaving(false);
@@ -256,7 +260,7 @@ export default function ArtifactEditor({
         <Button variant="outline" disabled={saving} onClick={() => (dirty ? setAsking(true) : cancel())}>
           {t('aiArtifact.edit.cancel')}
         </Button>
-        <Button disabled={saving} onClick={save}>
+        <Button disabled={saving || adding} onClick={save}>
           {t(
             saving
               ? 'aiArtifact.edit.saving'
@@ -294,6 +298,8 @@ export default function ArtifactEditor({
                 helperText={t(draft.kind === 'document' ? 'aiArtifact.edit.markdownHint' : 'aiArtifact.edit.htmlHint')}
                 value={draft.text}
                 spellCheck={false}
+                // The picture goes where the caret was, so the text waits for it.
+                readOnly={adding}
                 inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
                 inputRef={area}
                 onPaste={event => {
