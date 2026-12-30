@@ -5,6 +5,7 @@ import {
   Get,
   Header,
   Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   PayloadTooLargeException,
@@ -228,6 +229,13 @@ export class AiArtifactsController {
   @Post(':id/copy')
   copy(@Req() req: AiArtifactRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.writer.copy({ actorId: actorOf(req).actorId, epoch: requestEpoch(req) }, id);
+  }
+
+  /** The page of a colleague failed on the reader's screen. */
+  @Post(':id/failed')
+  @HttpCode(204)
+  reportFailure(@Req() req: AiArtifactRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.sharing.reportFailure(actorOf(req).actorId, id, body);
   }
 
   /** Whether people who may only view it can copy it. */

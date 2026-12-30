@@ -73,6 +73,7 @@ export async function copyArtifact(
     // A copy of one's own copy still names the colleague it came from.
     sourceTitle: owned ? original.sourceTitle : original.title,
     sourceOwnerId: owned ? original.sourceOwnerId : original.ownerId,
+    failedRevision: null,
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

@@ -25,6 +25,7 @@ import { AddAiArtifactWeek1793740000000 } from './1793740000000-add-ai-artifact-
 import { AddAiArtifactEntry1793750000000 } from './1793750000000-add-ai-artifact-entry';
 import { AddAiArtifactImage1793760000000 } from './1793760000000-add-ai-artifact-image';
 import { AddAiArtifactCopy1793770000000 } from './1793770000000-add-ai-artifact-copy';
+import { AddAiArtifactFailedRevision1793780000000 } from './1793780000000-add-ai-artifact-failed-revision';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -55,4 +56,5 @@ export const POSTGRES_MIGRATIONS = [
   AddAiArtifactEntry1793750000000,
   AddAiArtifactImage1793760000000,
   AddAiArtifactCopy1793770000000,
+  AddAiArtifactFailedRevision1793780000000,
 ];

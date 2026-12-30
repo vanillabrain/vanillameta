@@ -33,7 +33,17 @@ type Shown = { content: Record<string, unknown>; images?: ShownImages };
 type SlidesProps = { slideAt?: React.MutableRefObject<number> };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
-type HtmlProps = { reader: Reader; onSelect?: OnSelect; onFix?: OnFix; entries?: Entries };
+type FailureProps = {
+  /** Asks for a repair of an html page that failed. Without it the person only reads that it did. */
+  onFix?: OnFix;
+  /** For someone who may only look at the page: tells its owner that it failed. */
+  onTell?: () => void;
+  /** Hears that the page failed on this screen. */
+  onFailed?: () => void;
+  /** It failed on the screen of someone it is shared with. */
+  failedForOthers?: boolean;
+};
+type HtmlProps = FailureProps & { reader: Reader; onSelect?: OnSelect; entries?: Entries };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -54,12 +64,23 @@ function HtmlBody({ content, images, ...rest }: HtmlProps & Shown) {
   return <HtmlFrame key={page} html={page} {...rest} />;
 }
 
-function HtmlFrame({ html, reader, onSelect, onFix, entries }: HtmlProps & { html: string }) {
+function HtmlFrame({
+  html,
+  reader,
+  onSelect,
+  onFix,
+  onTell,
+  onFailed,
+  failedForOthers,
+  entries,
+}: HtmlProps & { html: string }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
   const [scriptsOff, setScriptsOff] = useState(false);
   const select = useRef(onSelect);
   select.current = onSelect;
+  const failed = useRef(onFailed);
+  failed.current = onFailed;
   const metrics = useArtifactMetrics(reader === 'member', allowlisted);
   const answer = useRef(metrics.answer);
   answer.current = metrics.answer;
@@ -76,7 +97,10 @@ function HtmlFrame({ html, reader, onSelect, onFix, entries }: HtmlProps & { htm
       const page = frame.current?.contentWindow;
       if (!page || event.source !== page) return;
       if (event.data?.scriptsOff === true) setScriptsOff(true);
-      if (event.data?.failed) setFailure({ told: gave.current ? null : failureFromFrame(event.data) ?? null });
+      if (event.data?.failed) {
+        setFailure({ told: gave.current ? null : failureFromFrame(event.data) ?? null });
+        failed.current?.();
+      }
       const part = partFromFrame(event.data);
       // What the page says is marked goes to the AI. A page that has read a number, or what
       // others entered, could hide it in there.
@@ -112,14 +136,25 @@ function HtmlFrame({ html, reader, onSelect, onFix, entries }: HtmlProps & { htm
           {t(reader === 'public' ? 'aiArtifact.public.scriptsOff' : 'aiArtifact.scriptsOff')}
         </p>
       )}
-      {failure && (
+      {(failure || failedForOthers) && (
         <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
           <p className="min-w-0 break-words">
-            {t(reader === 'public' ? 'aiArtifact.public.pageFailed' : 'aiArtifact.pageFailed')}
+            {t(
+              !failure
+                ? 'aiArtifact.pageFailedForOthers'
+                : reader === 'public'
+                ? 'aiArtifact.public.pageFailed'
+                : 'aiArtifact.pageFailed',
+            )}
           </p>
           {onFix && (
-            <Button variant="outline" size="sm" onClick={() => onFix(failure.told)}>
+            <Button variant="outline" size="sm" onClick={() => onFix(failure?.told ?? null)}>
               {t('aiArtifact.ai.fix')}
+            </Button>
+          )}
+          {onTell && (
+            <Button variant="outline" size="sm" onClick={onTell}>
+              {t('aiArtifact.tellOwner')}
             </Button>
           )}
         </div>
@@ -351,21 +386,20 @@ export default function ArtifactBody({
   reader,
   title,
   onSelect,
-  onFix,
   entries,
   slideAt,
-}: SlidesProps & {
-  artifact: Drawn;
-  reader: Reader;
-  /** Printed above the content, because the bar that shows it on the screen is not printed. */
-  title?: string;
-  /** Hears what the person marks in the content, and null once nothing is marked. */
-  onSelect?: OnSelect;
-  /** Asks for a repair of an html page that failed. Without it the person only reads that it did. */
-  onFix?: OnFix;
-  /** Without it an html page can neither read nor save entries. */
-  entries?: Entries;
-}) {
+  ...failing
+}: SlidesProps &
+  FailureProps & {
+    artifact: Drawn;
+    reader: Reader;
+    /** Printed above the content, because the bar that shows it on the screen is not printed. */
+    title?: string;
+    /** Hears what the person marks in the content, and null once nothing is marked. */
+    onSelect?: OnSelect;
+    /** Without it an html page can neither read nor save entries. */
+    entries?: Entries;
+  }) {
   const { t } = useTranslation();
   const source = artifact.content.markdown;
   const framed = artifact.kind === 'html' || artifact.kind === 'slides';
@@ -381,7 +415,7 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} onFix={onFix} entries={entries} slideAt={slideAt} />
+      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} slideAt={slideAt} {...failing} />
     </ChartErrorBoundary>
   );
   // A frame prints only what is in sight. Slides have a print of their own.

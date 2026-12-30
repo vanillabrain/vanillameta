@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AiArtifactDetail } from '@/api/aiArtifactService';
+import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
@@ -63,8 +63,18 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const [marked, setMarked] = useState<SelectedPart | null>(null);
   const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
   const [proposal, setProposal] = useState<{ text: string } | null>(null);
-  // It names a line of the version that failed.
-  useEffect(() => setProposal(null), [revision]);
+  const [report, setReport] = useState<{ text: string } | null>(null);
+  // Both are about the version that failed.
+  useEffect(() => {
+    setProposal(null);
+    setReport(null);
+  }, [revision]);
+  const tellOwner = () => {
+    setReport({ text: t('aiArtifact.tellOwnerText') });
+    setPanel('comments');
+  };
+  // Only a hint for the owner: nothing is lost for this person when it does not arrive.
+  const recordFailure = () => void aiArtifactService.reportFailure(id, revision).catch(() => undefined);
   const proposeFix = (failure: PageFailure | null) => {
     const { kind = '', message = '', line = null } = failure ?? {};
     const what = t(line ? 'aiArtifact.ai.fixAt' : 'aiArtifact.ai.fixWhat', { kind, message, line });
@@ -259,6 +269,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
                       onFix={canEdit && !aiBusy ? proposeFix : undefined}
+                      onTell={!owned && !canEdit ? tellOwner : undefined}
+                      onFailed={owned ? undefined : recordFailure}
+                      failedForOthers={artifact.failedForOthers}
                       entries={{ id, owned }}
                       slideAt={slideAt}
                     />
@@ -350,6 +363,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             id={id}
             revision={revision}
             scope={scope}
+            proposal={report}
             pausedOnEarlier={history.viewing !== null && history.viewing !== revision}
             onStale={async () => !(await onReload()).isError}
           />

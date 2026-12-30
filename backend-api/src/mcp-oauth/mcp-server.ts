@@ -771,7 +771,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_get_artifact',
       {
         description:
-          'Read one of your own artifacts including its full content. A teammate with edit rights may have changed it. ' +
+          "Read one of your own artifacts including its full content. A teammate with edit rights may have changed it. failedForOthers: true says that this revision of the page failed with a script error on a teammate's screen: tell the user, and offer to find the cause in the code and fix it. The error itself is not kept. " +
           ARTIFACT_UNTRUSTED,
         inputSchema: z.object({ id: uuid(), image: imageAddress }).strict(),
         annotations: readAnnotations,
