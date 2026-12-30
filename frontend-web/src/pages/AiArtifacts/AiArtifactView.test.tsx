@@ -23,6 +23,8 @@ vi.mock('@/api/aiArtifactService', () => ({
     share: vi.fn(),
     changePermission: vi.fn(),
     revoke: vi.fn(),
+    copy: vi.fn(),
+    setCopyable: vi.fn(),
     createLink: vi.fn(),
     revokeLink: vi.fn(),
     publishLink: vi.fn(),
@@ -75,7 +77,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
 beforeEach(() => {
   vi.resetAllMocks();
   session.scope = 'session-a';
-  vi.mocked(aiArtifactService.shares).mockResolvedValue({ items: [], link: null });
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ copyable: true, items: [], link: null });
   vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 1, threads: [] });
   vi.mocked(aiArtifactService.versions).mockResolvedValue({ items: [], limit: 100 });
 });
@@ -1638,4 +1640,130 @@ it('puts a picture where the caret is, shows it, and saves it with the text', as
   expect(content?.html).toMatch(/^<p>a<\/p><img src="vm-image:0123456789abcdef" alt="로고"[^>]*><p>b<\/p>$/);
   expect(images).toEqual([image]);
   expect(await screen.findByText('aiArtifact.edit.imagesFull')).toBeInTheDocument();
+});
+
+const received = {
+  id,
+  kind: 'document' as const,
+  title: 'Report',
+  revision: 1,
+  updatedAt: '2026-12-30T00:00:00.000Z',
+  content: { markdown: 'Body' },
+  images: {},
+  ownership: 'received' as const,
+  ownerName: 'minji',
+  canShare: false,
+  canDelete: false,
+  canCopy: true,
+  copiedFrom: null,
+  publishedRevision: null,
+  canEdit: false,
+  writer: null,
+};
+const mineNow = {
+  ...received,
+  id: otherId,
+  title: 'Report copy',
+  ownership: 'owned' as const,
+  canShare: true,
+  copiedFrom: { title: 'Report', ownerName: 'minji' },
+};
+
+it('copies a received artifact and opens the copy, which says where it came from', async () => {
+  vi.mocked(aiArtifactService.detail).mockImplementation(async asked => (asked === id ? received : mineNow));
+  vi.mocked(aiArtifactService.copy).mockResolvedValue(mineNow);
+  window.scrollTo = vi.fn() as never;
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.copy.action' }));
+
+  await screen.findByRole('heading', { name: 'Report copy' });
+  expect(aiArtifactService.copy).toHaveBeenCalledWith(id);
+  expect(screen.getByText('aiArtifact.copy.from')).toBeTruthy();
+});
+
+it('offers no copy when the owner turned it off, and says why when it was turned off meanwhile', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...received, canCopy: false });
+  const first = show('/ai-artifacts/' + id);
+  await screen.findByRole('heading', { name: 'Report' });
+  expect(screen.queryByRole('button', { name: 'aiArtifact.copy.action' })).toBeNull();
+  first.unmount();
+
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(received);
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce({ response: { status: 403, data: null } });
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.copy.action' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('aiArtifact.copy.refused');
+
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce(new Error('timeout'));
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.unconfirmed'));
+
+  // A proxy gave up waiting, but the server may have finished.
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce({ response: { status: 409, data: null } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.failed'));
+  vi.mocked(aiArtifactService.copy).mockRejectedValueOnce({ response: { status: 504, data: null } });
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.copy.action' }));
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('aiArtifact.copy.unconfirmed'));
+});
+
+it('lets the owner turn copying off, and without a sharing grade only off', async () => {
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...mineNow, id, canShare: false });
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.share.title' }));
+  const allow = await screen.findByRole('switch', { name: 'aiArtifact.copy.allow' });
+  expect(allow.getAttribute('aria-checked')).toBe('true');
+
+  vi.mocked(aiArtifactService.shares).mockResolvedValue({ copyable: false, items: [], link: null });
+  fireEvent.click(allow);
+  await waitFor(() => expect(allow.getAttribute('aria-checked')).toBe('false'));
+  expect(aiArtifactService.setCopyable).toHaveBeenCalledWith(id, false);
+  expect((allow as HTMLButtonElement).disabled).toBe(true);
+});
+
+it('holds copying back while the AI changes the page, since leaving would cancel that request', async () => {
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...mineNow, canEdit: true });
+  vi.mocked(aiArtifactService.editByAi).mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+  show('/ai-artifacts/' + otherId);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeEnabled();
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeDisabled());
+
+  refuse(refusal(400));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'aiArtifact.copy.action' })).toBeEnabled());
+});
+
+it('stays with an AI request that was started while the copy was being made, and says the copy is there', async () => {
+  let finish: (made: typeof mineNow) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...mineNow, canEdit: true });
+  vi.mocked(aiArtifactService.copy).mockImplementation(() => new Promise(resolve => (finish = resolve)));
+  vi.mocked(aiArtifactService.editByAi).mockImplementation(() => new Promise(() => undefined));
+  show('/ai-artifacts/' + otherId);
+  await openPanel('aiArtifact.ai.open');
+  click('aiArtifact.copy.action');
+  fireEvent.change(await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' }), {
+    target: { value: 'Shorter' },
+  });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+  vi.mocked(aiArtifactService.detail).mockClear();
+  await act(async () => finish({ ...mineNow, id }));
+  expect(screen.getByText(/aiArtifact\.copy\.made/)).toBeTruthy();
+  expect(aiArtifactService.detail).not.toHaveBeenCalled();
+});
+
+it('does not pull someone who went on elsewhere back to the finished copy', async () => {
+  let finish: (made: typeof mineNow) => void = () => undefined;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(received);
+  vi.mocked(aiArtifactService.copy).mockImplementation(() => new Promise(resolve => (finish = resolve)));
+  show('/ai-artifacts/' + id);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.copy.action' }));
+  fireEvent.click(screen.getByRole('link', { name: 'go elsewhere' }));
+  vi.mocked(aiArtifactService.detail).mockClear();
+  await act(async () => finish(mineNow));
+  expect(aiArtifactService.detail).not.toHaveBeenCalled();
 });

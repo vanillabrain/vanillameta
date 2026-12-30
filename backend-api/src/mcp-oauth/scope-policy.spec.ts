@@ -25,6 +25,7 @@ const EXPECTED = {
   'artifacts:share': { kind: 'write', capability: 'share' },
   'artifacts:restore': { kind: 'write', capability: 'write' },
   'artifacts:images': { kind: 'write', capability: 'write' },
+  'artifacts:copy': { kind: 'write', capability: 'write' },
 } as const;
 
 describe('MCP scope policy', () => {

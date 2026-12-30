@@ -195,6 +195,17 @@ export default {
       rejected: 'It could not be saved. Your text is still here.',
       unconfirmed: 'We could not confirm the save. Check the artifact list before saving again. Your text is still here.',
     },
+    copy: {
+      action: 'Make a copy',
+      from: 'Copied from “{{title}}” by {{name}}',
+      failed: 'The copy was not made. Try again.',
+      refused: 'You cannot copy this. Its owner may have turned copying off or stopped sharing it.',
+      made: 'The copy is made. You can open it from your list.',
+      unconfirmed: 'It is not known whether the copy was made. Check your list before you try again.',
+      allow: 'People who can only view may copy',
+      allowHint:
+        'When off, people who can edit may still copy, and copies made earlier stay. It cannot stop anyone from writing down what they see.',
+    },
     share: {
       title: 'Share with teammates',
       search: 'Search by name or team',
@@ -342,6 +353,8 @@ export default {
     artifactsImages: 'Add images from my computer to my artifacts',
     artifactsImagesWarning:
       'Image files that the connected AI picks are stored on this server and seen by everyone the artifact is shared with. Confirm in the connected AI which file it sends each time.',
+    artifactsCopy: 'Copy artifacts shared with me into my own',
+    artifactsCopyWarning: 'The connected AI can copy a teammate’s artifact into my own. The owner is told who copied it.',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
       'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',

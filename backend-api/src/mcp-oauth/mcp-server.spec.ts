@@ -117,6 +117,8 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'artifacts:share': ['vm_list_artifact_shares', 'vm_share_artifact'],
   'artifacts:restore': ['vm_restore_artifact'],
   'artifacts:images': ['vm_add_artifact_image'],
+  // Only together with artifacts:read-shared: see mcp-artifact-team.spec.
+  'artifacts:copy': [],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -376,6 +378,7 @@ describe('remote MCP tools/list per scope', () => {
       [
         ...Object.values(TOOLS_BY_SCOPE).flat(),
         ...Object.values(DASHBOARD_COMMENT_TOOLS).flat(),
+        'vm_copy_artifact',
         ...ARTIFACT_COMMENT_TOOLS,
       ].sort(),
     );

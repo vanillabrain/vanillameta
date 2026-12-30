@@ -14,6 +14,14 @@ export class AiArtifact {
   @Column({ type: 'integer' }) revision: number;
   /** Who wrote the current revision. No foreign key: a departed person is shown as such, not cleared. */
   @Column({ type: 'integer', nullable: true }) updatedBy: number | null;
+  /**
+   * False: people who may only view it get no copy. Whoever can read it can still write it down again, so
+   * this is the owner's wish and no protection of the content.
+   */
+  @Column({ type: 'boolean', default: true }) copyable: boolean;
+  /** For a copy: the title of the original and its owner at that time. No foreign key, like `updatedBy`. */
+  @Column({ type: 'varchar', length: 200, nullable: true }) sourceTitle: string | null;
+  @Column({ type: 'integer', nullable: true }) sourceOwnerId: number | null;
   @Column({ type: 'varchar', length: 32 }) createdAt: string;
   @Column({ type: 'varchar', length: 32 }) updatedAt: string;
   @Column({ type: 'varchar', length: 32, nullable: true }) deletedAt: string | null;

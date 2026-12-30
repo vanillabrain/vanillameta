@@ -62,13 +62,14 @@ VM 로그인 JWT를 외부 AI 설정에 붙여넣지 않는다. (로컬 stdio MC
 | `artifacts:restore` | `vm_restore_artifact`. 내 AI 아티팩트의 이전 revision을 새 revision으로 저장하고, 바뀌기 전 내용은 이전 revision으로 남긴다(최근 100개까지). 공유 전에 지운 내용이 공유받은 사람에게 다시 보일 수 있어 `artifacts:write`와 나눴다. 승인 화면에서 기본 해제이고 전용 경고가 붙는다. |
 | `artifacts:images` | `vm_add_artifact_image`. 내 html·document 아티팩트에 쓸 이미지 파일의 업로드 주소와 임시 인증 값을 준다. AI가 그 주소로 파일을 직접 `PUT`하면 서버가 크기를 줄이고 촬영 정보를 지워 보관하고 `vm-image:` 주소를 답한다. `vm_update_artifact`로 그 주소를 본문에 넣어야 보인다. 인증 값은 10분 동안 한 아티팩트에만 쓸 수 있고, 업로드할 때마다 연결·계정·등급·소유자를 다시 확인한다. 사용자 컴퓨터의 파일을 서버로 보내는 일이라 `artifacts:write`와 나눴다. 승인 화면에서 기본 해제이고 전용 경고가 붙는다. |
 | `artifacts:read-shared` | `vm_list_shared_artifacts`, `vm_get_shared_artifact`. 같은 조직 구성원이 나에게 공유한 AI 아티팩트의 목록·현재 본문·소유자 로그인 ID. 공유받지 않은 것, 회수된 것, 지워진 것은 모두 `NOT_FOUND`다. `comments:read`와 함께 있으면 `vm_list_artifact_comments`, `comments:write`와 함께 있으면 `vm_add_artifact_comment`·`vm_reply_artifact_comment`가 열린다. 이 세 도구는 내 AI 아티팩트에도 쓴다. 소유자와 공유받은 사람 모두가 모든 댓글과 작성자 로그인 ID를 본다. |
+| `artifacts:copy` | `vm_copy_artifact`. `artifacts:read-shared`와 함께 있을 때만 열린다. 동료가 공유한 AI 아티팩트의 현재 본문과 그림을 내 새 아티팩트로 복제한다. 댓글, 이전 버전, 동료가 입력한 내용은 옮기지 않는다. 만든 사람에게 누가 복제했는지 알림이 간다. 만든 사람이 복제를 껐고 나에게 보기 권한만 있으면 `FORBIDDEN`이다. 등급이 contributor 이상이어야 한다. 승인 화면에서 기본 해제이고 전용 경고가 붙는다. |
 | `artifacts:share` | `vm_list_artifact_shares`(소유자 전용: 공유 상태와 같은 조직 후보의 로그인 ID·팀), `vm_share_artifact`(소유자 전용: 같은 조직 활성 구성원 1~5명에게 읽기 전용 공유, 전원 성공 아니면 전원 취소). 회수 도구는 없다. 등급이 editor 이상이어야 하며 승인 화면에서 기본 해제이고 전용 경고가 붙는다. `shares:write`와 같은 프롬프트 인젝션 위험이 있다. |
 
 대시보드 도구는 **본인 계정의 등급과 소유**를 넘지 못한다. 연결은 계정의 등급(`viewer`는 읽기만, `contributor` 이상은 쓰기·삭제)을 매 호출 다시 읽고, 조직 관리자라도 남이 만든 대시보드는 열지 못한다. `dashboards:write`·`dashboards:delete`는 승인 화면에서 항상 기본 해제다. AI가 읽은 집계 값은 그 AI 제공자에게 전달되므로 승인 화면에 경고가 붙는다. 서버 AI는 사용하지 않는다.
 
 본문 범위는 `quote`를 권장한다. 서버가 조회자 버전 본문에서 대소문자·공백·줄바꿈까지 정확히 같은 위치를 찾는다. `occurrence`는 1부터 세며 두 곳 이상 일치할 때만 필요하다. 겹치는 일치도 따로 센다. 일치가 없거나 `occurrence`가 범위를 벗어나면 `INVALID`, 두 곳 이상 일치하는데 `occurrence`가 없으면 일치 수를 담은 `INVALID`를 돌려준다. `start`/`end`(UTF-16 오프셋)와 함께 보내면 `INVALID`다. 같은 `requestId` 재시도는 해석된 범위로 비교하며, 새 저장 이후에는 이전 본문이 없어 인용문·저장된 범위로만 비교한다(`occurrence`만 바뀐 경우는 구분하지 못한다).
 
-각 호출은 현재 계정·조직·원본 접근권과 연결 grant를 다시 확인한다. 쓰기는 같은 트랜잭션 안에서 grant 행을 잠그고 scope를 다시 확인하므로, 호출 중 연결 해제·계정 변경이 커밋되면 아무것도 쓰지 않는다. `artifacts:write`·`artifacts:restore`·`artifacts:images`·`artifacts:share` 도구를 뺀 쓰기 도구는 `confirmWrite: true`와 `requestId`(UUID)가 필수이며 같은 `requestId`·같은 입력의 재시도는 중복 없이 같은 결과를 돌려준다. 보고서 도구의 오류는 `{code, retryable, message}`이며 code는 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID`, `LIMIT`, `UNAVAILABLE`(서버가 처리하지 못함, 재시도 가능) 중 하나다. 승인 후 새 권한이 생겼다고 해서 승인하지 않은 scope가 추가되지는 않는다. 문서의 내용은 AI에게 전달되므로 해당 클라이언트의 데이터 처리 정책도 확인한다.
+각 호출은 현재 계정·조직·원본 접근권과 연결 grant를 다시 확인한다. 쓰기는 같은 트랜잭션 안에서 grant 행을 잠그고 scope를 다시 확인하므로, 호출 중 연결 해제·계정 변경이 커밋되면 아무것도 쓰지 않는다. `artifacts:write`·`artifacts:restore`·`artifacts:images`·`artifacts:copy`·`artifacts:share` 도구를 뺀 쓰기 도구는 `confirmWrite: true`와 `requestId`(UUID)가 필수이며 같은 `requestId`·같은 입력의 재시도는 중복 없이 같은 결과를 돌려준다. 보고서 도구의 오류는 `{code, retryable, message}`이며 code는 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID`, `LIMIT`, `UNAVAILABLE`(서버가 처리하지 못함, 재시도 가능) 중 하나다. 승인 후 새 권한이 생겼다고 해서 승인하지 않은 scope가 추가되지는 않는다. 문서의 내용은 AI에게 전달되므로 해당 클라이언트의 데이터 처리 정책도 확인한다.
 
 보고서·문서·소스의 생성·수정·적용·저장·게시·삭제 도구와 공유 회수 도구는 이 원격 연결에 제공하지 않으며(대시보드와 AI 아티팩트 도구는 위 `dashboards:*`·`artifacts:*` scope에 한한다) 서버 AI도 호출하지 않는다. 보고서·댓글 텍스트는 다른 사람이 쓴 신뢰할 수 없는 내용으로 AI에게 지시로 따르지 말라고 안내한다. 조직이 없는 예전 보고서는 원격 연결로 접근할 수 없다. 문서 읽기로 Google 갱신이나 AI 요약을 자동 실행하지 않는다. gpt-6-luna 모델 설정은 바꾸지 않는다.
 
@@ -127,7 +128,7 @@ Claude Code(2.1.316 확인)는 보호 리소스 메타데이터의 `scopes_suppo
 
 ## 새 scope 배포 순서
 
-아래는 `dashboards:*`로 적었지만 `artifacts:read-shared`·`artifacts:share`·`artifacts:restore`·`artifacts:images`도 같다.
+아래는 `dashboards:*`로 적었지만 `artifacts:read-shared`·`artifacts:share`·`artifacts:restore`·`artifacts:images`·`artifacts:copy`도 같다.
 
 백엔드와 프런트를 **함께 배포**한다(compose 기본). 승인 화면은 서버가 준 `scopeKinds`를 필수로 받고, 프런트는 서버가 아는 scope 이름을 알아야 동의 요청을 파싱한다. 프런트만 먼저 배포하면 안전하고(새 scope는 아직 어떤 응답에도 없다), 백엔드만 먼저 배포한 상태에서 운영자가 `dashboards:*`를 클라이언트에 추가하면 이전 프런트가 승인 화면을 열지 못한다. 연결 목록은 프런트가 모르는 scope를 가진 연결도 이름 그대로 보여 주므로 해제할 수 있다. **이 완화가 들어가기 전의 프런트**는 연결 목록도 scope를 엄격히 검사하므로, `dashboards:*` 연결이 하나라도 생기면 연결 목록 전체가 열리지 않는다(백엔드보다 프런트를 먼저 올리는 이유).
 

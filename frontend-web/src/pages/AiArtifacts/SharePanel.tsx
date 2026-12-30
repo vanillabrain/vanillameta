@@ -6,6 +6,7 @@ import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Switch } from '@/components/ui/switch';
 import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
@@ -40,6 +41,7 @@ export default function SharePanel({
   // The grade chosen for each person found by a search, before the share is made.
   const [grants, setGrants] = useState<Record<number, AiArtifactPermission>>({});
   const periodId = useId();
+  const copyableId = useId();
   const shares = useQuery({
     queryKey: ['ai-artifact', scope, id, 'shares'],
     queryFn: ({ signal }) => aiArtifactService.shares(id, signal),
@@ -228,6 +230,26 @@ export default function SharePanel({
         </>
       ) : (
         <p className="text-sm text-muted-foreground">{t('aiArtifact.share.notAllowed')}</p>
+      )}
+      {shares.data && (
+        <div className="flex items-start gap-3 border-t border-border pt-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <label htmlFor={copyableId} className="text-sm font-semibold">
+              {t('aiArtifact.copy.allow')}
+            </label>
+            <p id={`${copyableId}-hint`} className="text-sm text-muted-foreground">
+              {t('aiArtifact.copy.allowHint')}
+            </p>
+          </div>
+          <Switch
+            id={copyableId}
+            aria-describedby={`${copyableId}-hint`}
+            checked={shares.data.copyable}
+            // Turning it off needs no sharing grade, like revoking.
+            disabled={busy || (!canShare && !shares.data.copyable)}
+            onCheckedChange={copyable => void change(() => aiArtifactService.setCopyable(id, copyable))}
+          />
+        </div>
       )}
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>

@@ -12,7 +12,9 @@ import { artifactParticipations } from '../ai-artifacts/ai-artifact-access';
 import { User } from '../user/entities/user.entity';
 import { AI_ARTIFACT_COMMENT_KIND } from './artifact-comment-cleanup';
 import {
+  ArtifactNotificationEvent,
   canSeeThread,
+  COPY_NOTIFICATION_EVENT,
   SHARE_NOTIFICATION_EVENT,
   ThreadNotificationEvent,
 } from './comment-notification';
@@ -38,22 +40,24 @@ export type ThreadNotificationView = NotificationBase & {
   threadId: string;
   event: ThreadNotificationEvent;
 };
-/** An AI artifact was shared with the reader. It names no thread. */
-export type ShareNotificationView = NotificationBase & {
+/** An AI artifact was shared with the reader, or somebody copied the reader's own. It names no thread. */
+export type ArtifactNotificationView = NotificationBase & {
   artifactKind: typeof AI_ARTIFACT_COMMENT_KIND;
   threadId: null;
-  event: typeof SHARE_NOTIFICATION_EVENT;
+  event: ArtifactNotificationEvent;
 };
-export type NotificationView = ThreadNotificationView | ShareNotificationView;
+export type NotificationView = ThreadNotificationView | ArtifactNotificationView;
 
 const markReadRequest = z.union([
   z.object({ all: z.literal(true) }).strict(),
   z.object({ ids: z.array(z.string().uuid()).min(1).max(100) }).strict(),
 ]);
 const denied = () => new ForbiddenException('현재 알림을 확인할 수 없습니다.');
-/** A share notice has no thread and belongs to an AI artifact; every other event names a thread. */
+const aboutArtifact = (event: string): event is ArtifactNotificationEvent =>
+  event === SHARE_NOTIFICATION_EVENT || event === COPY_NOTIFICATION_EVENT;
+/** A share or copy notice has no thread and belongs to an AI artifact; every other event names a thread. */
 const wellFormed = (row: ArtifactCommentNotification) =>
-  row.event === SHARE_NOTIFICATION_EVENT
+  aboutArtifact(row.event)
     ? row.artifactKind === AI_ARTIFACT_COMMENT_KIND && row.threadId === null
     : row.threadId !== null;
 /** What a visible row may show about its report or AI artifact. */
@@ -245,6 +249,8 @@ export class CommentNotificationService {
       if (row.artifactKind !== AI_ARTIFACT_COMMENT_KIND || !wellFormed(row)) return null;
       const artifact = artifacts.get(row.artifactId);
       if (!artifact || artifact.organizationId !== row.organizationKey) return null;
+      if (row.event === COPY_NOTIFICATION_EVENT)
+        return artifact.role === 'owner' ? { role: artifact.role, title: artifact.title } : null;
       // A share notice is current only under the share it was written with.
       if (row.threadId === null)
         return artifact.role === 'recipient' && artifact.since === row.createdAt
@@ -326,7 +332,7 @@ export class CommentNotificationService {
         ...base,
         artifactKind: AI_ARTIFACT_COMMENT_KIND,
         threadId: null,
-        event: SHARE_NOTIFICATION_EVENT,
+        event: row.event as ArtifactNotificationEvent,
       };
     return {
       ...base,
