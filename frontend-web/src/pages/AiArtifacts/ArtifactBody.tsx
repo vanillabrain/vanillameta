@@ -7,20 +7,16 @@ import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
-import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
-import { ems } from './artifactSlides';
 import { useArtifactEntries } from './artifactEntries';
 import { useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
-import { isFormula, SheetContent } from './sheet/sheetCells';
-import { isError, shownSheet } from './sheet/shownSheet';
-import { useSheetValues } from './sheet/useSheetValues';
-import { sheetSchema } from './sheetSchema';
+import SheetBody from './sheet/SheetBody';
 import SlidesView from './slides/SlidesView';
+import { printsWide, table } from './tableLook';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -229,91 +225,6 @@ function DocumentBody({ content, images = NO_IMAGES }: Shown) {
         <ArtifactMarkdown markdown={markdown} />
       </DocumentFrame>
     </ImagesContext.Provider>
-  );
-}
-
-const table = {
-  frame:
-    'outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-h-[var(--artifact-height)] overflow-auto rounded-xl border border-border bg-card',
-  head: 'sticky top-0 border-b border-border bg-muted px-4 py-2.5 text-left font-semibold whitespace-nowrap',
-  cell: 'border-b border-border px-4 py-2.5 align-top group-last:border-b-0',
-  number: 'text-right tabular-nums whitespace-nowrap',
-};
-
-/** In pixels: what an upright A4 page leaves for a table, and the sides and letters of a cell. */
-const PAPER = { width: 700, sides: 32, letter: 14 };
-
-/** Whether the longest words of the columns do not fit next to each other on paper, where nothing scrolls. */
-function printsWide(columns: string[], rows: Cell[][]) {
-  const longest = (value: Cell) =>
-    String(value ?? '')
-      .split(/\s+/)
-      .reduce((most, word) => Math.max(most, ems(word)), 0);
-  const width = columns.reduce(
-    (total, name, column) =>
-      total +
-      PAPER.sides +
-      PAPER.letter * rows.reduce((most, cells) => Math.max(most, longest(cells[column])), longest(name)),
-    0,
-  );
-  return width > PAPER.width || undefined;
-}
-
-const formulaOf = (cell: Cell) => (isFormula(cell) ? cell : undefined);
-function SheetBody({ content }: { content: Record<string, unknown> }) {
-  const { t } = useTranslation();
-  const sheet = useMemo(() => sheetSchema.parse(content) as SheetContent, [content]);
-  const { columns, rows: cells } = sheet;
-  const { values, failed } = useSheetValues(sheet);
-  const { rows, numeric, shown } = shownSheet(sheet, values, failed);
-  const body = (
-    <div
-      className={table.frame}
-      role="region"
-      tabIndex={0}
-      aria-label={t('aiArtifact.new.sheet')}
-      data-print-wide={printsWide(columns, shown)}
-    >
-      <table className="w-full border-separate border-spacing-0 text-sm">
-        <thead>
-          <tr>
-            {columns.map((column, columnIndex) => (
-              <th key={columnIndex} className={cn(table.head, numeric[columnIndex] && 'text-right')}>
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((row, rowIndex) => (
-            <tr key={rowIndex} className="group hover:bg-muted/60">
-              {columns.map((_, columnIndex) => (
-                <td
-                  key={columnIndex}
-                  className={cn(
-                    table.cell,
-                    numeric[columnIndex] ? table.number : 'max-w-md break-words whitespace-pre-wrap',
-                    isError(rows[rowIndex][columnIndex]) && 'text-destructive',
-                  )}
-                  title={formulaOf(cells[rowIndex][columnIndex])}
-                >
-                  {row[columnIndex]}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-  if (!failed) return body;
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <p role="alert" className="text-destructive">
-        {t('aiArtifact.sheet.notCalculated')}
-      </p>
-      {body}
-    </div>
   );
 }
 

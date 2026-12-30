@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ArtifactBody from './ArtifactBody';
 import { withImages } from './shownImages';
@@ -66,6 +66,31 @@ it('shows what the formulas come to, groups them like the other amounts and keep
   expect(texts()).toEqual(['Rent', '1,200', 'Total', '…', 'Share', '…']);
   expect(await screen.findByText('2,400')).toHaveAttribute('title', '=SUM(B2:B2)*2');
   expect(texts()).toEqual(['Rent', '1,200', 'Total', '2,400', 'Share', '#DIV/0!']);
+});
+
+it('sorts and filters only for the person who looks, with the total of every row below', async () => {
+  const area = draw('sheet', {
+    columns: ['Team', 'Cost'],
+    rows: [
+      ['Sales', 20],
+      ['Support', 5],
+      ['Sales', 10],
+      ['Total', '=SUM(B2:B4)'],
+    ],
+  });
+  await screen.findByText('35');
+  const lines = () => Array.from(area.querySelectorAll('tbody tr')).map(row => row.textContent);
+  const [team, cost] = screen.getAllByRole('button', { name: 'aiArtifact.sheet.viewMenu' });
+  fireEvent.click(cost);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.sheet.sortUp' }));
+  expect(lines()).toEqual(['Support5', 'Sales10', 'Sales20', 'Total35']);
+  fireEvent.click(cost);
+  fireEvent.click(team);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Sales' }));
+  expect(lines()).toEqual(['Support5', 'Total35']);
+  expect(screen.getByRole('status')).toHaveTextContent('aiArtifact.sheet.filtered');
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.sheet.showAll', hidden: true }));
+  expect(lines()).toEqual(['Sales20', 'Support5', 'Sales10', 'Total35']);
 });
 
 it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCode', '우편번호', 'No.'])(
