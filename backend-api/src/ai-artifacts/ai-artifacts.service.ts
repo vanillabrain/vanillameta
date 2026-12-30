@@ -304,7 +304,17 @@ export class AiArtifactsService {
     const result = await this.repo(manager)
       .createQueryBuilder()
       .update()
-      .set({ title, content, revision, updatedAt, updatedBy: actor.actorId })
+      .set({
+        title,
+        content,
+        revision,
+        updatedAt,
+        updatedBy: actor.actorId,
+        // A new title repairs nothing, and a screen that is still open does not report the same page again.
+        ...(failedForOthers(current) && JSON.stringify(content) === JSON.stringify(current.content)
+          ? { failedRevision: revision }
+          : {}),
+      })
       .where('id = :id AND revision = :revision AND "deletedAt" IS NULL', {
         id,
         revision: expectedRevision,

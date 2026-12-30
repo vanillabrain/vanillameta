@@ -102,6 +102,14 @@ describe('a page that fails on the screen of a colleague', () => {
     expect((await seenByOwner()).screen).toBe(false);
   });
 
+  it('keeps telling the owner after an edit that leaves the page as it is', async () => {
+    await sharing.reportFailure(mate, id, { revision: 1 });
+    const content = { html: '<script>boom()</script>' };
+    await artifacts.update({ actorId: owner }, { id, expectedRevision: 1, title: 'New' });
+    await artifacts.update({ actorId: owner }, { id, expectedRevision: 2, title: 'Newer', content });
+    expect((await seenByOwner()).screen).toBe(true);
+  });
+
   it('takes no report from someone without an open share, nor one with more than the revision', async () => {
     for (const actor of [stranger, owner])
       await expect(sharing.reportFailure(actor, id, { revision: 1 })).rejects.toMatchObject({
