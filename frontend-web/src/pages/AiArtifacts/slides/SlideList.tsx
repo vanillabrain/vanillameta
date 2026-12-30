@@ -28,6 +28,13 @@ export default function SlideList({ deck, images, at, onGo, onAdd, onMove, onDup
   const [dragged, setDragged] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const count = deck.slides.length;
+  /** The slide that had the keyboard is gone, or a new one took its place. */
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    list.current?.children[at]?.querySelector('button')?.focus({ preventScroll: true });
+  }, [count, at]);
   useEffect(() => {
     list.current?.children[at]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [at]);
@@ -98,10 +105,14 @@ export default function SlideList({ deck, images, at, onGo, onAdd, onMove, onDup
                 onKeyDown={event => {
                   const by = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
                   const to = index + (by ?? 0);
+                  refocus.current = !by;
                   if (by && to >= 0 && to < count) focus(to);
                   else if ((event.key === 'Delete' || event.key === 'Backspace') && count > 1) onRemove(index);
                   else if (event.key.toLowerCase() === 'd' && (event.metaKey || event.ctrlKey)) onDuplicate(index);
-                  else if (!by) return;
+                  else if (!by) {
+                    refocus.current = false;
+                    return;
+                  }
                   event.preventDefault();
                 }}
                 className={cn(

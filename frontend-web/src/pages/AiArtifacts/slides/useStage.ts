@@ -60,15 +60,7 @@ const around = (boxes: Box[]): Box => {
  * What is selected, moved and typed on the slide in the frame. The slide in the frame is the truth while someone
  * works on it; `onChange` hears its text after each step. The same `tag` twice in a row is one step to undo.
  */
-export function useStage({
-  skipped,
-  onChange,
-  onUndo,
-}: {
-  skipped: boolean;
-  onChange: (section: string, tag?: string) => void;
-  onUndo: (redo: boolean) => void;
-}) {
+export function useStage({ skipped, onChange }: { skipped: boolean; onChange: (section: string, tag?: string) => void }) {
   const [page, setPage] = useState<Document | null>(null);
   const [selected, setSelected] = useState<HTMLElement[]>([]);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
@@ -78,6 +70,7 @@ export function useStage({
   const overlay = useRef<HTMLDivElement>(null);
   const round = useRef(0);
   const refresh = () => redraw(value => value + 1);
+  const focus = () => overlay.current?.focus({ preventScroll: true });
 
   const section = page && sectionOf(page);
   const commit = (tag?: string) => {
@@ -147,7 +140,7 @@ export function useStage({
     if (kind === 'text') type(element);
     else {
       select([element]);
-      overlay.current?.focus({ preventScroll: true });
+      focus();
     }
   };
 
@@ -200,7 +193,7 @@ export function useStage({
     if (key === 'Escape') {
       event.preventDefault();
       stopTyping();
-      overlay.current?.focus({ preventScroll: true });
+      focus();
     } else if (key === 'Tab' && cell) {
       event.preventDefault();
       nextCell(shiftKey);
@@ -327,10 +320,8 @@ export function useStage({
     const command = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
     const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
-    if (command && key === 'z') onUndo(event.shiftKey);
-    else if (command && key === 'y') onUndo(true);
-    else if (!selected.length) return;
-    else if (step && !command) {
+    if (!selected.length) return;
+    if (step && !command) {
       const by = event.shiftKey ? 10 : 1;
       each(item => moveBy(item, step[0] * by, step[1] * by), 'nudge');
     } else if (key === 'delete' || key === 'backspace') remove();
@@ -367,6 +358,7 @@ export function useStage({
       const copy = putCopy(section, clip.html, clip.at);
       if (copy) {
         select([copy]);
+        focus();
         commit();
       }
     } else if (text) {
@@ -392,7 +384,7 @@ export function useStage({
       drag.current = null;
       refresh();
     },
-    select,
+    focus,
     stopTyping,
     begin,
     move,

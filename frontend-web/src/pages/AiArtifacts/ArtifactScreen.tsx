@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -41,7 +41,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again, also after the right to edit was taken away:
   // saving then says so and keeps the text.
-  const arrived = useLocation().state as { aiPanel?: boolean; editing?: boolean } | null;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const arrived = location.state as { aiPanel?: boolean; editing?: boolean } | null;
   const [editing, setEditing] = useState(() => !!keptDraft(keepAs) || (arrived?.editing === true && canEdit));
   const slideAt = useRef(0);
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
@@ -130,7 +132,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
             actions={commentsButton}
             at={slideAt}
             onReload={onReload}
-            onClose={() => setEditing(false)}
+            onClose={() => {
+              setEditing(false);
+              // Reading the page again must not open the editor again.
+              navigate(location, { replace: true });
+            }}
           />
         ) : editing ? (
           <EditArtifact

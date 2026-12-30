@@ -35,6 +35,8 @@ export type Item =
   | (Placed & { kind: 'words'; words: Words; wraps: boolean; bullet: string | null; title: boolean })
   | (Placed & { kind: 'table'; columns: number[]; rows: { height: number; cells: Cell[] }[] });
 
+/** How wide a space is in most fonts. */
+const SPACE_EMS = 0.25;
 const BLOCK_END =
   /^(DIV|P|H[1-6]|LI|UL|OL|TABLE|TR|TD|TH|SECTION|ARTICLE|HEADER|FOOTER|MAIN|BLOCKQUOTE|FIGURE|PRE|DL|DT|DD)$/;
 
@@ -222,6 +224,15 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
     const lines: Run[][] = [[]];
     const range = page.createRange();
     const rects: DOMRect[] = [];
+    /** Room that CSS leaves between words of one line, which a file can only write as a space of that width. */
+    const gap = (width: number) => {
+      const line = lines[lines.length - 1];
+      const last = line[line.length - 1];
+      if (!last || width <= 2) return;
+      // A smaller space for less room: files do not take a negative spacing that large.
+      const size = Math.min(last.size, width / SPACE_EMS);
+      line.push({ ...last, text: ' ', size, spacing: width - size * SPACE_EMS });
+    };
     const read = (node: Node) => {
       if (node.nodeName === 'BR') {
         lines.push([]);
@@ -234,7 +245,10 @@ export async function measureSlide(section: HTMLElement): Promise<{ background: 
           if (lines[lines.length - 1].length && BLOCK_END.test(element.tagName)) lines.push([]);
           return;
         }
+        const own = element === box ? null : view.getComputedStyle(element);
+        if (own) gap(number(own.marginLeft) + number(own.paddingLeft) + number(own.borderLeftWidth));
         Array.from(node.childNodes).forEach(read);
+        if (own) gap(number(own.marginRight) + number(own.paddingRight) + number(own.borderRightWidth));
         return;
       }
       if (node.nodeType !== 3) return;

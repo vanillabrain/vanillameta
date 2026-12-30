@@ -91,7 +91,7 @@ export default function SlidesView({
           </li>
         ))}
       </ol>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      <div className="mx-auto flex w-full min-w-0 max-w-(--slide-width) flex-1 flex-col gap-3">
         <SlideFrame
           open={!!onSelect}
           style={deck.style}

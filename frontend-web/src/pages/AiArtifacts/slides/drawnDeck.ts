@@ -56,8 +56,8 @@ export async function drawnDeck(deck: Deck, images: ShownImages): Promise<DrawnS
 
 const PAPER = `@page{size:${SLIDE.width}px ${SLIDE.height}px;margin:0}
 *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
-body>section{break-after:page;break-inside:avoid}
-body>section:last-child{break-after:auto}`;
+body>section{break-inside:avoid}
+body>section+section{break-before:page}`;
 /** Longer than anyone looks at a print window; a browser that never says it is done must not keep every deck. */
 const PRINT_MS = 10 * 60_000;
 

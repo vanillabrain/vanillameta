@@ -37,7 +37,7 @@ export default function StageOverlay({ stage, scale }: { stage: Stage; scale: nu
           }
         }
         onPointerDown={event => {
-          overlay.current?.focus({ preventScroll: true });
+          stage.focus();
           stage.begin(event);
         }}
         onPointerMove={stage.move}

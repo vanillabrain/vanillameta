@@ -120,7 +120,14 @@ export default function FormatBar({ stage, onImage, busy }: { stage: Stage; onIm
             <Shapes />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" onCloseAutoFocus={event => event.preventDefault()}>
+        <DropdownMenuContent
+          align="start"
+          // The new shape is selected: the next key is meant for it.
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            stage.focus();
+          }}
+        >
           <DropdownMenuItem onSelect={() => stage.add('rect')}>
             <Square />
             {say('rect')}

@@ -191,6 +191,13 @@ export function insert(
     if (kind === 'ellipse') element.style.borderRadius = '50%';
   }
   const notes = Array.from(section.children).find(child => child.tagName === 'ASIDE');
+  // Two new ones in a row must not hide each other.
+  const taken = (child: Element) => {
+    const { left, top } = (child as HTMLElement).style ?? {};
+    return left === element.style.left && top === element.style.top;
+  };
+  while (Array.from(section.children).some(taken))
+    for (const side of ['left', 'top'] as const) element.style[side] = `${parseFloat(element.style[side]) + COPY_OFFSET}px`;
   section.insertBefore(element, notes ?? null);
   // Over what is there, also over what has an order of its own.
   if (Array.from(section.children).some(child => Number(computed(child).zIndex) > 0)) toLayer(element, 'front');

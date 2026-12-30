@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Redo2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiArtifactDetail } from '@/api/aiArtifactService';
@@ -51,6 +51,9 @@ export function slideWords(t: (key: string) => string): Words {
     source: say('source'),
   };
 }
+
+/** A field of the page has its own undo and paste. */
+const ownsKeys = (target: EventTarget) => /^(INPUT|TEXTAREA)$/.test((target as Element).tagName);
 
 /** A new slide takes the colours of the one that is looked at. */
 function lookOf(section: HTMLElement | null): Look {
@@ -135,11 +138,28 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
     show(step);
   };
 
+  const undoKey = (event: KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || !['z', 'y'].includes(key)) return;
+    // After a slide was removed, nothing on the page has the keyboard.
+    if (event.target !== document.body && !place.current?.contains(event.target as Node)) return;
+    if (ownsKeys(event.target)) return;
+    event.preventDefault();
+    undo(event.shiftKey || key === 'y');
+  };
+  const place = useRef<HTMLElement>(null);
+  const onUndoKey = useRef(undoKey);
+  onUndoKey.current = undoKey;
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => onUndoKey.current(event);
+    document.addEventListener('keydown', listen);
+    return () => document.removeEventListener('keydown', listen);
+  }, []);
+
   const slide = now.slides[now.at];
   const justAdded = useRef<AttachedImage[]>([]);
   const stage = useStage({
     skipped: isSkipped(slide),
-    onUndo: undo,
     onChange: (text, tag) => {
       const { slides, at } = latest.current;
       const named = namedImages(text, known.current);
@@ -212,11 +232,11 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
   const stuck = STUCK.includes(save.state);
   return (
     <section
+      ref={place}
       aria-label={t('aiArtifact.new.slides')}
       className="flex min-w-0 flex-col"
       onPaste={event => {
-        // A field of the page takes its own.
-        if (stage.typing || /^(INPUT|TEXTAREA)$/.test((event.target as Element).tagName)) return;
+        if (stage.typing || ownsKeys(event.target)) return;
         const pictures = pastedImages(event.clipboardData);
         if (pictures.length) {
           event.preventDefault();
@@ -346,7 +366,7 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
             })
           }
         />
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="mx-auto flex w-full min-w-0 max-w-(--slide-width) flex-1 flex-col gap-3">
           <div
             onDragOver={event => event.dataTransfer.types.includes('Files') && event.preventDefault()}
             onDrop={event => {
