@@ -67,7 +67,10 @@ const textLater = (text: string) =>
 /** The cell with every date in it moved on by 400 years. YEAR( still gives the number it gave. */
 function later(cell: Cell): Cell {
   if (typeof cell !== 'string') return cell;
-  if (!isFormula(cell)) return textLater(cell);
+  if (!isFormula(cell)) {
+    const day = dayIn(cell);
+    return day === null ? textLater(cell) : day + DAYS;
+  }
   const open: string[] = [];
   return cell.replace(/"((?:[^"]|"")*)"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*)\s*)?\(|\)/gi, (token, text, name) => {
     if (token[0] === "'") return token;

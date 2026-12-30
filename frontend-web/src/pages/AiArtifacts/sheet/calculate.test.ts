@@ -148,3 +148,25 @@ it('refuses a formula whose other values nobody would see', () => {
   );
   expect(values.map(row => row[1])).toEqual([{ error: '#SPILL!' }, 2, null]);
 });
+
+it.each([
+  ['2026-01-05 09:30', '2026-12-10 10:00', '2027-02-01 11:00', '2027-02-01 11:00'],
+  ['2026-01-05T09:30:00', '2026-12-10T10:00:00', '2027-02-01T11:00:00', '2027-02-01 11:00'],
+  ['2026. 1. 5', '2026. 12. 10', '2027. 2. 1', '2027-02-01'],
+  ['2026. 1. 5.', '2026.12.10.', '2027.2.1', '2027-02-01'],
+  [' 2026-01-05', '2026/12/10 ', '9999-12-31', '9999-12-31'],
+])('reads dates as people write them: %s', (first, second, third, last) => {
+  const rows = [
+    [first, 100, '=SUMIFS(B2:B4,A2:A4,">=2026-12-01")'],
+    [second, 200, '=IF(A2<DATE(2026,6,1),"early","late")'],
+    [third, 400, '=MAX(A2:A4)'],
+    [null, null, '=INT(A3)-INT(A2)'],
+    [null, null, '=COUNT(A2:A4)'],
+  ];
+  expect(come(['due', 'cost', 'x'], rows).map(row => row[2])).toEqual([600, 'early', last, 339, 3]);
+});
+
+it('takes no version, impossible time or longer text for a date', () => {
+  const texts = ['2026.13.1', '2026-01-05 25:00', '1.2.3', '2026-01-05 상반기'];
+  expect(come(['a'], [...texts.map(text => [text]), ['=COUNT(A2:A5)']])[4]).toEqual([0]);
+});

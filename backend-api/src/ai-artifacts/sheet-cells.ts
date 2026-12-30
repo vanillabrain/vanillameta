@@ -28,13 +28,28 @@ export function amountIn(text: string): number | null {
   return digits.replace('.', '').length > 15 ? null : Number(typed.replace(/,/g, ''));
 }
 
-/** The number of the day that a text stands for: "2026-01-05". As a text it would be later than every date. */
+const DAY =
+  /^\s*(\d{4})(?:([-/])(\d{1,2})\2|\.\s*(\d{1,2})\.\s*)(\d{1,2})\.?(?:[ T](\d{1,2}):(\d\d)(?::(\d\d)(?:\.\d+)?)?)?\s*$/;
+
+/**
+ * The number of the day that a text stands for: "2026-01-05", "2026. 1. 5", "2026-01-05 09:30". As a text it would be
+ * later than every date, and no total by month would count it.
+ */
 export function dayIn(text: string): number | null {
-  const [, year, , month, day] =
-    /^\s*(\d{4})([-/.])(\d{1,2})\2(\d{1,2})\s*$/.exec(text)?.map(Number) ?? [];
+  const found = DAY.exec(text);
+  if (!found) return null;
+  const [year, month, day, hour, minute, second] = [
+    found[1],
+    found[3] ?? found[4],
+    ...found.slice(5),
+  ].map(part => Number(part ?? 0));
   const date = new Date(Date.UTC(year, month - 1, day));
-  if (!(year > 1900) || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-  return (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000;
+  if (year <= 1900 || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  return (
+    (date.getTime() - Date.UTC(1899, 11, 30)) / 86_400_000 +
+    (hour * 3600 + minute * 60 + second) / 86_400
+  );
 }
 
 /** What a person typed or pasted into a sheet, as it is stored. "1.50" keeps its zero, and still counts as 1.5. */
