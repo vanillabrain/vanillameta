@@ -184,3 +184,33 @@ it('tells what it saved, also after the editor closed', async () => {
   await pass(0);
   expect(onSaved.mock.calls).toEqual([[{ title: '제목', html: 'B', revision: 6, images: [] }]]);
 });
+
+it('goes on from a save whose answer was lost, here and in the next editor', async () => {
+  const lost = async (first: ReturnType<typeof start>, before: string) => {
+    update.mockReset().mockRejectedValueOnce(new Error('timeout')).mockRejectedValueOnce(new Error('offline'));
+    act(() => first.result.current.write(text(before)));
+    await pass(1500);
+    act(() => first.result.current.write(text(`${before} more`)));
+    await pass(1500);
+    detail.mockResolvedValue({ ...artifact, content: { html: before }, revision: 6 } as any);
+    update.mockRejectedValueOnce(refusal(409)).mockResolvedValue(7);
+  };
+  const one = start();
+  await lost(one, 'B');
+  act(() => one.result.current.write(text('B most')));
+  await pass(1500);
+  expect(one.result.current.state).toBe('saved');
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'B most' }]);
+  one.unmount();
+
+  const two = start();
+  await lost(two, 'C');
+  update.mockReset().mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(refusal(409)).mockResolvedValue(7);
+  two.unmount();
+  await pass(0);
+  const three = start({ kept: keptNow() });
+  act(() => three.result.current.write(text('C most')));
+  await pass(1500);
+  expect(three.result.current.state).toBe('saved');
+  expect(update.mock.calls.slice(-1)[0].slice(1, 4)).toEqual([6, '제목', { html: 'C most' }]);
+});

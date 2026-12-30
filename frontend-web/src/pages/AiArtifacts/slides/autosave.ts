@@ -29,6 +29,8 @@ const RETRY_MS = 10_000;
 /** The versions keep a step of a long piece of work this often; saves in between go on with the last one. */
 const VERSION_MS = 10 * 60_000;
 const TEXT_LIMIT = 200_000;
+/** The first is the likely one to have arrived, just before the connection was lost: it is never dropped. */
+const MAX_UNANSWERED = 20;
 
 type Options = {
   artifact: Pick<AiArtifactDetail, 'id' | 'title' | 'content' | 'revision'>;
@@ -40,7 +42,13 @@ type Options = {
 };
 
 /** What an editor that opens over the same text has to know of the one before it. */
-type Saver = { saved: Written; base: number; running: Promise<void> | null };
+type Saver = {
+  saved: Written;
+  base: number;
+  /** Sent without an answer: the server may have any of these. */
+  unanswered: Written[];
+  running: Promise<void> | null;
+};
 /** The one editor that saves each text: the last that opened. An earlier one only ends the save it is in. */
 const savers = new Map<string, Saver>();
 
@@ -54,6 +62,7 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
   const { current: me } = useRef<Saver>({
     saved: { title: artifact.title, html: String(artifact.content.html) },
     base: kept?.base ?? artifact.revision,
+    unanswered: [],
     running: null,
   });
   const before = useRef<Saver>();
@@ -94,17 +103,29 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
       me.base = await aiArtifactService.update(id, me.base, written.title.trim(), { html: written.html }, added, continues);
     } catch (error) {
       const { status } = commentFailure(error);
-      if (status !== 409)
-        return status === null || status >= 500 ? 'offline' : [401, 403, 404].includes(status) ? 'refused' : 'rejected';
-      // The answer to an earlier save may have been lost on the way: then what is there is this very text.
+      if (status === null || status >= 500) {
+        me.unanswered = [...me.unanswered.slice(0, MAX_UNANSWERED - 1), written];
+        return 'offline';
+      }
+      if (status !== 409) return [401, 403, 404].includes(status) ? 'refused' : 'rejected';
       const there = await aiArtifactService.detail(id).catch(() => null);
       if (!there) return 'offline';
-      if (there.content.html !== written.html || there.title !== written.title.trim()) return 'conflict';
+      const isThere = ({ title, html }: Written) => there.content.html === html && there.title === title.trim();
+      if (!isThere(written)) {
+        // The answer to an earlier save may have been lost on the way: then this goes on from it.
+        const arrived = me.unanswered.find(isThere);
+        if (!arrived) return 'conflict';
+        me.base = there.revision;
+        me.saved = arrived;
+        me.unanswered = [];
+        return send(written);
+      }
       me.base = there.revision;
     }
     if (!continues) since.current = Date.now();
     images.current = images.current.filter(image => !added.includes(image));
     me.saved = written;
+    me.unanswered = [];
     onSaved?.({ title: written.title.trim(), html: written.html, revision: me.base, images: added });
     return 'saved';
   };
@@ -120,6 +141,7 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
       setState('saving');
       if (before.current) {
         await before.current.running;
+        me.unanswered = before.current.unanswered;
         if (before.current.base > me.base) {
           // What the editor before this one still got through is no change by someone else.
           me.base = before.current.base;
