@@ -5,7 +5,8 @@ import { McpPublicHttpGuard } from './mcp-oauth.http';
 
 /** Each waiting file stays in memory until its turn to be made smaller. */
 const MAX_AT_ONCE = 4;
-const readFile = raw({ type: () => true, limit: `${MAX_UPLOAD_MB}mb` });
+// Without inflate: when a sender of a compressed body leaves, its read never ends and keeps its place.
+const readFile = raw({ type: () => true, inflate: false, limit: `${MAX_UPLOAD_MB}mb` });
 
 @Controller('mcp/artifact-images')
 @UseGuards(McpPublicHttpGuard)

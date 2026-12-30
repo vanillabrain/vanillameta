@@ -7,8 +7,10 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
+import { request } from 'http';
 import { DataSource } from 'typeorm';
+import { gzipSync } from 'zlib';
 import sharp from 'sharp';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
 import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
@@ -304,14 +306,45 @@ describe('pictures from a connected AI', () => {
       return { address: 'vm-image:0' };
     });
     const file = await photo();
-    const first = [1, 2, 3, 4].map(() => send(ticket.authorization, file));
-    while (keep.mock.calls.length < 4) await new Promise(resolve => setTimeout(resolve, 5));
-    expect((await send(ticket.authorization, file)).status).toBe(429);
-    release();
-    expect((await Promise.all(first)).map(({ status }) => status)).toEqual([201, 201, 201, 201]);
-    keep.mockRestore();
+    try {
+      const first = [1, 2, 3, 4].map(() => send(ticket.authorization, file));
+      while (keep.mock.calls.length < 4) await new Promise(resolve => setTimeout(resolve, 5));
+      const fifth = send(ticket.authorization, file);
+      const waited = new Promise(resolve => setTimeout(resolve, 2000, 'received'));
+      expect(await Promise.race([fifth, waited])).toMatchObject({ status: 429 });
+      release();
+      expect((await Promise.all(first)).map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+    } finally {
+      release();
+      keep.mockRestore();
+    }
     expect((await send(ticket.authorization, file)).status).toBe(201);
   });
+
+  it.each([{}, { 'content-encoding': 'gzip' }])(
+    'gives the place back when a sender leaves (%j)',
+    async headers => {
+      const ai = await connect(1);
+      const { id } = await make('document', { markdown: 'Plan' });
+      const { json: ticket } = await ai.call('vm_add_artifact_image', { id });
+      const open = jest.spyOn(images, 'open');
+      const start = gzipSync(randomBytes(50_000)).subarray(0, 20_000);
+      for (let sender = 1; sender <= 4; sender++) {
+        const leaving = request(`${process.env.MCP_PUBLIC_API_URL}/mcp/artifact-images`, {
+          method: 'PUT',
+          headers: { authorization: ticket.authorization, 'content-length': 1_000_000, ...headers },
+        }).on('error', () => undefined);
+        leaving.write(start);
+        while (open.mock.calls.length < sender) await new Promise(r => setTimeout(r, 5));
+        await open.mock.results[sender - 1].value;
+        await new Promise(r => setTimeout(r, 50));
+        leaving.destroy();
+      }
+      await new Promise(r => setTimeout(r, 200));
+      open.mockRestore();
+      expect((await send(ticket.authorization, await photo())).status).toBe(201);
+    },
+  );
 
   it('keeps the same picture once and at most 100 in all', async () => {
     const ai = await connect(1);
