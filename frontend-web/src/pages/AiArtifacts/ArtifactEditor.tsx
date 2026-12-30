@@ -85,6 +85,14 @@ export default function ArtifactEditor({
   const [refused, setRefused] = useState<string | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // A new value moves the caret to the end; the next word belongs after the picture.
+  const caret = useRef<number>();
+  useEffect(() => {
+    if (caret.current === undefined) return;
+    area.current?.focus({ preventScroll: true });
+    area.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = undefined;
+  }, [draft]);
   const written = useRef(draft);
   written.current = draft;
   const images = useMemo(
@@ -203,6 +211,7 @@ export default function ArtifactEditor({
     const now = written.current;
     if (now.kind !== 'document' && now.kind !== 'html') return;
     const next: Draft = { kind: now.kind, text: now.text.slice(0, from) + marks + now.text.slice(to) };
+    caret.current = Math.min(from, now.text.length) + marks.length;
     setDraft(next);
     if (next.kind === 'html') setRan(next);
   };
@@ -265,7 +274,19 @@ export default function ArtifactEditor({
         {kept && <p role="status">{t('aiArtifact.edit.restored')}</p>}
         {(draft.kind === 'document' || draft.kind === 'html') && (
           <div className="grid min-w-0 gap-5 @4xl:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-3">
+            <div className="relative flex min-w-0 flex-col gap-3">
+              {/* Beside the label: under the field it would be out of sight. */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="absolute -top-2 right-0"
+                disabled={adding}
+                onClick={() => picker.current?.click()}
+              >
+                <ImagePlus aria-hidden />
+                {t(adding ? 'aiArtifact.ai.file.reading' : 'aiArtifact.edit.addImage')}
+              </Button>
               <TextField
                 multiline
                 rows={20}
@@ -306,16 +327,6 @@ export default function ArtifactEditor({
                   event.target.value = '';
                 }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                className="self-start"
-                disabled={adding}
-                onClick={() => picker.current?.click()}
-              >
-                <ImagePlus aria-hidden />
-                {t(adding ? 'aiArtifact.ai.file.reading' : 'aiArtifact.edit.addImage')}
-              </Button>
               {refused && (
                 <p role="alert" className="text-sm break-words text-destructive">
                   {refused}

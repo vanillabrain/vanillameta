@@ -1623,6 +1623,8 @@ it('puts a picture where the caret is, shows it, and saves it with the text', as
   });
 
   await waitFor(() => expect(givenToFrame()).toContain(`<p>a</p><img src="${image.url}" alt="로고"`));
+  const area = screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement;
+  expect(area.value.slice(area.selectionStart)).toBe('<p>b</p>');
   click('aiArtifact.edit.save');
   await waitFor(() => expect(aiArtifactService.update).toHaveBeenCalled());
   const [, , , content, images] = vi.mocked(aiArtifactService.update).mock.lastCall ?? [];
