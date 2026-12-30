@@ -22,6 +22,7 @@ import { MAX_TURNS } from './ai-artifact-conversation';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
+import { AiArtifactImage } from './ai-artifact-image.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
@@ -62,6 +63,7 @@ describe('AI artifact writer', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         User,
         EnterpriseMembership,
@@ -85,6 +87,7 @@ describe('AI artifact writer', () => {
       AiArtifactTurn,
       AiArtifactVersion,
       AiArtifactEntry,
+      AiArtifactImage,
       AiArtifactWeek,
       AiArtifact,
       EnterpriseMembership,
@@ -135,6 +138,41 @@ describe('AI artifact writer', () => {
       defaultTimeoutMs: 180_000,
     });
     expect(call.prompt).toContain('설문 결과를 탭으로 보여 줘');
+  });
+
+  it('shows the model the pictures, and keeps the one that the answer shows', async () => {
+    const data = Buffer.from('89504e470d0a1a0a00', 'hex').toString('base64');
+    const other = Buffer.from('ffd8ff00', 'hex').toString('base64');
+    generate.mockImplementation(async ({ images }) => {
+      const [, id] = /vm-image:([0-9a-f]{16})$/.exec(images[0].label);
+      return answerOf('html', '소개', `<h1>소개</h1><img src="vm-image:${id}" alt="로고">`);
+    });
+    const sent = [
+      { name: '로고.png', data },
+      { name: '시안.jpg', data: other },
+    ];
+    const { id, turn } = await writer.create(
+      owner,
+      '로고를 넣어 줘',
+      {},
+      undefined,
+      [{ name: '표.csv', text: 'a' }],
+      undefined,
+      sent,
+    );
+
+    expect(generate.mock.calls[0][0].images).toEqual([
+      expect.objectContaining({ data, mediaType: 'image/png' }),
+      expect.objectContaining({ data: other, mediaType: 'image/jpeg' }),
+    ]);
+    expect(turn.files).toEqual(['표.csv', '로고.png', '시안.jpg']);
+    const rows = db.getRepository(AiArtifactImage);
+    expect((await rows.find()).map(row => [row.artifactId, row.data])).toEqual([[id, data]]);
+
+    await writer.edit(owner, id, 1, '시안도', {}, undefined, undefined, undefined, undefined, [
+      sent[1],
+    ]);
+    expect((await rows.find()).map(row => row.data).sort()).toEqual([other, data].sort());
   });
 
   it('saves nothing when the person lost the right to write while the model answered', async () => {

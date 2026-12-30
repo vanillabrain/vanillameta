@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ImagePlus } from 'lucide-react';
 import { AiArtifactKind } from '@/api/aiArtifactService';
 import { commentFailure } from '@/components/comments/commentModel';
 import {
@@ -17,6 +18,9 @@ import { Input } from '@/components/ui/input';
 import { TextField } from '@/components/ui/text-field';
 import ArtifactBody from './ArtifactBody';
 import { cn } from '@/lib/utils';
+import { AttachedImage, IMAGE_TYPES, imageBytes, MAX_SENT_BYTES, pastedImages } from './files/attachedImage';
+import { MAX_FILE_MB, readAttachedFile } from './files/attachedFile';
+import { ShownImages } from './shownImages';
 import ArtifactGrid from './ArtifactGrid';
 import ArtifactToolbar from './ArtifactToolbar';
 import { dropDraft, keepDraft, keptDraft, lastSave, startSave } from './keptDrafts';
@@ -25,13 +29,18 @@ import { CHART_TYPES, contentOf, Draft, draftOf, emptyDraft, GRID_LIMITS, Proble
 type Props = {
   kind: AiArtifactKind;
   /** What is being edited; left out for a new artifact. */
-  initial?: { title: string; content: Record<string, unknown>; revision: number };
+  initial?: { title: string; content: Record<string, unknown>; images?: ShownImages; revision: number };
   /** Someone else's artifact: its version history is the owner's alone. */
   received?: boolean;
   /** Where unsaved text is kept when the editor goes away. */
   keepAs: string;
   /** `base` is the revision this text was written over; undefined for a new artifact. Gives back the artifact id. */
-  onSave: (title: string, content: Record<string, unknown>, base?: number) => Promise<string>;
+  onSave: (
+    title: string,
+    content: Record<string, unknown>,
+    base: number | undefined,
+    images: AttachedImage[],
+  ) => Promise<string>;
   /** Called after a save, before the editor closes, to read the result. */
   onSaved?: () => Promise<unknown>;
   /** Leaves the editor after a save. Not called when the person already left. */
@@ -70,6 +79,18 @@ export default function ArtifactEditor({
   );
   const [title, setTitle] = useState(kept?.title ?? start.title);
   const [draft, setDraft] = useState<Draft>(kept?.draft ?? start.draft);
+  // Pictures put in since the last save. Only those still named in the text are sent.
+  const [added, setAdded] = useState<AttachedImage[]>(kept?.images ?? []);
+  const [adding, setAdding] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const written = useRef(draft);
+  written.current = draft;
+  const images = useMemo(
+    () => ({ ...initial?.images, ...Object.fromEntries(added.map(({ id, url }) => [id, url])) }),
+    [initial?.images, added],
+  );
   // The page may read a newer revision meanwhile, for a new comment. Saving over that one must be the person's
   // choice, so this moves only after they were told of the conflict.
   const [base, setBase] = useState(kept ? kept.base : initial?.revision);
@@ -92,10 +113,10 @@ export default function ArtifactEditor({
   const dirty = title !== start.title || draft !== start.draft;
 
   useEffect(() => {
-    if (dirty) keepDraft(keepAs, { title, draft, start, base });
+    if (dirty) keepDraft(keepAs, { title, draft, images: added, start, base });
     // Dropping also forgets the save, and the next editor has to find one that is still running.
     else if (!saving) dropDraft(keepAs);
-  }, [keepAs, dirty, saving, title, draft, start, base]);
+  }, [keepAs, dirty, saving, title, draft, added, start, base]);
   const cancel = () => {
     dropDraft(keepAs);
     onCancel();
@@ -110,7 +131,7 @@ export default function ArtifactEditor({
   const preview = useMemo(() => {
     const outcome = kind === 'sheet' || waiting ? null : contentOf(latest);
     return outcome?.content ? (
-      <ArtifactBody artifact={{ kind, content: outcome.content }} reader="member" />
+      <ArtifactBody artifact={{ kind, content: outcome.content, images }} reader="member" />
     ) : (
       <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
         {waiting
@@ -118,7 +139,7 @@ export default function ArtifactEditor({
           : outcome?.problem && t(`aiArtifact.edit.${outcome.problem.key}`, outcome.problem)}
       </p>
     );
-  }, [kind, latest, waiting, t]);
+  }, [kind, latest, images, waiting, t]);
 
   const follow = async (run: Promise<string>) => {
     try {
@@ -152,13 +173,51 @@ export default function ArtifactEditor({
     if (earlier) void follow(earlier);
   }, []);
 
+  const addImages = async (picked: File[]) => {
+    if (!picked.length || adding || saving) return;
+    setAdding(true);
+    setRefused(null);
+    // Where the caret is now: a picture takes a moment to read.
+    const from = area.current?.selectionStart ?? Infinity;
+    const to = area.current?.selectionEnd ?? from;
+    const read: AttachedImage[] = [];
+    for (const file of picked) {
+      const result = await readAttachedFile(file); // eslint-disable-line no-await-in-loop
+      if (typeof result !== 'string' && result.image) read.push(result.image);
+      else {
+        const reason = typeof result === 'string' ? result : 'image';
+        setRefused(t(`aiArtifact.ai.file.${reason}`, { name: file.name, size: MAX_FILE_MB }));
+      }
+    }
+    setAdding(false);
+    if (!read.length || !mounted.current) return;
+    setAdded(known => [...known.filter(({ id }) => !read.some(image => image.id === id)), ...read]);
+    const marks = read
+      .map(({ id, name }) => {
+        const alt = name.replace(/\.[^.]+$/, '').replace(/[[\]<>"&\\]/g, ' ');
+        return kind === 'html'
+          ? `<img src="vm-image:${id}" alt="${alt}" style="max-width: 100%; height: auto">`
+          : `![${alt}](vm-image:${id})`;
+      })
+      .join('\n\n');
+    const now = written.current;
+    if (now.kind !== 'document' && now.kind !== 'html') return;
+    const next: Draft = { kind: now.kind, text: now.text.slice(0, from) + marks + now.text.slice(to) };
+    setDraft(next);
+    if (next.kind === 'html') setRan(next);
+  };
+
   const save = () => {
     const outcome = contentOf(draft);
     if (!title.trim()) return setProblem({ key: 'noTitle' });
     if (outcome.problem) return setProblem(outcome.problem);
+    const named = draft.kind === 'document' || draft.kind === 'html' ? draft.text : '';
+    const sent = added.filter(({ id }) => named.includes(`vm-image:${id}`));
+    if (sent.reduce((total, image) => total + imageBytes(image), 0) > MAX_SENT_BYTES)
+      return setProblem({ key: 'imagesTooLarge' });
     setSaving(true);
     setProblem(null);
-    return void follow(startSave(keepAs, onSave(title.trim(), outcome.content, base)));
+    return void follow(startSave(keepAs, onSave(title.trim(), outcome.content, base, sent)));
   };
 
   return (
@@ -206,26 +265,63 @@ export default function ArtifactEditor({
         {kept && <p role="status">{t('aiArtifact.edit.restored')}</p>}
         {(draft.kind === 'document' || draft.kind === 'html') && (
           <div className="grid min-w-0 gap-5 @4xl:grid-cols-2">
-            <TextField
-              multiline
-              rows={20}
-              label={t(draft.kind === 'document' ? 'aiArtifact.edit.markdown' : 'aiArtifact.edit.html')}
-              helperText={t(draft.kind === 'document' ? 'aiArtifact.edit.markdownHint' : 'aiArtifact.edit.htmlHint')}
-              value={draft.text}
-              spellCheck={false}
-              inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
-              onPaste={() => {
-                pasted.current = true;
-                // A paste that changes nothing has no change event to end it.
-                window.setTimeout(() => (pasted.current = false));
-              }}
-              onChange={event => {
-                const next: Draft = { kind: draft.kind, text: event.target.value };
-                setDraft(next);
-                if (pasted.current && next.kind === 'html') setRan(next);
-                pasted.current = false;
-              }}
-            />
+            <div className="flex min-w-0 flex-col gap-3">
+              <TextField
+                multiline
+                rows={20}
+                label={t(draft.kind === 'document' ? 'aiArtifact.edit.markdown' : 'aiArtifact.edit.html')}
+                helperText={t(draft.kind === 'document' ? 'aiArtifact.edit.markdownHint' : 'aiArtifact.edit.htmlHint')}
+                value={draft.text}
+                spellCheck={false}
+                inputProps={{ className: 'h-[var(--artifact-height)] w-full overflow-y-auto bg-background font-mono' }}
+                inputRef={area}
+                onPaste={event => {
+                  const pictures = pastedImages(event.clipboardData);
+                  if (pictures.length) {
+                    event.preventDefault();
+                    void addImages(pictures);
+                    return;
+                  }
+                  pasted.current = true;
+                  // A paste that changes nothing has no change event to end it.
+                  window.setTimeout(() => (pasted.current = false));
+                }}
+                onChange={event => {
+                  const next: Draft = { kind: draft.kind, text: event.target.value };
+                  setDraft(next);
+                  if (pasted.current && next.kind === 'html') setRan(next);
+                  pasted.current = false;
+                }}
+              />
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                accept={IMAGE_TYPES}
+                aria-label={t('aiArtifact.edit.addImage')}
+                onChange={event => {
+                  void addImages(Array.from(event.target.files ?? []));
+                  // Picking the same file again must count as a change.
+                  event.target.value = '';
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                className="self-start"
+                disabled={adding}
+                onClick={() => picker.current?.click()}
+              >
+                <ImagePlus aria-hidden />
+                {t(adding ? 'aiArtifact.ai.file.reading' : 'aiArtifact.edit.addImage')}
+              </Button>
+              {refused && (
+                <p role="alert" className="text-sm break-words text-destructive">
+                  {refused}
+                </p>
+              )}
+            </div>
             <div className="flex min-w-0 flex-col gap-3">
               <div className="flex min-h-5 items-center justify-between gap-3">
                 <h2 className="text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>

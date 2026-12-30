@@ -30,6 +30,7 @@ import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
+import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
 import { AiArtifactWeek, recordArtifactEvent } from '../ai-artifacts/ai-artifact-week.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { hashPassword } from '../utils/password.util';
@@ -109,6 +110,7 @@ describe('UserService.deleteUser and AI artifacts', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
@@ -333,7 +335,18 @@ describe('UserService.deleteUser and AI artifacts', () => {
       entry('other-live', leaving),
       entry('other-live', staying),
     ]);
+    const images = db.getRepository(AiArtifactImage);
+    await images.insert(
+      ['own-live', 'other-live'].map(artifactId => ({
+        artifactId,
+        id: 'a',
+        mediaType: 'image/png',
+        data: 'x',
+        createdAt: now,
+      })),
+    );
     expect(await service.deleteUser('leaving', 'Secret!123')).toBe('success');
+    expect((await images.find()).map(row => row.artifactId)).toEqual(['other-live']);
     expect((await entries.find()).map(row => [row.artifactId, row.authorId])).toEqual([
       ['other-live', staying],
     ]);
@@ -542,6 +555,7 @@ describe('UserService.deleteUser and file artifacts', () => {
         AiArtifactTurn,
         AiArtifactVersion,
         AiArtifactEntry,
+        AiArtifactImage,
         AiArtifactWeek,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,

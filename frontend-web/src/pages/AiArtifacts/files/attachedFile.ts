@@ -1,4 +1,5 @@
 import FileWorker from './file.worker?worker';
+import { AttachedImage, IMAGE_TYPES, isImage, readAttachedImage } from './attachedImage';
 import type { FileAnswer, FileQuestion } from './fileWords';
 import { READER_NOT_LOADED, ReadText, TOO_MUCH_TEXT } from './tableText';
 
@@ -10,13 +11,14 @@ const LONGEST_READ_MS = 30_000;
 /** For a slow network that is still loading the worker. */
 const LONGEST_START_MS = 60_000;
 
-export type AttachedFile = { name: string } & ReadText;
-export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable' | 'reader';
+/** The words of a file, or a picture to look at. */
+export type AttachedFile = { name: string } & ReadText & { image?: AttachedImage };
+export type FileProblem = 'type' | 'size' | 'tooMuch' | 'empty' | 'unreadable' | 'reader' | 'image';
 
 const OFFICE_AND_TEXT = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'txt', 'md', 'json', 'html', 'htm'] as const;
 export type OfficeOrTextType = (typeof OFFICE_AND_TEXT)[number];
 
-export const FILE_TYPES = [...OFFICE_AND_TEXT, 'pdf'].map(type => `.${type}`).join(',');
+export const FILE_TYPES = [...[...OFFICE_AND_TEXT, 'pdf'].map(type => `.${type}`), IMAGE_TYPES].join(',');
 
 /** Reads in a worker: a large workbook takes seconds, and on the page's own thread that freezes the tab. */
 function wordsIn(question: FileQuestion): Promise<FileAnswer | 'reader'> {
@@ -68,8 +70,13 @@ async function pdfWords(bytes: Uint8Array): Promise<ReadText | FileProblem> {
 export async function readAttachedFile(file: File): Promise<AttachedFile | FileProblem> {
   const ending = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? '';
   const type = OFFICE_AND_TEXT.find(known => known === ending);
-  if (!type && ending !== 'pdf') return 'type';
+  const picture = !type && isImage(file);
+  if (!type && !picture && ending !== 'pdf') return 'type';
   if (file.size > MAX_FILE_MB * 1024 * 1024) return 'size';
+  if (picture) {
+    const image = await readAttachedImage(file);
+    return typeof image === 'string' ? image : { name: image.name, text: '', partial: false, image };
+  }
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());

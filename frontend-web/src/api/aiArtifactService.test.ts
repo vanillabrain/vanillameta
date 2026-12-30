@@ -13,7 +13,7 @@ it('reads who saved each version from the list, and opens a version, which names
   vi.mocked(get).mockResolvedValueOnce({ data: { items: [listed], limit: 100 } } as never);
   expect((await aiArtifactService.versions(id)).items).toEqual([listed]);
 
-  const opened = { revision: 1, kind: 'document', title: 'Plan', content: { markdown: '# Plan' }, savedAt };
+  const opened = { revision: 1, kind: 'document', title: 'Plan', content: { markdown: '# Plan' }, images: {}, savedAt };
   vi.mocked(get).mockResolvedValueOnce({ data: opened } as never);
   expect(await aiArtifactService.version(id, 1)).toEqual(opened);
 });

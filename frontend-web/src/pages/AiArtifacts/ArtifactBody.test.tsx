@@ -2,6 +2,7 @@ import React from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ArtifactBody from './ArtifactBody';
+import { withImages } from './shownImages';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 const post = vi.hoisted(() => vi.fn());
@@ -109,4 +110,11 @@ it('leaves the selection of the next page alone when an answer for the replaced 
   await act(async () => arrive({ data: { data: values } }));
   expect(onSelect).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+it('puts the pictures of a page into it before the frame gets it, and leaves an unknown address', () => {
+  const page = '<img src="vm-image:0123456789abcdef"><i style="background:url(vm-image:ffffffffffffffff)">';
+  expect(withImages(page, { '0123456789abcdef': 'data:image/png;base64,AAAA' })).toBe(
+    '<img src="data:image/png;base64,AAAA"><i style="background:url(vm-image:ffffffffffffffff)">',
+  );
 });

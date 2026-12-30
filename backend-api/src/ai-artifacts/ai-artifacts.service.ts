@@ -18,6 +18,8 @@ import {
 import { editableArtifact, holdPublished } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
+import { AiArtifactImage } from './ai-artifact-image.entity';
+import { SentImage, keepImages } from './ai-artifact-images';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -145,7 +147,7 @@ export class AiArtifactsService {
   private async make(
     actor: AiArtifactActor,
     organizationId: number | null,
-    input: { kind: unknown; title: unknown; content: unknown },
+    input: { kind: unknown; title: unknown; content: unknown; images?: SentImage[] },
     event: 'made_app' | 'made_mcp',
     manager?: EntityManager,
   ): Promise<AiArtifactSummary> {
@@ -171,6 +173,7 @@ export class AiArtifactsService {
       deletedAt: null,
     };
     await this.repo(manager).insert(row);
+    await keepImages(manager, row.id, row.content, input.images);
     await recordArtifactEvent(manager, row.id, event);
     return this.summary(row);
   }
@@ -178,7 +181,7 @@ export class AiArtifactsService {
   /** Made on the screen: it belongs to the organization the account is in now, if any. */
   async createOwn(
     actor: AiArtifactActor,
-    input: { kind: unknown; title: unknown; content: unknown },
+    input: { kind: unknown; title: unknown; content: unknown; images?: SentImage[] },
     manager?: EntityManager,
   ) {
     const member = await (manager ?? this.repository.manager).findOneBy(EnterpriseMembership, {
@@ -230,7 +233,13 @@ export class AiArtifactsService {
    */
   async update(
     actor: AiArtifactActor,
-    input: { id: unknown; expectedRevision: unknown; title?: unknown; content?: unknown },
+    input: {
+      id: unknown;
+      expectedRevision: unknown;
+      title?: unknown;
+      content?: unknown;
+      images?: SentImage[];
+    },
     manager?: EntityManager,
     scope: AiArtifactWriteScope = 'owner',
   ): Promise<AiArtifactSummary> {
@@ -270,6 +279,7 @@ export class AiArtifactsService {
       })
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
+    await keepImages(manager, id, content, input.images);
     // Only after the conditional update: `current` is what it replaced.
     await manager.insert(AiArtifactVersion, {
       artifactId: id,
@@ -316,7 +326,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row, its shares, earlier revisions, AI conversations, saved entries and comments go together, from MCP or from the screen.
+    // The row, its shares, earlier revisions, AI conversations, saved entries, images and comments go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -344,6 +354,7 @@ export class AiArtifactsService {
     await manager.delete(AiArtifactVersion, { artifactId: id });
     await manager.delete(AiArtifactTurn, { artifactId: id });
     await manager.delete(AiArtifactEntry, { artifactId: id });
+    await manager.delete(AiArtifactImage, { artifactId: id });
     await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
   }

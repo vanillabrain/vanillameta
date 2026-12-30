@@ -204,7 +204,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
               <VersionOutcome history={history} />
               {history.viewing === null ? (
                 <>
-                  {preview && <DraftPreview draft={preview} />}
+                  {preview && <DraftPreview draft={preview} images={artifact.images} />}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
                   <div className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>

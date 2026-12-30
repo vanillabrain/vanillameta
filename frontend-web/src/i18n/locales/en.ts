@@ -23,7 +23,7 @@ export default {
       example2: 'Turn this week’s meeting notes into a document',
       example3: 'Make a table of sales by region',
       sentTo: 'What you type is sent to {{model}}.',
-      sentToWithFiles: 'What you type and the text of the attached files are sent to {{model}}.',
+      sentToWithFiles: 'What you type, the text of the attached files and the images are sent to {{model}}.',
       attached: 'Attached: {{names}}',
       selected: 'Selected part',
       selectedAsk: 'Edit the selection with AI',
@@ -38,7 +38,8 @@ export default {
         partial: 'This file is long, so only its beginning is sent.',
         hidden: 'Hidden sheets, rows and columns are not sent.',
         count: 'You can attach up to {{count}} files.',
-        type: '{{name}} cannot be read. Attach an Excel (xlsx), CSV, Word (docx), PowerPoint (pptx), PDF or text file.',
+        type: '{{name}} cannot be read. Attach an Excel (xlsx), CSV, Word (docx), PowerPoint (pptx), PDF, text or image (PNG, JPG, WebP) file.',
+        image: '{{name}} could not be read as an image. Check that it is a PNG, JPG or WebP file.',
         size: '{{name}} is too large. Files can be up to {{size}} MB.',
         tooMuch:
           '{{name}} holds too much or takes too long to read. Save the part you need as its own file and attach that.',
@@ -139,6 +140,9 @@ export default {
       markdown: 'Text (Markdown)',
       markdownHint: 'You can use # headings, - lists, **bold** and | tables |.',
       html: 'HTML code',
+      addImage: 'Add image',
+      imagesTooLarge:
+        'The new images are too large together. Take some out, save, and add the rest after that. What you wrote is still here.',
       htmlHint: 'Put CSS and scripts in the page. Files from other addresses are not loaded.',
       preview: 'Preview',
       runPreview: 'Refresh preview',

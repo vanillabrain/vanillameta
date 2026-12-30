@@ -37,6 +37,7 @@ import {
   editArtifactPrompt,
 } from './ai-artifact-prompts';
 import { AttachedFile, filesOf } from './ai-artifact-files';
+import { SentImage, imageLabel, imagesOf } from './ai-artifact-images';
 import { metricsBlock } from './ai-artifact-metrics';
 import { keptPart, selectionOf } from './ai-artifact-selection';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
@@ -112,7 +113,7 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
     throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
 }
 
-const namesOf = (files: AttachedFile[]) => (files.length ? files.map(({ name }) => name) : null);
+const namesOf = (sent: { name: string }[]) => (sent.length ? sent.map(({ name }) => name) : null);
 
 const whose = ({ actorId: userId }: AiArtifactWriteActor, artifactId: string) => ({
   artifactId,
@@ -140,10 +141,12 @@ export class AiArtifactWriterService {
     pickedModel?: unknown,
     attached?: unknown,
     metricSource?: unknown,
+    pictures?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const modelId = modelIdOf(pickedModel);
     const files = filesOf(attached);
+    const images = imagesOf(pictures);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
     const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
@@ -155,16 +158,21 @@ export class AiArtifactWriterService {
       createArtifactPrompt(text, files, metrics),
       run,
       modelId,
+      images,
     );
     const answer = validAnswer(parseArtifactAnswer(raw));
     return this.commit(actor, run.signal, async manager => {
-      const made = await this.artifacts.createOwn({ actorId: actor.actorId }, answer, manager);
+      const made = await this.artifacts.createOwn(
+        { actorId: actor.actorId },
+        { ...answer, images },
+        manager,
+      );
       const turn = {
         instruction: text,
         reply: replyOf(raw),
         ai,
         revision: made.revision,
-        files: namesOf(files),
+        files: namesOf([...files, ...images]),
         selected: null,
       };
       return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
@@ -181,12 +189,14 @@ export class AiArtifactWriterService {
     attached?: unknown,
     marked?: unknown,
     metricSource?: unknown,
+    pictures?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const selected = selectionOf(marked);
     const revision = positiveOf(expectedRevision, 'expectedRevision');
     const modelId = modelIdOf(pickedModel);
     const files = filesOf(attached);
+    const images = imagesOf(pictures);
     this.assertConfigured();
     // A stranger gets the same 404 as for a missing artifact; the grade is checked before the model is asked
     // and again when the answer is saved.
@@ -211,6 +221,7 @@ export class AiArtifactWriterService {
         editArtifactPrompt(text, current, { conversation, whole, files, metrics, selected }),
         run,
         modelId,
+        images,
       );
       const only = parseReplyOnly(raw, whole);
       if (only) return { reply: only, answer: null };
@@ -233,6 +244,7 @@ export class AiArtifactWriterService {
               expectedRevision: revision,
               title: answer.title,
               content: answer.content,
+              images,
             },
             manager,
             'editor',
@@ -243,7 +255,7 @@ export class AiArtifactWriterService {
         reply: said.reply,
         ai,
         revision: answer ? saved.revision : null,
-        files: namesOf(files),
+        files: namesOf([...files, ...images]),
         selected: selected ? keptPart(selected) : null,
       };
       return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
@@ -330,11 +342,13 @@ export class AiArtifactWriterService {
     prompt: string,
     { signal, onDraft }: AiArtifactAsk,
     modelId?: string,
+    images: SentImage[] = [],
   ): Promise<string> {
     const draft = onDraft && new ArtifactDraftReader();
     return this.gateway.generate({
       system,
       prompt,
+      images: images.map((image, index) => ({ ...image, label: imageLabel(image, index) })),
       caller: { userId: actor.actorId, epoch: actor.epoch, feature },
       abortSignal: signal,
       modelId,

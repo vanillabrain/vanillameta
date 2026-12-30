@@ -17,6 +17,12 @@ vi.mock('@/api/aiStatus', async importOriginal => ({
 const sources = vi.hoisted(() => vi.fn(async (): Promise<{ id: number; name: string }[]> => []));
 vi.mock('./artifactMetrics', () => ({ metricSources: sources }));
 
+const readImage = vi.hoisted(() => vi.fn());
+vi.mock('./files/attachedImage', async importOriginal => ({
+  ...(await importOriginal<typeof import('./files/attachedImage')>()),
+  readAttachedImage: readImage,
+}));
+
 const copy = { failed: 'copy.failed', conflict: 'copy.conflict', stopped: 'copy.stopped', unknown: 'copy.unknown' };
 const configured: AiStatus = { configured: true, provider: 'openai', model: 'gpt-test' };
 const field = () => screen.getByRole('textbox') as HTMLTextAreaElement;
@@ -231,6 +237,26 @@ it('says which file it cannot read and attaches the others, up to the limit', as
   expect(await screen.findByText('2.txt')).toBeTruthy();
   expect(screen.getByRole('alert').textContent).toBe('aiArtifact.ai.file.countaiArtifact.ai.file.type');
   expect(screen.queryByText('3.txt')).toBeNull();
+});
+
+it('sends pictures apart from the words of files, also a pasted one', async () => {
+  const image = { id: '0123456789abcdef', name: '시안.png', url: 'data:image/png;base64,AAAA' };
+  readImage.mockResolvedValue(image);
+  const run = vi.fn(async () => true);
+  render(<AskArtifact label="ask" placeholder="p" submit="send" run={run} copy={copy} />);
+  fireEvent.paste(field(), { clipboardData: { types: ['Files'], files: [new File(['x'], '시안.png')] } });
+  expect(await screen.findByText('시안.png')).toBeTruthy();
+  pick(textFile('메모.txt', '서울 59'));
+  expect(await screen.findByText('메모.txt')).toBeTruthy();
+  fireEvent.change(field(), { target: { value: '이대로' } });
+  fireEvent.click(send());
+  await waitFor(() =>
+    expect(run).toHaveBeenCalledWith('이대로', expect.any(AbortSignal), undefined, {
+      files: [{ name: '메모.txt', text: '서울 59' }],
+      images: [image],
+      metricSource: undefined,
+    }),
+  );
 });
 
 it('takes files dropped on the form', async () => {

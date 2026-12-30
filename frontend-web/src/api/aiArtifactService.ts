@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
 import { anonymous } from './fileArtifactService';
 import { postNdjson } from './ndjsonClient';
+import { AttachedImage, sentImage } from '@/pages/AiArtifacts/files/attachedImage';
 
 const summarySchema = z.object({
   id: z.string().uuid(),
@@ -14,8 +15,11 @@ const permissionSchema = z.enum(['view', 'edit']);
 const receivedSchema = summarySchema.extend({ ownerName: z.string() });
 /** Who saved a revision when the owner did not: `name` is null for someone who has left. */
 const writerSchema = z.object({ name: z.string().nullable() }).nullable();
+/** The pictures that the content names, by id. Only data: addresses of pictures, so showing one asks no server. */
+const imagesSchema = z.record(z.string().regex(/^data:image\/(png|jpeg|webp);base64,/)).default({});
 const detailSchema = summarySchema.extend({
   content: z.record(z.unknown()),
+  images: imagesSchema,
   ownership: z.enum(['owned', 'received']),
   ownerName: z.string(),
   writer: writerSchema,
@@ -34,6 +38,7 @@ const versionItemSchema = versionSummarySchema.extend({ writer: writerSchema });
 const versionSchema = versionSummarySchema.extend({
   kind: summarySchema.shape.kind,
   content: z.record(z.unknown()),
+  images: imagesSchema,
 });
 const accountId = z.number().int().positive();
 /** One of this person's requests to the AI. `revision`: what it saved; null when the AI only answered. */
@@ -88,6 +93,7 @@ const publicArtifactSchema = z.object({
   kind: summarySchema.shape.kind,
   title: z.string().max(200),
   content: z.record(z.unknown()),
+  images: imagesSchema,
 });
 
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
@@ -112,14 +118,23 @@ const once = { _retry: true };
 // An expired sign-in is refused before the model is asked, so these two may be sent again after a refresh.
 // The server allows a model call up to 180 s; the default client timeout is 10 s.
 const AI_TIMEOUT_MS = 190_000;
+// Pictures take longer than text on a slow line.
+const UPLOAD = { timeout: 60_000 };
 
 /** An answer the AI is still writing: what it makes, and the text so far. */
-export type AiArtifactDraft = { kind: AiArtifactKind; title: string; text: string };
+export type AiArtifactDraft = {
+  kind: AiArtifactKind;
+  title: string;
+  text: string;
+  /** The pictures sent with the request, which the text may already name. */
+  images?: Record<string, string>;
+};
 type OnDraft = (draft: AiArtifactDraft) => void;
 /** `files`: what the browser read out of them; the files themselves are not sent. */
 type AskOptions = {
   modelId?: string;
   files?: { name: string; text: string }[];
+  images?: AttachedImage[];
   /** A source of company data; the names of its metrics and columns go to the AI. */
   metricSource?: number;
   onDraft?: OnDraft;
@@ -140,20 +155,30 @@ type EntryPlace = { list: unknown; key: unknown };
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
 /** The whole wait is allowed to be silent: a proxy that holds the stream back only takes the preview away. */
-async function askAi(path: string, body: object, signal?: AbortSignal, onDraft?: OnDraft): Promise<AiArtifactAnswered> {
+async function askAi(
+  path: string,
+  { images, ...body }: { images?: AttachedImage[]; [key: string]: unknown },
+  signal?: AbortSignal,
+  onDraft?: OnDraft,
+): Promise<AiArtifactAnswered> {
+  const sent = Object.fromEntries((images ?? []).map(({ id, url }) => [id, url]));
   let draft: AiArtifactDraft | undefined;
-  const saved = await postNdjson(path, body, {
-    signal,
-    idleMs: AI_TIMEOUT_MS,
-    onEvent: event => {
-      if (event.type === 'draft') {
-        const head = draftSchema.safeParse(event);
-        draft = head.success ? { kind: head.data.kind, title: head.data.title, text: '' } : undefined;
-      } else if (event.type === 'text' && draft) draft = { ...draft, text: draft.text + event.text };
-      else return;
-      if (draft) onDraft?.(draft);
+  const saved = await postNdjson(
+    path,
+    { ...body, images: images?.map(sentImage) },
+    {
+      signal,
+      idleMs: AI_TIMEOUT_MS,
+      onEvent: event => {
+        if (event.type === 'draft') {
+          const head = draftSchema.safeParse(event);
+          draft = head.success ? { kind: head.data.kind, title: head.data.title, text: '', images: sent } : undefined;
+        } else if (event.type === 'text' && draft) draft = { ...draft, text: draft.text + event.text };
+        else return;
+        if (draft) onDraft?.(draft);
+      },
     },
-  });
+  );
   return answeredSchema.parse(saved);
 }
 
@@ -172,8 +197,14 @@ export const aiArtifactService = {
   },
   // Unlike the writes below, these two are sent again after a token refresh: the refused request wrote nothing,
   // and someone may have been typing for longer than a token lasts.
-  async create(kind: AiArtifactKind, title: string, content: Record<string, unknown>): Promise<AiArtifactSummary> {
-    return summarySchema.parse((await post(root, { kind, title, content })).data);
+  async create(
+    kind: AiArtifactKind,
+    title: string,
+    content: Record<string, unknown>,
+    images: AttachedImage[] = [],
+  ): Promise<AiArtifactSummary> {
+    const body = { kind, title, content, images: images.map(sentImage) };
+    return summarySchema.parse((await post(root, body, images.length ? UPLOAD : undefined)).data);
   },
   /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
   async createByAi(
@@ -203,8 +234,15 @@ export const aiArtifactService = {
     await post(`${artifactPath(id)}/ai/${turnSchema.shape.id.parse(turnId)}/undo`, { expectedRevision }, once);
   },
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
-  async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {
-    await put(artifactPath(id), { expectedRevision, title, content });
+  async update(
+    id: string,
+    expectedRevision: number,
+    title: string,
+    content: Record<string, unknown>,
+    images: AttachedImage[] = [],
+  ): Promise<void> {
+    const body = { expectedRevision, title, content, images: images.map(sentImage) };
+    await put(artifactPath(id), body, images.length ? UPLOAD : undefined);
   },
   // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
   async entries(id: string, list: unknown) {

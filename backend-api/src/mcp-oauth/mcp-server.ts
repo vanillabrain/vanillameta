@@ -777,7 +777,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most). Keep the list names and keys that the page passes to vanillameta.save, or what people saved no longer shows.',
+          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most). Keep the list names and keys that the page passes to vanillameta.save, or what people saved no longer shows. An address like vm-image:... is a picture that was added on the screen: keep it as it is, and never make one up.',
         inputSchema: z
           .object({
             id: uuid(),

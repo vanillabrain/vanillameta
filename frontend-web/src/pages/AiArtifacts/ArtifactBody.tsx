@@ -13,15 +13,19 @@ import { useArtifactEntries } from './artifactEntries';
 import { useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
+import { ImagesContext, ShownImages, withImages } from './shownImages';
 import { sheetSchema } from './sheetSchema';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
 
 type Reader = 'member' | 'public';
+/** `images`: the pictures that the content names. */
+type Drawn = Pick<AiArtifactDetail, 'kind' | 'content'> & { images?: ShownImages };
 type OnSelect = (part: SelectedPart | null) => void;
 /** The artifact whose saved entries an html page may use, and whether this person owns it. */
 type Entries = { id: string; owned: boolean };
+type Shown = { content: Record<string, unknown>; images?: ShownImages };
 type HtmlProps = { reader: Reader; onSelect?: OnSelect; entries?: Entries };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
@@ -38,9 +42,9 @@ const allowlisted = () =>
   );
 
 /** public/artifact-frame.html runs the page and holds the rules that keep it from the app and from servers. */
-function HtmlBody({ content, ...rest }: HtmlProps & { content: Record<string, unknown> }) {
-  const { html } = htmlSchema.parse(content);
-  return <HtmlFrame key={html} html={html} {...rest} />;
+function HtmlBody({ content, images, ...rest }: HtmlProps & Shown) {
+  const page = useMemo(() => withImages(htmlSchema.parse(content).html, images), [content, images]);
+  return <HtmlFrame key={page} html={page} {...rest} />;
 }
 
 function HtmlFrame({ html, reader, onSelect, entries }: HtmlProps & { html: string }) {
@@ -148,12 +152,16 @@ export function DocumentFrame({ children }: React.PropsWithChildren) {
   );
 }
 
-function DocumentBody({ content }: { content: Record<string, unknown> }) {
+const NO_IMAGES: ShownImages = {};
+
+function DocumentBody({ content, images = NO_IMAGES }: Shown) {
   const { markdown } = documentSchema.parse(content);
   return (
-    <DocumentFrame>
-      <ArtifactMarkdown markdown={markdown} />
-    </DocumentFrame>
+    <ImagesContext.Provider value={images}>
+      <DocumentFrame>
+        <ArtifactMarkdown markdown={markdown} />
+      </DocumentFrame>
+    </ImagesContext.Provider>
   );
 }
 
@@ -298,9 +306,10 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, ...rest }: HtmlProps & { artifact: Pick<AiArtifactDetail, 'kind' | 'content'> }) {
-  if (artifact.kind === 'html') return <HtmlBody content={artifact.content} {...rest} />;
-  if (artifact.kind === 'document') return <DocumentBody content={artifact.content} />;
+function Content({ artifact, ...rest }: HtmlProps & { artifact: Drawn }) {
+  const { content, images } = artifact;
+  if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
+  if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
   return <ChartBody content={artifact.content} />;
 }
@@ -313,7 +322,7 @@ export default function ArtifactBody({
   onSelect,
   entries,
 }: {
-  artifact: Pick<AiArtifactDetail, 'kind' | 'content'>;
+  artifact: Drawn;
   reader: Reader;
   /** Printed above the content, because the bar that shows it on the screen is not printed. */
   title?: string;

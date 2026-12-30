@@ -10,13 +10,14 @@ import { notifyAiUsageChanged } from '@/api/usageService';
 import { useAiStatus } from '@/hooks/useAiStatus';
 import { AskFailure, askFailure } from './askOutcome';
 import { MetricSource, metricSources } from './artifactMetrics';
+import { AttachedImage, pastedImages } from './files/attachedImage';
 import { AttachedFile, FILE_TYPES, MAX_FILES, MAX_FILE_MB, readAttachedFile } from './files/attachedFile';
 
 /** What goes to the server of a file that was picked. */
 export type SentFile = Pick<AttachedFile, 'name' | 'text'>;
 
 /** What goes along with the text. */
-export type AskExtras = { files?: SentFile[]; metricSource?: number };
+export type AskExtras = { files?: SentFile[]; images?: AttachedImage[]; metricSource?: number };
 
 const PICKED_AI = 'vanillameta:picked-ai';
 
@@ -153,12 +154,15 @@ export default function AskArtifact({
     setSeconds(0);
     setFailure(null);
     setRefused([]);
+    const texts = files.filter(file => !file.image);
+    const images = files.flatMap(file => file.image ?? []);
     let done = false;
     try {
       // While the AIs are unknown the remembered one is still asked for; the server refuses it if it is gone.
       const target = ai ?? (picked ? { id: picked, name: null, provider: null, model: null } : undefined);
       done = await run(instruction, current.signal, target, {
-        files: files.length ? files.map(({ name, text: words }) => ({ name, text: words })) : undefined,
+        files: texts.length ? texts.map(({ name, text: words }) => ({ name, text: words })) : undefined,
+        images: images.length ? images : undefined,
         metricSource: source,
       });
       if (done) {
@@ -230,6 +234,12 @@ export default function AskArtifact({
         value={text}
         onChange={event => setText(event.target.value)}
         onKeyDown={onKeyDown}
+        onPaste={event => {
+          const images = pastedImages(event.clipboardData);
+          if (!images.length) return;
+          event.preventDefault();
+          void attach(images);
+        }}
         placeholder={placeholder}
         rows={2}
         maxLength={4000}
@@ -244,6 +254,9 @@ export default function AskArtifact({
               key={`${index}:${file.name}`}
               className="flex min-w-0 items-center gap-2 rounded-md border border-border bg-background py-1 pr-1 pl-3 text-sm"
             >
+              {file.image && (
+                <img src={file.image.url} alt="" className="size-10 shrink-0 rounded border border-border object-cover" />
+              )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate" title={file.name}>
                   {file.name}

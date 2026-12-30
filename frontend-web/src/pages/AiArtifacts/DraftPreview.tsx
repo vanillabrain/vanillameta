@@ -7,6 +7,7 @@ import ArtifactBody, { DocumentFrame } from './ArtifactBody';
 import { MarkdownPage } from './ArtifactMarkdown';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
+import { ImagesContext, ShownImages } from './shownImages';
 
 function Nothing() {
   const { t } = useTranslation();
@@ -59,9 +60,10 @@ function DraftData({ kind, text }: { kind: 'sheet' | 'chart'; text: string }) {
 }
 
 /** The answer while the AI writes it. Nothing here is saved; the finished artifact takes its place. */
-export default function DraftPreview({ draft }: { draft: AiArtifactDraft }) {
+export default function DraftPreview({ draft, images }: { draft: AiArtifactDraft; images?: ShownImages }) {
   const { t } = useTranslation();
-  const { kind, title, text } = draft;
+  const { kind, title, text, images: sent } = draft;
+  const shown = useMemo(() => ({ ...images, ...sent }), [images, sent]);
   return (
     <section aria-label={t('aiArtifact.ai.draft')} aria-busy="true" className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-col">
@@ -73,7 +75,9 @@ export default function DraftPreview({ draft }: { draft: AiArtifactDraft }) {
         {kind === 'html' ? (
           <DraftCode text={text} />
         ) : kind === 'document' ? (
-          <DraftDocument text={text} />
+          <ImagesContext.Provider value={shown}>
+            <DraftDocument text={text} />
+          </ImagesContext.Provider>
         ) : (
           <DraftData kind={kind} text={text} />
         )}

@@ -231,10 +231,10 @@ describe('AI artifact routes', () => {
       .send({ id: 'a2', expectedRevision: 3, title: 'New', content: { markdown: 'x' } })
       .expect(200);
 
-    expect(artifacts.createOwn).toHaveBeenCalledWith({ actorId: 4 }, made);
+    expect(artifacts.createOwn).toHaveBeenCalledWith({ actorId: 4 }, { ...made, images: [] });
     expect(writer.save).toHaveBeenCalledWith(
       { actorId: 4, epoch: 2 },
-      { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' } },
+      { id: 'a1', expectedRevision: 3, title: 'New', content: { markdown: 'x' }, images: [] },
     );
   });
 
@@ -250,7 +250,14 @@ describe('AI artifact routes', () => {
   it('asks the writer for a new artifact with the signed-in account and its session epoch', async () => {
     await http()
       .post('/ai-artifacts/ai')
-      .send({ instruction: '설문 결과', ownerId: 9, modelId: 'm1', files: ['f'], metricSource: 3 })
+      .send({
+        instruction: '설문 결과',
+        ownerId: 9,
+        modelId: 'm1',
+        files: ['f'],
+        metricSource: 3,
+        images: ['i'],
+      })
       .expect(201);
 
     expect(writer.create).toHaveBeenCalledWith(
@@ -260,6 +267,7 @@ describe('AI artifact routes', () => {
       'm1',
       ['f'],
       3,
+      ['i'],
     );
   });
 
@@ -301,6 +309,7 @@ describe('AI artifact routes', () => {
         files: ['f'],
         selected: { text: 's' },
         metricSource: 3,
+        images: ['i'],
       })
       .expect(201);
 
@@ -314,7 +323,21 @@ describe('AI artifact routes', () => {
       ['f'],
       { text: 's' },
       3,
+      ['i'],
     );
+  });
+
+  it('refuses content over the limit, whatever the pictures take, and pictures that are none', async () => {
+    const text = 'x'.repeat(90_000);
+    const send = (body: object) => http().post('/ai-artifacts').send(body);
+    artifacts.createOwn.mockResolvedValue({ id: 'a1' });
+    await send({ kind: 'html', title: 't', content: { html: text } }).expect(201);
+    await send({
+      kind: 'html',
+      title: 't',
+      content: {},
+      images: [{ name: 'a', data: 'AAAA' }],
+    }).expect(400);
   });
 
   it('reads and takes back requests to the AI for the signed-in account', async () => {
