@@ -322,20 +322,22 @@
       function tellFailure() {
         'use strict';
         const lineIn = error => Number(/about:srcdoc:(\d+)/.exec(error?.stack ?? '')?.[1]) || null;
-        const tell = (error, line) => {
-          const { name = 'Error', message = error } = error ?? {};
-          parent.postMessage({ failed: { kind: String(name), line, inStack: lineIn(error), message: String(message) } }, '*');
-        };
-        addEventListener(
-          'error',
-          event => {
-            const { target } = event;
-            if (target === window) tell(event.error ?? event.message, event.lineno);
-            else if (target instanceof Element) tell({ name: 'Blocked', message: `<${target.localName}> did not load` }, null);
-          },
-          true,
-        );
-        addEventListener('unhandledrejection', event => tell(event.reason, null));
+        const tell = (event, error, line) =>
+          // After the page's own handlers: what they took care of is no failure.
+          setTimeout(() => {
+            if (event.defaultPrevented) return;
+            const { name = 'Error', message = error } = error ?? {};
+            parent.postMessage({ failed: { kind: String(name), line, inStack: lineIn(error), message: String(message) } }, '*');
+          }, 0);
+        // A picture or file that does not load is no ErrorEvent. The page may have another one ready, and a script
+        // that needed it fails by itself.
+        addEventListener('error', event => {
+          if (!(event instanceof ErrorEvent)) return;
+          // Browsers report this one for pages that work.
+          if (!event.error && /^ResizeObserver loop/.test(event.message)) return;
+          tell(event, event.error ?? event.message, event.lineno);
+        });
+        addEventListener('unhandledrejection', event => tell(event, event.reason, null));
         document.currentScript.remove();
       }
 

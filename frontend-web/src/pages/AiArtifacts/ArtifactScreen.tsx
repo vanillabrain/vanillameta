@@ -63,6 +63,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const [marked, setMarked] = useState<SelectedPart | null>(null);
   const [about, setAbout] = useState<{ part: SelectedPart; revision: number } | null>(null);
   const [proposal, setProposal] = useState<{ text: string } | null>(null);
+  // It names a line of the version that failed.
+  useEffect(() => setProposal(null), [revision]);
   const proposeFix = (failure: PageFailure | null) => {
     const { kind = '', message = '', line = null } = failure ?? {};
     const what = t(line ? 'aiArtifact.ai.fixAt' : 'aiArtifact.ai.fixWhat', { kind, message, line });
@@ -256,7 +258,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       reader="member"
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
-                      onFix={canEdit ? proposeFix : undefined}
+                      onFix={canEdit && !aiBusy ? proposeFix : undefined}
                       entries={{ id, owned }}
                       slideAt={slideAt}
                     />

@@ -291,5 +291,7 @@ it('puts a proposed request into the field without sending it, and keeps what wa
   rerender(ask({ text: 'Fix it' }));
   expect(field().value).toBe('Mine\nFix it');
   expect(field()).toHaveFocus();
+  rerender(ask());
+  expect(field().value).toBe('Mine');
   expect(run).not.toHaveBeenCalled();
 });

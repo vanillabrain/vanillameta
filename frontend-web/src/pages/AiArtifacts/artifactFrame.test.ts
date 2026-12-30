@@ -328,21 +328,31 @@ it('tells of the first failure of a page with the line of its own HTML, and of a
   expect(shared.posted).toEqual([{ failed: true }]);
 });
 
-it('sees an error, a refused promise and a picture that does not load', async () => {
+it('sees an error and a refused promise, but not what the page took care of or what is no failure', async () => {
   const script = /<script>(\(function tellFailure[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
   const { window } = new JSDOM('<img>', { runScripts: 'outside-only' });
   const said: { failed: { kind: string; message: string } }[] = [];
   Object.assign(window, { postMessage: (data: never) => void said.push(data) });
   Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
   window.eval(script ?? '');
-  window.dispatchEvent(new window.ErrorEvent('error', { error: new TypeError('a'), message: 'a', lineno: 3 }));
-  window.dispatchEvent(Object.assign(new window.Event('unhandledrejection'), { reason: new RangeError('b') }));
-  window.dispatchEvent(Object.assign(new window.Event('unhandledrejection'), { reason: undefined }));
+  const handled = (event: Event) => (event as ErrorEvent).message === 'handled' && event.preventDefault();
+  window.addEventListener('error', handled);
+  window.addEventListener('unhandledrejection', handled);
+  const fail = (message: string, error?: Error) =>
+    window.dispatchEvent(new window.ErrorEvent('error', { error, message, lineno: 3, cancelable: true }));
+  const refuse = (reason: unknown, message = '') =>
+    window.dispatchEvent(Object.assign(new window.Event('unhandledrejection', { cancelable: true }), { reason, message }));
   window.document.querySelector('img')?.dispatchEvent(new window.Event('error'));
+  fail('ResizeObserver loop completed with undelivered notifications.');
+  fail('handled', new Error('handled'));
+  refuse(new Error('x'), 'handled');
+  fail('a', new TypeError('a'));
+  refuse(new RangeError('b'));
+  refuse(undefined);
+  await new Promise(resolve => setTimeout(resolve, 20));
   expect(said.map(({ failed }) => [failed.kind, failed.message])).toEqual([
     ['TypeError', 'a'],
     ['RangeError', 'b'],
     ['Error', 'undefined'],
-    ['Blocked', '<img> did not load'],
   ]);
 });

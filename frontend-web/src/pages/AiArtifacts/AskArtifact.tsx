@@ -44,7 +44,7 @@ type Props = {
   /** They are from an earlier version, so nothing is sent until they are marked again or taken out. */
   aboutOutdated?: boolean;
   onAboutRemove?: () => void;
-  /** A request the screen wrote for the person to read, change and send. A new object puts it in again. */
+  /** A request the screen wrote for the person to read, change and send. A new object takes its place, and null takes it out. */
   proposal?: { text: string } | null;
   className?: string;
 };
@@ -84,13 +84,11 @@ export default function AskArtifact({
     if (about) request.current?.focus({ preventScroll: true });
   }, [about]);
   useEffect(() => {
-    if (!proposal) return;
+    if (!proposal) return undefined;
     // What the person has typed stays.
-    setText(typed => {
-      if (typed.includes(proposal.text)) return typed;
-      return typed.trim() ? `${typed.trimEnd()}\n${proposal.text}` : proposal.text;
-    });
+    setText(typed => (typed.trim() ? `${typed.trimEnd()}\n${proposal.text}` : proposal.text));
     request.current?.focus({ preventScroll: true });
+    return () => setText(typed => typed.replace(proposal.text, () => '').trimEnd());
   }, [proposal]);
   const [busy, setBusy] = useState(false);
   const [seconds, setSeconds] = useState(0);
