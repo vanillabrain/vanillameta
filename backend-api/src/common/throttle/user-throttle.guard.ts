@@ -15,7 +15,7 @@ import { Reflector } from '@nestjs/core';
  */
 export const USER_THROTTLE_KEY = 'vanillameta:user-throttle';
 
-export type UserThrottlePreset = 'ai' | 'upload' | 'read' | 'remix';
+export type UserThrottlePreset = 'ai' | 'upload' | 'read' | 'remix' | 'entry';
 
 const WINDOW_MS = 60_000;
 const DEFAULT_PER_MINUTE: Record<UserThrottlePreset, number> = {
@@ -23,12 +23,14 @@ const DEFAULT_PER_MINUTE: Record<UserThrottlePreset, number> = {
   upload: 5,
   read: 30,
   remix: 30,
+  entry: 60,
 };
 const ENV_NAME: Record<UserThrottlePreset, string> = {
   ai: 'USER_THROTTLE_AI_PER_MIN',
   upload: 'USER_THROTTLE_UPLOAD_PER_MIN',
   read: 'USER_THROTTLE_READ_PER_MIN',
   remix: 'USER_THROTTLE_REMIX_PER_MIN',
+  entry: 'USER_THROTTLE_ENTRY_PER_MIN',
 };
 
 /** Requests per minute for one user and one route. Fails fast on a malformed setting. */
@@ -45,7 +47,7 @@ export function userThrottleLimit(
 
 /** Problems with the throttle settings, as messages for the production boot check. */
 export function userThrottleConfigProblems(env: NodeJS.ProcessEnv): string[] {
-  return (['ai', 'upload', 'read', 'remix'] as const).flatMap(preset => {
+  return (['ai', 'upload', 'read', 'remix', 'entry'] as const).flatMap(preset => {
     try {
       userThrottleLimit(preset, env);
       return [];

@@ -1,5 +1,6 @@
 import { HttpException, Logger } from '@nestjs/common';
 import type { EntityManager } from 'typeorm';
+import { ENTRY_CALL } from '../ai-artifacts/ai-artifact-entry-call';
 import { METRIC_CALL } from '../ai-artifacts/ai-artifact-metrics';
 import type { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -749,7 +750,8 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         description:
           'Create an artifact owned by the caller. kind is html, document, sheet or chart. content must match the kind: html {html}, document {markdown}, sheet {columns: string[], rows: (string|number|boolean|null)[][]}, chart {chartType: bar|line|area|pie, labels: string[], series: [{name, data: number[]}]} (pie takes one series without negative values). A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not images or raw HTML. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. People without an account may open the page by a link its owner makes in the browser. For them scripts run only in a current Chrome or Edge, so write the main content as HTML and not only from a script. html is at most 200,000 characters. ' +
           METRIC_CALL +
-          ' vm_describe_source lists the ids and columns; per works with its dateColumns. Add up rows only when the aggregation is SUM or COUNT.',
+          ' vm_describe_source lists the ids and columns; per works with its dateColumns. Add up rows only when the aggregation is SUM or COUNT. ' +
+          ENTRY_CALL,
         inputSchema: z
           .object({
             kind: z.enum(['html', 'document', 'sheet', 'chart']),
@@ -775,7 +777,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most).',
+          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most). Keep the list names and keys that the page passes to vanillameta.save, or what people saved no longer shows.',
         inputSchema: z
           .object({
             id: uuid(),

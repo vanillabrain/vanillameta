@@ -213,6 +213,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onDeleted }:
                       reader="member"
                       title={artifact.title}
                       onSelect={canEdit ? setMarked : undefined}
+                      entries={{ id, owned }}
                     />
                   </div>
                   {canEdit && marked && !preview && !aiBusy && (

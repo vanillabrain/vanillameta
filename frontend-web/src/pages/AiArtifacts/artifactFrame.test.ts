@@ -238,7 +238,7 @@ it('gives the answer to the page only when it comes from the app', async () => {
 });
 
 it('gives the page vanillameta.metric, which ends with the values or with the reason', async () => {
-  const script = /<script>(\(function askForMetrics[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const script = /<script>(\(function askTheApp[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
   const { window } = new JSDOM('', { runScripts: 'outside-only' });
   const said: unknown[] = [];
   Object.assign(window, { postMessage: (data: unknown) => void said.push(data) });
@@ -259,4 +259,50 @@ it('gives the page vanillameta.metric, which ends with the values or with the re
   await expect(monthly).rejects.toMatchObject({ message: 'no access' });
   void window.eval('vanillameta.metric(7)');
   expect(said.at(-1)).toMatchObject({ metric: { ask: 3 } });
+});
+
+it('sends what the page saves with whether the person pressed inside it, and gives the answer back', async () => {
+  const { frame, posted, window } = await member('<p>x</p>');
+  const say = async () => {
+    window.dispatchEvent(
+      new window.MessageEvent('message', {
+        data: { entry: { ask: 1 }, pressed: true, sealed: true },
+        source: frame?.contentWindow as never,
+      }),
+    );
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return posted.at(-1);
+  };
+  // The page itself says that it was pressed: this window does not know of it.
+  expect(await say()).toEqual({ entry: { ask: 1 }, pressed: false, sealed: true });
+  Object.defineProperty(window.navigator, 'userActivation', { value: { isActive: true } });
+  expect(await say()).toEqual({ entry: { ask: 1 }, pressed: true, sealed: true });
+
+  const got: unknown[] = [];
+  Object.assign(frame?.contentWindow as Window, { postMessage: (data: unknown) => void got.push(data) });
+  window.dispatchEvent(
+    new window.MessageEvent('message', { data: { entryAnswer: { ask: 1 } }, source: window.parent as never }),
+  );
+  expect(got).toEqual([{ entryAnswer: { ask: 1 } }]);
+});
+
+it('gives the page entries, save and remove', async () => {
+  const script = /<script>(\(function askTheApp[\s\S]*?)<\/script>/.exec((await member('')).frame?.srcdoc ?? '')?.[1];
+  const { window } = new JSDOM('', { runScripts: 'outside-only' });
+  const said: unknown[] = [];
+  Object.assign(window, { postMessage: (data: unknown) => void said.push(data) });
+  Object.defineProperty(window.document, 'currentScript', { value: { remove: () => undefined } });
+  window.eval(script ?? '');
+  const saved = window.eval("vanillameta.save('votes', { a: 1 }, 3)");
+  void window.eval("vanillameta.entries('votes')");
+  void window.eval("vanillameta.remove('votes')");
+  expect(said).toEqual([
+    { entry: { ask: 1, act: 'save', list: 'votes', value: { a: 1 }, key: '3' } },
+    { entry: { ask: 2, act: 'read', list: 'votes' } },
+    { entry: { ask: 3, act: 'remove', list: 'votes', key: undefined } },
+  ]);
+  window.dispatchEvent(
+    new window.MessageEvent('message', { data: { entryAnswer: { ask: 1, error: 'full' } }, source: window as never }),
+  );
+  await expect(saved).rejects.toMatchObject({ message: 'full' });
 });

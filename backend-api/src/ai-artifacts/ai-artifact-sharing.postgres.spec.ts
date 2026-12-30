@@ -25,12 +25,14 @@ import {
   REPORT_COMMENT_ENTITIES,
 } from '../reports/report-comment.entity';
 import { AiArtifactCommentService } from './ai-artifact-comment.service';
+import { AiArtifactEntryService, ENTRY_LIMITS } from './ai-artifact-entry.service';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -109,6 +111,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         AiArtifactShare,
         AiArtifactTurn,
         AiArtifactVersion,
+        AiArtifactEntry,
         AiArtifactWeek,
         AiUsageLedger,
         ...REPORT_COMMENT_ENTITIES,
@@ -533,6 +536,64 @@ suite('AI artifact sharing on PostgreSQL', () => {
     const people = measures.find(row => row.measure === 'people_delivered');
     expect(Number(people?.matched)).toBeGreaterThan(0);
     expect(measures.map(row => row.measure)).toContain('share_opened');
+  });
+
+  it('keeps every vote that arrives at once, one per person', async () => {
+    const entries = new AiArtifactEntryService(db);
+    const id = await artifact();
+    const people = mates.slice(0, 8);
+    for (const recipientId of people) await sharing.share(owner, id, { recipientId });
+    const as = (person: number) => ({ id: person, authVersion: 0 });
+    await Promise.all(
+      [...people, ...people].map(person =>
+        entries.save(id, { list: 'votes', value: person }, as(person)),
+      ),
+    );
+    const read = await entries.list(id, { list: 'votes' }, as(owner));
+    expect(read.map(row => row.value).sort()).toEqual([...people].sort());
+    expect(await entries.remove(id, { list: 'votes' }, as(people[0]))).toEqual({ removed: true });
+    await entries.clear(id, as(owner));
+    expect(await entries.list(id, { list: 'votes' }, as(owner))).toEqual([]);
+  });
+
+  it('does not pass the limit when two new entries arrive together', async () => {
+    const entries = new AiArtifactEntryService(db);
+    const id = await artifact();
+    const actor = { id: owner, authVersion: 0 };
+    await db.getRepository(AiArtifactEntry).insert(
+      Array.from({ length: ENTRY_LIMITS.perPerson - 1 }, (_, n) => ({
+        artifactId: id,
+        list: 'votes',
+        authorId: owner,
+        entryKey: `k${n}`,
+        value: '1',
+        createdAt: '',
+        updatedAt: '',
+      })),
+    );
+    const results = await Promise.allSettled(
+      ['a', 'b'].map(key => entries.save(id, { list: 'votes', key, value: 1 }, actor)),
+    );
+    expect(results.map(result => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+  });
+
+  it('refuses an entry that waits behind a revoke', async () => {
+    const entries = new AiArtifactEntryService(db);
+    const id = await artifact();
+    await sharing.share(owner, id, { recipientId: mates[0] });
+    const commit = await holding(async runner => {
+      await runner.query('SELECT id FROM ai_artifact WHERE id = $1 FOR UPDATE', [id]);
+      await runner.query('DELETE FROM ai_artifact_share WHERE "artifactId" = $1', [id]);
+    });
+    const saving = entries
+      .save(id, { list: 'votes', value: 1 }, { id: mates[0], authVersion: 0 })
+      .then(
+        () => 'saved',
+        error => error.status,
+      );
+    await pause();
+    await commit();
+    expect(await saving).toBe(404);
   });
 
   it('publishes and saves one after the other, so the link never shows a revision nobody published', async () => {

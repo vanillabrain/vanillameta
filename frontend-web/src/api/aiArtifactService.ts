@@ -127,6 +127,16 @@ type AskOptions = {
 /** `selected`: the part of the artifact the person marked, with the words around it. */
 type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
 
+/** What someone saved through an html artifact. `by` is null when the account is gone. */
+const entrySchema = z.object({
+  key: z.string(),
+  value: z.unknown(),
+  by: z.string().nullable(),
+  mine: z.boolean(),
+  at: z.string(),
+});
+type EntryPlace = { list: unknown; key: unknown };
+
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
 /** The whole wait is allowed to be silent: a proxy that holds the stream back only takes the preview away. */
@@ -195,6 +205,21 @@ export const aiArtifactService = {
   /** Refused with 409 when the artifact moved past `expectedRevision`. */
   async update(id: string, expectedRevision: number, title: string, content: Record<string, unknown>): Promise<void> {
     await put(artifactPath(id), { expectedRevision, title, content });
+  },
+  // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
+  async entries(id: string, list: unknown) {
+    return z.array(entrySchema).parse((await post(`${artifactPath(id)}/entries/read`, { list })).data);
+  },
+  /** Writes this person's own entry. Sending it twice leaves one. */
+  async saveEntry(id: string, entry: EntryPlace & { value: unknown }): Promise<void> {
+    await put(`${artifactPath(id)}/entries`, entry);
+  },
+  async removeEntry(id: string, place: EntryPlace): Promise<void> {
+    await post(`${artifactPath(id)}/entries/remove`, place);
+  },
+  /** For the owner: the entries of everyone. */
+  async clearEntries(id: string): Promise<void> {
+    await del(`${artifactPath(id)}/entries`);
   },
   async versions(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });
