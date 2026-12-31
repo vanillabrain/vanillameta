@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { numberIn, questionsIn, readsMetric, showsMetrics, withMetrics } from './metricCells';
+import { questionsIn, readsMetric, showsMetrics, valueIn, withMetrics } from './metricCells';
 import { seenSheet } from './seenSheet';
 import { isFormula } from './sheetCells';
 
@@ -25,7 +25,7 @@ it('puts the numbers in, and #N/A where there is none, never a zero', () => {
     { name: '부산', value: null },
   ];
   const values = { label: '매출', unit: null, decimalPlaces: 0, rows, complete: true };
-  const filled = withMetrics(sheet, ({ by }, name) => (by === '지점' ? numberIn(values, name) : null));
+  const filled = withMetrics(sheet, ({ by }, name) => (by === '지점' ? (valueIn(values, name) as number | null) : null));
   expect(filled.rows.map(row => row[1])).toEqual(['=(-5)', '=NA()/1000', '=NA()', '=SUM(B2:B3)-NA()']);
   expect(filled.rows.map(row => row[2])).toEqual(['="METRIC(9)"', null, null, '=METRIC(x)']);
 });

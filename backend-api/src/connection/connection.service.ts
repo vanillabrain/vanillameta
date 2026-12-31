@@ -3,6 +3,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { serializeMetadataWork } from '../common/metadata-work';
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   NotFoundException,
   Optional,
@@ -40,6 +41,14 @@ import { DuckDBService } from '../analysis/duckdb.service';
 import { ProgressGateway } from '../progress/progress.gateway';
 import { AsyncLocalStorage } from 'async_hooks';
 import { assertNotLocalFileEngine, assertSourceEngineAllowed } from './source-type-policy';
+import {
+  DatabaseQuery,
+  databaseConnection,
+  databaseFailure,
+  databaseTurn,
+  metricTimeoutMs,
+  mysqlSettings,
+} from './database-read';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires -- knex-bigquery는 타입 선언이 없음
 const { BigQueryClient } = require('knex-bigquery');
@@ -335,6 +344,68 @@ export class ConnectionService {
     const config = await this.getConnectionConfig(id);
     if (config.client !== 'duckdb') throw new BadRequestException('not a DuckDB source');
     return this.duckdbService.query(config.connection.filename, sql, bindings);
+  }
+
+  /**
+   * The one way a saved metric reaches a company database: two reads at a time for each source, in a read-only
+   * transaction whose statements the server itself stops after METRIC_QUERY_TIMEOUT_MS. The settings do not stay
+   * on the connection. Callers authorize before and after.
+   */
+  async readDatabase<T>(id: number, read: (query: DatabaseQuery) => Promise<T>): Promise<T> {
+    const databaseId = this.validateId(id);
+    const done = await databaseTurn(databaseId);
+    let release: () => void, unreachable: HttpException;
+    try {
+      const knex = await this.getKnex(databaseId);
+      const { client } = knex.client.config;
+      if (client !== 'pg' && client !== 'mysql2')
+        throw new BadRequestException('이 종류의 데이터에서는 지표를 읽을 수 없습니다.');
+      const limit = metricTimeoutMs();
+      const connection = await databaseConnection(knex);
+      release = () => knex.client.releaseConnection(connection);
+      return await knex.transaction(
+        async trx => {
+          // Past the limit of the server only a lost connection is left to wait for; knex then drops it.
+          const run = async (sql: string, bindings: unknown[] = []) => {
+            const result = await trx.raw(sql, bindings as any[]).timeout(limit + 5_000);
+            return client === 'pg' ? result.rows : result[0];
+          };
+          const query: DatabaseQuery = Object.assign(run, { client });
+          if (client === 'pg') {
+            await query(
+              "SELECT set_config('statement_timeout', ?, true), set_config('extra_float_digits', '3', true), set_config('DateStyle', 'ISO', true)",
+              [String(limit)],
+            );
+            return read(query);
+          }
+          // These outlive a transaction, so a connection that does not get them back is not used again.
+          const settings = await mysqlSettings(query, limit);
+          try {
+            await settings.apply();
+            return await read(query);
+          } finally {
+            if (!connection.__knex__disposed)
+              await settings.restore().catch(error => {
+                connection.__knex__disposed = error;
+              });
+          }
+        },
+        { readOnly: true, connection },
+      );
+    } catch (error) {
+      const failure = databaseFailure(error, !!release);
+      if (failure !== error) {
+        if (!release) unreachable = failure;
+        this.logger?.warn('Company database read failed', 'ConnectionService', {
+          databaseId,
+          code: (error as any)?.code ?? (error as any)?.name,
+        });
+      }
+      throw failure;
+    } finally {
+      release?.();
+      done(unreachable);
+    }
   }
 
   private validateId(id: unknown): number {

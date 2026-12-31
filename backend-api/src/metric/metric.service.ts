@@ -8,6 +8,7 @@ import { ResponseStatus } from '../common/enum/response-status.enum';
 import { YesNo } from '../common/enum/yn.enum';
 import { ConnectionService } from '../connection/connection.service';
 import { assertSafeIdentifier } from '../utils/query-guard.util';
+import { isDatabaseMetric } from '../bi/database-metric';
 import { CreateMetricDto, MetricFilter, UpdateMetricDto } from './dto/metric.dto';
 import { Metric, MetricAggregation } from './entities/metric.entity';
 
@@ -214,6 +215,12 @@ export class MetricService {
     );
     if (!metric || metric.useYn === YesNo.NO)
       return { status: ResponseStatus.ERROR, message: '메트릭을 찾을 수 없습니다.' };
+    // Its values come from POST /bi/metrics/values, which limits what the company database has to do.
+    if (metric.definition && isDatabaseMetric(JSON.parse(metric.definition)))
+      return {
+        status: ResponseStatus.ERROR,
+        message: '회사 DB의 지표는 여기서 평가하지 않습니다.',
+      };
 
     try {
       const { selectExpr, whereClause, bindings } = this.buildQuery(metric);

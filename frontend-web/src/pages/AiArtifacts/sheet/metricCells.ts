@@ -59,7 +59,8 @@ export function questionsIn(content: SheetContent): Question[] {
   return Array.from(asked.values());
 }
 
-export function numberIn({ rows }: Values, name: string | null): number | null {
+/** Text is a value that a cell cannot calculate with: too many digits, or no number. */
+export function valueIn({ rows }: Values, name: string | null): number | string | null {
   const row = name === null ? rows[0] : rows.find(item => item.name === name);
   return row?.value ?? null;
 }

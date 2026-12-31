@@ -4,6 +4,7 @@ import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { BiService } from '../bi/bi.service';
+import { isDatabaseMetric, metricTable } from '../bi/database-metric';
 import { DocumentsService } from '../documents/documents.service';
 import { McpOAuthService } from './mcp-oauth.service';
 
@@ -62,6 +63,9 @@ export class McpReadService {
     const profile = await this.bi.profile(id, principal.actorId);
     const metrics = await this.bi.metrics(id, principal.actorId);
     const { columns: declared } = await this.bi.metricColumns(id, principal.actorId);
+    const tables = metrics.some(({ definition }) => isDatabaseMetric(definition))
+      ? await this.bi.metricTables(id, principal.actorId)
+      : [];
     await this.source(principal, id);
     return {
       sourceId: id,
@@ -82,7 +86,18 @@ export class McpReadService {
         label,
         unit: definition.unit || null,
         aggregation: definition.aggregation,
+        ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),
       })),
+      // Of a company database: a dashboard cannot use its metrics yet, an artifact can.
+      ...(tables.length
+        ? {
+            tables: tables.map(({ name, columns }) => ({
+              name,
+              columns: columns.map(column => column.name),
+              dateColumns: columns.filter(({ temporal }) => temporal).map(column => column.name),
+            })),
+          }
+        : {}),
       // Named apart from `temporal`, which dashboards go by: these can be grouped by date in an artifact.
       dateColumns: declared.filter(({ temporal }) => temporal).map(({ name }) => name),
     };

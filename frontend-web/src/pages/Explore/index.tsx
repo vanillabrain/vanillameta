@@ -46,6 +46,7 @@ type Profile = {
   status: string;
   dataVersion: string;
   supported: boolean;
+  databaseMetrics?: boolean;
   storedAt?: string;
   rowCount: string;
   columns?: Column[];
@@ -190,13 +191,15 @@ export default function Explore() {
                 if (revision.current === token && currentSession()) setSources(list);
                 return list;
               }),
-            fetchBusinessBasis(Number(sourceId), abort.signal),
+            fetchBusinessBasis(Number(sourceId), abort.signal).catch(() => null),
           ]);
           if (revision.current === token && currentSession()) {
             if (
-              business.sourceRevision !== nextProfile.dataVersion ||
-              business.businessColumns.length !== nextProfile.columns?.length ||
-              business.businessColumns.some(c => !nextProfile.columns?.some(n => n.name === c.name && n.type === c.type))
+              nextProfile.supported &&
+              (!business ||
+                business.sourceRevision !== nextProfile.dataVersion ||
+                business.businessColumns.length !== nextProfile.columns?.length ||
+                business.businessColumns.some(c => !nextProfile.columns?.some(n => n.name === c.name && n.type === c.type)))
             )
               throw new Error('source changed');
             setSources(sourceList);
@@ -418,7 +421,16 @@ export default function Explore() {
               </Button>
             </Notice>
           )}
-          {profile && !ready && (
+          {profile?.databaseMetrics && (
+            <Notice className="mt-4">
+              회사 DB의 지표는 여기의 차트에 쓸 수 없습니다. 지표 목록에서 만들고, 아티팩트의 페이지와 시트에서 읽을 수
+              있습니다.{' '}
+              <Button variant="ghost" onClick={() => navigate('/data/metric')}>
+                지표 목록으로 가기
+              </Button>
+            </Notice>
+          )}
+          {profile && !ready && !profile.databaseMetrics && (
             <Notice severity="warning" className="mt-4">
               아직 분석할 수 없는 데이터입니다. 현재는 서버에 저장된 DuckDB 파일 데이터만 지원합니다.
             </Notice>

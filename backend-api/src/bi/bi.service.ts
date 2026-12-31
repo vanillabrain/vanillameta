@@ -45,6 +45,25 @@ import {
   pinMetricFormula,
 } from './metric-formula';
 import { quoteColumn, sourceQuery, validateDraft } from '../ai/dashboard-draft';
+import { isSourceEngineAllowed } from '../connection/source-type-policy';
+import {
+  DATABASE_AGGREGATIONS,
+  DatabaseMetric,
+  DatabaseTable,
+  DatabaseTableColumns,
+  changed,
+  exactValue,
+  hasDatabaseMetrics,
+  isDatabaseMetric,
+  isNotNumber,
+  notNumber,
+  readColumns,
+  readMetric,
+  readTables,
+  tableLabel,
+} from './database-metric';
+import { sharedRead } from '../connection/database-read';
+import { companyTimeZone } from './company-time-zone';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
 import {
@@ -82,14 +101,26 @@ export type EditorAiResponse = {
   preview?: any;
 };
 
-/** `rows` is one row without a name when the metric is not grouped. `complete`: no group was cut off. */
+/**
+ * `rows` is one row without a name when the metric is not grouped. `complete`: no group was cut off. A value is
+ * text where a number could not hold its digits, and NaN, Infinity or -Infinity where it is none, see exactValue.
+ */
 export type MetricValues = {
   label: string;
   unit: string | null;
   decimalPlaces: number;
-  rows: { name?: string | null; value: number | null }[];
+  rows: { name?: string | null; value: number | string | null }[];
   complete: boolean;
 };
+
+/** What decides the numbers of a company database. A new name does not. */
+const connectionOf = (source?: Database) =>
+  semanticDigest([source?.engine, source?.type, source?.connectionConfig]);
+const connectionChanged = () =>
+  new ConflictException({
+    code: 'SOURCE_CHANGED',
+    message: '그 사이 이 데이터의 연결 정보가 바뀌었습니다. 다시 시도해 주세요.',
+  });
 
 @Injectable()
 export class BiService {
@@ -128,10 +159,15 @@ export class BiService {
               { id: In(granted), catalogActive: true },
             ]
           : { ownerId, catalogActive: true },
-        select: { id: true, name: true, engine: true },
+        select: { id: true, name: true, engine: true, type: true },
         order: { id: 'ASC' },
       });
-      return rows.map(({ id, name, engine }) => ({ id, name, engine }));
+      return rows.map(row => ({
+        id: row.id,
+        name: row.name,
+        engine: row.engine,
+        ...(hasDatabaseMetrics(row) ? { databaseMetrics: true } : {}),
+      }));
     }
     // UC050/UC051: one latest entry per accessible source; metadata is never returned to
     // discovery clients.
@@ -271,7 +307,14 @@ export class BiService {
       dataVersion: version,
     };
     if (source.engine !== 'duckdb')
-      return { ...base, supported: false, status: 'unsupported', columns: [], preview: [] };
+      return {
+        ...base,
+        supported: false,
+        status: 'unsupported',
+        columns: [],
+        preview: [],
+        ...(hasDatabaseMetrics(source) ? { databaseMetrics: true } : {}),
+      };
     const cached = this.profiles.get(source.id);
     if (cached?.version === version) return cached.data;
     const schema = (await this.connection.queryDuckDB(source.id, 'DESCRIBE uploaded_data')).datas;
@@ -391,6 +434,11 @@ export class BiService {
     // UC051: a stored metric definition is written against the source, so it needs edit; the
     // read used for the profile must not be enough on its own.
     await this.access.assert('database', body?.sourceId, actor, 'edit');
+    const connected = await this.db.manager.findOneBy(Database, {
+      id: this.access.id(body.sourceId),
+    });
+    if (hasDatabaseMetrics(connected))
+      return this.createDatabaseMetric(body, connected, actor, context);
     if (body?.aggregation === 'FORMULA') {
       return this.connection.withDuckDBSnapshot(body.sourceId, async () => {
         const source = await serializeMetadataWork(this.db, () =>
@@ -541,6 +589,124 @@ export class BiService {
       );
     });
     return { id: row.id, label, definitionVersion: 1, definition };
+  }
+  /** A saved metric of a company database: one table, and one of its columns added up, averaged, or its rows counted. */
+  private async createDatabaseMetric(
+    body: any,
+    source: Database,
+    actor: number,
+    context: Awaited<ReturnType<typeof catalogActorContext>>,
+  ) {
+    const { schemaName, tableName, aggregation } = body;
+    if (!DATABASE_AGGREGATIONS.includes(aggregation))
+      throw new BadRequestException(
+        '회사 DB의 지표는 표 하나의 합계, 개수, 평균만 만들 수 있습니다. 계산식은 아직 쓸 수 없습니다.',
+      );
+    if (typeof schemaName !== 'string' || typeof tableName !== 'string')
+      throw new BadRequestException('지표로 만들 표를 선택해 주세요.');
+    if (
+      !Number.isInteger(body.decimalPlaces) ||
+      body.decimalPlaces < 0 ||
+      body.decimalPlaces > 6 ||
+      !['plain', 'compact'].includes(body.numberNotation)
+    )
+      throw new BadRequestException('표시 형식을 확인해 주세요.');
+    if (typeof body.unit !== 'string' || body.unit.length > 12)
+      throw new BadRequestException('단위를 확인해 주세요.');
+    const label = this.text(body.label, 100);
+    const columns = await this.connection.readDatabase(source.id, query =>
+      readColumns(query, { schemaName, tableName }),
+    );
+    if (!columns) throw changed();
+    if (aggregation !== 'COUNT' && !columns.some(c => c.name === body.column && c.numeric))
+      throw new BadRequestException('집계에 맞는 숫자 컬럼을 선택해 주세요.');
+    const definition = {
+      schemaVersion: 1,
+      definitionVersion: 1,
+      sourceId: source.id,
+      schemaName,
+      tableName,
+      label,
+      aggregation,
+      column: aggregation === 'COUNT' ? '*' : body.column,
+      unit: body.unit,
+      decimalPlaces: body.decimalPlaces,
+      numberNotation: body.numberNotation,
+    };
+    const row = await sourceWriteTransaction(this.db, async manager => {
+      await assertCatalogActor(manager, context, true);
+      const sources = await lockMetricSources(manager, [source.id]);
+      if (connectionOf(sources.get(source.id)) !== connectionOf(source)) throw connectionChanged();
+      await this.access.assert('database', source.id, actor, 'edit', manager);
+      const repo = manager.getRepository(Metric);
+      return repo.save(
+        repo.create({
+          name: 'bi_' + randomUUID(),
+          databaseId: source.id,
+          tableName: tableLabel(definition),
+          aggregation,
+          expression: aggregation === 'COUNT' ? 'count_rows' : definition.column,
+          description: label,
+          definition: JSON.stringify(definition),
+          useYn: 'Y',
+        }),
+      );
+    });
+    return { id: row.id, label, definitionVersion: 1, definition };
+  }
+  private async databaseSource(id: unknown) {
+    const source = await this.db.manager.findOneBy(Database, { id: this.access.id(id) });
+    if (!hasDatabaseMetrics(source))
+      throw new BadRequestException('회사 DB로 연결한 데이터를 선택해 주세요.');
+    return source;
+  }
+  /** The tables a metric can be made on: those the account of the connection can read. */
+  async databaseTables(sourceId: unknown, actor: number): Promise<DatabaseTable[]> {
+    await this.access.assert('database', sourceId, actor, 'edit');
+    const { id } = await this.databaseSource(sourceId);
+    const tables = await this.connection.readDatabase(id, readTables);
+    await this.access.assert('database', id, actor, 'edit');
+    return tables;
+  }
+  /** The columns of one table. Whoever may only read the source sees those of the tables its metrics use. */
+  async databaseColumns(sourceId: unknown, table: Partial<DatabaseTable>, actor: number) {
+    await this.access.assert('database', sourceId, actor, 'read');
+    const { id } = await this.databaseSource(sourceId);
+    const { schemaName, tableName } = table;
+    if (typeof schemaName !== 'string' || typeof tableName !== 'string')
+      throw new BadRequestException('표를 선택해 주세요.');
+    const used = (await this.metrics(id, actor)).some(
+      ({ definition }) =>
+        isDatabaseMetric(definition) &&
+        definition.schemaName === schemaName &&
+        definition.tableName === tableName,
+    );
+    const right = used ? 'read' : 'edit';
+    await this.access.assert('database', id, actor, right);
+    const columns = await this.connection.readDatabase(id, query =>
+      readColumns(query, { schemaName, tableName }),
+    );
+    await this.access.assert('database', id, actor, right);
+    if (!columns) throw changed();
+    return { timeZone: await companyTimeZone(this.db.manager), columns };
+  }
+  /** The tables that the saved metrics of a company database use and that can be read now, for an AI. */
+  async metricTables(sourceId: unknown, actor: number): Promise<DatabaseTableColumns[]> {
+    const tables = new Map<string, DatabaseTable>();
+    for (const { definition } of await this.metrics(sourceId, actor))
+      if (isDatabaseMetric(definition)) tables.set(tableLabel(definition), definition);
+    if (!tables.size) return [];
+    const id = this.access.id(sourceId);
+    const found = await this.connection.readDatabase(id, async query => {
+      const read: DatabaseTableColumns[] = [];
+      for (const [name, table] of tables) {
+        const columns = await readColumns(query, table);
+        if (columns) read.push({ name, columns });
+      }
+      return read;
+    });
+    await this.access.assert('database', id, actor, 'read');
+    return found;
   }
   /** Resolve live references here; clients can never supply the trusted operand snapshots. */
   async prepareFormula(body: any, actor: number) {
@@ -785,7 +951,11 @@ export class BiService {
   }
   /** Sources this person may read that have a saved metric. */
   async metricSources(actor: number): Promise<{ id: number; name: string }[]> {
-    const sources = (await this.sources(actor)).filter(({ engine }) => engine === 'duckdb');
+    const sources = (await this.sources(actor)).filter(
+      source =>
+        source.engine === 'duckdb' ||
+        ('databaseMetrics' in source && isSourceEngineAllowed(source.engine)),
+    );
     if (!sources.length) return [];
     const saved = await this.db.getRepository(Metric).find({
       where: { databaseId: In(sources.map(({ id }) => id)), useYn: 'Y', definition: Not(IsNull()) },
@@ -812,9 +982,20 @@ export class BiService {
     if (per !== undefined && by === undefined)
       throw new BadRequestException('per: a date column in by is needed');
     await this.access.assert('metric', metricId, actor, 'read');
-    const { databaseId: sourceId } = await this.db
-      .getRepository(Metric)
-      .findOne({ where: { id: metricId } });
+    const saved = await this.db.getRepository(Metric).findOne({ where: { id: metricId } });
+    const sourceId = saved.databaseId;
+    const stored = saved.definition && JSON.parse(saved.definition);
+    if (isDatabaseMetric(stored)) {
+      if (saved.useYn !== 'Y')
+        throw new BadRequestException('이 소스의 저장 지표를 선택해 주세요.');
+      return this.databaseValues(
+        metricId,
+        stored,
+        { by: by as string | undefined, per: per as MetricPeriod | undefined },
+        actor,
+        authVersion,
+      );
+    }
     const { columns } = await this.metricColumns(sourceId, actor);
     const dated = columns.some(({ name, temporal }) => name === by && temporal);
     const chart = by === undefined ? 'number' : dated ? 'line' : 'bar';
@@ -828,6 +1009,17 @@ export class BiService {
           { per: per as MetricPeriod | undefined },
         ),
     );
+    return this.valuesOf(metric, rows, dated, by !== undefined, value =>
+      value === null ? null : Number(value),
+    );
+  }
+  private valuesOf(
+    metric: { label: string; unit: string; decimalPlaces: number },
+    rows: any[],
+    dated: boolean,
+    named: boolean,
+    valueOf: (value: any) => number | string | null,
+  ): MetricValues {
     const kept = rows.slice(0, METRIC_ROWS);
     // Read from the newest date back; a page gets them in order, with the rows without a date last.
     const ordered = !dated
@@ -841,11 +1033,44 @@ export class BiService {
       unit: metric.unit || null,
       decimalPlaces: metric.decimalPlaces,
       rows: ordered.map(({ dimension, value }) => ({
-        ...(by === undefined ? {} : { name: dimension === null ? null : String(dimension) }),
-        value: value === null ? null : Number(value),
+        ...(named ? { name: dimension === null ? null : String(dimension) } : {}),
+        value: valueOf(value),
       })),
       complete: rows.length <= METRIC_ROWS,
     };
+  }
+  /** As previewSnapshot does for a file, the rights are checked again before a value or an error leaves. */
+  private async databaseValues(
+    metricId: number,
+    metric: DatabaseMetric,
+    { by, per }: { by?: string; per?: MetricPeriod },
+    actor: number,
+    authVersion?: number,
+  ): Promise<MetricValues> {
+    const authority = await catalogActorContext(this.db.manager, actor, authVersion);
+    const source = await this.databaseSource(metric.sourceId);
+    const group = { by, per, timeZone: await companyTimeZone(this.db.manager) };
+    let read: Awaited<ReturnType<typeof readMetric>>, queryError: unknown;
+    try {
+      read = await sharedRead(
+        JSON.stringify([source.id, connectionOf(source), metric, group]),
+        () => this.connection.readDatabase(source.id, query => readMetric(query, metric, group)),
+      );
+    } catch (error) {
+      queryError = error;
+    }
+    await serializeMetadataWork(this.db, async () => {
+      await assertCatalogActor(this.db.manager, authority);
+      await this.access.assert('database', source.id, actor, 'read');
+      await this.access.assert('metric', metricId, actor, 'read');
+      const now = await this.db.manager.findOneBy(Database, { id: source.id });
+      if (connectionOf(now) !== connectionOf(source)) throw connectionChanged();
+    });
+    if (queryError) throw queryError;
+    if (by === undefined && isNotNumber(read.rows[0].value)) throw notNumber();
+    return this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
+      exactValue(value, metric.decimalPlaces),
+    );
   }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
   async canReadMetric(metricId: number, actor: number) {
