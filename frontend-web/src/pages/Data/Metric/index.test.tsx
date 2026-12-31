@@ -321,6 +321,38 @@ it('reads a company metric by period on its own route, and says what the server 
   expect(screen.queryByText('1,200 원')).toBeNull();
 });
 
+it('says what each saved metric calculates as the form for a proposal does, in one request', async () => {
+  const saved = (id: number, more: object, definition: object | null = {}) => ({
+    id,
+    name: `지표 ${id}`,
+    aggregation: 'SUM',
+    expression: '____',
+    tableName: 'uploaded_data',
+    columnLabel: '금액',
+    definition: definition && JSON.stringify(definition),
+    ...more,
+  });
+  api.get.mockResolvedValue(
+    response([
+      saved(1, {}),
+      saved(2, { aggregation: 'COUNT', expression: 'count_rows', columnLabel: undefined }),
+      saved(3, { aggregation: 'AVG', expression: 'amount', columnLabel: undefined }, { sourceId: 5, ...onDatabase }),
+      saved(4, { aggregation: 'MAX' }),
+      saved(5, { groupBy: 'branch' }, null),
+    ]),
+  );
+  setup();
+  const lines = (await screen.findAllByRole('listitem')).map(item => item.querySelectorAll('p')[1].textContent);
+  expect(lines).toEqual([
+    'metric.proposal.SUM 금액 · ____',
+    expect.stringContaining('metric.proposal.COUNT'),
+    'metric.proposal.inTable shop.orders',
+    'MAX(금액 · ____) FROM uploaded_data',
+    'SUM(금액 · ____) FROM uploaded_data GROUP BY branch',
+  ]);
+  expect(api.get.mock.calls.map(([path]) => path).sort()).toEqual(['/database', '/metric']);
+});
+
 describe('a proposed metric', () => {
   const link = (fields: object) =>
     '#' +
