@@ -38,6 +38,7 @@ const KINDS = {
   'reports:read': 'read',
   'comments:read': 'read',
   'comments:write': 'write',
+  'comments:resolve': 'write',
   'suggestions:write': 'write',
   'shares:write': 'write',
   'dashboards:read': 'read',

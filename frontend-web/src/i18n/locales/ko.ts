@@ -515,6 +515,7 @@ export default {
     reportsRead: '내 보고서와 공유받은 보고서 읽기',
     commentsRead: '볼 수 있는 보고서·대시보드·아티팩트 댓글과 수정 제안 읽기',
     commentsWrite: 'AI로 보고서·대시보드·아티팩트 댓글과 답글 작성',
+    commentsResolve: 'AI로 아티팩트 댓글을 해결로 표시하거나 다시 열기',
     suggestionsWrite: '보고서 본문 수정 제안',
     sharesWrite: '내 보고서를 같은 조직 구성원에게 공유',
     sharesWriteWarning:

@@ -523,6 +523,7 @@ export default {
     reportsRead: 'Read reports you own or that were shared with you',
     commentsRead: 'Read report, dashboard and artifact comments and edit proposals you can see',
     commentsWrite: 'Add report, dashboard and artifact comments and replies as the AI',
+    commentsResolve: 'Resolve and reopen artifact comments as the AI',
     suggestionsWrite: 'Propose report text edits',
     sharesWrite: 'Share my reports with members of my organization',
     sharesWriteWarning:
