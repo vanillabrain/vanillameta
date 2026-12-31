@@ -1044,6 +1044,7 @@ describe('AI artifact writer', () => {
     });
 
     it('picks the data of a page by what each of its writers may read, also for the owner', async () => {
+      await grade('contributor');
       const live = "<script>vanillameta.metric(12, {by: '지역'})</script>";
       answer(answerOf('html', '매출', PAGE + live));
       ({ id: page } = await writer.create(owner, '대시보드'));
