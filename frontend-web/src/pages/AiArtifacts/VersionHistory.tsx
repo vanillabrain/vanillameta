@@ -14,10 +14,13 @@ export function useVersionHistory({
   id,
   revision,
   scope,
+  owned,
   enabled,
   onChanged,
 }: {
   id: string;
+  /** A colleague's versions are read elsewhere: only those saved since it was shared with them. */
+  owned: boolean;
   /** The current revision, so the list is read again after an update. */
   revision: number;
   scope: string | null;
@@ -33,7 +36,7 @@ export function useVersionHistory({
   const versions = useQuery({
     queryKey: ['ai-artifact', scope, id, 'versions', revision],
     queryFn: async ({ signal }) => {
-      const found = await aiArtifactService.versions(id, signal);
+      const found = await aiArtifactService.versions(id, owned, signal);
       if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
       return found;
     },
@@ -43,7 +46,7 @@ export function useVersionHistory({
   const version = useQuery({
     queryKey: ['ai-artifact', scope, id, 'version', viewing],
     queryFn: async ({ signal }) => {
-      const found = await aiArtifactService.version(id, viewing as number, signal);
+      const found = await aiArtifactService.version(id, viewing as number, owned, signal);
       if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
       return found;
     },
@@ -65,7 +68,7 @@ export function useVersionHistory({
       setRestoring(true);
       setOutcome(null);
       try {
-        await aiArtifactService.restore(id, earlier, revision);
+        await aiArtifactService.restore(id, earlier, revision, owned);
         await onChanged();
         setViewing(null);
         setOutcome({ kind: 'restored', revision: earlier });

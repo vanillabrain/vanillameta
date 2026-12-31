@@ -108,7 +108,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     setSeenVisit(visit);
     if (linkedThread) setPanel('comments');
   }
-  const history = useVersionHistory({ id, revision, scope, enabled: seesVersions, onChanged: onReload });
+  const history = useVersionHistory({ id, owned, revision, scope, enabled: seesVersions, onChanged: onReload });
   useEffect(() => setMarked(null), [revision, editing, history.viewing]);
   const comments = useArtifactComments(id, scope);
   const [passage, setPassage] = useState<TextAnchor | null>(null);
@@ -120,9 +120,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const isDocument = artifact.kind === 'document';
   const markdown = !isDocument || history.viewing !== null ? null : editing ? writtenText : `${artifact.content.markdown}`;
   const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status, anchor }) =>
-    anchor.kind === 'text' && anchor.quote && (status === 'open' || thread === activeThread)
-      ? [{ id: thread, anchor: anchor as TextAnchor }]
-      : [],
+    anchor?.quote && (status === 'open' || thread === activeThread) ? [{ id: thread, anchor: anchor as TextAnchor }] : [],
   );
   if (passage) passages.push({ id: 'new', anchor: passage });
   const pick = useCallback((thread: string) => {

@@ -6,8 +6,8 @@ import { authorSchema, commentSchema } from '@/components/comments/commentModel'
 const uuid = z.string().uuid();
 const revision = z.number().int().positive();
 const offset = z.number().int().nonnegative();
-const anchorSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('whole') }),
+const anchorSchema = z.union([
+  z.literal('whole').transform(() => null),
   z.object({
     kind: z.literal('text'),
     start: offset,

@@ -530,6 +530,25 @@ describe('AI artifact comments', () => {
       expect((await listed()).anchor).toMatchObject({ quote: 'check' });
     });
 
+    it('hides removed words of an earlier thread from a colleague who came later', async () => {
+      const { thread } = await threadWith(anchorFor('section 2'));
+      await db.manager.update(
+        ArtifactCommentThread,
+        { id: thread.id },
+        { createdAt: '2020-01-01T00:00:00.000Z' },
+      );
+      await sharing.share(owner, documentId, { recipientId: peer });
+      const seenBy = async (user: number) =>
+        (await comments.list(documentId, as(user))).threads[0].anchor;
+
+      await headOf(markdown.replace('Please check', 'See'));
+      expect(await seenBy(peer)).toMatchObject({ quote: 'section 2', prefix: 'Intro\n\nSee ' });
+      await headOf('Nothing of it is left.');
+      expect(await seenBy(peer)).toMatchObject({ quote: '', prefix: '', suffix: '' });
+      expect(await seenBy(mate)).toMatchObject({ quote: 'section 2' });
+      expect(await seenBy(owner)).toMatchObject({ quote: 'section 2' });
+    });
+
     it('does not place a whole-artifact thread on an old revision', async () => {
       await headOf(markdown + ' More.');
       await expect(

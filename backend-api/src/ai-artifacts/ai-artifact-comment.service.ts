@@ -156,6 +156,19 @@ const anchorOf = (thread: ArtifactCommentThread): 'whole' | ReportTextAnchor =>
       }
     : 'whole';
 
+/**
+ * For a recipient whose share began after the thread: they see its comments, but of the text it was
+ * written on only what the document still says. The quote and its context may hold removed words.
+ */
+const shownNow = (
+  anchor: ReportTextAnchor,
+  { status, start, end }: AnchorLocation,
+  markdown: string,
+): ReportTextAnchor => {
+  if (start !== undefined && end !== undefined) return textAnchorAt(markdown, start, end);
+  return { ...anchor, quote: status === 'ambiguous' ? anchor.quote : '', prefix: '', suffix: '' };
+};
+
 const missingThread = () => new NotFoundException('댓글 스레드를 찾을 수 없습니다.');
 const staleStatus = () =>
   new ConflictException('댓글 상태가 변경됐습니다. 현재 상태를 다시 확인해 주세요.');
@@ -466,6 +479,10 @@ export class AiArtifactCommentService {
       const anchor = anchorOf(thread);
       const location: AnchorLocation =
         anchor === 'whole' ? { status: 'exact' } : locate(anchor, head.markdown);
+      const isFromBefore =
+        artifact.since !== null &&
+        thread.createdBy !== actor.id &&
+        thread.createdAt <= artifact.since;
       return {
         id: thread.id,
         artifactRevision: thread.version,
@@ -473,7 +490,8 @@ export class AiArtifactCommentService {
         statusVersion: thread.statusVersion,
         createdAt: thread.createdAt,
         canManage: managesThread(thread, actor.id, artifact.ownerId),
-        anchor,
+        anchor:
+          isFromBefore && anchor !== 'whole' ? shownNow(anchor, location, head.markdown) : anchor,
         location,
         ...details(thread),
       };

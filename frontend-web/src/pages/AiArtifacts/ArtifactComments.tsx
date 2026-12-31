@@ -187,9 +187,8 @@ export default function ArtifactComments({
               {threads.map(thread => {
                 const resolved = thread.status === 'resolved';
                 const { anchor } = thread;
-                const quote = anchor.kind === 'text' ? anchor.quote : null;
-                const place =
-                  anchor.kind === 'text' && markdown !== null ? locate(anchor as TextAnchor, markdown) : thread.location;
+                const quote = anchor ? anchor.quote : null;
+                const place = anchor && markdown !== null ? locate(anchor as TextAnchor, markdown) : thread.location;
                 const lost = quote !== null && (!quote || place.status === 'detached');
                 return (
                   <CommentThreadItem

@@ -479,7 +479,7 @@ it('lets the owner open an earlier revision and come back to the latest', async 
   expect(await screen.findByText('Old body')).toBeTruthy();
   expect(screen.queryByText('Readable body')).toBeNull();
   expect(screen.getByRole('status').textContent).toContain('aiArtifact.versions.viewing');
-  expect(aiArtifactService.version).toHaveBeenCalledWith(id, 1, expect.anything());
+  expect(aiArtifactService.version).toHaveBeenCalledWith(id, 1, true, expect.anything());
 
   click('aiArtifact.versions.latest');
 
@@ -615,7 +615,7 @@ it('restores the earlier revision on screen and shows it as the latest', async (
   click('aiArtifact.versions.restore');
 
   expect(await screen.findByText('aiArtifact.versions.restored')).toBeTruthy();
-  expect(aiArtifactService.restore).toHaveBeenCalledWith(id, 1, 2);
+  expect(aiArtifactService.restore).toHaveBeenCalledWith(id, 1, 2, true);
   expect(await screen.findByRole('heading', { name: 'Restored title' })).toBeTruthy();
   expect(screen.getByText('Old body')).toBeTruthy();
   expect(screen.queryByText('aiArtifact.versions.viewing')).toBeNull();
@@ -631,7 +631,7 @@ it('reads the latest again when the artifact changed before the restore', async 
   expect(await screen.findByText('aiArtifact.versions.restoreConflict')).toBeTruthy();
   expect(await screen.findByText(/aiArtifact\.revision 3/)).toBeTruthy();
   click('aiArtifact.versions.restore');
-  await waitFor(() => expect(aiArtifactService.restore).toHaveBeenLastCalledWith(id, 1, 3));
+  await waitFor(() => expect(aiArtifactService.restore).toHaveBeenLastCalledWith(id, 1, 3, true));
 });
 
 it('keeps the version opened on another artifact when a restore answers late', async () => {
@@ -641,7 +641,7 @@ it('keeps the version opened on another artifact when a restore answers late', a
   vi.mocked(aiArtifactService.detail).mockImplementation(async wanted => ({ ...briefing, id: wanted }));
   click('aiArtifact.versions.restore');
   fireEvent.click(screen.getByText('go to the other one'));
-  await waitFor(() => expect(aiArtifactService.versions).toHaveBeenLastCalledWith(otherId, expect.anything()));
+  await waitFor(() => expect(aiArtifactService.versions).toHaveBeenLastCalledWith(otherId, true, expect.anything()));
   await openFirstDraft();
   await screen.findByText('Old body');
 
@@ -1192,6 +1192,7 @@ it('lets a recipient with edit rights edit and ask the AI, and shows who changed
   expect(screen.getByText('aiArtifact.writtenBy')).toBeTruthy();
   expect(screen.getByRole('button', { name: 'aiArtifact.versions.title' })).toBeTruthy();
   expect(screen.getByText('aiArtifact.versions.sinceShared')).toBeTruthy();
+  expect(aiArtifactService.versions).toHaveBeenLastCalledWith(id, false, expect.anything());
   expect(screen.queryByRole('button', { name: 'aiArtifact.share.title' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
 });

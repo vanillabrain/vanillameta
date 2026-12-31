@@ -21,7 +21,7 @@ const author = { kind: 'user', userId: 'mate', clientName: null };
 const thread = (n: number, overrides: Record<string, unknown> = {}) => ({
   id: uuid(100 + n),
   artifactRevision: 3,
-  anchor: { kind: 'whole' },
+  anchor: 'whole',
   location: { status: 'exact' },
   status: 'open',
   statusVersion: 0,
