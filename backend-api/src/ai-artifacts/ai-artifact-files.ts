@@ -40,8 +40,8 @@ const KEPT_APART = starts('<\\\\', BLOCKS);
 export const asData = (text: string): string => text.replace(OF_ANY, '&lt;');
 
 /**
- * The same for the artifact itself, which the model copies from. The sign can be told from what the artifact
- * holds, so `asWritten` takes it out of the answer again.
+ * The same for the artifact itself, which the model copies from. `asWritten` takes the sign out of the answer again,
+ * also where the artifact held `<\/request>` with the sign from the start.
  */
 export const asCopy = (text: string): string => text.replace(OF_BLOCK, '<\\');
 export const asWritten = (answer: string): string => answer.replace(KEPT_APART, '<');

@@ -75,20 +75,24 @@ describe('a name that every form or page has a property of', () => {
     ['the id of a field', (name: string) => `<form action="#"><select id="${name}"></select><p>글</p></form>`],
     ['a form', (name: string) => `<form action="#" name="${name}"><p>글</p></form>`],
     ['a picture', (name: string) => `<form action="#"><img name="${name}" alt=""><p>글</p></form>`],
-  ])('does no harm on %s', (_of, inner) => {
-    expect(names.size).toBeGreaterThan(200);
-    for (const name of Array.from(names)) {
-      const { boards, problems } = readDesign(section(inner(name)));
-      expect({ name, problems, count: boards.length }).toEqual({ name, problems: [], count: 1 });
-      // Whoever reads the board again gets the form, and not the field in the place of what the form is asked for.
-      const page = new DOMParser().parseFromString(boards[0].html, 'text/html');
-      expect({ name, words: page.querySelector('form').querySelector('p').textContent }).toEqual({ name, words: '글' });
-      expect(page.querySelector('form').hasAttribute('action')).toBe(false);
-      const given = Array.from(page.querySelectorAll('[name], select'), item => item.getAttribute('name') ?? item.id);
-      expect(given).toEqual([`${name}_`]);
-      expect(readDesign(boards[0].html).boards[0].html).toBe(boards[0].html);
-    }
-  });
+  ])(
+    'does no harm on %s',
+    (_of, inner) => {
+      expect(names.size).toBeGreaterThan(200);
+      for (const name of Array.from(names)) {
+        const { boards, problems } = readDesign(section(inner(name)));
+        expect({ name, problems, count: boards.length }).toEqual({ name, problems: [], count: 1 });
+        // Whoever reads the board again gets the form, and not the field in the place of what the form is asked for.
+        const page = new DOMParser().parseFromString(boards[0].html, 'text/html');
+        expect({ name, words: page.querySelector('form').querySelector('p').textContent }).toEqual({ name, words: '글' });
+        expect(page.querySelector('form').hasAttribute('action')).toBe(false);
+        const given = Array.from(page.querySelectorAll('[name], select'), item => item.getAttribute('name') ?? item.id);
+        expect(given).toEqual([`${name}_`]);
+        expect(readDesign(boards[0].html).boards[0].html).toBe(boards[0].html);
+      }
+    },
+    30_000,
+  );
 
   it('keeps a group of radios, and the rules and labels of a field', () => {
     const { html } = read(

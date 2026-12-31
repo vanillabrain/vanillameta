@@ -166,7 +166,7 @@ export function attributeProblems(tag: string, name: string, value: string): Fou
 const MOST_DRAWN_AGAIN = 5000;
 /** An element in the order of the text. `uses`: the address in a <use>. */
 export type DrawnPart = { depth: number; id: string | null; uses: string | null };
-const PLAIN_USE = /^#[\w.\-\uac00-\ud7a3]{1,200}$/;
+const PLAIN_USE = /^#[^\s%\u0000-\u001f\u007f-\u009f]{1,200}$/;
 /** Whether browsers may read the address in a <use> in another way than it is written, so that a count would be wrong. */
 export const isUncounted = (uses: string | null) =>
   !!uses && uses.trim().startsWith('#') && !PLAIN_USE.test(uses);
