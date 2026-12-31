@@ -14,6 +14,8 @@ export type MetricDeleteImpact = {
   revision: string;
   canDelete: boolean;
   dependencies: Array<{ kind: DeletionDependencyKind; count: number }>;
+  /** Numbers reported in artifacts. They stay after the deletion. */
+  weekReports: number;
 };
 export type MetricDeleteRequest = {
   requestId: string;
@@ -53,6 +55,8 @@ export async function fetchMetricDeleteImpact(id: number, signal?: AbortSignal):
       (entry: any) => kinds.includes(entry?.kind) && Number.isSafeInteger(entry.count) && entry.count >= 0,
     ) ||
     new Set(data.dependencies.map((entry: any) => entry.kind)).size !== kinds.length ||
+    !Number.isSafeInteger(data.weekReports) ||
+    data.weekReports < 0 ||
     data.canDelete !== data.dependencies.every((entry: any) => entry.count === 0)
   )
     throw new Error('invalid deletion impact');

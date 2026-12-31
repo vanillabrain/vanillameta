@@ -8,6 +8,7 @@ import { advertisedScopes, mcpAuthorizationMetadata, readMcpConfig } from './con
 import { McpReadService } from './mcp-read.service';
 import { McpReportService } from './mcp-report.service';
 import { McpArtifactService } from './mcp-artifact.service';
+import { McpWeekReportService } from './mcp-week-report.service';
 import { McpArtifactImageController } from './mcp-artifact-image.controller';
 import { McpArtifactImageService } from './mcp-artifact-image.service';
 import { McpDashboardService } from './mcp-dashboard.service';
@@ -71,6 +72,7 @@ export class McpController {
     private readonly artifacts: AiArtifactsService,
     private readonly teamArtifacts: McpArtifactService,
     private readonly artifactImages: McpArtifactImageService,
+    private readonly weekReports: McpWeekReportService,
   ) {}
   @All() async handle(@Req() req: Request, @Res() res: Response) {
     res.setHeader('Cache-Control', 'no-store');
@@ -101,6 +103,7 @@ export class McpController {
       artifacts: this.artifacts,
       teamArtifacts: this.teamArtifacts,
       artifactImages: this.artifactImages,
+      weekReports: this.weekReports,
       webBase: c.webBase,
       artifactView: this.artifactView,
     });
@@ -144,6 +147,7 @@ export class McpController {
     McpDashboardService,
     McpArtifactService,
     McpArtifactImageService,
+    McpWeekReportService,
   ],
 })
 export class McpRemoteModule {}

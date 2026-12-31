@@ -13,6 +13,10 @@ import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
 import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
+import {
+  deleteWeekReports,
+  forgetWeekReporter,
+} from '../ai-artifacts/ai-artifact-week-report.entity';
 import { deleteOwnerArtifactFiles, removeArtifactFileBlobs } from '../artifacts/artifacts.service';
 import {
   HttpException,
@@ -123,7 +127,7 @@ export class UserService {
           throw new ConflictException('조직 소속 계정은 조직 탈퇴 처리 후 삭제할 수 있습니다.');
         sample = await untouchedSample(manager, current.id);
         await assertNoHoldings(manager, current.id, sample);
-        // ai_artifact, its shares, earlier revisions, AI conversations, saved entries, images and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
+        // ai_artifact, its shares, earlier revisions, AI conversations, saved entries, images, week reports and comments, and artifact_file have no foreign key to the user, so the database would not remove these rows.
         await manager.delete(AiArtifactShare, { recipientId: current.id });
         await manager.delete(AiArtifactTurn, { userId: current.id });
         await manager.delete(AiArtifactEntry, { authorId: current.id });
@@ -147,8 +151,11 @@ export class UserService {
           await manager.delete(AiArtifactEntry, { artifactId: In(ids) });
           await manager.delete(AiArtifactImage, { artifactId: In(ids) });
           await manager.delete(AiArtifactWeek, { artifactId: In(ids) });
+          await deleteWeekReports(manager, { artifactId: In(ids) });
           await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, ids);
         }
+        // After the artifacts, as a report that is being saved holds its artifact and then writes its row.
+        await forgetWeekReporter(manager, current.id);
         artifactFiles = await deleteOwnerArtifactFiles(manager, current.id);
         await deleteAccountRows(manager, current);
         // Afterwards: a batch job of the person may still point at the sample's dataset.

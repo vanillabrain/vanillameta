@@ -1,5 +1,6 @@
 import { DashboardRevision } from '../dashboard-studio/entities/dashboard-revision.entity';
 import { MetricDeletionService, metricDeletionRevision } from '../metric/metric-deletion.service';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { MetricDeleteReceipt } from '../metric/entities/metric-delete-receipt.entity';
 import { ExploreView } from './entities/explore-view.entity';
 import { ExportJob } from './entities/export-job.entity';
@@ -139,6 +140,7 @@ describe(`Studio mixed source replacement on real DuckDB and ${
       synchronize: !mysql,
       entities: [
         AnalysisCreationReceipt,
+        AiArtifactWeekReport,
         MetricDeleteReceipt,
         ExploreView,
         ExportJob,

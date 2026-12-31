@@ -20,6 +20,8 @@ export const mcpScopeSchema = z.enum([
   'artifacts:restore',
   'artifacts:images',
   'artifacts:copy',
+  'week-reports:read',
+  'week-reports:write',
 ]);
 export type McpScope = z.infer<typeof mcpScopeSchema>;
 export const MCP_SCOPES: readonly McpScope[] = mcpScopeSchema.options;

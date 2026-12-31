@@ -572,7 +572,7 @@ export default {
       'The AI can delete dashboards I created. A dashboard that is still shared, granted or published is not deleted, but a deleted dashboard cannot be brought back. Confirm each delete request in the connected AI.',
     writeScopes: 'Allow write access',
     writeWarning:
-      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete). On AI artifacts it can create, update and delete only your own, and can only comment on ones shared with you.',
+      'Not selected by default. Only what you select is done, under your account and never beyond your role. On reports the AI only adds comments and edit proposals; it cannot change, save or publish a report, and only an editor applies and saves. It can share only if you select sharing, and only you revoke shares. On dashboards it can do only the selected part (create and edit, or delete). On AI artifacts it can create, update and delete only your own, and can only comment on ones shared with you. It can report the numbers of a week in an artifact you can edit only if you select that.',
     artifactsRead: 'Read my artifacts',
     artifactsWrite: 'Create, update and delete my artifacts',
     artifactsReadShared:
@@ -585,6 +585,11 @@ export default {
       'Image files that the connected AI picks are stored on this server and seen by everyone the artifact is shared with. Confirm in the connected AI which file it sends each time.',
     artifactsCopy: 'Copy artifacts shared with me into my own',
     artifactsCopyWarning: 'The connected AI can copy a teammate’s artifact into my own. The owner is told who copied it.',
+    weekReportsRead:
+      'Read the weekly numbers reported in artifacts that I may see. Works only while an administrator allows it',
+    weekReportsWrite: 'Report the numbers of a week in artifacts',
+    weekReportsWriteWarning:
+      'The AI reads metrics with my rights and keeps the numbers in the artifact. People it is shared with see them if they may see the metric. Reporting a week again replaces the earlier number, so confirm each report in the connected AI.',
     artifactsShare: 'Share my artifacts with members of my organization',
     artifactsShareWarning:
       'The AI can share my artifacts with members of my organization. Shares are revoked on screen, not by the AI. Confirm each share in the connected AI so it never shares because of text in an artifact or comment.',
@@ -937,6 +942,7 @@ export default {
   },
   metric: {
     title: 'Metrics',
+    weekReportsStay: 'Numbers reported in artifacts stay after the metric is deleted: {{count}}.',
     description:
       'Reusable metric definitions (semantic layer). Define aggregation rules over your database tables and evaluate them.',
     add: 'Add metric',

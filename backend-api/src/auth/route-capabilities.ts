@@ -33,6 +33,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'AiArtifactEntriesController.list': 'read',
   'AiArtifactEntriesController.remove': 'comment',
   'AiArtifactEntriesController.save': 'comment',
+  'AiArtifactWeekReportsController.report': 'write',
   'AiArtifactsController.copy': 'write',
   'AiArtifactsController.create': 'write',
   'AiArtifactsController.createByAi': 'write',

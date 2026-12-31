@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { DataSource, In, IsNull, Not } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
@@ -1086,12 +1086,20 @@ export class BiService {
     return read.dated ? { ...values, timeZone, timeZoneSet: set } : values;
   }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
-  async canReadMetric(metricId: number, actor: number) {
-    const metric = await this.db.manager.findOne(Metric, { where: { id: metricId } });
-    if (!metric || !isSaved(metric)) return false;
+  async canReadMetric(metricId: number, actor: number, manager = this.db.manager) {
+    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+    return !!metric && isSaved(metric) && this.mayReadSourceOf(metric, actor, manager);
+  }
+  /** The same for a number that was kept of it: that one stays when the metric is deleted. */
+  async canReadKeptNumber(metricId: number, actor: number) {
+    const { manager } = this.db;
+    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+    return !!metric?.definition && this.mayReadSourceOf(metric, actor, manager);
+  }
+  private async mayReadSourceOf(metric: Metric, actor: number, manager: EntityManager) {
     try {
-      await this.access.assert('database', metric.databaseId, actor, 'read');
-      await this.access.assert('metric', metricId, actor, 'read');
+      await this.access.assert('database', metric.databaseId, actor, 'read', manager);
+      await this.access.assert('metric', metric.id, actor, 'read', manager);
       return true;
     } catch (error) {
       if (error instanceof ForbiddenException) return false;

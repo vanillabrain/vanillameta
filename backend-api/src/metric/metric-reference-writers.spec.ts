@@ -10,6 +10,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { DataSource, EntityManager } from 'typeorm';
 import { MetricDeletionService } from './metric-deletion.service';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { MetricDeleteReceipt } from './entities/metric-delete-receipt.entity';
 import { Metric } from './entities/metric.entity';
 import { User } from '../user/entities/user.entity';
@@ -73,6 +74,7 @@ describe('UC055 real reference writers versus MetricDeletionService', () => {
     ExploreView,
     PersonalView,
     Metric,
+    AiArtifactWeekReport,
     MetricDeleteReceipt,
     ExportJob,
     ExportPart,
