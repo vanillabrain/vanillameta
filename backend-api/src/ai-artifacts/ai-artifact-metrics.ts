@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BiService } from '../bi/bi.service';
 import { isDatabaseMetric, metricTable } from '../bi/database-metric';
-import type { MetricPlaces } from '../bi/metric-proposal';
+import { givenLabel, MetricPlaces } from '../bi/metric-proposal';
 import { asData } from './ai-artifact-files';
 import { metricReads } from './page-metric-reads';
 import { isFormula, SheetContent } from './sheet-cells';
@@ -52,8 +52,9 @@ const MAX_METRICS = 100;
 const typeOf = ({ numeric, temporal }: { numeric?: boolean; temporal?: boolean }) =>
   temporal ? 'date' : numeric ? 'number' : 'text';
 
-const columnsOf = (columns: { name: string; numeric?: boolean; temporal?: boolean }[]) =>
-  columns.map(column => ({ name: column.name, type: typeOf(column) }));
+const columnsOf = (
+  columns: { name: string; label?: string; numeric?: boolean; temporal?: boolean }[],
+) => columns.map(column => ({ name: column.name, ...givenLabel(column), type: typeOf(column) }));
 
 /** The names of what one source can answer, for the prompt and for what the model proposes. No value goes to the model. */
 export async function metricsBlock(

@@ -56,7 +56,27 @@ it('describes a readable source with its saved metrics and no value of the data'
     columns: [{ name: 'day', type: 'DATE', numeric: false, temporal: true }],
     metrics: [{ id: 7, label: '매출', unit: null, aggregation: 'SUM' }],
     dateColumns: ['day'],
+    numberColumns: [],
   });
+});
+
+it('tells columns apart by the names that people gave them, and says which ones are numbers', async () => {
+  const columns = [
+    { name: '___________', label: '금액 & 세금', numeric: true },
+    { name: '____', label: '할인율', numeric: true, nonAdditive: true },
+    { name: 'branch', label: 'branch' },
+  ];
+  const named = service(true, {
+    profile: async () => ({ name: '주문', columns: columns.map(({ name }) => ({ name })) }),
+    metricColumns: async () => ({ columns }),
+  });
+  const described = await named.describe(principal, 3);
+  expect(described.columns.map(({ name, label }: any) => [name, label])).toEqual([
+    ['___________', '금액 & 세금'],
+    ['____', '할인율'],
+    ['branch', undefined],
+  ]);
+  expect(described.numberColumns).toEqual(['___________']);
 });
 
 it('names the table of each metric of a company database, and the columns to group it by', async () => {
@@ -84,7 +104,14 @@ it('names the table of each metric of a company database, and the columns to gro
       },
     ],
     metricTables: async () => [
-      { name: 'shop.orders', columns: [{ name: 'branch' }, { name: 'paid_at', temporal: true }] },
+      {
+        name: 'shop.orders',
+        columns: [
+          { name: 'branch' },
+          { name: 'paid_at', temporal: true },
+          { name: '금액 & 세금', numeric: true },
+        ],
+      },
     ],
   });
   expect(await ofDatabase.describe(principal, 3)).toMatchObject({
@@ -93,13 +120,20 @@ it('names the table of each metric of a company database, and the columns to gro
       { id: 9, table: 'shop.pay', problem: expect.stringContaining('cannot be read now') },
       { id: 10, table: 'shop.orders', problem: expect.stringContaining('cannot be read now') },
     ],
-    tables: [{ name: 'shop.orders', columns: ['branch', 'paid_at'], dateColumns: ['paid_at'] }],
+    tables: [
+      {
+        name: 'shop.orders',
+        columns: ['branch', 'paid_at', '금액 & 세금'],
+        dateColumns: ['paid_at'],
+        numberColumns: ['금액 & 세금'],
+      },
+    ],
   });
   expect((await ofDatabase.describe(principal, 3)).metrics[0]).not.toHaveProperty('problem');
 });
 
 describe('a metric that is missing', () => {
-  const making = { owner: 'kim', canMake: false };
+  const making = { owner: 'kim', supported: true, canMake: false };
   const file = service(true, {
     metricMaking: async () => ({ ...making, columns: [{ name: '금액 & 세금', numeric: true }] }),
   });
@@ -123,6 +157,14 @@ describe('a metric that is missing', () => {
       from.proposeMetric(principal, { sourceId: 3, ...metric, ...input });
     await expect(ask(file, { column: 'region' })).rejects.toThrow('a number column');
     await expect(ask(service(false))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('is refused for a source that no metric can be saved on', async () => {
+    const other = service(true, {
+      metricMaking: async () => ({ ...making, supported: false, columns: [] }),
+    });
+    const count = { sourceId: 3, label: '건수', aggregation: 'COUNT' };
+    await expect(other.proposeMetric(principal, count)).rejects.toThrow('no metric can be saved');
   });
 
   it('is only for tables of a company database that a metric uses already', async () => {

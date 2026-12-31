@@ -3,12 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ArtifactAiPanel from './ArtifactAiPanel';
+import type { AiArtifactTurn } from '@/api/aiArtifactService';
 import { MetricProposal, proposalIn } from '@/api/metricProposal';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { revision?: number; names?: string; text?: string }) =>
-      [key, values?.revision, values?.names, values?.text].filter(Boolean).join(' '),
+    t: (key: string, values?: { revision?: number; names?: string; text?: string; column?: string }) =>
+      [key, values?.revision, values?.names, values?.text, values?.column].filter(Boolean).join(' '),
   }),
 }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'scope' }));
@@ -35,7 +36,7 @@ const turn = (turnId: number, instruction: string, revision: number | null, repl
   undone: false,
   files: null as string[] | null,
   selected: null as string | null,
-  metric: null as MetricProposal | null,
+  metric: null as AiArtifactTurn['metric'],
 });
 const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) => ({
   id,
@@ -112,6 +113,24 @@ it('shows a metric that the AI proposed as a card that leads to the filled-in fo
   const { pathname, hash } = new URL(link.href);
   expect(pathname).toBe('/data/metric');
   expect(proposalIn(hash)).toEqual(metric);
+});
+
+it('calls the column of a proposed metric what people call it, and keeps that out of the link', async () => {
+  const metric = {
+    sourceId: 3,
+    label: '매출',
+    aggregation: 'SUM' as const,
+    column: '____',
+    unit: '',
+    decimalPlaces: 0,
+  };
+  answers({ ...turn(1, '매출도', null, '없습니다.'), metric: { ...metric, columnLabel: '금액' } });
+  show();
+  send('매출도');
+  expect(await screen.findByText('metric.proposal.SUM 금액 · ____')).toBeInTheDocument();
+  const link = screen.getByRole('link', { name: 'aiArtifact.ai.metric.open' }) as HTMLAnchorElement;
+  expect(link.href).not.toContain('columnLabel');
+  expect(proposalIn(new URL(link.href).hash)).toEqual(metric);
 });
 
 it('shows the new revision after a change, and takes it back through the server', async () => {

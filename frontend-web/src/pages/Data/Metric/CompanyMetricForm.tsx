@@ -11,7 +11,7 @@ import {
   companyTables,
   createCompanyMetric,
 } from '@/api/companyMetricService';
-import { MetricMaking, MetricProposal, calculationOf } from '@/api/metricProposal';
+import { MetricMaking, MetricProposal, calculationOf, columnName } from '@/api/metricProposal';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -73,7 +73,8 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
   const unread = [sources, tables, columns].find(({ isError }) => isError);
   const error = unread?.error ?? create.error;
   const counts = aggregation === 'COUNT';
-  const calculated = !!known && (counts || numbers.some(({ name }) => name === column));
+  const chosen = numbers.find(({ name }) => name === column);
+  const calculated = !!known && (counts || !!chosen);
   const ready = calculated && !!label.trim() && !create.isPending;
   // Nothing takes the place of a proposed table or column that is not there: the person picks one.
   const missing = !!proposal && ((place === null && proposed === -1) || (!!known && !counts && !!column && !calculated));
@@ -163,9 +164,9 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
             onChange={event => setColumn(event.target.value)}
           >
             <option value="">{t('metric.company.choose')}</option>
-            {numbers.map(({ name }) => (
+            {numbers.map(({ name, label: given }) => (
               <option key={name} value={name}>
-                {name}
+                {columnName(name, given)}
               </option>
             ))}
           </TextField>
@@ -205,7 +206,7 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
         <p className="text-sm break-words">
           {t('metric.proposal.willMake', {
             source: given.name,
-            calculation: calculationOf(t, { ...table, aggregation, column }),
+            calculation: calculationOf(t, { ...table, aggregation, column, columnLabel: chosen?.label }),
           })}
         </p>
       )}

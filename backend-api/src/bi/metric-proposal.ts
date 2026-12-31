@@ -1,11 +1,17 @@
 import { z } from 'zod';
 import { DatabaseTableColumns } from './database-metric';
 
+/** Left empty is left out: an answer often keeps a field that it does not need. */
+const name = z
+  .string()
+  .max(255)
+  .nullish()
+  .transform(text => text || undefined);
 const proposalSchema = z.object({
   label: z.string().trim().min(1).max(100),
   aggregation: z.enum(['SUM', 'COUNT', 'AVG']),
-  column: z.string().min(1).max(255).nullish(),
-  table: z.string().min(1).max(255).nullish(),
+  column: name,
+  table: name,
   unit: z
     .string()
     .trim()
@@ -31,14 +37,25 @@ export type MetricProposal = {
   aggregation: 'SUM' | 'COUNT' | 'AVG';
   /** None when rows are counted. */
   column?: string;
+  /** What people call the column, for the card in the chat. */
+  columnLabel?: string;
   unit: string;
   decimalPlaces: number;
 };
 
+type NamedColumn = { name: string; label?: string; numeric?: boolean; nonAdditive?: boolean };
+
+/** Whether a metric can add up a column. */
+export const isMeasure = ({ numeric, nonAdditive }: NamedColumn) => !!numeric && !nonAdditive;
+
+/** The name that people gave a column in the source catalog, where it says more than its own. */
+export const givenLabel = ({ name, label }: NamedColumn) =>
+  label && label !== name ? { label } : {};
+
 /** What an AI was told of a source: the columns of a file, or the tables that the metrics of a company database use. */
 export type MetricPlaces = {
   sourceId: number;
-  columns: { name: string; numeric?: boolean; nonAdditive?: boolean }[];
+  columns: NamedColumn[];
   tables: DatabaseTableColumns[] | null;
 };
 
@@ -49,20 +66,18 @@ export function metricProposal(
 ): MetricProposal | string {
   const read = proposalSchema.safeParse(raw);
   if (!read.success) return `${read.error.issues[0].path.join('.') || 'metric'}: not valid`;
-  const { table: name, column, aggregation, ...shown } = read.data;
-  const table = tables?.find(known => known.name === name);
+  const { table: tableName, column, aggregation, ...shown } = read.data;
+  const table = tables?.find(known => known.name === tableName);
   if (tables && !table) return 'table: one of the tables that vm_describe_source lists is needed';
-  if (aggregation !== 'COUNT') {
-    const field = (table?.columns ?? columns).find(known => known.name === column);
-    if (!field?.numeric || ('nonAdditive' in field && field.nonAdditive))
-      return 'column: a number column of this source is needed';
-  }
+  const measures: NamedColumn[] = (table?.columns ?? columns).filter(isMeasure);
+  const field = measures.find(known => known.name === column);
+  if (aggregation !== 'COUNT' && !field) return 'column: a number column of this source is needed';
   return {
     sourceId,
     ...(table && { schemaName: table.schemaName, tableName: table.tableName }),
     ...(shown as Pick<MetricProposal, 'label' | 'unit' | 'decimalPlaces'>),
     aggregation,
-    ...(aggregation !== 'COUNT' && { column }),
+    ...(aggregation !== 'COUNT' && { column, columnLabel: givenLabel(field).label }),
   };
 }
 
@@ -70,5 +85,7 @@ export function metricProposal(
 export function proposalPath({ sourceId, decimalPlaces, ...texts }: MetricProposal): string {
   const fields = new URLSearchParams({ sourceId: String(sourceId), ...texts });
   fields.set('decimalPlaces', String(decimalPlaces));
+  // The app reads it from the source where the link opens, so that a link cannot call a column something else.
+  fields.delete('columnLabel');
   return `/data/metric#${fields}`;
 }

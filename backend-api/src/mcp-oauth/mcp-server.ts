@@ -401,7 +401,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_describe_source',
       {
         description:
-          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation). For a company database the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. An html artifact shows the live value of a metric by its id, see vm_create_artifact. When none of them gives a number that is needed, see vm_propose_metric. Does not query raw rows.',
+          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation). For a company database the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. A column can have a label, the name that people gave it: use the label when you write about the column, and its name everywhere a column is asked for. An html artifact shows the live value of a metric by its id, see vm_create_artifact. When none of them gives a number that is needed, see vm_propose_metric. Does not query raw rows.',
         inputSchema: z.object({ sourceId: z.number().int().positive() }).strict(),
         annotations: readAnnotations,
       },
@@ -419,13 +419,13 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
             aggregation: z.enum(['SUM', 'AVG', 'COUNT']).describe('COUNT counts rows.'),
             column: z
               .string()
-              .min(1)
               .max(255)
               .optional()
-              .describe('A number column from vm_describe_source. None for COUNT.'),
+              .describe(
+                'The name, not the label, of one of numberColumns in vm_describe_source. None for COUNT. When neither name nor label tells what a column holds, such as ___, ask the user which one it is.',
+              ),
             table: z
               .string()
-              .min(1)
               .max(255)
               .optional()
               .describe(

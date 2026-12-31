@@ -1004,6 +1004,8 @@ export default {
       askOwner:
         '나에게는 이 데이터의 지표를 만들 권한이 없습니다. 데이터의 소유자는 {{owner}}입니다. 아래 링크를 보내 확인해 달라고 하세요.',
       noOwner: '나에게는 이 데이터의 지표를 만들 권한이 없습니다. 관리자에게 아래 링크를 보내세요.',
+      unsupported:
+        '{{name}}에는 지표를 저장할 수 없습니다. 올린 파일과 PostgreSQL, MySQL, MariaDB 연결에서만 만들 수 있습니다.',
       link: '제안 링크',
       copy: '링크 복사',
       copied: '복사했습니다.',

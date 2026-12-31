@@ -20,11 +20,15 @@ export const metricProposalSchema = z
   .refine(({ aggregation, column }) => aggregation === 'COUNT' || !!column)
   .refine(({ schemaName, tableName }) => !schemaName === !tableName);
 export type MetricProposal = z.infer<typeof metricProposalSchema>;
+/** As a conversation keeps it, with what people called the column. */
+export const keptProposalSchema = metricProposalSchema.and(z.object({ columnLabel: text.optional() }));
+type KeptProposal = z.infer<typeof keptProposalSchema>;
 
 /** In step with proposalPath in the backend's metric-proposal.ts, which writes the links of an external AI. */
-export function proposalPath({ sourceId, decimalPlaces, ...texts }: MetricProposal): string {
+export function proposalPath({ sourceId, decimalPlaces, ...texts }: KeptProposal): string {
   const fields = new URLSearchParams({ sourceId: String(sourceId), ...texts });
   fields.set('decimalPlaces', String(decimalPlaces));
+  fields.delete('columnLabel');
   return `/data/metric#${fields}`;
 }
 
@@ -45,10 +49,19 @@ export function proposalIn(hash: string): MetricProposal | 'broken' | null {
 const makingSchema = z.object({
   name: z.string(),
   owner: z.string().nullable(),
+  /** False for a source that no metric can be saved on. */
+  supported: z.boolean(),
   canMake: z.boolean(),
   /** Of a file; null for a company database, which has tables. */
   columns: z
-    .array(z.object({ name: z.string(), numeric: z.boolean().optional(), nonAdditive: z.boolean().optional() }))
+    .array(
+      z.object({
+        name: z.string(),
+        label: z.string().optional(),
+        numeric: z.boolean().optional(),
+        nonAdditive: z.boolean().optional(),
+      }),
+    )
     .nullable(),
 });
 export type MetricMaking = z.infer<typeof makingSchema>;
@@ -57,10 +70,14 @@ export type MetricMaking = z.infer<typeof makingSchema>;
 export const metricMaking = async (sourceId: number, signal: AbortSignal): Promise<MetricMaking> =>
   makingSchema.parse((await get(`/bi/sources/${sourceId}/metric-making`, undefined, { signal })).data.data);
 
-type Calculation = Pick<MetricProposal, 'aggregation' | 'column' | 'schemaName' | 'tableName'>;
+/** A column by the name that people gave it, with its own, as Explore shows it. An upload turns 금액 into __. */
+export const columnName = (name: string, label?: string) => (label && label !== name ? `${label} · ${name}` : name);
+
+type Calculation = Pick<KeptProposal, 'aggregation' | 'column' | 'columnLabel' | 'schemaName' | 'tableName'>;
 
 /** The calculation in words, for someone who decides whether it is the right one. */
-export function calculationOf(t: TFunction, { aggregation, column, schemaName, tableName }: Calculation): string {
-  const words = t(`metric.proposal.${aggregation}`, { column });
+export function calculationOf(t: TFunction, calculation: Calculation): string {
+  const { aggregation, column, columnLabel, schemaName, tableName } = calculation;
+  const words = t(`metric.proposal.${aggregation}`, { column: column && columnName(column, columnLabel) });
   return tableName ? t('metric.proposal.inTable', { words, table: `${schemaName}.${tableName}` }) : words;
 }

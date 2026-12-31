@@ -1136,6 +1136,7 @@ export class BiService {
       name: profile.name as string,
       columns: businessProfile(profile, basis).columns as {
         name: string;
+        label?: string;
         type: string;
         numeric?: boolean;
         temporal?: boolean;
@@ -1146,7 +1147,8 @@ export class BiService {
   }
   /**
    * Whether this person may make a metric on a source, as createMetric and its route check it, and whom to ask
-   * otherwise. `columns` are those of a file; null for a company database, which has tables.
+   * otherwise. `columns` are those of a file; null for a company database, which has tables. Not `supported`
+   * is a source that no metric can be saved on.
    */
   async metricMaking(sourceId: unknown, actor: number) {
     const id = this.access.id(sourceId);
@@ -1159,11 +1161,14 @@ export class BiService {
       manager.findOneBy(EnterpriseMembership, { userId: actor }),
     ]);
     const mayWrite = member ? roleAllows(member.role, 'write') : !isManagedMode();
+    const ofDatabase = hasDatabaseMetrics(source);
+    const supported = ofDatabase || source.engine === 'duckdb';
     return {
       name,
       owner: owner?.userId ?? null,
-      canMake: edit && mayWrite,
-      columns: hasDatabaseMetrics(source) ? null : columns,
+      supported,
+      canMake: supported && edit && mayWrite,
+      columns: ofDatabase ? null : columns,
     };
   }
   private async previewSnapshot(

@@ -1027,6 +1027,8 @@ export default {
       askOwner:
         'You are not allowed to create metrics on this data. Its owner is {{owner}}. Send them the link below and ask them to check it.',
       noOwner: 'You are not allowed to create metrics on this data. Send the link below to an administrator.',
+      unsupported:
+        'Metrics cannot be saved on {{name}}. They can only be created on uploaded files and on PostgreSQL, MySQL and MariaDB connections.',
       link: 'Link to the proposal',
       copy: 'Copy link',
       copied: 'Copied.',

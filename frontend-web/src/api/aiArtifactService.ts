@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
 import { anonymous } from './fileArtifactService';
-import { metricProposalSchema } from './metricProposal';
+import { keptProposalSchema } from './metricProposal';
 import { postNdjson } from './ndjsonClient';
 import { AttachedImage, sentImage } from '@/pages/AiArtifacts/files/attachedImage';
 
@@ -62,7 +62,7 @@ const turnSchema = z.object({
   /** The start of the part of the artifact that the request was about. */
   selected: z.string().nullable(),
   /** The metric the AI proposed because it was missing. */
-  metric: metricProposalSchema.nullish(),
+  metric: keptProposalSchema.nullish(),
 });
 const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);

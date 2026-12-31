@@ -338,7 +338,7 @@ describe('a proposed metric', () => {
     api.get.mockImplementation(async (path, ...rest) => {
       if (path !== '/bi/sources/5/metric-making') return others?.(path, ...rest);
       if (answer instanceof Error) throw answer;
-      return response({ name: '매장', owner: 'kim', canMake: true, columns: null, ...answer });
+      return response({ name: '매장', owner: 'kim', supported: true, canMake: true, columns: null, ...answer });
     });
   };
   const made = () => api.post.mock.calls.filter(([path]) => path === '/bi/metrics').map(([, body]) => body);
@@ -395,6 +395,30 @@ describe('a proposed metric', () => {
         numberNotation: 'plain',
       },
     ]);
+  });
+
+  it('calls a column what people call it, for who makes the metric and for who may not', async () => {
+    const columns = [
+      { name: '___________', label: '금액 & 세금', numeric: true },
+      { name: '____', label: '할인율', numeric: true },
+    ];
+    making({ columns });
+    const { unmount } = setup(link({ column: '___________' }));
+    await screen.findByText('metric.proposal.willMake metric.proposal.SUM 금액 & 세금 · ___________');
+    expect(screen.getByRole('option', { name: '할인율 · ____' })).toBeTruthy();
+    unmount();
+    making({ columns, canMake: false });
+    setup(link({ column: '____' }));
+    await screen.findByText(/metric.proposal.SUM 할인율 · ____/);
+  });
+
+  it('says that no metric can be saved on another kind of source, and gives no link to send', async () => {
+    making({ supported: false, canMake: false, columns: [] });
+    setup(link({ aggregation: 'COUNT', column: '' }).replace('column=&', ''));
+    await screen.findByText('metric.proposal.unsupported 매장');
+    expect(screen.queryByText(/askOwner/)).toBeNull();
+    for (const name of ['metric.proposal.copy', 'metric.form.create'])
+      expect(screen.queryByRole('button', { name })).toBeNull();
   });
 
   it.each([

@@ -17,7 +17,29 @@ it('takes a metric on a file and fills in what may be left out', () => {
   });
 });
 
+it('takes a field that is left empty as one that is left out', () => {
+  const rows = { label: '건수', table: '', aggregation: 'COUNT', column: '' };
+  expect(metricProposal(rows, file)).toMatchObject({ label: '건수', aggregation: 'COUNT' });
+  expect(metricProposal({ ...sum, table: '' }, file)).toMatchObject({ column: amount.name });
+});
+
+it('keeps what people call the column for the chat, and leaves it out of the link', () => {
+  const columns = [
+    { name: '____', label: '할인율', numeric: true },
+    { name: '__', label: '__', numeric: true },
+  ];
+  const proposed = (column: string) => metricProposal({ ...sum, column }, { ...file, columns });
+  const proposal = proposed('____');
+  if (typeof proposal === 'string') throw new Error(proposal);
+  expect(proposal).toMatchObject({ column: '____', columnLabel: '할인율' });
+  expect(proposalPath(proposal)).toContain('&column=____&');
+  expect(proposalPath(proposal)).not.toContain('columnLabel');
+  expect(proposed('__')).toMatchObject({ columnLabel: undefined });
+  expect(proposed('할인율')).toMatch(/^column: /);
+});
+
 it.each([
+  ['column', { ...sum, column: '' }],
   ['column', { ...sum, column: 'secret' }],
   ['column', { ...sum, column: 'branch' }],
   ['column', { ...sum, column: 'rate' }],

@@ -29,7 +29,8 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade }: Props) => {
     queryKey: ['metric-making', scope, proposal.sourceId],
     queryFn: ({ signal }) => metricMaking(proposal.sourceId, signal),
   });
-  const { name, owner, canMake } = making.data ?? {};
+  const { name, owner, supported, canMake, columns } = making.data ?? {};
+  const columnLabel = columns?.find(column => column.name === proposal.column)?.label;
 
   if (making.data && canMake)
     return (
@@ -54,12 +55,13 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade }: Props) => {
           )}
         </Notice>
       )}
-      {making.data && (
+      {making.data && !supported && <Notice severity="warning">{t('metric.proposal.unsupported', { name })}</Notice>}
+      {supported && (
         <>
           <div className="break-words">
             <p className="font-medium">{proposal.label}</p>
             <p className="text-muted-foreground">
-              {name} · {calculationOf(t, proposal)}
+              {name} · {calculationOf(t, { ...proposal, columnLabel })}
             </p>
           </div>
           <Notice>{owner ? t('metric.proposal.askOwner', { owner }) : t('metric.proposal.noOwner')}</Notice>
@@ -76,7 +78,7 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade }: Props) => {
         <Button type="button" variant="ghost" onClick={onClose}>
           {t('metric.form.cancel')}
         </Button>
-        {making.data && (
+        {supported && (
           <Button
             type="button"
             // Without the clipboard the link is still there to be copied by hand.

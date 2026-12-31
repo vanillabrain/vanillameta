@@ -306,6 +306,29 @@ describe('AI artifact writer', () => {
       expect(items.map(({ metric }) => metric)).toEqual([proposed, proposed, null]);
     });
 
+    it('names a column as people do, to the model and beside the reply, and ignores empty fields', async () => {
+      bi.metricColumns.mockResolvedValue({
+        name: '주문',
+        columns: [
+          { name: '___________', label: '금액 & 세금', numeric: true },
+          { name: '____', label: '할인율', numeric: true },
+        ],
+      });
+      answer(
+        `reply: 없습니다.\nmetric: {"label":"매출","table":"","aggregation":"SUM","column":"___________","unit":""}\n${answerOf(
+          'html',
+          '주문',
+          PAGE,
+        )}`,
+      );
+      expect((await make()).turn.metric).toMatchObject({
+        column: '___________',
+        columnLabel: '금액 & 세금',
+      });
+      const { prompt } = generate.mock.calls[0][0];
+      expect(prompt).toContain('{"name":"____","label":"할인율","type":"number"}');
+    });
+
     it.each([
       [
         'a column that the source does not have',

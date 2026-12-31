@@ -327,7 +327,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await db
       .getRepository(EnterpriseResourceGrant)
       .update({ recipientId: GRANTEE }, { edit: true });
-    expect(await making(GRANTEE)).toMatchObject({ canMake: true });
+    expect(await making(GRANTEE)).toMatchObject({ supported: true, canMake: true });
     expect(await bi.metricValues((await make()).id, {}, GRANTEE, 0)).toMatchObject({
       label: '주문 수',
       unit: '건',
@@ -337,6 +337,29 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     // The route that makes a metric refuses this grade, whoever owns the source.
     await db.getRepository(EnterpriseMembership).update({ userId: OWNER }, { role: 'viewer' });
     expect(await making(OWNER)).toMatchObject({ canMake: false });
+  });
+
+  it('names the columns for a proposal as the catalog does', async () => {
+    const read = await catalog.read({ sourceId: 1 }, OWNER);
+    const columns = read.columns.map(({ column }: any) => ({
+      column,
+      label: column === 'amount' ? '금액 & 세금' : column,
+      description: '',
+      unit: '',
+    }));
+    const { sourceRevision, version } = read;
+    await catalog.save(
+      { sourceId: 1, sourceRevision, version, label: 'Orders', description: '', columns },
+      OWNER,
+    );
+    expect((await bi.metricMaking(1, OWNER)).columns).toContainEqual(
+      expect.objectContaining({ name: 'amount', label: '금액 & 세금' }),
+    );
+  });
+
+  it('lets nobody make a metric on a source that no metric can be saved on', async () => {
+    await db.getRepository(Database).update({ id: 1 }, { engine: 'oracledb', type: 'oracle' });
+    expect(await bi.metricMaking(1, OWNER)).toMatchObject({ supported: false, canMake: false });
   });
 
   it('offers a file to an AI before it has a metric, so that the first one can be proposed', async () => {
