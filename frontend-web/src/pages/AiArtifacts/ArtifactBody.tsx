@@ -7,17 +7,18 @@ import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
-import { Cell } from './artifactDraft';
 import ArtifactMarkdown from './ArtifactMarkdown';
-import { ems } from './artifactSlides';
 import { useArtifactEntries } from './artifactEntries';
 import { useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
-import { sheetSchema } from './sheetSchema';
+import { showsMetrics } from './sheet/metricCells';
+import type { SeenSheet } from './sheet/seenSheet';
+import SheetBody from './sheet/SheetBody';
 import SlidesView from './slides/SlidesView';
+import { printsWide, table } from './tableLook';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -31,6 +32,7 @@ type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
 type SlidesProps = { slideAt?: React.MutableRefObject<number> };
+type SheetProps = { onSeen?: (seen: { sheet: () => SeenSheet } | null) => void };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
 type FailureProps = {
@@ -229,93 +231,6 @@ function DocumentBody({ content, images = NO_IMAGES }: Shown) {
   );
 }
 
-const table = {
-  frame:
-    'outline-none focus-visible:ring-3 focus-visible:ring-ring/50 max-h-[var(--artifact-height)] overflow-auto rounded-xl border border-border bg-card',
-  head: 'sticky top-0 border-b border-border bg-muted px-4 py-2.5 text-left font-semibold whitespace-nowrap',
-  cell: 'border-b border-border px-4 py-2.5 align-top group-last:border-b-0',
-  number: 'text-right tabular-nums whitespace-nowrap',
-};
-
-/** In pixels: what an upright A4 page leaves for a table, and the sides and letters of a cell. */
-const PAPER = { width: 700, sides: 32, letter: 14 };
-
-/** Whether the longest words of the columns do not fit next to each other on paper, where nothing scrolls. */
-function printsWide(columns: string[], rows: Cell[][]) {
-  const longest = (value: Cell) =>
-    String(value ?? '')
-      .split(/\s+/)
-      .reduce((most, word) => Math.max(most, ems(word)), 0);
-  const width = columns.reduce(
-    (total, name, column) =>
-      total +
-      PAPER.sides +
-      PAPER.letter * rows.reduce((most, cells) => Math.max(most, longest(cells[column])), longest(name)),
-    0,
-  );
-  return width > PAPER.width || undefined;
-}
-
-/** Numbers that name something: neither an order nor the year 2026 is an amount. */
-const NAMES_THINGS = /(번호|코드|사번|학번|(\b|_)(id|code|number|no\.?))\s*(\([^)]*\))?$/i;
-const CAMEL_CASE = /(?<=[a-z])(?=(Id|Code|Number|No)$)/;
-const isYear = (value: Cell) => Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= 2100;
-
-function SheetBody({ content }: { content: Record<string, unknown> }) {
-  const { t } = useTranslation();
-  const { columns, rows } = sheetSchema.parse(content);
-  // Numbers line up on the right only when the whole column is numbers.
-  const numeric = columns.map((_, column) => {
-    const values = rows.map(row => row[column]).filter(value => value !== null);
-    return values.length > 0 && values.every(value => typeof value === 'number');
-  });
-  const grouped = columns.map((name, column) => {
-    const values = rows.map(row => row[column]).filter(value => value !== null);
-    return numeric[column] && !NAMES_THINGS.test(name.trim().replace(CAMEL_CASE, ' ')) && !values.every(isYear);
-  });
-  const shown = rows.map(row =>
-    row.map((value, column) => (grouped[column] ? amount(value) : value === null ? '' : String(value))),
-  );
-  return (
-    <div
-      className={table.frame}
-      role="region"
-      tabIndex={0}
-      aria-label={t('aiArtifact.new.sheet')}
-      data-print-wide={printsWide(columns, shown)}
-    >
-      <table className="w-full border-separate border-spacing-0 text-sm">
-        <thead>
-          <tr>
-            {columns.map((column, columnIndex) => (
-              <th key={columnIndex} className={cn(table.head, numeric[columnIndex] && 'text-right')}>
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((row, rowIndex) => (
-            <tr key={rowIndex} className="group hover:bg-muted/60">
-              {columns.map((_, columnIndex) => (
-                <td
-                  key={columnIndex}
-                  className={cn(
-                    table.cell,
-                    numeric[columnIndex] ? table.number : 'max-w-md break-words whitespace-pre-wrap',
-                  )}
-                >
-                  {row[columnIndex]}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function ChartBody({ content }: { content: Record<string, unknown> }) {
   const { t } = useTranslation();
   // The same option object for the same content: a new one makes ECharts start over and forget the legend.
@@ -370,13 +285,14 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, slideAt, ...rest }: HtmlProps & SlidesProps & { artifact: Drawn }) {
+function Content({ artifact, slideAt, onSeen, ...rest }: HtmlProps & SlidesProps & SheetProps & { artifact: Drawn }) {
   const { content, images } = artifact;
   if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
   if (artifact.kind === 'slides')
     return <SlidesView html={htmlSchema.parse(content).html} images={images} at={slideAt} onSelect={rest.onSelect} />;
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
-  if (artifact.kind === 'sheet') return <SheetBody content={artifact.content} />;
+  if (artifact.kind === 'sheet')
+    return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} />;
   return <ChartBody content={artifact.content} />;
 }
 
@@ -390,6 +306,7 @@ export default function ArtifactBody({
   slideAt,
   ...failing
 }: SlidesProps &
+  SheetProps &
   FailureProps & {
     artifact: Drawn;
     reader: Reader;
@@ -401,10 +318,12 @@ export default function ArtifactBody({
     entries?: Entries;
   }) {
   const { t } = useTranslation();
-  const source = artifact.content.markdown;
+  const { markdown: source, rows } = artifact.content;
   const framed = artifact.kind === 'html' || artifact.kind === 'slides';
   const shown = useRef<HTMLDivElement>(null);
-  useSelectedPart(shown, !!onSelect && !framed, part => onSelect?.(part));
+  // What is marked goes to the AI, and the value of a company metric must not.
+  const secret = artifact.kind === 'sheet' && Array.isArray(rows) && showsMetrics({ rows });
+  useSelectedPart(shown, !!onSelect && !framed && !secret, part => onSelect?.(part));
   const body = (
     <ChartErrorBoundary
       resetKey={artifact.content}

@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import type { SheetContent } from './pages/AiArtifacts/sheet/sheetCells';
 
 // jsdom has no Worker. The same parser runs in the test's own thread.
 vi.mock('./pages/AiArtifacts/markdown.worker?worker', async () => {
@@ -45,3 +46,19 @@ vi.mock('./pages/AiArtifacts/files/file.worker?worker', async () => {
     },
   };
 });
+
+vi.mock('./pages/AiArtifacts/sheet/sheet.worker?worker', () => ({
+  default: class {
+    onmessage?: (event: { data: unknown }) => void;
+    async postMessage({ content, timezone }: { content: SheetContent; timezone: string }) {
+      const { readFileSync } = await import('node:fs');
+      const { initSync } = await import('@ironcalc/wasm');
+      initSync({ module: readFileSync('node_modules/@ironcalc/wasm/wasm_bg.wasm') });
+      const { calculate } = await import('./pages/AiArtifacts/sheet/calculate');
+      this.onmessage?.({ data: { values: calculate(content, timezone) } });
+    }
+    terminate() {
+      // Nothing runs apart from the test.
+    }
+  },
+}));

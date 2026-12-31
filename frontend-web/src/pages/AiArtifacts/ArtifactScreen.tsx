@@ -19,7 +19,9 @@ import { draftKey, keptDraft } from './keptDrafts';
 import { PageFailure } from './pageFailure';
 import { SelectedPart } from './selectedPart';
 import SharePanel from './SharePanel';
-import type { Saved } from './slides/autosave';
+import type { Saved } from './autosave';
+import type { SeenSheet } from './sheet/seenSheet';
+import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
@@ -48,6 +50,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const navigate = useNavigate();
   const location = useLocation();
   const arrived = location.state as { aiPanel?: boolean; editing?: boolean } | null;
+  const [seen, setSeen] = useState<{ sheet: () => SeenSheet } | null>(null);
   const [editing, setEditing] = useState(() => !!keptDraft(keepAs) || (arrived?.editing === true && canEdit));
   useEffect(() => {
     // Only on arrival: reading the page again, or coming back to it, must not open the editor again.
@@ -164,6 +167,15 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             onSaved={onSaved}
             onClose={() => setEditing(false)}
           />
+        ) : editing && artifact.kind === 'sheet' ? (
+          <SheetEditor
+            artifact={artifact}
+            keepAs={keepAs}
+            actions={commentsButton}
+            onReload={onReload}
+            onSaved={onSaved}
+            onClose={() => setEditing(false)}
+          />
         ) : editing ? (
           <EditArtifact
             artifact={artifact}
@@ -233,7 +245,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} />}
+              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} seen={seen} />}
               {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
                 button(
@@ -269,6 +281,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       artifact={artifact}
                       reader="member"
                       title={artifact.title}
+                      onSeen={setSeen}
                       onSelect={canEdit ? setMarked : undefined}
                       onFix={canEdit && !aiBusy ? proposeFix : undefined}
                       onTell={!owned && !canEdit ? tellOwner : undefined}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import ArtifactBody from './ArtifactBody';
 import { withImages } from './shownImages';
@@ -51,6 +51,111 @@ it('groups the digits of amounts, but not of years, ids and codes', () => {
   const cells = Array.from(area.querySelectorAll('td')).map(cell => cell.textContent);
   expect(cells.slice(0, 6)).toEqual(['11,000', '2025', '100234', '12,000,000', '2,000.5', '12000']);
   expect(cells.slice(6)).toEqual(['', '2026', '100235', '0', '-5,380', '7000']);
+});
+
+it('shows what the formulas come to, groups them like the other amounts and keeps the formula at hand', async () => {
+  const area = draw('sheet', {
+    columns: ['Item', 'Cost'],
+    rows: [
+      ['Rent', 1200],
+      ['Total', '=SUM(B2:B2)*2'],
+      ['Share', '=B2/0'],
+    ],
+  });
+  const texts = () => Array.from(area.querySelectorAll('td')).map(cell => cell.textContent);
+  expect(texts()).toEqual(['Rent', '1,200', 'Total', '…', 'Share', '…']);
+  expect(await screen.findByText('2,400')).toHaveAttribute('title', '=SUM(B2:B2)*2');
+  expect(texts()).toEqual(['Rent', '1,200', 'Total', '2,400', 'Share', '#DIV/0!']);
+});
+
+it('sorts and filters only for the person who looks, with the total of every row below', async () => {
+  const area = draw('sheet', {
+    columns: ['Team', 'Cost'],
+    rows: [
+      ['Sales', 20],
+      ['Support', 5],
+      ['Sales', 10],
+      ['Total', '=SUM(B2:B4)'],
+    ],
+  });
+  await screen.findByText('35');
+  const lines = () => Array.from(area.querySelectorAll('tbody tr')).map(row => row.textContent);
+  const [team, cost] = screen.getAllByRole('button', { name: 'aiArtifact.sheet.viewMenu' });
+  fireEvent.click(cost);
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.sheet.sortUp' }));
+  expect(lines()).toEqual(['Support5', 'Sales10', 'Sales20', 'Total35']);
+  fireEvent.click(cost);
+  fireEvent.click(team);
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Sales' }));
+  expect(lines()).toEqual(['Support5', 'Total35']);
+  expect(screen.getByRole('status')).toHaveTextContent('aiArtifact.sheet.filtered');
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.sheet.showAll', hidden: true }));
+  expect(lines()).toEqual(['Sales20', 'Support5', 'Sales10', 'Total35']);
+});
+
+it('lines up amounts with a currency like numbers, and groups their total', async () => {
+  const area = draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['₩3,000', '1개'],
+      ['1,200원', 2],
+      ['=SUM(A2:A3)', 3],
+    ],
+  });
+  const total = await screen.findByText('4,200');
+  expect(total).toHaveClass('text-right');
+  expect(area.querySelector('tbody td')).toHaveClass('text-right');
+  expect(screen.getByText('1개')).not.toHaveClass('text-right');
+});
+
+it('shortens what a division comes to, and nothing that was typed', async () => {
+  const area = draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['=2/3', 0.123456],
+      ['=100000/3', 1],
+      ['=1/30000', 1],
+    ],
+  });
+  await screen.findByText('0.6667');
+  expect(Array.from(area.querySelectorAll('tbody td')).map(cell => cell.textContent)).toEqual([
+    '0.6667',
+    '0.123456',
+    '33,333.3333',
+    '1',
+    '0.00003333',
+    '1',
+  ]);
+});
+
+it('reads a company metric into a cell, and into the total', async () => {
+  post.mockResolvedValue({
+    data: { data: { label: '매출', unit: null, decimalPlaces: 0, rows: [{ value: 70 }], complete: true } },
+  });
+  draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['now', '=METRIC(7)'],
+      ['more', 5],
+      ['sum', '=SUM(B2:B3)'],
+    ],
+  });
+  expect(await screen.findByText('75')).toBeInTheDocument();
+  expect(post.mock.calls.at(-1)?.[1]).toEqual({ id: 7 });
+  expect(screen.getByText('aiArtifact.metrics.readAt')).toBeInTheDocument();
+});
+
+it('shows an error and no zero to someone without access to the metric', async () => {
+  post.mockRejectedValue({ response: { status: 403 } });
+  draw('sheet', {
+    columns: ['a', 'b'],
+    rows: [
+      ['now', '=METRIC(7)'],
+      ['sum', '=SUM(B2:B2)+5'],
+    ],
+  });
+  expect(await screen.findAllByText('#N/A')).toHaveLength(2);
+  expect(screen.getByText('aiArtifact.metrics.denied')).toBeInTheDocument();
 });
 
 it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCode', '우편번호', 'No.'])(

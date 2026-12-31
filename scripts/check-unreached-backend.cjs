@@ -10,6 +10,7 @@ const ts = require(path.join(root, 'node_modules/typescript-api'));
 // Reached in a way an import scan cannot see. Each needs its reason.
 const REACHED_OTHERWISE = {
   'src/analysis/duckdb.worker.ts': 'started as a worker thread by path',
+  'src/ai-artifacts/sheet.worker.ts': 'started as a worker thread by path',
   'src/mcp-oauth/tool-screens.ts': 'imported by mcp-view, which is its own package',
   'src/test-support/route-scan.ts': 'test helper',
   'src/bi/studio-reuse.fixture.ts': 'test fixture',
@@ -48,20 +49,27 @@ const isEntry = file => {
 };
 
 const seen = new Set(files.filter(isEntry));
-const queue = [...seen];
-while (queue.length) {
-  const file = queue.pop();
-  for (const { fileName } of ts.preProcessFile(fs.readFileSync(file, 'utf8'), true, true).importedFiles) {
-    const target = resolveImport(file, fileName);
-    if (target && !seen.has(target)) {
-      seen.add(target);
-      queue.push(target);
+const follow = queue => {
+  while (queue.length) {
+    const file = queue.pop();
+    for (const { fileName } of ts.preProcessFile(fs.readFileSync(file, 'utf8'), true, true).importedFiles) {
+      const target = resolveImport(file, fileName);
+      if (target && !seen.has(target)) {
+        seen.add(target);
+        queue.push(target);
+      }
     }
   }
-}
+};
+const unreachedNow = () => files.map(relative).filter(file => !seen.has(path.join(root, file)));
 
-const unreached = files.map(relative).filter(file => !seen.has(path.join(root, file)));
-const dead = unreached.filter(file => !(file in REACHED_OTHERWISE));
+follow([...seen]);
+const unreached = unreachedNow();
+// What only an exception imports is reached too, such as the code of a worker.
+const excepted = unreached.filter(file => file in REACHED_OTHERWISE).map(file => path.join(root, file));
+excepted.forEach(file => seen.add(file));
+follow(excepted);
+const dead = unreachedNow();
 const stale = Object.keys(REACHED_OTHERWISE).filter(file => !unreached.includes(file));
 for (const file of dead)
   console.error(`backend-api/${file} is imported by nothing the app starts. Import it where it is used, or delete it with its spec.`);

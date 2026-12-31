@@ -26,8 +26,8 @@ const valuesSchema = z.object({
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
 
-type Question = z.infer<typeof questionSchema>;
-type Values = z.infer<typeof valuesSchema>;
+export type Question = z.infer<typeof questionSchema>;
+export type Values = z.infer<typeof valuesSchema>;
 type Answer = { ask?: number; data?: Values; error?: string };
 export type MetricSource = z.infer<typeof sourceSchema>;
 
@@ -41,7 +41,46 @@ async function valuesOf(question: Question): Promise<Values> {
   return valuesSchema.parse(response.data.data);
 }
 
-const REASONS: Record<number, string> = { 400: 'invalid', 403: 'denied', 404: 'denied' };
+const REASONS: Record<number, Reason> = { 400: 'invalid', 403: 'denied', 404: 'denied' };
+
+type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany';
+export type MetricAnswer = { data: Values } | { reason: Reason };
+
+/** Reads for one artifact on the screen: each thing once, a few at a time, and not without end. */
+export function metricReader() {
+  const asked = new Map<string, Promise<Values>>();
+  const lanes: Promise<unknown>[] = Array.from({ length: AT_ONCE }, () => Promise.resolve());
+  let count = 0;
+  const reader = {
+    closed: false,
+    async read(asking: unknown): Promise<MetricAnswer> {
+      const known = questionSchema.safeParse(asking);
+      if (!known.success) return { reason: 'invalid' };
+      const { id, by, per } = known.data;
+      const key = JSON.stringify([id, by, per]);
+      if (!asked.has(key)) {
+        if (count >= MAX_ASKED) return { reason: 'tooMany' };
+        const lane = count % AT_ONCE;
+        count += 1;
+        const values = lanes[lane].then(() => {
+          if (reader.closed) throw new Error('The artifact was closed.');
+          return valuesOf(known.data);
+        });
+        lanes[lane] = values.catch(() => undefined);
+        asked.set(key, values);
+      }
+      try {
+        return { data: await (asked.get(key) as Promise<Values>) };
+      } catch (cause) {
+        const reason = REASONS[commentFailure(cause).status ?? 0];
+        // It may be asked again for what only failed.
+        if (!reason) asked.delete(key);
+        return { reason: reason ?? 'failed' };
+      }
+    },
+  };
+  return reader;
+}
 
 /**
  * Answers what an html artifact asks through vanillameta.metric. The page is not trusted: it can ask for any
@@ -54,26 +93,16 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
   const [read, setRead] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const header = useRef<Promise<boolean>>();
-  const asked = useRef(new Map<string, Promise<Values>>());
-  const count = useRef(0);
-  const running = useRef<Promise<unknown>[]>(Array.from({ length: AT_ONCE }, () => Promise.resolve()));
-  const closed = useRef(false);
+  const reader = useRef<ReturnType<typeof metricReader>>();
+  reader.current ??= metricReader();
   useEffect(() => {
-    closed.current = false;
+    const { current } = reader;
+    if (!current) return undefined;
+    current.closed = false;
     return () => {
-      closed.current = true;
+      current.closed = true;
     };
   }, []);
-  const inTurn = (question: Question) => {
-    const lane = count.current % AT_ONCE;
-    count.current += 1;
-    const values = running.current[lane].then(() => {
-      if (closed.current) throw new Error('The page was closed.');
-      return valuesOf(question);
-    });
-    running.current[lane] = values.catch(() => undefined);
-    return values;
-  };
   const add = (value: string) => (known: string[]) => known.includes(value) ? known : [...known, value];
 
   const reasonNot = async (sealed: unknown) => {
@@ -92,24 +121,10 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     };
     const withheld = await reasonNot(message.sealed);
     if (withheld) return refuse(withheld);
-    const question = questionSchema.safeParse(rest);
-    if (!question.success) return refuse('invalid');
-    const { id, by, per } = question.data;
-    const key = JSON.stringify([id, by, per]);
-    if (!asked.current.has(key)) {
-      if (count.current >= MAX_ASKED) return refuse('tooMany');
-      asked.current.set(key, inTurn(question.data));
-    }
-    try {
-      const data = await (asked.current.get(key) as Promise<Values>);
-      setRead(add(data.label));
-      return { ask, data };
-    } catch (cause) {
-      const reason = REASONS[commentFailure(cause).status ?? 0];
-      // The page may ask again for what only failed.
-      if (!reason) asked.current.delete(key);
-      return refuse(reason ?? 'failed');
-    }
+    const found = await (reader.current as ReturnType<typeof metricReader>).read(rest);
+    if ('reason' in found) return refuse(found.reason);
+    setRead(add(found.data.label));
+    return { ask, data: found.data };
   };
   return { answer, read, problems };
 }
