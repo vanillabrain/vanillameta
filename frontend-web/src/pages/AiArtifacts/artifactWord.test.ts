@@ -213,6 +213,27 @@ it('writes raw HTML as text, the way the page shows it', () => {
   expect(xml('word/document.xml').documentElement.textContent).toContain('<b>태그</b>');
 });
 
+it('writes a picture whose bytes are not its type as its own text', () => {
+  const bytes = [0xff, 0xd8, 0xff, 0xe0, ...Array(40).fill(0x7f)];
+  const { xml } = open(
+    build(`![사진](vm-image:${PNG_ID})`, '보고', {
+      [PNG_ID]: `data:image/png;base64,${btoa(String.fromCharCode(...bytes))}`,
+    }),
+  );
+  expect(xml('word/document.xml').getElementsByTagName('w:drawing')).toHaveLength(0);
+  expect(xml('word/document.xml').documentElement.textContent).toContain('사진');
+});
+
+it('keeps a deeply nested list and a table in it inside the page', () => {
+  const nested = Array.from({ length: 12 }, (_, level) => `${'  '.repeat(level)}- 단계 ${level}`).join('\n');
+  const table = `${' '.repeat(24)}| a | b |\n${' '.repeat(24)}|---|---|\n${' '.repeat(24)}| 1 | 2 |`;
+  const doc = open(build(`${nested}\n${table}`)).xml('word/document.xml');
+  const lefts = Array.from(doc.getElementsByTagName('w:ind')).map(ind => Number(ind.getAttribute('w:left')));
+  expect(Math.max(...lefts)).toBeLessThanOrEqual(720 * 8);
+  expect(Number(doc.getElementsByTagName('w:tblInd')[0]?.getAttribute('w:w') ?? 0)).toBeLessThanOrEqual(720 * 8);
+  expect(doc.getElementsByTagName('w:tbl')).toHaveLength(1);
+});
+
 it('writes a table in a list item with its indent and no lost rows', () => {
   const doc = open(build('- 항목\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |')).xml('word/document.xml');
   expect(doc.getElementsByTagName('w:tblInd')).toHaveLength(1);

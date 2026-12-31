@@ -26,6 +26,9 @@ const INDENT = 720;
 const FIRST_LINK_ID = 5;
 const BULLETS = ['•', '◦', '▪'];
 const DECIMAL = 4;
+/** Deeper lists would indent their text off the line, one letter to a line. */
+const MAX_DEPTH = 8;
+const SIGNATURES = { png: [0x89, 0x50, 0x4e, 0x47], jpeg: [0xff, 0xd8, 0xff] };
 
 type Style = Omit<Run, 'text'>;
 type Picture = { rId: string; cx: number; cy: number; alt: string };
@@ -82,6 +85,8 @@ function trimmed(pieces: Inline[]): Inline[] {
 
 /** A picture's size in points, from the header of a PNG or JPEG. Undefined for anything else. */
 function dimensionsOf(bytes: Uint8Array, type: 'png' | 'jpeg'): [number, number] | undefined {
+  // A picture whose bytes are another type would have its size read from the wrong place.
+  if (SIGNATURES[type].some((byte, index) => bytes[index] !== byte)) return undefined;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (type === 'png') return bytes.length >= 24 ? [view.getUint32(16), view.getUint32(20)] : undefined;
   let at = 2;
@@ -292,7 +297,7 @@ function listOf(node: Element, ctx: Ctx, place: Place): string[] {
       // A task has its box where a bullet would be.
       const task = [item.properties.className].flat().includes('task-list-item');
       return blocksOf(childrenOf(item), ctx, {
-        depth: place.depth + 1,
+        depth: Math.min(place.depth + 1, MAX_DEPTH),
         quote: place.quote,
         mark: task ? undefined : { numId },
       });
