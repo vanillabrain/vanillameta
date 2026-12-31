@@ -124,9 +124,12 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const saved = isDocument ? { revision, markdown: `${artifact.content.markdown}` } : null;
   const places = useCommentPlaces(comments.data, saved, markdown);
   const hasLost = !!places && Array.from(places.values()).some(place => !place);
+  const lastRevision = useRef(revision);
   useEffect(() => {
-    // Words that came back get their place from the server.
-    if (hasLost) void comments.refetch();
+    // Words that came back get their place from the server, and so do all when someone else saved in between.
+    const isSkipped = isDocument && revision > lastRevision.current + 1;
+    lastRevision.current = revision;
+    if (hasLost || isSkipped) void comments.refetch();
   }, [revision]);
   const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status }) => {
     const anchor = places?.get(thread);

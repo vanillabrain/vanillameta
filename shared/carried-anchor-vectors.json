@@ -313,5 +313,40 @@
     "name": "both sides changed close to the words",
     "was": "서울 매출은 «목표를 넘었고» 비용은 줄었다.\n",
     "now": "부산 매출은 «목표를 넘었고» 비용은 늘었다.\n"
+  },
+  {
+    "name": "paragraph added above a list",
+    "was": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n- «서울 지점 매출 확인»\n- 부산 지점 재고 조사\n- 대구 지점 채용\n",
+    "now": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n참석자는 모두 다섯 명이다.\n\n- «서울 지점 매출 확인»\n- 부산 지점 재고 조사\n- 대구 지점 채용\n"
+  },
+  {
+    "name": "paragraph deleted above a list",
+    "was": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n참석자는 모두 다섯 명이다.\n\n- «서울 지점 매출 확인»\n- 부산 지점 재고 조사\n- 대구 지점 채용\n",
+    "now": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n- «서울 지점 매출 확인»\n- 부산 지점 재고 조사\n- 대구 지점 채용\n"
+  },
+  {
+    "name": "sentences that start alike become two paragraphs",
+    "was": "«서울 지점»은 매출이 크게 늘었다. 서울 지점은 채용을 미루기로 했다.\n",
+    "now": "«서울 지점»은 매출이 크게 늘었다.\n\n서울 지점은 채용을 미루기로 했다.\n"
+  },
+  {
+    "name": "the sentence deleted, the next one starts alike",
+    "was": "«서울 지점»은 매출이 크게 늘었다. 서울 지점은 채용을 미루기로 했다.\n",
+    "now": "서울 지점은 채용을 미루기로 했다.\n"
+  },
+  {
+    "name": "a sentence that starts alike added before",
+    "was": "«서울 지점»은 채용을 미루기로 했다.\n",
+    "now": "서울 지점은 매출이 크게 늘었다. «서울 지점»은 채용을 미루기로 했다.\n"
+  },
+  {
+    "name": "a row added on top, comment on a name",
+    "was": "| 1 | «보고서 초안» | 김철수 | 예정 |\n| 2 | 발표 자료 | 김철수 | 예정 |\n| 3 | 계약서 검토 | 이영희 | 완료 |\n",
+    "now": "| 1 | 예산 승인 | 박민수 | 지연 |\n| 2 | «보고서 초안» | 김철수 | 예정 |\n| 3 | 발표 자료 | 김철수 | 예정 |\n| 4 | 계약서 검토 | 이영희 | 완료 |\n"
+  },
+  {
+    "name": "a column with the same value added",
+    "was": "| 서울 | «지연» |\n",
+    "now": "| 서울 | 지연 | 지연 |\n"
   }
 ]

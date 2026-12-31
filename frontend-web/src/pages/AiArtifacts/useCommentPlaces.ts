@@ -26,7 +26,7 @@ export function useCommentPlaces(
   if (saved && !texts.has(saved.revision)) {
     texts.set(saved.revision, saved.markdown);
     texts.forEach((_, revision) => {
-      if (revision < Math.min(list?.revision ?? saved.revision, saved.revision)) texts.delete(revision);
+      if (list && revision < Math.min(list.revision, saved.revision)) texts.delete(revision);
     });
   }
   // Reading on from here at the next save, not from the start: an open document is saved again and again.

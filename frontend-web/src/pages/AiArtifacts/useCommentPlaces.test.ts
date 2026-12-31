@@ -12,7 +12,7 @@ const listed = (revision: number, text: string, row: string, status = 'exact') =
   const anchor = textAnchorAt(text, at, at + 2);
   return { revision, threads: [{ id: 'one', anchor, location: { status } }] } as unknown as ArtifactCommentList;
 };
-type Props = { list: ArtifactCommentList; revision: number; saved: string; page: string };
+type Props = { list: ArtifactCommentList | undefined; revision: number; saved: string; page: string };
 const show = (initialProps: Props) =>
   renderHook(
     ({ list, revision, saved, page }: Props) => useCommentPlaces(list, { revision, markdown: saved }, page)?.get('one'),
@@ -46,6 +46,14 @@ it('goes through each save, as the server does', () => {
   expect(result.current).toBeNull();
   rerender({ list: listed(3, rows, '서울'), revision: 3, saved: rows, page: rows });
   expect(result.current).toMatchObject({ start: 6 });
+});
+
+it('keeps the first text until the server has answered about the comments', () => {
+  const longer = `- 대구: 지연\n${rows}`;
+  const { result, rerender } = show({ list: undefined, revision: 1, saved: rows, page: rows });
+  rerender({ list: undefined, revision: 2, saved: longer, page: longer });
+  rerender({ list: listed(1, rows, '서울'), revision: 2, saved: longer, page: longer });
+  expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
 });
 
 it('does not guess in a text that the server knows and this screen does not', () => {

@@ -11,6 +11,8 @@ type Line = {
   /** Lower for what stands above: a heading, then a paragraph, then a list or table and what is further in. */
   level: number;
   isPlain: boolean;
+  /** Whether it says what comes under it: a sentence above a list does not. */
+  isName: boolean;
 };
 
 const MARKS = /[\s*_~`]/;
@@ -36,11 +38,15 @@ const keyOf = (line: string) =>
     .replace(/-{2,}/g, '-')
     .replace(/[\s*_~`]+/g, '');
 
+const wordsIn = (text: string) => text.replace(/[|>#.:;,()[\]+-]/g, '').length;
+/** A line of text with more letters than this is not the name of the list below it. */
+const LONGEST_NAME = 15;
+
 /** 1 to 6 for a heading, 7 for a line that is all bold, which people write as one, and 0 for any other line. */
 function headingLevel(line: string, below = ''): number {
   const marks = /^ {0,3}(#{1,6})\s/.exec(line);
   if (marks) return marks[1].length;
-  if (/^\s*(\*\*|__)[^*_]+\1\s*:?\s*$/.test(line)) return 7;
+  if (/^(\*\*|__)[^*_]+\1\s*:?$/.test(line.trim())) return 7;
   if (!line.trim() || /^\s*([-*+>|]|\d+[.)])/.test(line)) return 0;
   return /^ {0,3}=+\s*$/.test(below) ? 1 : /^ {0,3}-{2,}\s*$/.test(below) ? 2 : 0;
 }
@@ -55,7 +61,8 @@ function linesOf(text: string): Line[] {
       const isPlain = !heading && !/^[\s>]*(?:[-*+]\s|\d+[.)]\s|\|)/.test(line);
       const indent = (/^\s*/.exec(line) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
       const level = heading || 10 + 2 * indent + (isPlain ? 0 : 1);
-      lines.push({ start, end: start + line.length, key, level, isPlain });
+      const isName = !isPlain || (wordsIn(key) <= LONGEST_NAME && !/[.!?。]$/.test(key));
+      lines.push({ start, end: start + line.length, key, level, isPlain, isName });
     }
     start += line.length + 1;
   });
@@ -65,22 +72,24 @@ function linesOf(text: string): Line[] {
 /** For each line the one it stands under, or -1. */
 function parentsOf(lines: Line[]): number[] {
   const above: number[] = [];
-  return lines.map(({ level }, index) => {
+  return lines.map(({ level, isName }, index) => {
     while (above.length && lines[above[above.length - 1]].level >= level) above.pop();
     const parent = above.length ? above[above.length - 1] : -1;
-    above.push(index);
+    if (isName) above.push(index);
     return parent;
   });
 }
 
-/** Where each key stands, and -1 when it stands in more than one line. */
-function placesOf(lines: Line[]) {
+/** A row without the number at its start: the others are numbered anew when a row is added. */
+const unnumbered = (key: string) => key.replace(/^\|\d+[^|\d]?\|/, '|');
+
+/** Where each text stands, and -1 when it stands in more than one line. */
+function placesOf(texts: string[]) {
   const places = new Map<string, number>();
-  lines.forEach(({ key }, index) => places.set(key, places.has(key) ? -1 : index));
+  texts.forEach((text, index) => places.set(text, places.has(text) ? -1 : index));
   return places;
 }
 
-const wordsIn = (text: string) => text.replace(/[|>#.:;,()[\]+-]/g, '').length;
 /** A paragraph shorter than this may say the same of something else. */
 const TELLING = 20;
 
@@ -131,10 +140,12 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     });
     return { to, taken, isUnderTheSame };
   }
-  const [before, after] = [placesOf(old), placesOf(now)];
-  before.forEach((from, key) => {
-    const there = after.get(key);
-    if (from >= 0 && there !== undefined && there >= 0) match(from, there);
+  [(key: string) => key, unnumbered].forEach(textOf => {
+    const [before, after] = [old, now].map(lines => placesOf(lines.map(({ key }) => textOf(key))));
+    before.forEach((from, text) => {
+      const there = after.get(text) ?? -1;
+      if (from >= 0 && there >= 0 && to[from] < 0 && !taken[there]) match(from, there);
+    });
   });
   const found = to.slice();
   const isInOrder = found.map(() => true);
@@ -183,38 +194,60 @@ function ends(old: string, now: string): [number, number] {
 }
 
 type Range = [number, number];
-/** Where letters of the old part stand in the new one, when all before them or all after them is the same. */
+/**
+ * Where letters of the old part stand in the new one, when all before them or all after them is the same. Null when
+ * both are, for different places: a sentence that starts like the next one was taken away, or put before it.
+ */
 function rangeByEnds(old: string, now: string, [start, end]: Range): Range | null {
   const [head, tail] = ends(old, now);
-  if (end <= head) return [start, end];
   const moved = now.length - old.length;
+  if (end <= head) {
+    const isAtEnd = moved > 0 ? now.endsWith(old.slice(start)) : old.endsWith(now.slice(start));
+    return moved && isAtEnd ? null : [start, end];
+  }
   return start >= old.length - tail ? [start + moved, end + moved] : null;
 }
 
 /** How many letters around words tell that they are the same ones, in a line that is known to be the same. */
 const AROUND = 8;
 function rangeByWords(old: string, now: string, [start, end]: Range): Range | null {
+  const quote = old.slice(start, end);
   const sides: Range[] = [
     [AROUND, AROUND],
     [2 * AROUND, 0],
     [0, 2 * AROUND],
   ];
-  for (let index = 0; index < sides.length; index += 1) {
-    const from = Math.max(0, start - sides[index][0]);
-    const words = old.slice(from, end + sides[index][1]);
+  const found = sides.map(([lead, trail]) => {
+    const from = Math.max(0, start - lead);
+    const words = old.slice(from, end + trail);
     const at = now.indexOf(words);
     const isOne =
       at >= 0 && now.indexOf(words, at + 1) < 0 && old.indexOf(words) === old.lastIndexOf(words);
-    if (isOne && wordsIn(words) - wordsIn(old.slice(start, end)) >= AROUND)
-      return [at + start - from, at + end - from];
-  }
+    return isOne && wordsIn(words) - wordsIn(quote) >= AROUND ? at + start - from : -1;
+  });
+  const [both, byLead, byTrail] = found;
+  const isAt = (at: number): Range => [at, at + end - start];
+  if (both >= 0) return isAt(both);
+  if (byLead >= 0 && byTrail >= 0) return byLead === byTrail ? isAt(byLead) : null;
+  // The words after a name say what is told about it: all others mean another sentence.
+  const goesOn = (at: number) =>
+    old.slice(end, end + 2) === now.slice(at + quote.length, at + quote.length + 2);
+  const comesFrom = (at: number) =>
+    old.slice(Math.max(0, start - 2), start) === now.slice(Math.max(0, at - 2), at);
+  if (byLead >= 0) return goesOn(byLead) ? isAt(byLead) : null;
+  if (
+    byTrail >= 0 &&
+    (comesFrom(byTrail) || old.indexOf(quote) === old.lastIndexOf(quote) || !start)
+  )
+    return isAt(byTrail);
   // Words this long hardly ever stand for something else in the same line.
-  const quote = old.slice(start, end);
   const at = now.indexOf(quote);
   const isOnlyOne = old.indexOf(quote) === old.lastIndexOf(quote) && at === now.lastIndexOf(quote);
-  if (at >= 0 && isOnlyOne && wordsIn(quote) >= 5) return [at, at + end - start];
-  return null;
+  return at >= 0 && isOnlyOne && wordsIn(quote) >= 5 ? isAt(at) : null;
 }
+
+const rangeInText = (old: string, now: string, range: Range) =>
+  rangeByEnds(old, now, range) ?? rangeByWords(old, now, range);
 
 /** In a row of a table with as many cells as before, words stay in their cell. */
 function rangeInLine(old: string, now: string, range: Range): Range | null {
@@ -225,13 +258,13 @@ function rangeInLine(old: string, now: string, range: Range): Range | null {
     const [cell, nowCell] = [cells[index], nowCells[index]];
     if (range[0] >= from && range[1] <= from + cell.length) {
       const inside: Range = [range[0] - from, range[1] - from];
-      const found = rangeByEnds(cell, nowCell, inside) ?? rangeByWords(cell, nowCell, inside);
+      const found = rangeInText(cell, nowCell, inside);
       return found && [found[0] + there, found[1] + there];
     }
     from += cell.length + 1;
     there += nowCell.length + 1;
   }
-  return rangeByEnds(old, now, range) ?? rangeByWords(old, now, range);
+  return rangeInText(old, now, range);
 }
 
 /** The words of a line, how often each is there, and with which two letters they start. */
@@ -367,19 +400,21 @@ function textMap(oldText: string, nowText: string) {
 
   /** Where letters stand that are all in one line of the old text. */
   const inLine = (index: number, start: number, end: number): Range | null => {
-    const place = (mine: Letters, there: Letters, isLine: boolean): Range | null => {
+    const place = (mine: Letters, there: Letters, rangeIn: typeof rangeInLine): Range | null => {
       const range: Range = [mine.at.indexOf(start), mine.at.indexOf(end) + 1];
-      const found = (isLine ? rangeInLine : rangeByEnds)(mine.text, there.text, range);
+      const found = rangeIn(mine.text, there.text, range);
       return found && [there.at[found[0]], there.at[found[1] - 1]];
     };
-    if (to[index] >= 0) return place(before.letters(index), after.letters(to[index]), true);
+    if (to[index] >= 0) return place(before.letters(index), after.letters(to[index]), rangeInLine);
     const change = changeAround(index);
     const quote = oldText.slice(start, end + 1).replace(/[*_~`]/g, '');
     const there = lineNow(index, change, quote);
-    const inIt = there < 0 ? null : place(before.letters(index), after.letters(there), true);
+    const inIt = there < 0 ? null : place(before.letters(index), after.letters(there), rangeInLine);
     // One line may have become two.
     if (inIt || (there >= 0 && change.olds.length > 1)) return inIt;
-    const found = change.whole && place(change.whole[0], change.whole[1], false);
+    const found =
+      change.whole &&
+      place(change.whole[0], change.whole[1], change.olds.length === 1 ? rangeInText : rangeByEnds);
     if (!found) return null;
     const line = now.findIndex(other => found[0] >= other.start && found[0] < other.end);
     if (!isUnderTheSame(index, line)) return null;
