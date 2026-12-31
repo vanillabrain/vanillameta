@@ -1070,6 +1070,7 @@ export default {
       'The file was not replaced because the version to delete was not confirmed, or the file versions changed after you confirmed. Press "활성화 취소", choose the file again, and confirm the version to delete.',
   },
   dataSource: {
+    weekReportsGo: 'Numbers reported in artifacts are deleted with the source and cannot be brought back: {{count}}.',
     accessUnavailable:
       'This data source is unavailable. Check that it belongs to you, or ask your administrator to migrate legacy ownership.',
     managedFile: 'Connect file sources by uploading a file. Server file paths cannot be entered or changed directly.',

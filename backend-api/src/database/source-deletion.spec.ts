@@ -12,6 +12,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseGroupGrant } from '../enterprise/entities/enterprise-group.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { MetricAggregation } from '../metric/entities/metric.entity';
 import { Database } from './entities/database.entity';
@@ -44,6 +45,7 @@ describe('UC055 actual SQLite core and JWT source deletion', () => {
     EnterpriseResourceGrant,
     EnterpriseGroupGrant,
     Metric,
+    AiArtifactWeekReport,
     Database,
     Dataset,
     TableQuery,
@@ -201,6 +203,44 @@ describe('UC055 actual SQLite core and JWT source deletion', () => {
     expect(await state()).toEqual({ sources: 0, receipts: 1, audits: 1, datasets: 0, tables: 0 });
     expect(connection.removeKnex).toHaveBeenCalledWith(1);
     expect(duck.removeOwnedImport).not.toHaveBeenCalled();
+  });
+
+  it('deletes the numbers reported from the source with it, counts them first, and keeps them if it fails', async () => {
+    const metric = (id: number, databaseId: number) => ({
+      id,
+      databaseId,
+      useYn: 'N',
+      name: `Revenue ${id}`,
+      tableName: 'sales',
+      expression: 'amount',
+      aggregation: MetricAggregation.SUM,
+    });
+    await db.manager.insert(Metric, [metric(5, 1), metric(6, 2)]);
+    const number = (metricId: number, week: string) => ({
+      artifactId: 'a',
+      metricId,
+      dateColumn: 'day',
+      week,
+      value: '1',
+      timeZone: 'UTC',
+      readAt: '2026-12-28T00:00:00.000Z',
+    });
+    await db.manager.insert(AiArtifactWeekReport, [
+      number(5, '2026-12-21'),
+      number(5, '2026-12-28'),
+      number(6, '2026-12-21'),
+    ]);
+    const kept = async () =>
+      (await peer.manager.find(AiArtifactWeekReport)).map(({ metricId }) => metricId).sort();
+    expect((await service.impact(1, 1)).data).toMatchObject({ canDelete: true, weekReports: 2 });
+    const request = await body();
+    await db.query(`CREATE TRIGGER late_failure BEFORE INSERT ON "source_delete_receipt"
+      BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END`);
+    await expect(service.remove(1, 1, request)).rejects.toMatchObject({ status: 500 });
+    await db.query('DROP TRIGGER late_failure');
+    expect(await kept()).toEqual([5, 5, 6]);
+    await service.remove(1, 1, request);
+    expect(await kept()).toEqual([6]);
   });
 
   it('migrates twice, enforces unique request and replays after reconnect without deleting a restored ID', async () => {

@@ -9,6 +9,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseGroupGrant } from '../enterprise/entities/enterprise-group.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { Database } from './entities/database.entity';
 import { Dataset } from '../dataset/entities/dataset.entity';
@@ -39,6 +40,7 @@ describe('UC055 metadata deletion with real managed files', () => {
     EnterpriseResourceGrant,
     EnterpriseGroupGrant,
     Metric,
+    AiArtifactWeekReport,
     Database,
     Dataset,
     TableQuery,
