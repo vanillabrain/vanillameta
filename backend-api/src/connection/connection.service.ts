@@ -29,7 +29,7 @@ import { DatabaseOptimizerFactory } from './database-optimizers/database-optimiz
 import { REQUEST } from '@nestjs/core';
 import { Request } from 'express';
 import { Transform, Readable, PassThrough } from 'stream';
-import { getDatabaseSpecificConfig } from './database-specific.config';
+import { getDatabaseSpecificConfig, withSavedTls } from './database-specific.config';
 import { KnexQueryMonitor } from '../common/monitoring/knex-query-monitor';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -46,8 +46,11 @@ import {
   databaseConnection,
   databaseFailure,
   databaseTurn,
+  hasNoTls,
   metricTimeoutMs,
   mysqlSettings,
+  NO_TLS,
+  unlessNoTls,
 } from './database-read';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires -- knex-bigquery는 타입 선언이 없음
@@ -126,6 +129,106 @@ export class ConnectionService {
     @Optional() private readonly sourceAccess?: SourceAccessService,
   ) {}
 
+  /** How a source is opened, for every read of it and for the connection test. */
+  private openingConfig(options: Knex.Config, id?: number): Knex.Config {
+    options = withSavedTls(options);
+    const environment = process.env.NODE_ENV || 'dev';
+    const databaseType = typeof options.client === 'string' ? options.client : 'unknown';
+
+    // 데이터베이스별 특화 설정 적용
+    const dbSpecificConfig = getDatabaseSpecificConfig(databaseType);
+    const optimizer = this.databaseOptimizerFactory?.getOptimizer(databaseType);
+
+    // 기본 최적화된 설정 + DB별 특화 설정 결합
+    let optimizedOptions: Knex.Config = {
+      ...options,
+      pool: {
+        min: 0, // Lambda에서는 0으로 시작
+        max: parseInt(process.env.KNEX_POOL_MAX) || 3, // 기본값
+        createTimeoutMillis: 30000,
+        acquireTimeoutMillis: 30000,
+        idleTimeoutMillis: 30000,
+        reapIntervalMillis: 1000,
+        createRetryIntervalMillis: 100,
+        propagateCreateError: false,
+      },
+      acquireConnectionTimeout: 30000,
+    };
+
+    // DB별 특화 설정이 있으면 적용
+    if (dbSpecificConfig) {
+      optimizedOptions = {
+        ...optimizedOptions,
+        ...dbSpecificConfig.connectionConfig,
+        // 연결 풀 설정 병합
+        pool: {
+          ...optimizedOptions.pool,
+          ...dbSpecificConfig.connectionConfig.pool,
+          // Lambda 환경에서는 최대 연결 수 제한
+          max: Math.min(
+            dbSpecificConfig.performanceSettings.maxConnections,
+            parseInt(process.env.KNEX_POOL_MAX) || 3,
+          ),
+        },
+        // 연결 설정 병합
+        connection: {
+          ...((dbSpecificConfig.connectionConfig.connection as any) || {}),
+          ...((options.connection as any) || {}),
+        },
+      };
+
+      this.logger?.info('Applied database-specific optimizations', 'ConnectionService', {
+        databaseId: id,
+        databaseType,
+        batchSize: dbSpecificConfig.performanceSettings.batchSize,
+        maxConnections: dbSpecificConfig.performanceSettings.maxConnections,
+        features: dbSpecificConfig.features,
+      });
+    }
+
+    // 옵티마이저를 통한 추가 최적화
+    if (optimizer) {
+      const optimized = optimizer.getOptimizedConnectionConfig(
+        optimizedOptions.connection,
+        environment,
+      );
+      optimizedOptions = {
+        ...optimizedOptions,
+        ...optimized,
+        pool: {
+          ...optimizedOptions.pool,
+          ...optimized.pool,
+          max: Math.min(
+            optimizedOptions.pool.max,
+            optimized.pool?.max ?? optimizedOptions.pool.max,
+          ),
+        },
+      };
+
+      this.logger?.info('Applied optimizer-specific configurations', 'ConnectionService', {
+        databaseId: id,
+        optimizerType: optimizer.getDatabaseType(),
+      });
+    }
+
+    this.logger?.info(
+      'Creating Knex connection with database-specific optimizations',
+      'ConnectionService',
+      {
+        databaseId: id,
+        databaseType,
+        environment,
+        client: options.client,
+        optimized: this.databaseOptimizerFactory?.isSupported(databaseType),
+        poolSettings: optimizedOptions.pool,
+        hasOptimizer: !!optimizer,
+        hasDbSpecificConfig: !!dbSpecificConfig,
+      },
+    );
+
+    return optimizedOptions;
+  }
+
   /**
    * Knex 객체 생성 후 pool에 추가
    * @param id - 데이터베이스 ID
@@ -133,105 +236,15 @@ export class ConnectionService {
    */
   addKnex(id: number, options: Knex.Config) {
     if (!this.hasKnex(id)) {
-      const environment = process.env.NODE_ENV || 'dev';
-      const databaseType = typeof options.client === 'string' ? options.client : 'unknown';
-
-      // 데이터베이스별 특화 설정 적용
-      const dbSpecificConfig = getDatabaseSpecificConfig(databaseType);
-      const optimizer = this.databaseOptimizerFactory?.getOptimizer(databaseType);
-
-      // 기본 최적화된 설정 + DB별 특화 설정 결합
-      let optimizedOptions: Knex.Config = {
-        ...options,
-        pool: {
-          min: 0, // Lambda에서는 0으로 시작
-          max: parseInt(process.env.KNEX_POOL_MAX) || 3, // 기본값
-          createTimeoutMillis: 30000,
-          acquireTimeoutMillis: 30000,
-          idleTimeoutMillis: 30000,
-          reapIntervalMillis: 1000,
-          createRetryIntervalMillis: 100,
-          propagateCreateError: false,
-        },
-        acquireConnectionTimeout: 30000,
-      };
-
-      // DB별 특화 설정이 있으면 적용
-      if (dbSpecificConfig) {
-        optimizedOptions = {
-          ...optimizedOptions,
-          ...dbSpecificConfig.connectionConfig,
-          // 연결 풀 설정 병합
-          pool: {
-            ...optimizedOptions.pool,
-            ...dbSpecificConfig.connectionConfig.pool,
-            // Lambda 환경에서는 최대 연결 수 제한
-            max: Math.min(
-              dbSpecificConfig.performanceSettings.maxConnections,
-              parseInt(process.env.KNEX_POOL_MAX) || 3,
-            ),
-          },
-          // 연결 설정 병합
-          connection: {
-            ...((dbSpecificConfig.connectionConfig.connection as any) || {}),
-            ...((options.connection as any) || {}),
-          },
-        };
-
-        this.logger?.info('Applied database-specific optimizations', 'ConnectionService', {
-          databaseId: id,
-          databaseType,
-          batchSize: dbSpecificConfig.performanceSettings.batchSize,
-          maxConnections: dbSpecificConfig.performanceSettings.maxConnections,
-          features: dbSpecificConfig.features,
-        });
-      }
-
-      // 옵티마이저를 통한 추가 최적화
-      if (optimizer) {
-        const optimized = optimizer.getOptimizedConnectionConfig(
-          optimizedOptions.connection,
-          environment,
-        );
-        optimizedOptions = {
-          ...optimizedOptions,
-          ...optimized,
-          pool: {
-            ...optimizedOptions.pool,
-            ...optimized.pool,
-            max: Math.min(
-              optimizedOptions.pool.max,
-              optimized.pool?.max ?? optimizedOptions.pool.max,
-            ),
-          },
-        };
-
-        this.logger?.info('Applied optimizer-specific configurations', 'ConnectionService', {
-          databaseId: id,
-          optimizerType: optimizer.getDatabaseType(),
-        });
-      }
-
-      this.logger?.info(
-        'Creating Knex connection with database-specific optimizations',
-        'ConnectionService',
-        {
-          databaseId: id,
-          databaseType,
-          environment,
-          client: options.client,
-          optimized: this.databaseOptimizerFactory?.isSupported(databaseType),
-          poolSettings: optimizedOptions.pool,
-          hasOptimizer: !!optimizer,
-          hasDbSpecificConfig: !!dbSpecificConfig,
-        },
-      );
-
-      const knexInstance = knex(optimizedOptions);
+      const knexInstance = knex(this.openingConfig(options, id));
       knexConnections.set(id, knexInstance);
 
       // Knex 쿼리 모니터링 연결
-      this.knexQueryMonitor?.attachToKnex(knexInstance, id, databaseType);
+      this.knexQueryMonitor?.attachToKnex(
+        knexInstance,
+        id,
+        typeof options.client === 'string' ? options.client : 'unknown',
+      );
 
       // 최적화 통계 로깅
       const stats = this.databaseOptimizerFactory?.getOptimizationStats();
@@ -700,37 +713,33 @@ export class ConnectionService {
       parsedConnectionConfig['connectionString'] = cockroach_url;
     }
 
-    // 데이터베이스별 최적화된 연결 설정 적용
-    const environment = process.env.NODE_ENV || 'dev';
-    const optimizedConfig = this.databaseOptimizerFactory?.getOptimizedConnectionConfig(
-      createDatabaseDto.engine,
-      parsedConnectionConfig,
-      environment,
-    );
-
-    const connectionConfig: Knex.Config = {
+    const opening = this.openingConfig({
       client: engine,
       connection: parsedConnectionConfig,
       useNullAsDefault: true,
-      // 테스트 연결을 위한 최소한의 풀 설정 (최적화된 설정 기반)
+    });
+    const connectionConfig: Knex.Config = {
+      ...opening,
       pool: {
-        ...optimizedConfig?.pool,
+        ...opening.pool,
         min: 0,
         max: 1, // 테스트용이므로 1개만
         createTimeoutMillis: 10000, // 10초 - 테스트용이므로 짧게
         acquireTimeoutMillis: 10000,
-        idleTimeoutMillis: 0, // 즉시 정리
-        reapIntervalMillis: 500,
+        propagateCreateError: true, // 다시 시도하지 않고 실패한 까닭을 바로 알린다
       },
       acquireConnectionTimeout: 10000,
-      // 다른 최적화 설정들 적용 (타임아웃 제외)
-      debug: optimizedConfig?.debug,
     };
 
     // createDatabaseDto.connectionConfig = JSON.stringify(connectionConfig);
     // console.log(createDatabaseDto)
     let _knex: Knex;
-    let returnObj: { status: ResponseStatus; message?: string; data?: { message: string } } = {
+    let returnObj: {
+      status: ResponseStatus;
+      code?: string;
+      message?: string;
+      data?: { message: string };
+    } = {
       status: ResponseStatus.ERROR,
     };
     try {
@@ -738,10 +747,6 @@ export class ConnectionService {
     } catch (e) {
       this.logger?.error('Failed to create Knex connection', e.stack, 'ConnectionService', {
         engine: createDatabaseDto.engine,
-        connectionConfig:
-          typeof createDatabaseDto.connectionConfig === 'string'
-            ? 'string-config'
-            : createDatabaseDto.connectionConfig,
       });
       return { status: ResponseStatus.ERROR, message: 'knex not connected' };
     }
@@ -772,7 +777,9 @@ export class ConnectionService {
         safeErrorMessage = '데이터베이스를 찾을 수 없습니다.';
       }
 
-      returnObj = { status: ResponseStatus.ERROR, message: safeErrorMessage };
+      returnObj = hasNoTls(e)
+        ? { status: ResponseStatus.ERROR, ...NO_TLS }
+        : { status: ResponseStatus.ERROR, message: safeErrorMessage };
     } finally {
       await _knex.destroy();
     }
@@ -934,7 +941,7 @@ export class ConnectionService {
       } catch {
         // timeout 미지원 드라이버는 그대로 실행
       }
-      const queryRes = await rawQuery;
+      const queryRes: any = await unlessNoTls(knex, rawQuery);
       // bigquery, snowflake
       if (typeof knex.client.config.client === 'function') {
         switch (knex.client.config.client.name) {
@@ -1065,7 +1072,9 @@ export class ConnectionService {
 
       // 타임아웃 에러 감지 및 사용자 친화적 메시지 제공
       const timeoutMessage = this.detectTimeoutError(e, executionTime);
-      if (timeoutMessage) {
+      if (hasNoTls(e)) {
+        resultObj.message = NO_TLS.message;
+      } else if (timeoutMessage) {
         resultObj.message = timeoutMessage;
       } else {
         // 보안: SQL 에러 메시지를 일반화하여 DB 구조 정보 노출 방지

@@ -109,6 +109,8 @@ export default {
       zone: 'The company database does not know the time zone, so it cannot count by date. Ask its administrator to load the time zone tables.',
       unreachable:
         'The company database could not be reached. It may be off, or its connection details may have changed. Tell the person who connected it.',
+      noTls:
+        'The company database does not support encryption (TLS), so it could not be reached. Ask the person who connected it to set Encryption to "Off" in its connection details.',
       notNumber:
         'The table of this metric holds something that is no number (NaN or infinity), so there is no value. Tell the maker of the metric.',
       notNumberIn:
@@ -1163,6 +1165,14 @@ export default {
 
     connectOk: 'Connected to database.',
     connectFail: 'Cannot connect. Please check the database info.',
+    noTls:
+      'This database server does not support encryption (TLS). Turn TLS on in the server, or set Encryption to "Off" and test again.',
+    databaseName: 'Database name',
+    tls: 'Encryption (TLS)',
+    tlsOn: 'On',
+    tlsOff: 'Off',
+    tlsUnchecked: 'Data is sent encrypted. The certificate of the server is not checked.',
+    tlsOffHelp: 'Data is sent without encryption. Use this only in an internal network that you trust.',
     typeUnavailable: 'This data source type is not available in this environment. Upload a file to connect instead.',
     saveConfirm: '{{mode}} this database?',
     modified: 'Database modified.',

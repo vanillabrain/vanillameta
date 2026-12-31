@@ -8,6 +8,12 @@ export interface MetricDataPoint {
   unit: string;
 }
 
+/** Not told: only inside AWS Lambda. Elsewhere it would send with the AWS keys of whoever runs the server. */
+export const sendsToCloudWatch = (told: unknown): boolean =>
+  told === undefined
+    ? !!process.env.AWS_LAMBDA_FUNCTION_NAME
+    : String(told).trim().toLowerCase() === 'true';
+
 @Injectable()
 export class CloudWatchMetricsService implements OnModuleDestroy {
   private flushTimer?: ReturnType<typeof setInterval>;
@@ -21,9 +27,7 @@ export class CloudWatchMetricsService implements OnModuleDestroy {
   private readonly maxBufferSize = 20; // 최대 20개 메트릭 버퍼링
 
   constructor(private readonly configService: ConfigService) {
-    const enabled = this.configService.get<boolean | string>('CLOUDWATCH_METRICS_ENABLED', true);
-    this.enabled =
-      enabled === true || (typeof enabled === 'string' && enabled.trim().toLowerCase() === 'true');
+    this.enabled = sendsToCloudWatch(this.configService.get('CLOUDWATCH_METRICS_ENABLED'));
     this.region = this.configService.get<string>('AWS_REGION', 'ap-northeast-2');
 
     this.cloudWatch = new AWS.CloudWatch({

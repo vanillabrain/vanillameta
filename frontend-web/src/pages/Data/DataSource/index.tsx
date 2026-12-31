@@ -12,7 +12,7 @@ import { Notice } from '@/components/ui/notice';
 import DatabaseService from '@/api/databaseService';
 import { STATUS } from '@/constant';
 import { getDatabaseIcon } from '@/widget/utils/iconUtil';
-import DatabaseForm from '@/pages/Data/DataSource/form/DatabaseForm';
+import DatabaseForm, { TLS_UNCHECKED } from '@/pages/Data/DataSource/form/DatabaseForm';
 import BigQueryDatabaseForm from '@/pages/Data/DataSource/form/BigQueryDatabaseForm';
 import { SnackbarContext } from '@/contexts/AlertContext';
 import { LoadingContext } from '@/contexts/LoadingContext';
@@ -59,6 +59,7 @@ const buildFormData = databaseInfo => {
       port: Number(databaseInfo.connectionConfig.port),
       user: databaseInfo.connectionConfig.user,
       database: databaseInfo.connectionConfig.database,
+      ssl: databaseInfo.connectionConfig.ssl,
     };
   }
   return temp;
@@ -145,6 +146,9 @@ function DataSource() {
     if (savedDatabase) setFormData(buildFormData(savedDatabase));
   }, [savedDatabase]);
 
+  // Another host, password or encryption has to be tested before it is saved.
+  useEffect(() => setIsConnected(false), [formData.default]);
+
   const testConnect = item => {
     showLoading();
     const param = {
@@ -160,7 +164,8 @@ function DataSource() {
           setIsConnected(true);
           snackbar.success(t('dataSource.connectOk'));
         } else {
-          snackbar.error(t('dataSource.connectFail'));
+          setIsConnected(false);
+          snackbar.error(t(response.data.code === 'DATABASE_NO_TLS' ? 'dataSource.noTls' : 'dataSource.connectFail'));
         }
       })
       .catch(error => {
@@ -255,7 +260,8 @@ function DataSource() {
     if (item.type === formData.type) return;
     setDataType(item);
     setIsConnected(false);
-    setFormData({ type: item.type });
+    // The server keeps a choice of encryption for these two drivers.
+    setFormData({ type: item.type, ...(['pg', 'mysql2'].includes(item.engine) && { default: { ssl: TLS_UNCHECKED } }) });
   };
 
   const handleCancelClick = () => {

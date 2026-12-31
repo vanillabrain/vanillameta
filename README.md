@@ -141,7 +141,7 @@ docker compose up --build
 - 웹 포트는 기본적으로 `127.0.0.1`에만 열립니다. 인터넷 공개용이 아닙니다(dev 모드는 `GET /v1/`이 데모 계정을 알려 주고 회원가입도 열려 있습니다). 신뢰하는 LAN에서만 `VM_BIND=0.0.0.0`을 쓰고 `dev-only-*` 비밀값 5개를 처음 띄우기 전에 바꾸세요(`CONFIG_SECRET_KEY`는 저장된 연결을 암호화하므로 나중에 바꾸면 `docker compose down -v`가 필요합니다). 공개 배포는 [`deploy/`](deploy/README.md)를 쓰세요.
 - 빌드·기동·프록시·로그인까지 한 번에 확인: `scripts/docker-smoke.sh`
 - 조직 관리 모드(이 스택의 기본값): 시드된 `guest`가 하나뿐인 조직의 admin이고, 다른 계정은 admin이 등급(admin, editor, contributor, viewer)을 정해 추가해야 서비스를 쓸 수 있습니다. 새 가입자는 조직 번호가 채워진 대기 화면으로 이동합니다. 예전처럼 쓰려면 `BOOTSTRAP_ADMIN_USER_ID=`(빈 값)을 넣으세요. 자세한 내용과 한계는 [README_DOCKER.md](README_DOCKER.md#조직과-등급)를 보세요.
-- MCP: 서버 AI를 설정하지 않은 스택에서 확인한 것은 소스 목록·스키마 조회와 CSV 업로드 노출까지입니다. 분석안 생성은 서버 AI가 필요해 설정이 없으면 503이고, 저장도 서버가 만든 제안만 받으므로 외부 AI가 직접 만든 분석은 저장할 수 없습니다. 로컬 MCP 서버는 4000이 아니라 웹 프록시(`VM_API_URL=http://127.0.0.1:3000/v1`)로 붙입니다. 외부 DB는 목록에는 나오지만 MCP 분석 대상이 아니고 연결 테스트가 알려진 결함(`Tarn: invalid opt.idleTimeoutMillis 0`, 미수정)으로 실패합니다. 원격 MCP는 시험하지 않았습니다. 자세한 내용은 [README_DOCKER.md](README_DOCKER.md#mcp와-ai-키)를 보세요.
+- MCP: 서버 AI를 설정하지 않은 스택에서 확인한 것은 소스 목록·스키마 조회와 CSV 업로드 노출까지입니다. 분석안 생성은 서버 AI가 필요해 설정이 없으면 503이고, 저장도 서버가 만든 제안만 받으므로 외부 AI가 직접 만든 분석은 저장할 수 없습니다. 로컬 MCP 서버는 4000이 아니라 웹 프록시(`VM_API_URL=http://127.0.0.1:3000/v1`)로 붙입니다. 외부 DB는 목록에는 나오지만 MCP 분석 대상이 아닙니다. 원격 MCP는 시험하지 않았습니다. 자세한 내용은 [README_DOCKER.md](README_DOCKER.md#mcp와-ai-키)를 보세요.
 - 이 구성은 체험용입니다(`NODE_ENV=dev`). 운영 승격은 되지 않으며 운영 배포는 [`deploy/`](deploy/README.md)를 따르세요. 앱 전체를 `npx`로 띄우는 방법은 없습니다(서버와 PostgreSQL이 필요).
 
 ### 주요 기능
