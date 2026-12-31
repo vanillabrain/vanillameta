@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { ShownImages } from '../shownImages';
 import { Deck, isSkipped, readSlide } from './deck';
-import PresenterView from './PresenterView';
+import PresenterView, { startedNow } from './PresenterView';
 import SlideFrame from './SlideFrame';
 import { usePresenterWindow } from './usePresenterWindow';
 
@@ -46,6 +46,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
   const { t } = useTranslation();
   const [playing, setPlaying] = useState(() => startAt(deck, images, from));
   const { order, step } = playing;
+  // Kept here, so that it goes on while the presenter window is closed.
+  const [time, setTime] = useState(startedNow);
   const [whole, setWhole] = useState(false);
   const [moved, setMoved] = useState(false);
   const screen = useRef<HTMLDivElement>(null);
@@ -77,7 +79,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
     else return;
     event.preventDefault();
   };
-  presenter.key.current = onKey;
+  const { key } = presenter;
+  key.current = onKey;
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -89,8 +92,15 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
       // A browser may take the whole screen back when a window opens. That does not end a talk that has one.
       if (!isWhole && !hasPresenter.current) leave.current();
     };
+    // From the whole page: a button that goes away once it is pressed leaves the focus nowhere.
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      key.current(event);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('fullscreenchange', onChange);
     return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('fullscreenchange', onChange);
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
       before?.focus?.({ preventScroll: true });
@@ -122,10 +132,6 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
           tabIndex={-1}
           className="fixed inset-0 z-[100] flex cursor-none items-center justify-center bg-black outline-none"
           onClick={() => go(1)}
-          onKeyDown={event => {
-            event.stopPropagation();
-            onKey(event);
-          }}
         >
           <div className="w-[min(100vw,177.78vh)]">
             <SlideFrame
@@ -183,6 +189,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
               images={playing.images}
               order={order}
               step={step}
+              time={time}
+              onTime={setTime}
               onGo={go}
               onLeave={() => leave.current()}
               onTakeNewer={

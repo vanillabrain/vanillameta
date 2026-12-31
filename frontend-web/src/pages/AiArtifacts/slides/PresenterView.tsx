@@ -14,25 +14,18 @@ export function lasted(ms: number) {
   return seconds < 3600 ? rest : `${Math.floor(seconds / 3600)}:${rest}`;
 }
 
+/** The time that a talk has taken: since `from`, or stopped when that is null, and what was counted before it. */
+export type TalkTime = { from: number | null; before: number };
+export const startedNow = (): TalkTime => ({ from: Date.now(), before: 0 });
+
 /** Counted from the clock and not from the ticks, which come late in a window that is not looked at. */
-function useTimer() {
+function useClock() {
   const [now, setNow] = useState(Date.now);
-  const [timer, setTimer] = useState(() => ({ from: Date.now() as number | null, before: 0 }));
   useEffect(() => {
     const tick = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(tick);
   }, []);
-  const spent = timer.before + (timer.from === null ? 0 : Math.max(0, now - timer.from));
-  return {
-    now,
-    spent,
-    running: timer.from !== null,
-    toggle: () =>
-      setTimer(({ from, before }) =>
-        from === null ? { from: Date.now(), before } : { from: null, before: before + Date.now() - from },
-      ),
-    reset: () => setTimer(({ from }) => ({ from: from === null ? null : Date.now(), before: 0 })),
-  };
+  return now;
 }
 
 /** What only the person who speaks sees: the notes, what comes next, and the time. */
@@ -41,6 +34,8 @@ export default function PresenterView({
   images,
   order,
   step,
+  time,
+  onTime,
   onGo,
   onTakeNewer,
   onLeave,
@@ -50,13 +45,22 @@ export default function PresenterView({
   /** The slides that are presented, by their place in the deck. */
   order: number[];
   step: number;
+  time: TalkTime;
+  onTime: (next: (time: TalkTime) => TalkTime) => void;
   onGo: (by: number) => void;
   /** Given when a newer version was saved since the slides on the screen. */
   onTakeNewer?: () => void;
   onLeave: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { now, spent, running, toggle, reset } = useTimer();
+  const now = useClock();
+  const running = time.from !== null;
+  const spent = time.before + (time.from === null ? 0 : Math.max(0, now - time.from));
+  const toggle = () =>
+    onTime(({ from, before }) =>
+      from === null ? { from: Date.now(), before } : { from: null, before: before + Date.now() - from },
+    );
+  const reset = () => onTime(({ from }) => ({ from: from === null ? null : Date.now(), before: 0 }));
   const notes = notesOf(deck.slides[order[step]]);
   const next = order[step + 1];
   const label = 'text-xs font-medium text-muted-foreground';

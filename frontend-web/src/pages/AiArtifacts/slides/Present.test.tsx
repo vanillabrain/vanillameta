@@ -118,6 +118,31 @@ it('goes on without the presenter window, and closes it at the end', () => {
   expect(second.close).toHaveBeenCalled();
 });
 
+it('opens the presenter window again with the time gone on, and still listens to the keys', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  act(() => void vi.advanceTimersByTime(30_000));
+  second.close();
+  act(() => void vi.advanceTimersByTime(35_000));
+  const other = document.createElement('iframe');
+  document.body.append(other);
+  const third = other.contentWindow as unknown as typeof second;
+  Object.assign(third, { ResizeObserver: globalThis.ResizeObserver, focus: vi.fn(), close: vi.fn() });
+  Object.defineProperty(third, 'closed', { configurable: true, value: false });
+  vi.mocked(window.open).mockReturnValue(third);
+  const again = within(audience()).getByRole('button', { name: 'aiArtifact.slides.openPresenter' });
+  again.focus();
+  fireEvent.click(again);
+  expect(within(third.document.body).getByRole('timer').textContent).toBe('01:05');
+  // The pressed button is gone, and the focus with it.
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  expect(place()).toBe('aiArtifact.slides.position 2/3');
+  fireEvent.keyDown(document.body, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  other.remove();
+});
+
 it('closes the presenter window with the page', () => {
   const { unmount } = render(<SlidesView html={three} />);
   withNotes();
