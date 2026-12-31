@@ -7,7 +7,7 @@ import { McpReadService } from './mcp-read.service';
 
 const principal: any = { actorId: 20, organizationId: 1 };
 
-function service(readable: boolean) {
+function service(readable: boolean, ofBi = {}) {
   const db: any = {
     manager: {
       findOneBy: async (_entity, where) =>
@@ -35,6 +35,7 @@ function service(readable: boolean) {
         definition: { unit: '', aggregation: 'SUM', column: 'secret column' },
       },
     ],
+    ...ofBi,
   };
   return new McpReadService(
     db,
@@ -55,6 +56,25 @@ it('describes a readable source with its saved metrics and no value of the data'
     columns: [{ name: 'day', type: 'DATE', numeric: false, temporal: true }],
     metrics: [{ id: 7, label: '매출', unit: null, aggregation: 'SUM' }],
     dateColumns: ['day'],
+  });
+});
+
+it('names the table of each metric of a company database, and the columns to group it by', async () => {
+  const ofDatabase = service(true, {
+    metrics: async () => [
+      {
+        id: 8,
+        label: '주문',
+        definition: { schemaName: 'shop', tableName: 'orders', unit: '건', aggregation: 'COUNT' },
+      },
+    ],
+    metricTables: async () => [
+      { name: 'shop.orders', columns: [{ name: 'branch' }, { name: 'paid_at', temporal: true }] },
+    ],
+  });
+  expect(await ofDatabase.describe(principal, 3)).toMatchObject({
+    metrics: [{ id: 8, label: '주문', unit: '건', aggregation: 'COUNT', table: 'shop.orders' }],
+    tables: [{ name: 'shop.orders', columns: ['branch', 'paid_at'], dateColumns: ['paid_at'] }],
   });
 });
 

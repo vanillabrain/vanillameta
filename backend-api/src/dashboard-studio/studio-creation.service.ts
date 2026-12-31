@@ -28,6 +28,7 @@ import { DataSource, EntityManager } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
 import { compileConditionDefinition, conditionColumns } from '../bi/source-condition-definition';
 import { BiService } from '../bi/bi.service';
+import { isDatabaseMetric } from '../bi/database-metric';
 import { metricFields } from '../bi/metric-expression';
 import { quoteColumn } from '../ai/dashboard-draft';
 import { assertNewRatio } from '../bi/semantic-proposal';
@@ -1575,13 +1576,17 @@ export class StudioCreationService {
   }
 
   /**
-   * The saved metrics of a source that a creation may use: version-1 definitions of that source. The
+   * The saved metrics of a source that a creation may use: version-1 definitions of that source, without
+   * those of a company database, which a dashboard cannot compute yet. The
    * proposal, the spec and the MCP catalog all read this one list, so what a tool offers is exactly
    * what the kernel accepts.
    */
   async specCatalog(sourceId: number, actor: number) {
     return (await this.bi.metrics(sourceId, actor)).filter(
-      m => m.definition?.schemaVersion === 1 && m.definition.sourceId === sourceId,
+      m =>
+        m.definition?.schemaVersion === 1 &&
+        m.definition.sourceId === sourceId &&
+        !isDatabaseMetric(m.definition),
     );
   }
 

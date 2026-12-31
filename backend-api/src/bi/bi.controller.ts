@@ -40,6 +40,19 @@ export class BiController {
   @Get('metric-sources') async metricSources(@Req() req) {
     return this.success(await this.bi.metricSources(this.actor(req)));
   }
+  @Get('sources/:id/tables') async databaseTables(@Param('id') id: string, @Req() req) {
+    return this.success(await this.bi.databaseTables(id, this.actor(req)));
+  }
+  @Get('sources/:id/tables/columns') async databaseColumns(
+    @Param('id') id: string,
+    @Query('schemaName') schemaName: string,
+    @Query('tableName') tableName: string,
+    @Req() req,
+  ) {
+    return this.success(
+      await this.bi.databaseColumns(id, { schemaName, tableName }, this.actor(req)),
+    );
+  }
   @Header('Cache-Control', 'no-store')
   // All of it is in the body: the address goes to the access log, and what a page asks may hold what it has read.
   @HttpCode(200)
