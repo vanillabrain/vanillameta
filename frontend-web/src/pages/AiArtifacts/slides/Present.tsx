@@ -56,12 +56,14 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
   at.current = order[step];
   const leave = useRef(() => undefined);
   // Its place in the slides as they are now, when a newer version was not taken.
-  leave.current = () => void onClose(placeIn(deck, playing.deck.slides[at.current], at.current));
+  leave.current = () =>
+    void onClose(isSame(deck, playing.deck) ? at.current : placeIn(deck, playing.deck.slides[at.current], at.current));
   const hasPresenter = useRef(false);
   hasPresenter.current = !!presenter.page;
 
   const goTo = (to: (step: number, last: number) => number) => {
     setMoved(true);
+    presenter.forgetBlocked();
     setPlaying(now => ({ ...now, step: Math.min(now.order.length - 1, Math.max(0, to(now.step, now.order.length - 1))) }));
   };
   const go = (by: number) => goTo(now => now + by);
@@ -222,6 +224,7 @@ type PresenterWindow = {
   open: () => void;
   /** The browser refused to open it. */
   blocked: boolean;
+  forgetBlocked: () => void;
   /** What a key pressed in that window does. */
   key: React.MutableRefObject<(event: KeyboardEvent) => void>;
 };
@@ -283,7 +286,7 @@ export default function Present({
       {presenting && (
         <Presentation
           {...talk}
-          presenter={{ page, key, blocked, open: openPresenter }}
+          presenter={{ page, key, blocked, forgetBlocked: () => setBlocked(false), open: openPresenter }}
           onClose={at => {
             close();
             setBlocked(false);

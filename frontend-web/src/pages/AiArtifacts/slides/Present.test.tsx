@@ -167,6 +167,8 @@ it('says it over the slides when the window is blocked during a talk', () => {
   vi.mocked(window.open).mockReturnValue(null);
   fireEvent.click(within(audience()).getByRole('button', { name: 'aiArtifact.slides.openPresenter' }));
   expect(within(audience()).getByRole('alert').textContent).toBe('aiArtifact.slides.blocked');
+  fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+  expect(within(audience()).queryByRole('alert')).toBeNull();
 });
 
 it('comes back to the slide that was shown, wherever it stands in a version that was not taken', () => {
@@ -176,6 +178,31 @@ it('comes back to the slide that was shown, wherever it stands in a version that
   rerender(<SlidesView html={`${slide('s0', '영')}\n${three}`} />);
   key('Escape');
   expect(screen.getByRole('button', { name: 'aiArtifact.slides.slide 3' }).getAttribute('aria-current')).toBe('true');
+});
+
+it('comes back to the last slide also when two slides have one id', () => {
+  render(<SlidesView html={[slide('s1', '하나'), slide('s2', '둘'), slide('s1', '셋')].join('\n')} />);
+  withNotes();
+  key('End');
+  key('Escape');
+  expect(screen.getByRole('button', { name: 'aiArtifact.slides.slide 3' }).getAttribute('aria-current')).toBe('true');
+});
+
+it('lets go of a window that went to another site, and can open one again', () => {
+  let away = false;
+  const strict = new Proxy(second, {
+    get: (target, name) => {
+      if (name === 'document' && away) throw new DOMException('Blocked', 'SecurityError');
+      const value = Reflect.get(target, name);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  vi.mocked(window.open).mockReturnValue(strict);
+  render(<SlidesView html={three} />);
+  withNotes();
+  away = true;
+  act(() => void vi.advanceTimersByTime(600));
+  expect(within(audience()).getByRole('button', { name: 'aiArtifact.slides.openPresenter' })).toBeTruthy();
 });
 
 it('goes on when a slide is drawn for a window that was closed a moment ago', () => {

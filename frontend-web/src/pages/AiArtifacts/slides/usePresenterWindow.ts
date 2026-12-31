@@ -17,6 +17,8 @@ export function usePresenterWindow(onKey: (event: KeyboardEvent) => void) {
   const own = useRef<Window | null>(null);
   const key = useRef(onKey);
   key.current = onKey;
+  // One function, so that a window that keeps its listeners when it is drawn into again hears a key once.
+  const hear = useRef((event: KeyboardEvent) => key.current(event)).current;
 
   const close = () => {
     own.current?.close();
@@ -37,7 +39,7 @@ export function usePresenterWindow(onKey: (event: KeyboardEvent) => void) {
     dress(made.document);
     made.document.title = title;
     // Before the page gets it, which stops the ones it handles.
-    made.addEventListener('keydown', event => key.current(event), true);
+    made.addEventListener('keydown', hear, true);
     setPage(made.document);
   };
 
@@ -45,8 +47,14 @@ export function usePresenterWindow(onKey: (event: KeyboardEvent) => void) {
     if (!page) return undefined;
     // No event tells reliably that a window was closed. After a reload it is there, with an empty page.
     const timer = setInterval(() => {
-      if (!own.current || own.current.closed) setPage(null);
-      else if (own.current.document !== page) drawInto(own.current, page.title);
+      try {
+        if (!own.current || own.current.closed) setPage(null);
+        else if (own.current.document !== page) drawInto(own.current, page.title);
+      } catch {
+        // It shows another site now, which this page may not touch.
+        own.current = null;
+        setPage(null);
+      }
     }, 500);
     return () => clearInterval(timer);
   }, [page]);
