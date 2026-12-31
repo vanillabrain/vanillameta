@@ -48,9 +48,10 @@ const DATABASE_REASONS: Record<string, Reason> = {
   DATABASE_BUSY: 'busy',
   DATABASE_SLOW: 'slow',
   DATABASE_CHANGED: 'changed',
+  DATABASE_ZONE: 'zone',
 };
 
-type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany' | 'busy' | 'slow' | 'changed';
+type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany' | 'busy' | 'slow' | 'changed' | 'zone';
 export type MetricAnswer = { data: Values } | { reason: Reason };
 
 /** Reads for one artifact on the screen: each thing once, a few at a time, and not without end. */

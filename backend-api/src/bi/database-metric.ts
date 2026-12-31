@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { DatabaseQuery } from '../connection/database-read';
+import { DatabaseDialect, MYSQL, POSTGRES } from './database-dialect';
 import { METRIC_ROWS, MetricPeriod } from './structured-widget';
 
 export type DatabaseTable = { schemaName: string; tableName: string };
@@ -18,7 +19,7 @@ export const DATABASE_AGGREGATIONS = ['SUM', 'COUNT', 'AVG'];
 
 /** Sources whose tables a metric can be made on. Redshift speaks through the same driver and is not PostgreSQL. */
 export const hasDatabaseMetrics = (source: { engine: string; type?: string }) =>
-  source.engine === 'pg' && source.type !== 'redshift';
+  source.engine === 'mysql2' || (source.engine === 'pg' && source.type !== 'redshift');
 
 export const isDatabaseMetric = (definition: any): definition is DatabaseMetric =>
   typeof definition?.schemaName === 'string';
@@ -26,23 +27,14 @@ export const isDatabaseMetric = (definition: any): definition is DatabaseMetric 
 export const tableLabel = ({ schemaName, tableName }: DatabaseTable) =>
   `${schemaName}.${tableName}`;
 
-const NUMBERS = ['smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision'];
-const INSTANT = 'timestamp with time zone';
-const DATES = ['date', 'timestamp without time zone', INSTANT];
-const TEXTS = ['text', 'character varying', 'character', 'boolean', 'uuid', 'enum'];
-
-// Tables, views and what stands for one, without the parts of a partitioned table.
-const READABLE = `pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
-    AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
-    AND has_schema_privilege(n.oid, 'USAGE') AND has_any_column_privilege(c.oid, 'SELECT')`;
+const dialectOf = ({ client }: DatabaseQuery) => (client === 'mysql2' ? MYSQL : POSTGRES);
 
 /** The tables that the account of the connection can read. */
 export async function readTables(query: DatabaseQuery): Promise<DatabaseTable[]> {
-  const rows = await query(
-    `SELECT n.nspname AS "schemaName", c.relname AS "tableName" FROM ${READABLE} ORDER BY 1, 2`,
-  );
-  return rows.map(({ schemaName, tableName }) => ({ schemaName, tableName }));
+  const { tables, usable } = dialectOf(query);
+  return (await query(tables))
+    .filter(row => usable(row.schemaName) && usable(row.tableName))
+    .map(({ schemaName, tableName }) => ({ schemaName, tableName }));
 }
 
 /** The columns of one table that a metric can add up or be grouped by, or null without a readable table. */
@@ -50,43 +42,46 @@ export async function readColumns(
   query: DatabaseQuery,
   { schemaName, tableName }: DatabaseTable,
 ): Promise<DatabaseColumn[] | null> {
-  const rows = await query(
-    `SELECT a.attname AS name, CASE WHEN t.typtype = 'e' THEN 'enum'
-       ELSE format_type(CASE WHEN t.typtype = 'd' THEN t.typbasetype ELSE t.oid END, NULL) END AS type
-     FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
-     WHERE a.attnum > 0 AND NOT a.attisdropped AND has_column_privilege(a.attrelid, a.attnum, 'SELECT')
-       AND a.attrelid = (SELECT c.oid FROM ${READABLE} AND n.nspname = ? AND c.relname = ?)
-     ORDER BY a.attnum`,
-    [schemaName, tableName],
-  );
+  const { columns, numbers, dates, texts, usable } = dialectOf(query);
+  if (!usable(schemaName) || !usable(tableName)) return null;
+  const rows = await query(columns, [schemaName, tableName]);
   if (!rows.length) return null;
   return rows
-    .filter(({ type }) => [...NUMBERS, ...DATES, ...TEXTS].includes(type))
+    .filter(({ name, type }) => usable(name) && [...numbers, ...dates, ...texts].includes(type))
     .map(({ name, type }) => ({
       name,
       type,
-      numeric: NUMBERS.includes(type),
-      temporal: DATES.includes(type),
+      numeric: numbers.includes(type),
+      temporal: dates.includes(type),
     }));
 }
 
-const quote = (name: string) => `"${name.replace(/"/g, '""').replace(/\?/g, '\\?')}"`;
+/** Named with the table, or MySQL takes a column called `value` for the value that is selected. */
+const columnOf = ({ quote }: DatabaseDialect, name: string) => `t.${quote(name)}`;
 
-/** The first day of the period a value is in. An instant is on the day it has in `timeZone`. */
-function periodOf({ name, type }: DatabaseColumn, per: MetricPeriod, timeZone: string) {
-  const at = type === INSTANT ? `${quote(name)} AT TIME ZONE ?` : `${quote(name)}::timestamp`;
-  return {
-    sql: `to_char(date_trunc('${per}', ${at}), 'YYYY-MM-DD')`,
-    bindings: type === INSTANT ? [timeZone] : [],
-  };
-}
-
-function measureOf({ aggregation, column }: DatabaseMetric, columns: DatabaseColumn[]) {
+function measureOf(
+  dialect: DatabaseDialect,
+  { aggregation, column }: DatabaseMetric,
+  columns: DatabaseColumn[],
+) {
   if (aggregation === 'COUNT') return 'COUNT(*)';
   const field = columns.find(({ name }) => name === column);
   if (!field?.numeric) throw changed();
-  // PostgreSQL adds a real up in real, which keeps six digits.
-  return `${aggregation}(${quote(column)}${field.type === 'real' ? '::float8' : ''})`;
+  return dialect.measure(aggregation, columnOf(dialect, column), field.type);
+}
+
+/** MySQL answers NULL for a time zone it has no table of, which would put every row under no date. */
+async function assertZone(query: DatabaseQuery, zone: string) {
+  if (query.client !== 'mysql2') return;
+  const [{ known }] = await query(
+    "SELECT CONVERT_TZ('2026-01-01 00:00:00', '+00:00', ?) IS NOT NULL AS known",
+    [zone],
+  );
+  if (!Number(known))
+    throw new ConflictException({
+      code: 'DATABASE_ZONE',
+      message: `회사 DB가 시간대 ${zone}을(를) 몰라 날짜를 셀 수 없습니다. DB 관리자에게 시간대 표를 넣어 달라고 하세요.`,
+    });
 }
 
 export const changed = () =>
@@ -104,32 +99,42 @@ export async function readMetric(
 ): Promise<{ dated: boolean; rows: { dimension?: string | null; value: string | null }[] }> {
   const columns = await readColumns(query, metric);
   if (!columns) throw changed();
-  const measure = measureOf(metric, columns);
-  const from = `FROM ${quote(metric.schemaName)}.${quote(metric.tableName)}`;
+  const dialect = dialectOf(query);
+  const { quote, text, nullsLast } = dialect;
+  const measure = measureOf(dialect, metric, columns);
+  const from = `FROM ${quote(metric.schemaName)}.${quote(metric.tableName)} t`;
   if (by === undefined)
-    return { dated: false, rows: await rowsOf(query, `SELECT ${measure}::text AS value ${from}`) };
+    return {
+      dated: false,
+      rows: await rowsOf(query, `SELECT ${text(measure)} AS value ${from}`),
+    };
   const column = columns.find(({ name }) => name === by);
   if (!column) throw new BadRequestException('by: a column of the table of this metric is needed');
   if (per && !column.temporal)
     throw new BadRequestException('기간으로 묶으려면 날짜 컬럼이 필요합니다.');
   const limit = `LIMIT ${METRIC_ROWS + 1}`;
+  const name = columnOf(dialect, by);
   if (!column.temporal)
     return {
       dated: false,
       rows: await rowsOf(
         query,
-        `SELECT ${quote(by)}::text AS dimension, ${measure}::text AS value ${from}
-         GROUP BY ${quote(by)} ORDER BY ${measure} DESC NULLS LAST, 1 ${limit}`,
+        `SELECT ${text(name)} AS dimension, ${text(measure)} AS value ${from}
+         GROUP BY ${name} ORDER BY ${measure} DESC${nullsLast}, 1 ${limit}`,
       ),
     };
-  const period = periodOf(column, per ?? 'day', timeZone);
+  const isInstant = column.type === dialect.instant;
+  const zone = dialect.timeZone(timeZone);
+  if (isInstant) await assertZone(query, zone);
+  const period = dialect.period(name, per ?? 'day', isInstant);
   return {
     dated: true,
     rows: await rowsOf(
       query,
-      `SELECT ${period.sql} AS dimension, ${measure}::text AS value ${from}
-       GROUP BY 1 ORDER BY 1 DESC NULLS LAST ${limit}`,
-      period.bindings,
+      `SELECT ${period} AS dimension, ${text(measure)} AS value ${from}
+       GROUP BY 1 ORDER BY 1 DESC${nullsLast} ${limit}`,
+      // PostgreSQL names the zone once, and a `?` in one of its names is escaped.
+      isInstant ? period.match(/(?<!\\)\?/g).map(() => zone) : [],
     ),
   };
 }

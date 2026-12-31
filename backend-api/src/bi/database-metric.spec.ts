@@ -30,11 +30,14 @@ it('says what went wrong without the words of the driver', () => {
   const secret = 'connect ECONNREFUSED 10.1.2.3:5432 - select "salary" from "hr"';
   const { message } = databaseFailure(Object.assign(new Error(secret), { code: 'ECONNREFUSED' }));
   expect(message).toBe('회사 DB에서 값을 읽지 못했습니다. 연결 상태를 확인해 주세요.');
-  expect(databaseFailure({ code: '57014', message: secret }).message).toContain('10초');
+  // PostgreSQL, MySQL and MariaDB each stop a slow query in their own words.
+  for (const stopped of [{ code: '57014' }, { errno: 3024 }, { errno: 1969 }])
+    expect(databaseFailure({ ...stopped, message: secret }).message).toContain('10초');
 });
 
 it('does not take Redshift or a file for a database whose tables it can read', () => {
   expect(hasDatabaseMetrics({ engine: 'pg', type: 'postgres' })).toBe(true);
+  expect(hasDatabaseMetrics({ engine: 'mysql2', type: 'maria' })).toBe(true);
   expect(hasDatabaseMetrics({ engine: 'pg', type: 'redshift' })).toBe(false);
   expect(hasDatabaseMetrics({ engine: 'duckdb', type: 'duckdb' })).toBe(false);
 });

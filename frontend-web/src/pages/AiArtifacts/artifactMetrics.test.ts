@@ -61,6 +61,7 @@ it.each([
   [503, 'DATABASE_BUSY', 'busy'],
   [504, 'DATABASE_SLOW', 'slow'],
   [409, 'DATABASE_CHANGED', 'changed'],
+  [409, 'DATABASE_ZONE', 'zone'],
   [502, 'DATABASE_FAILED', 'failed'],
 ])('says what a company database could not do, and asks again (%i %s)', async (status, code, expected) => {
   post.mockRejectedValueOnce({ response: { status, data: { success: false, code: status, data: { code, message: 'x' } } } });

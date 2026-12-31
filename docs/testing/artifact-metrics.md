@@ -22,7 +22,9 @@ HTML 아티팩트가 저장된 지표의 값을 볼 때마다 새로 읽는다. 
 - 시간대가 있는 시각은 그 데이터에 정한 시간대(없으면 UTC)의 날짜로 센다. 날짜와 시간대가 없는 시각은 적힌 그대로다. 주는 월요일부터다.
 - JavaScript 숫자가 지표의 소수 자리까지 정확히 보일 수 없는 값은 글자로 준다. 페이지는 그대로 보이고, 시트의 칸은 #N/A가 되며 값을 안내에 적는다.
 - 대시보드와 계산식에는 아직 쓸 수 없고 목록에도 나오지 않는다.
-- `backend-api/src/bi/database-metric.postgres.spec.ts`가 실제 PostgreSQL에서 이 동작을 확인한다.
+- PostgreSQL, MySQL, MariaDB에서 된다. Amazon Redshift는 아직 안 된다.
+- MySQL과 MariaDB는 시간대 표가 있어야 UTC가 아닌 시간대로 센다. 없으면 값 대신 이유를 보인다. 이름에 `?`가 있는 표와 열은 나오지 않는다. 글자로 묶을 때 대소문자를 같게 볼지는 그 열의 정렬 규칙(collation)을 따른다.
+- `backend-api/src/bi/database-metric.postgres.spec.ts`와 `database-metric.mysql.spec.ts`가 실제 DB에서 이 동작을 확인한다. MySQL과 MariaDB 쪽은 CI에서만 돌고, 만든 컴퓨터에는 서버가 없어 실행하지 못했다(2026-12-31).
 
 ## 확인한 것 (2026-12-29)
 
