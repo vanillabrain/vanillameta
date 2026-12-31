@@ -6,6 +6,9 @@ import { carryAnchors, placeAsWritten } from './carriedAnchors';
 /** Where the comments on words of a document stand in a text of it, by thread. Null when the words are not there. */
 export type CommentPlaces = Map<string, TextAnchor | null>;
 
+/** An answer that was on its way during a save is still about the text from before it. */
+const KEPT_TEXTS = 20;
+
 type Place = TextAnchor | null;
 function carryOver(places: Place[], oldText: string, nowText: string): Place[] {
   const there = places.filter((place): place is TextAnchor => !!place);
@@ -50,9 +53,8 @@ export function useCommentPlaces(
         now.places = carryOver(now.places, texts.get(now.revision) as string, texts.get(revision) as string);
         now.revision = revision;
       });
-    // The places only move forward from here, so the texts before the current one are let go.
     texts.forEach((_, revision) => {
-      if (revision < now.revision) texts.delete(revision);
+      if (revision < now.revision - KEPT_TEXTS) texts.delete(revision);
     });
     const text = texts.get(now.revision);
     // Without it, someone else saved a revision that this screen has not read.

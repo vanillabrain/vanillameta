@@ -152,7 +152,7 @@ it.each([
   ['한글www.a.com', []],
   ['주소는 www.a.com', ['http://www.a.com']],
   ['www.a.com/@kim', ['http://www.a.com/@kim']],
-  [`${'a'.repeat(64)}@x.com`, [`mailto:${'a'.repeat(64)}@x.com`]],
+  [`${'a'.repeat(65)}@x.com`, [`mailto:${'a'.repeat(65)}@x.com`]],
 ])('can save %s after every letter, with the links its reader sees', (text, links) => {
   for (let length = 1; length <= text.length; length += 1)
     expect([text.slice(0, length), canSave(withLast('글\n', text.slice(0, length)).doc)]).toEqual([
