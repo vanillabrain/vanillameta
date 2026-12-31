@@ -11,6 +11,8 @@ import {
   DrawnPart,
   drawsTooMuch,
   FoundProblem,
+  isMadeAgain,
+  MADE_AGAIN,
   openProblems,
 } from './design-rules';
 
@@ -102,21 +104,38 @@ class TooMuch extends Error {
 }
 
 /**
- * A formatting tag that a paragraph cuts off is made again in every paragraph after it. On a text with many of
- * them that would fill the memory, so this stops with the reason as soon as there is one.
+ * What stands in a table beside its cells goes in front of the table, which is the last one there. Looked for from the
+ * start, as the parser does, thousands of them take seconds.
  */
+const beforeLast: Pick<typeof tree, 'insertBefore' | 'insertTextBefore'> = {
+  insertBefore: (parent, node, next) => {
+    parent.childNodes.splice(parent.childNodes.lastIndexOf(next), 0, node);
+    node.parentNode = parent;
+  },
+  insertTextBefore: (parent, text, next) => {
+    const before = parent.childNodes[parent.childNodes.lastIndexOf(next) - 1];
+    if (before && tree.isTextNode(before)) before.value += text;
+    else beforeLast.insertBefore(parent, tree.createTextNode(text), next);
+  },
+};
+
+/** Stops with the reason as soon as there is one: what is made again and again would fill the memory. */
 function parsed(html: string) {
   let open = 0;
   let made = 0;
+  let letters = 0;
   return parse(html, {
     sourceCodeLocationInfo: true,
     scriptingEnabled: false,
     treeAdapter: {
       ...tree,
+      ...beforeLast,
       createElement: (...given) => {
         made += 1;
-        if (made > 100 && made > html.length / 2)
-          throw new TooMuch({ code: 'tag', detail: 'a <b> or <i> in a <p> around many other <p>' });
+        given[2].forEach(({ name, value }) => {
+          letters += name.length + value.length;
+        });
+        if (isMadeAgain(made, letters, html)) throw new TooMuch(MADE_AGAIN);
         return tree.createElement(...given);
       },
       onItemPush: () => {

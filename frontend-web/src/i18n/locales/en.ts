@@ -545,6 +545,7 @@ export default {
         scale: 'PNG size',
         times: '{{scale}}x',
         zip: 'Several PNGs come as one zip file.',
+        thinBorders: 'In this browser, thin borders may be thinner at 2x than on the screen.',
         pdfWords: 'The text in the PDF is a picture, so it cannot be selected or searched.',
         changed: 'A newer version arrived, so making the file stopped. Press again.',
         checking: 'Checking whether anything is cut off.',

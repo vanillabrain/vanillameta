@@ -174,3 +174,17 @@ it('says that a newer version stopped the work', async () => {
   rerender(<DownloadDesign artifact={artifact(THREE[1])} board="b2" />);
   expect((await screen.findByRole('alert')).textContent).toMatch(/새 버전이 들어와 만들기를 멈췄습니다/);
 });
+
+it.each([
+  ['Safari', 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15', true],
+  ['Chrome', 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', false],
+  ['Firefox', 'Mozilla/5.0 (Macintosh; rv:140.0) Gecko/20100101 Firefox/140.0', false],
+])('tells of thin borders at 2x in %s only when it draws them so', async (_name, agent, told) => {
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(agent);
+  await openDialog();
+  const note = () => !!screen.queryByText('이 브라우저에서 2배로 받으면 가는 테두리가 화면보다 얇을 수 있습니다.');
+  expect(note()).toBe(told);
+  fireEvent.click(screen.getByRole('radio', { name: '1배' }));
+  expect(note()).toBe(false);
+  vi.restoreAllMocks();
+});

@@ -31,7 +31,7 @@ export function filesOf(value: unknown): AttachedFile[] {
 const BLOCKS =
   'files|metrics|request|current_artifact|conversation|selected|looking_at|refused|formula_values';
 const starts = (sign: string, names: string) =>
-  new RegExp(`${sign}(?=\\/?\\s*(${names})\\b)`, 'gi');
+  new RegExp(`${sign}(?=\\s*(?:\\/\\s*)?(${names})\\b)`, 'gi');
 const OF_ANY = starts('<', `${BLOCKS}|file|before|part|after`);
 const OF_BLOCK = starts('<', BLOCKS);
 const KEPT_APART = starts('<\\\\', BLOCKS);

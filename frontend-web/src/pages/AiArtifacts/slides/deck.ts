@@ -1,4 +1,4 @@
-import { DrawnPart, drawsTooMuch } from '../design/rules';
+import { DrawnPart, drawsTooMuch, isUncounted } from '../design/rules';
 import type { ShownImages } from '../shownImages';
 
 /** The canvas of a slide, in CSS px. In step with ai-artifact-slides.ts on the server. */
@@ -37,15 +37,17 @@ function cleanAttributes(element: Element) {
   }
 }
 
+/** The address in a <use>, and null for any other element. */
+const usedBy = (element: Element) =>
+  element.tagName.toLowerCase() === 'use' ? element.getAttribute('href') || element.getAttribute('xlink:href') : null;
+
 /** The elements of a slide or a board as `drawsTooMuch` counts them. */
 export function drawnParts(section: Element): DrawnPart[] {
   const depths = new Map<Element, number>();
   return [section, ...Array.from(section.querySelectorAll('*'))].map(element => {
     const depth = (depths.get(element.parentElement) ?? -1) + 1;
     depths.set(element, depth);
-    const isUse = element.tagName.toLowerCase() === 'use';
-    const uses = isUse ? element.getAttribute('href') || element.getAttribute('xlink:href') : null;
-    return { depth, id: element.id, uses };
+    return { depth, id: element.id, uses: usedBy(element) };
   });
 }
 
@@ -58,8 +60,9 @@ export function cleanSection(section: Element, known: Set<string>) {
     else cleanAttributes(element);
   }
   cleanAttributes(section);
-  if (section.querySelector('use') && drawsTooMuch(drawnParts(section)))
-    section.querySelectorAll('use').forEach(element => element.remove());
+  const uses = Array.from(section.querySelectorAll('use'));
+  uses.filter(use => isUncounted(usedBy(use))).forEach(use => use.remove());
+  if (uses.length && drawsTooMuch(drawnParts(section))) uses.forEach(use => use.remove());
   return section;
 }
 

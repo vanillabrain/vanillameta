@@ -360,9 +360,10 @@ export function toLayer(element: HTMLElement | SVGElement, end: 'front' | 'back'
 }
 
 const COPY_OFFSET = 32;
-const stepOn = ({ width, height }: BoardSize) =>
-  Math.max(8, Math.round((COPY_OFFSET * Math.min(width, height)) / SLIDE.height));
-const copyStep = (section: HTMLElement) => stepOn(surfaceOf(section));
+const copyStep = (section: HTMLElement) => {
+  const { width, height } = surfaceOf(section);
+  return Math.max(8, Math.round((COPY_OFFSET * Math.min(width, height)) / SLIDE.height));
+};
 
 /** Fixed at a place of the slide, out of the layout. */
 function pin(element: HTMLElement, at: Box) {
@@ -406,34 +407,45 @@ export function duplicate(element: HTMLElement) {
 }
 
 const middleOf = ({ x, y, width, height }: Box): Point => ({ x: x + width / 2, y: y + height / 2 });
-/** So many steps lead from the middle of what is seen of a board to its edge. */
-const STEPS = 16;
+/** Places that are tried on each side of the middle, across and down. */
+const TRIED = 16;
 
-/** On a board: in the middle of what is seen of it, and a step further as long as something has its middle there. */
+/** On a board: the free place that is the nearest to the middle of what is seen, or the one that hides the least. */
 function putInSight(section: HTMLElement, element: HTMLElement, seen: Box) {
   const surface = surfaceOf(section);
-  const box = boxOf(element);
-  const step = Math.min(stepOn(seen), Math.min(seen.width, seen.height) / 2 / STEPS);
-  const from = middleOf(seen);
-  const taken = Array.from(section.children)
-    .filter(child => child !== element)
+  const now = boxOf(element);
+  // No line is there yet to give a new text its height.
+  const line = element.tagName === 'P' ? 1.5 * parseFloat(element.style.fontSize) : 0;
+  const box = { ...now, height: Math.max(now.height, line) };
+  const others = Array.from(new Set([...objectsOf(section), ...textBoxes(section)]))
+    .filter(item => item !== element)
     .map(boxOf)
     // What fills the board, such as a background, is there to put things on.
-    .filter(({ width, height }) => width && height && (width < surface.width * 0.9 || height < surface.height * 0.9))
-    .map(middleOf);
-  let at = from;
-  for (let steps = 0; steps <= STEPS; steps += 1) {
-    at = {
-      x: whole(from.x + steps * step, box.width, surface.width),
-      y: whole(from.y + steps * step, box.height, surface.height),
-    };
-    const { x, y } = at;
-    if (!taken.some(other => Math.max(Math.abs(other.x - x), Math.abs(other.y - y)) < step / 2)) break;
-  }
-  const now = middleOf(box);
+    .filter(({ width, height }) => width < surface.width * 0.9 || height < surface.height * 0.9);
+  const hidden = ({ x, y }: Point) =>
+    others.reduce((sum, other) => {
+      const wide = Math.min(x + box.width, other.x + other.width) - Math.max(x, other.x);
+      const high = Math.min(y + box.height, other.y + other.height) - Math.max(y, other.y);
+      return sum + Math.max(0, wide) * Math.max(0, high);
+    }, 0);
+  const middle = middleOf(seen);
+  // Something large may stand out of what is seen by a part, or there would be no other place for it.
+  const stepOf = (size: number, own: number) => Math.max((size - own) / 2, size / 4) / TRIED;
+  const step = { x: stepOf(seen.width, box.width), y: stepOf(seen.height, box.height) };
+  const steps = Array.from({ length: 2 * TRIED + 1 }, (_, at) => at - TRIED);
+  const [best] = steps
+    .flatMap(across => steps.map(down => ({ x: across * step.x, y: down * step.y })))
+    .map(by => {
+      const at = {
+        x: whole(middle.x + by.x, box.width, surface.width) - box.width / 2,
+        y: whole(middle.y + by.y, box.height, surface.height) - box.height / 2,
+      };
+      return { at, away: Math.hypot(by.x, by.y), hides: hidden(at) };
+    })
+    .sort((one, two) => one.hides - two.hides || one.away - two.away);
   dress(element, {
-    left: `${Math.round(parseFloat(element.style.left) + at.x - now.x)}px`,
-    top: `${Math.round(parseFloat(element.style.top) + at.y - now.y)}px`,
+    left: `${Math.round(parseFloat(element.style.left) + best.at.x - box.x)}px`,
+    top: `${Math.round(parseFloat(element.style.top) + best.at.y - box.y)}px`,
   });
 }
 

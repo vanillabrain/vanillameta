@@ -11,6 +11,8 @@ import {
   DRAWN_AGAIN,
   drawsTooMuch,
   FoundProblem,
+  isMadeAgain,
+  MADE_AGAIN,
   openProblems,
 } from './rules';
 
@@ -24,11 +26,19 @@ const TAGS = new Set(DESIGN_TAGS.toLowerCase().split(' '));
 export function cleanBoard(section: Element) {
   cleanSection(section, TAGS);
   section.removeAttribute('hidden');
+  // What is moved by hand and put back keeps an empty one, which would count as a change.
+  [section, ...Array.from(section.querySelectorAll('*'))]
+    .filter(element => element.getAttribute('style') === '')
+    .forEach(element => element.removeAttribute('style'));
   return section;
 }
 
 /** What a form, or the page itself, hands out under its name or id in the place of its own property. */
 const NAMED = 'form img button fieldset input object output select textarea embed iframe'.split(' ');
+
+/** How a selector calls something by its name or its id, up to that name. */
+const BY_NAME = `\\[\\s*[nN][aA][mM][eE]\\s*~?=\\s*["']?`;
+const BY_ID = `#|\\[\\s*(?:[iI][dD]|[fF][oO][rR])\\s*~?=\\s*["']?`;
 
 /** Gives another name to what the rules of a board call by its name or id. */
 function renameInRules(board: Element, call: string, names: Iterable<string>, renamed: (name: string) => string) {
@@ -70,14 +80,26 @@ function freeNames(page: Document) {
     boards.get(board)[key as 'name' | 'id'].add(name);
   });
   boards.forEach(({ name, id }, board) => {
-    if (name.size) renameInRules(board, `\\[name=["']?`, name, apart);
+    if (name.size) renameInRules(board, BY_NAME, name, apart);
     if (!id.size) return;
-    renameInRules(board, '#', id, apart);
+    renameInRules(board, BY_ID, id, apart);
     board.querySelectorAll('label[for]').forEach(label => {
       const field = label.getAttribute('for');
       if (id.has(field)) label.setAttribute('for', apart(field));
     });
   });
+}
+
+/** Asked without a form or the page, as in `freeNames`. */
+function attributeLetters(elements: Element[]) {
+  const { getAttribute, getAttributeNames } = Element.prototype;
+  return elements.reduce(
+    (sum, element) =>
+      getAttributeNames
+        .call(element)
+        .reduce((own: number, name: string) => own + name.length + getAttribute.call(element, name).length, sum),
+    0,
+  );
 }
 
 const attributesOf = (element: Element): FoundProblem[] =>
@@ -138,6 +160,8 @@ export function readDesign(
   const open = openProblems(html);
   if (open.length) return { boards: [], problems: open };
   const page = parsed(html);
+  const all = Array.from(Document.prototype.getElementsByTagName.call(page, '*') as HTMLCollectionOf<Element>);
+  if (isMadeAgain(all.length, attributeLetters(all), html)) return { boards: [], problems: [MADE_AGAIN] };
   freeNames(page);
   const sections = Array.from(page.body?.children ?? []).filter(({ tagName }) => tagName === 'SECTION');
   const problems = new Map<string, DesignProblem>();
@@ -187,7 +211,7 @@ export function withBoard(board: Board, change: Partial<BoardSize & { name: stri
 export function copyOf(board: Board, id: string, name: string): Board {
   const section = readSlide(board.html);
   section.id = id;
-  renameInRules(section, '#', [board.id], () => id);
+  renameInRules(section, BY_ID, [board.id], () => id);
   return withBoard({ ...board, id, html: section.outerHTML }, { name });
 }
 
