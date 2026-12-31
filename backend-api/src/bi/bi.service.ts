@@ -1085,7 +1085,9 @@ export class BiService {
         ),
     );
     const values = this.valuesOf(metric, rows, dated, by !== undefined, value => {
-      if (value === null) return null;
+      // DuckDB's decimals, and whole numbers past the safe range, come as text with every digit.
+      if (value === null || typeof value === 'string')
+        return exactValue(value, metric.decimalPlaces);
       // JSON would turn NaN and Infinity into null, which is a group without data.
       return Number.isFinite(Number(value)) ? Number(value) : String(value);
     });
