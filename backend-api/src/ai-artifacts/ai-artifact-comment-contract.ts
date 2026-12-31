@@ -55,6 +55,8 @@ export type ArtifactThreadView = {
 };
 export type ArtifactCommentList = { revision: number; threads: ArtifactThreadView[] };
 export type ArtifactCommentWrite = {
+  /** The revision that the place of the thread is about. */
+  revision: number;
   replayed: boolean;
   operation: string;
   resultId: string;

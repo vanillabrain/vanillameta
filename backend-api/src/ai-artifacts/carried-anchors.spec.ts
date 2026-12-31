@@ -33,12 +33,12 @@ describe('carryAnchors', () => {
 describe('placeAsWritten', () => {
   const text = '- 서울: 지연\n- 부산: 지연\n';
   const anchor = textAnchorAt(text, text.lastIndexOf('지연'), text.lastIndexOf('지연') + 2);
-  it('finds the words where they were, and where all around them moved with them', () => {
+  it('finds the words where all around them moved with them', () => {
     expect(placeAsWritten(anchor, text)).toEqual(anchor);
     expect(placeAsWritten(anchor, `머리말\n\n${text}`)).toMatchObject({ start: anchor.start + 5 });
   });
   it('does not choose between places, and does not take the same words of another row', () => {
-    expect(placeAsWritten({ ...anchor, start: 0, prefix: '', suffix: '' }, text)).toBeNull();
+    expect(placeAsWritten({ ...anchor, prefix: '', suffix: '' }, text)).toBeNull();
     expect(placeAsWritten(anchor, '- 서울: 지연\n- 대구: 지연\n')).toBeNull();
   });
 });

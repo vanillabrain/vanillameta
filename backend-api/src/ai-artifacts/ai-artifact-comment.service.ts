@@ -52,7 +52,6 @@ import {
   ArtifactCommentList,
   ArtifactCommentWrite,
   artifactThreadRequest,
-  ArtifactThreadView,
 } from './ai-artifact-comment-contract';
 import { notifyArtifactThread } from './ai-artifact-notification';
 import { AiArtifact } from './ai-artifact.entity';
@@ -88,10 +87,14 @@ const anchorNotLocated = () =>
 /** The head's kind and Markdown source; other kinds have no source and read as empty. */
 async function headDocument(manager: EntityManager, id: string) {
   const row = await manager.findOne(AiArtifact, {
-    select: { kind: true, content: true },
+    select: { kind: true, revision: true, content: true },
     where: { id },
   });
-  return { kind: row?.kind ?? '', markdown: String(row?.content?.markdown ?? '') };
+  return {
+    kind: row?.kind ?? '',
+    revision: row?.revision,
+    markdown: String(row?.content?.markdown ?? ''),
+  };
 }
 
 /**
@@ -151,16 +154,21 @@ const locationOf = (anchor: 'whole' | ReportTextAnchor, markdown: string): Ancho
 
 /**
  * For a recipient whose share began after the thread: they see its comments, but of the text it was
- * written on only what the document still says. The quote and its context may hold removed words.
+ * written on only what the document still says. The quote and its context may hold removed words. The words
+ * they chose themselves are theirs, but each save rewrites the context, also while they had no access.
  */
 const shownNow = (
   anchor: ReportTextAnchor,
   { start, end }: AnchorLocation,
   markdown: string,
+  isTheirs: boolean,
 ): ReportTextAnchor =>
   start !== undefined && end !== undefined
     ? textAnchorAt(markdown, start, end)
-    : { ...anchor, quote: '', prefix: '', suffix: '' };
+    : { ...anchor, quote: isTheirs ? anchor.quote : '', prefix: '', suffix: '' };
+
+/** How often a list is read again when the document was saved between its queries. */
+const MOST_READS = 5;
 
 const missingThread = () => new NotFoundException('댓글 스레드를 찾을 수 없습니다.');
 const staleStatus = () =>
@@ -216,11 +224,13 @@ export class AiArtifactCommentService {
   ): Promise<ArtifactCommentList> {
     const id = parse(reportId, rawId);
     return this.transaction(async manager => {
-      const artifact = await this.open(manager, actor, id, options.expectedOrganizationId);
-      return {
-        revision: artifact.revision,
-        threads: await this.views(manager, artifact, actor),
-      };
+      for (let read = 0; read < MOST_READS; read += 1) {
+        const artifact = await this.open(manager, actor, id, options.expectedOrganizationId);
+        const { revision, threads } = await this.views(manager, artifact, actor);
+        // A save between the queries moves the places on: they must be about the revision that is answered.
+        if (revision === artifact.revision) return { revision, threads };
+      }
+      throw new ConflictException('아티팩트가 저장되는 중입니다. 다시 시도해 주세요.');
     });
   }
 
@@ -407,11 +417,15 @@ export class AiArtifactCommentService {
           });
         written = done;
       }
-      const [thread] = written.threadId
-        ? await this.views(manager, artifact, actor, written.threadId)
-        : [];
+      const { revision, threads } = await this.views(
+        manager,
+        artifact,
+        actor,
+        written.threadId ?? null,
+      );
+      const thread = written.threadId ? threads[0] : undefined;
       if (!thread) throw missingThread();
-      return { replayed: !!prior, operation, resultId: written.resultId, thread };
+      return { revision, replayed: !!prior, operation, resultId: written.resultId, thread };
     });
   }
 
@@ -453,8 +467,8 @@ export class AiArtifactCommentService {
     manager: EntityManager,
     artifact: ArtifactParticipant,
     actor: ReportActor,
-    onlyThreadId?: string,
-  ): Promise<ArtifactThreadView[]> {
+    onlyThreadId: string | null = null,
+  ): Promise<ArtifactCommentList> {
     const threads = (
       await manager.find(ArtifactCommentThread, {
         where: {
@@ -465,16 +479,14 @@ export class AiArtifactCommentService {
         order: { createdAt: 'ASC', id: 'ASC' },
       })
     ).filter(thread => this.sees(thread, artifact, actor));
-    if (!threads.length) return [];
+    if (!threads.length) return { revision: artifact.revision, threads: [] };
     const details = await threadDetails(manager, threads, actor.id);
     const head = await headDocument(manager, artifact.id);
-    return threads.map(thread => {
+    const shown = threads.map(thread => {
       const anchor = anchorOf(thread);
       const location = locationOf(anchor, head.markdown);
-      const isFromBefore =
-        artifact.since !== null &&
-        thread.createdBy !== actor.id &&
-        thread.createdAt <= artifact.since;
+      const isFromBefore = artifact.since !== null && thread.createdAt <= artifact.since;
+      const isTheirs = thread.createdBy === actor.id;
       return {
         id: thread.id,
         artifactRevision: thread.version,
@@ -483,10 +495,13 @@ export class AiArtifactCommentService {
         createdAt: thread.createdAt,
         canManage: managesThread(thread, actor.id, artifact.ownerId),
         anchor:
-          isFromBefore && anchor !== 'whole' ? shownNow(anchor, location, head.markdown) : anchor,
+          isFromBefore && anchor !== 'whole'
+            ? shownNow(anchor, location, head.markdown, isTheirs)
+            : anchor,
         location,
         ...details(thread),
       };
     });
+    return { revision: head.revision ?? artifact.revision, threads: shown };
   }
 }

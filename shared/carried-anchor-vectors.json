@@ -183,5 +183,85 @@
     "name": "changed rows in another order",
     "was": "| 1 | 서울 | «지연» | 김 |\n| 2 | 부산 | 지연 | 김 |\n",
     "now": "| 1 | 부산 | 지연 | 김 | 새 |\n| 2 | 서울 | 지연 | 김 | 새 |\n"
+  },
+  {
+    "name": "values trade places between sections",
+    "was": "## 서울\n- 상태: «지연»\n\n## 부산\n- 상태: 완료\n",
+    "now": "## 서울\n- 상태: 완료\n\n## 부산\n- 상태: 지연\n"
+  },
+  {
+    "name": "values change three sections apart",
+    "was": "## 서울\n- 상태: «지연»\n\n## 부산\n- 상태: 보류\n\n## 대구\n- 상태: 완료\n",
+    "now": "## 서울\n- 상태: 완료\n\n## 부산\n- 상태: 보류\n\n## 대구\n- 상태: 지연\n"
+  },
+  {
+    "name": "a word stands under another heading",
+    "was": "## 위험\n\n«없음»\n\n## 다음 할 일\n\n계약서 보내기\n",
+    "now": "## 위험\n\n서버 용량\n\n## 다음 할 일\n\n없음\n"
+  },
+  {
+    "name": "lines of code trade places",
+    "was": "```js\nfunction a() {\n  return «1»;\n}\nfunction b() {\n  return 2;\n}\n```\n",
+    "now": "```js\nfunction a() {\n  return 2;\n}\nfunction b() {\n  return 1;\n}\n```\n"
+  },
+  {
+    "name": "short paragraphs trade places",
+    "was": "서울\n\n«지연»\n\n부산\n\n완료\n",
+    "now": "서울\n\n완료\n\n부산\n\n지연\n"
+  },
+  {
+    "name": "cells trade places",
+    "was": "| 서울 | «지연» | 완료 |\n",
+    "now": "| 서울 | 완료 | 지연 |\n"
+  },
+  {
+    "name": "two edits around it in a paragraph",
+    "was": "이번 분기 보고섭니다. 매출은 목표를 조금 넘었고 «핵심 결론은 이것»입니다. 다음 분기에는 비용을 더 줄여야 합니다.\n",
+    "now": "이번 분기 보고서입니다. 매출은 목표를 조금 넘었고 «핵심 결론은 이것»입니다. 다음 분기에는 비용을 더 아껴야 합니다.\n"
+  },
+  {
+    "name": "two other cells of its row",
+    "was": "| 서울 | «지연» | 김철수 | 12월 |\n| 부산 | 지연 | 김철수 | 12월 |\n",
+    "now": "| 서울 | «지연» | 박민수 | 11월 |\n| 부산 | 지연 | 김철수 | 12월 |\n"
+  },
+  {
+    "name": "bold on both sides of it",
+    "was": "매출은 목표를 «조금 넘었고» 비용은 그대로입니다.\n",
+    "now": "매출은 **목표를** «조금 넘었고» **비용은** 그대로입니다.\n"
+  },
+  {
+    "name": "the words themselves made bold",
+    "was": "매출은 목표를 «조금 넘었고» 비용은 그대로입니다.\n",
+    "now": "매출은 목표를 **«조금 넘었고»** 비용은 그대로입니다.\n"
+  },
+  {
+    "name": "list marks changed",
+    "was": "* 서울: «지연»\n* 부산: 지연\n",
+    "now": "- 서울: «지연»\n- 부산: 지연\n"
+  },
+  {
+    "name": "words with marks, line added above",
+    "was": "매출은 «**목표**를» 넘었습니다.\n",
+    "now": "머리말\n\n매출은 «**목표**를» 넘었습니다.\n"
+  },
+  {
+    "name": "a section moved with its rows",
+    "was": "# 보고\n\n## 서울\n- 상태: «지연»\n\n## 부산\n- 상태: 완료\n",
+    "now": "# 보고\n\n## 부산\n- 상태: 완료\n\n## 서울\n- 상태: «지연»\n"
+  },
+  {
+    "name": "row deleted, the one above gets its value",
+    "was": "- 강남: 지연\n- 대구: «검토 필요»\n- 광주: 완료\n",
+    "now": "- 강남: 검토 필요\n- 광주: 완료\n"
+  },
+  {
+    "name": "paragraph added above the list, another value changed",
+    "was": "# 보고\n\n- 대구: «없음»\n- 광주: 지연\n",
+    "now": "# 보고\n\n새 문단입니다.\n\n- 대구: «없음»\n- 광주: 완료\n"
+  },
+  {
+    "name": "another row renamed so that it looks alike",
+    "was": "- 대구 매출은 지연 상태\n- 대전시 매출은 «없음» 상태\n",
+    "now": "- 대구시 매출은 없음 상태\n- 대전시 매출은 지연 상태\n"
   }
 ]

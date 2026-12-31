@@ -4,13 +4,16 @@ import type { ReportTextAnchor } from '../reports/report-comment-contract';
 import { ArtifactCommentThread } from '../reports/report-comment.entity';
 import { carryAnchors, placeAsWritten } from './carried-anchors';
 
+/** PostgreSQL refuses this character in a text, and with it the save of the document. */
+const withoutNul = (text: string) => text.split('\0').join('');
+
 /** The columns of a thread on words of a document. */
 export const storedPlace = (anchor: ReportTextAnchor) => ({
   anchorStart: anchor.start,
   anchorEnd: anchor.end,
   anchorQuote: anchor.quote,
-  anchorPrefix: anchor.prefix,
-  anchorSuffix: anchor.suffix,
+  anchorPrefix: withoutNul(anchor.prefix),
+  anchorSuffix: withoutNul(anchor.suffix),
 });
 
 /** What a thread is about: its place in the head, or its last words when they are no longer there. */

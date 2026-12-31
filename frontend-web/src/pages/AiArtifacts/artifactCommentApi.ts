@@ -42,6 +42,7 @@ const threadSchema = z
 const listSchema = z.object({ revision, threads: z.array(threadSchema) }).strict();
 const writeSchema = z
   .object({
+    revision,
     replayed: z.boolean(),
     operation: z.enum(['artifact.thread.create', 'artifact.comment.reply', 'artifact.thread.status']),
     resultId: uuid,

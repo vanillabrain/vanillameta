@@ -101,7 +101,7 @@ it('keeps the comment of a person who deleted the account and says so', async ()
 
 it('sends a comment on the revision on screen and adds it to the list', async () => {
   api.post.mockResolvedValue({
-    data: { replayed: false, operation: 'artifact.thread.create', resultId: uuid(102), thread: thread(2) },
+    data: { revision: 3, replayed: false, operation: 'artifact.thread.create', resultId: uuid(102), thread: thread(2) },
   });
   show();
   await screen.findByText('본문 1');
@@ -113,6 +113,24 @@ it('sends a comment on the revision on screen and adds it to the list', async ()
     expect.anything(),
   );
   await waitFor(() => expect(box.value).toBe(''));
+});
+
+it('reads the list again when the comment is about a later revision than the list', async () => {
+  api.post.mockResolvedValue({
+    data: {
+      revision: 4,
+      replayed: false,
+      operation: 'artifact.thread.create',
+      resultId: uuid(102),
+      thread: thread(2),
+    },
+  });
+  show();
+  await screen.findByText('본문 1');
+  api.get.mockResolvedValue({ data: { revision: 4, threads: [thread(1), thread(2), thread(3)] } });
+  write('저장한 뒤에 쓴 댓글');
+  expect(await screen.findByText('본문 2')).toBeTruthy();
+  expect(screen.getByText('본문 3')).toBeTruthy();
 });
 
 it('keeps the text and asks for the latest artifact when it changed meanwhile', async () => {
@@ -142,6 +160,7 @@ it('replies, and offers resolve only where the server allows it', async () => {
   });
   api.post.mockResolvedValue({
     data: {
+      revision: 3,
       replayed: false,
       operation: 'artifact.thread.status',
       resultId: uuid(102),

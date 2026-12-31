@@ -566,6 +566,35 @@ describe('AI artifact comments', () => {
       expect(await seenBy(owner)).toMatchObject({ quote: 'section 2' });
     });
 
+    it('gives nobody the text that was written and removed while they had no access', async () => {
+      await threadWith(anchorFor('section 2'));
+      await sharing.revoke(owner, documentId, String(mate));
+      await headOf(markdown.replace('section 2', 'section 2 (secret plan)'));
+      await headOf('Nothing of it is left.');
+      await sharing.share(owner, documentId, { recipientId: mate });
+      const { threads } = await comments.list(documentId, as(mate));
+      expect(threads[0].anchor).toMatchObject({ quote: 'section 2', prefix: '', suffix: '' });
+    });
+
+    it('answers the places of the revision it names when a save comes between its queries', async () => {
+      await threadWith(anchorFor('section 2'));
+      const now = `Intro of today\n\n${markdown}`;
+      const service = comments as any;
+      const open = service.open.bind(comments);
+      const opened = jest.spyOn(service, 'open').mockImplementationOnce(async (...args: any[]) => {
+        const artifact = await open(...args);
+        return { ...artifact, revision: artifact.revision - 1 };
+      });
+      await headOf(now);
+      const list = await comments.list(documentId, as(owner));
+      expect(opened).toHaveBeenCalledTimes(2);
+      expect(list).toMatchObject({
+        revision: 2,
+        threads: [{ location: { start: now.indexOf('section 2') } }],
+      });
+      opened.mockRestore();
+    });
+
     it('does not place a whole-artifact thread on an old revision', async () => {
       await headOf(markdown + ' More.');
       await expect(

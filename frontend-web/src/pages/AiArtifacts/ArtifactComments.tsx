@@ -125,23 +125,23 @@ export default function ArtifactComments({
     setBusy(true);
     setError('');
     try {
-      const { thread } = await action();
+      const { thread, revision: writtenOn } = await action();
       if (scope !== personalLibrarySessionScope()) {
         void onStale();
         return false;
       }
       // A list read that started before this write must not replace its result.
       await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<ArtifactCommentList>(
-        queryKey,
-        now =>
-          now && {
-            ...now,
-            threads: now.threads.some(item => item.id === thread.id)
-              ? now.threads.map(item => (item.id === thread.id ? thread : item))
-              : [...now.threads, thread],
-          },
-      );
+      const now = queryClient.getQueryData<ArtifactCommentList>(queryKey);
+      if (now?.revision === writtenOn)
+        queryClient.setQueryData<ArtifactCommentList>(queryKey, {
+          ...now,
+          threads: now.threads.some(item => item.id === thread.id)
+            ? now.threads.map(item => (item.id === thread.id ? thread : item))
+            : [...now.threads, thread],
+        });
+      // The places in the list are about another revision than the place of this thread.
+      else await query.refetch();
       setPicked({ visit, id: thread.id });
       return true;
     } catch (cause) {
