@@ -54,6 +54,7 @@ import {
   artifactThreadRequest,
 } from './ai-artifact-comment-contract';
 import { notifyArtifactThread } from './ai-artifact-notification';
+import { KIND_FACTS } from './ai-artifact-kinds';
 import { AiArtifact } from './ai-artifact.entity';
 
 type Operation = (typeof AI_ARTIFACT_OPERATIONS)[number];
@@ -84,14 +85,14 @@ const anchorNotLocated = () =>
     code: 'ARTIFACT_ANCHOR_NOT_LOCATED',
   });
 
-/** The head's kind and Markdown source; other kinds have no source and read as empty. */
+/** The head's Markdown source and whether comments hang on it; other kinds have no source and read as empty. */
 async function headDocument(manager: EntityManager, id: string) {
   const row = await manager.findOne(AiArtifact, {
     select: { kind: true, revision: true, content: true },
     where: { id },
   });
   return {
-    kind: row?.kind ?? '',
+    commentsOnText: !!KIND_FACTS[row?.kind]?.commentsOnText,
     revision: row?.revision,
     markdown: String(row?.content?.markdown ?? ''),
   };
@@ -107,8 +108,7 @@ async function placeAnchor(
   anchor: ArtifactAnchorRequest,
 ): Promise<ReportTextAnchor> {
   const head = await headDocument(manager, id);
-  if (head.kind !== 'document')
-    throw new BadRequestException('본문 위치는 문서에만 달 수 있습니다.');
+  if (!head.commentsOnText) throw new BadRequestException('본문 위치는 문서에만 달 수 있습니다.');
   const { quote } = anchor;
   const prefix = anchor.prefix ?? '';
   const suffix = anchor.suffix ?? '';

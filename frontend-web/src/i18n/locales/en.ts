@@ -272,6 +272,8 @@ export default {
     loading: 'Loading artifact…',
     error: 'This artifact cannot be opened. It was deleted or you do not have access.',
     refreshFailed: 'The latest version could not be loaded. You are seeing the one loaded before.',
+    unknownKind:
+      'This kind of artifact is newer than this page, so it cannot be opened here. Reload the page. If that does not help, close all tabs of this app and open it again.',
     revision: 'Version',
     updated: 'Edited {{at}}',
     panel: 'Artifact panel',
@@ -800,6 +802,8 @@ export default {
       'Archiving changes only your list. The original, sharing, publications and other people’s lists stay unchanged.',
     loadFailed: 'The list could not be loaded. Reload the list to try again.',
     sharedAiError: 'AI artifacts shared with you could not be loaded. Reload the list.',
+    unknownKind:
+      'AI artifacts not shown because their kind is newer than this page: {{count}}. Reload the page. If that does not help, close all tabs of this app and open it again.',
     supplementaryError:
       'Some AI artifact, document or file summaries could not be loaded. Other artifacts remain available.',
     loading: 'Loading artifacts…',

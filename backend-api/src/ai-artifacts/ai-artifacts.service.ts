@@ -26,7 +26,14 @@ import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { deleteWeekReports } from './ai-artifact-week-report.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
-import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
+import {
+  AI_ARTIFACT_KINDS,
+  AiArtifactKind,
+  KIND_FACTS,
+  listed,
+  NAMED_KINDS,
+} from './ai-artifact-kinds';
+import { AiArtifact } from './ai-artifact.entity';
 
 export type AiArtifactActor = { actorId: number };
 /**
@@ -98,7 +105,7 @@ export const aiArtifactContentSchemas: Record<AiArtifactKind, z.ZodTypeAny> = {
   slides: slidesContent,
 };
 
-const kindSchema = z.enum(['html', 'document', 'sheet', 'chart', 'slides']);
+const kindSchema = z.enum(AI_ARTIFACT_KINDS);
 const titleSchema = z.string().trim().min(1).max(200);
 const idSchema = z.string().uuid();
 const revisionSchema = z.number().int().positive();
@@ -325,7 +332,7 @@ export class AiArtifactsService {
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
     await keepImages(manager, id, content, input.images);
-    if (current.kind === 'document')
+    if (KIND_FACTS[current.kind]?.commentsOnText)
       await carryComments(
         manager,
         id,
@@ -373,8 +380,13 @@ export class AiArtifactsService {
       deletedAt: IsNull(),
     });
     if (!found) throw new NotFoundException('The artifact does not exist or is not yours.');
-    if (found.kind === 'sheet' || found.kind === 'chart')
-      throw new BadRequestException('Only html, document and slides artifacts can show pictures.');
+    if (!KIND_FACTS[found.kind]?.showsImages)
+      throw new BadRequestException(
+        `Only ${listed(
+          NAMED_KINDS.filter(kind => KIND_FACTS[kind].showsImages),
+          'and',
+        )} artifacts can show pictures.`,
+      );
   }
 
   /** Keeps a picture for a later revision to show. It does not change the artifact. */

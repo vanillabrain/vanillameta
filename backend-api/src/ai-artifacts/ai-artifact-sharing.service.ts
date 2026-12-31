@@ -39,7 +39,8 @@ import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare, AiArtifactSharePermission } from './ai-artifact-share.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
-import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
+import type { AiArtifactKind } from './ai-artifact-kinds';
+import { AiArtifact } from './ai-artifact.entity';
 import { failedForOthers, MAX_VERSIONS } from './ai-artifacts.service';
 
 const MAX_RECIPIENTS = 50;

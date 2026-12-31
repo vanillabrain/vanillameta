@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { UnknownKindError } from '@/api/aiArtifactKinds';
 import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
@@ -43,7 +44,13 @@ export default function AiArtifactView() {
       )}
       {query.isError && (
         <p role="alert" className="px-6 pt-4 text-destructive">
-          {t(artifact ? 'aiArtifact.refreshFailed' : 'aiArtifact.error')}
+          {t(
+            artifact
+              ? 'aiArtifact.refreshFailed'
+              : query.error instanceof UnknownKindError
+              ? 'aiArtifact.unknownKind'
+              : 'aiArtifact.error',
+          )}
         </p>
       )}
       {artifact && (

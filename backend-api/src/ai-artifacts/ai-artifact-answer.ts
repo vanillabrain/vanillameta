@@ -1,12 +1,10 @@
-import { AiArtifactKind } from './ai-artifact.entity';
+import { AiArtifactKind, isAiArtifactKind, KIND_FACTS } from './ai-artifact-kinds';
 
 export type ParsedArtifactAnswer = {
   kind: AiArtifactKind;
   title: string;
   content: Record<string, unknown>;
 };
-
-const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart', 'slides'];
 
 const HEADER =
   /(?:^|\n)[ \t]*kind:[ \t]*(\S+)[ \t]*\n\s*title:[ \t]*(\S[^\n]*)\n\s*---[ \t]*(?:\n|$)/;
@@ -62,7 +60,7 @@ function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
   }
   const inside = outer ? beforeClose(lines, outer) : null;
   const first = fenceOf(lines[0]);
-  if (kind === 'document') {
+  if (KIND_FACTS[kind].body === 'markdown') {
     const wrapped = /^`+(?:markdown|md)[ \t]*$/i.test(lines[0]);
     const own = wrapped && first ? beforeClose(lines.slice(1), first.ticks) : null;
     if (inside && openAfter(inside) === 0) lines = inside;
@@ -182,9 +180,9 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
 
 /** Whether a body without change blocks is an artifact, and not a remark such as "only the title changed". */
 function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boolean {
-  if (kind === 'slides') return /<\/section>/i.test(String(content.html));
-  if (kind === 'html') return /<\/[a-z]/i.test(String(content.html));
-  if (kind !== 'document') return true;
+  const facts = KIND_FACTS[kind];
+  if (facts.body === 'html') return facts.wholeHas.test(String(content.html));
+  if (facts.body === 'json') return true;
   const body = String(content.markdown);
   const lines = new Set(before.split('\n').filter(line => line.trim()));
   return body.length * 4 > before.length || body.split('\n').some(line => lines.has(line));
@@ -216,7 +214,7 @@ export function parseArtifactEdit(
     if (hasMarks(doubtful) || hasOtherMarks(doubtful)) return null;
     const whole = parseArtifactAnswer(raw);
     if (!whole || isWhole(whole, before)) return whole;
-    return askedWhole && whole.kind === 'document' ? whole : null;
+    return askedWhole && KIND_FACTS[whole.kind].body === 'markdown' ? whole : null;
   }
   const body = withChanges(answer.body, before);
   return body === null ? null : contentOf(answer, body);
@@ -231,9 +229,9 @@ function splitAnswer(raw: string): AnswerParts | null {
   if (!header) return null;
   const kind = header[1];
   const title = header[2].trim();
-  if (!KINDS.includes(kind) || title.length > 200) return null;
+  if (!isAiArtifactKind(kind) || title.length > 200) return null;
   return {
-    kind: kind as AiArtifactKind,
+    kind,
     title,
     body: text.slice(header.index + header[0].length),
     outer: openAfter(text.slice(0, header.index).split('\n')) ?? 0,
@@ -242,8 +240,8 @@ function splitAnswer(raw: string): AnswerParts | null {
 
 function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAnswer | null {
   if (!body.trim()) return null;
-  if (kind === 'html' || kind === 'slides') return { kind, title, content: { html: body } };
-  if (kind === 'document') return { kind, title, content: { markdown: body } };
+  const written = KIND_FACTS[kind].body;
+  if (written !== 'json') return { kind, title, content: { [written]: body } };
   let content: unknown;
   try {
     content = JSON.parse(body);
@@ -327,7 +325,7 @@ export class ArtifactDraftReader {
     this.waiting += delta.replace(/\r/g, '');
     if (this.stage === 'header') {
       const header = HEADER.exec(this.waiting);
-      const unknown = header && !KINDS.includes(header[1]);
+      const unknown = header && !isAiArtifactKind(header[1]);
       if (unknown || (!header && this.waiting.length > HEADER_WITHIN)) this.stage = 'none';
       if (!header || unknown) return events;
       this.kind = header[1] as AiArtifactKind;
@@ -346,7 +344,8 @@ export class ArtifactDraftReader {
         this.stage = 'none';
         return events;
       }
-      const wraps = this.kind !== 'document' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
+      const wraps =
+        KIND_FACTS[this.kind].body !== 'markdown' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
       if (fenceOf(line) && wraps) this.waiting = rest.join('\n');
       this.stage = 'body';
     }
@@ -356,9 +355,8 @@ export class ArtifactDraftReader {
   }
 }
 
-/** The body of an artifact as the model writes it back: raw for html, slides and document, JSON otherwise. */
+/** The body of an artifact as the model writes it back: raw for html and markdown, JSON otherwise. */
 export function artifactBody(kind: AiArtifactKind, content: Record<string, unknown>): string {
-  if (kind === 'html' || kind === 'slides') return String(content.html ?? '');
-  if (kind === 'document') return String(content.markdown ?? '');
-  return JSON.stringify(content, null, 2);
+  const { body } = KIND_FACTS[kind];
+  return body === 'json' ? JSON.stringify(content, null, 2) : String(content[body] ?? '');
 }

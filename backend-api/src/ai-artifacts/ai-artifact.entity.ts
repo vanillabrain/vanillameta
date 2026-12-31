@@ -1,6 +1,5 @@
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
-
-export type AiArtifactKind = 'html' | 'document' | 'sheet' | 'chart' | 'slides';
+import type { AiArtifactKind } from './ai-artifact-kinds';
 
 @Entity('ai_artifact')
 @Index('IDX_ai_artifact_owner', ['ownerId', 'updatedAt'])
