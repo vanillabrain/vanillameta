@@ -244,6 +244,7 @@ const companyApi = () => {
             ? [
                 { name: '2026-12-28', value: 1200 },
                 { name: null, value: null },
+                { name: 'infinity', value: 'NaN' },
               ]
             : [{ value: '9007199254740993' }],
           complete: !body.by,
@@ -298,6 +299,7 @@ it('reads a company metric by period on its own route, and says what the server 
   expect(api.post.mock.calls.every(([path]) => path === '/bi/metrics/values')).toBe(true);
   expect(api.post.mock.lastCall?.[1]).toEqual({ id: 8, by: 'paid_at', per: 'week' });
   expect(screen.getAllByText('metric.company.none')).toHaveLength(2);
+  expect(screen.getByText('metric.company.notNumber')).toBeTruthy();
   expect(screen.getByText('metric.company.cut')).toBeTruthy();
   api.post.mockRejectedValue({
     response: { status: 504, data: { success: false, code: 504, data: { code: 'DATABASE_SLOW', message: '멈췄습니다.' } } },

@@ -37,13 +37,17 @@ it('tells of a sheet once, also when a new version has other columns', async () 
   expect(told.mock.calls.length).toBeLessThan(10);
 });
 
-it('puts no number in the place of a value that a cell cannot hold, and says which', async () => {
+it.each([
+  ['9007199254740993', 'tooLong {"label":"번호","value":"9007199254740993"}'],
+  ['NaN', 'notNumberIn {"label":"번호"}'],
+])('puts no number in the place of a value that a cell cannot hold, and says why (%s)', async (value, note) => {
   post.mockResolvedValue({
-    data: { data: { label: '번호', unit: null, decimalPlaces: 0, rows: [{ value: '9007199254740993' }], complete: true } },
+    data: { data: { label: '번호', unit: null, decimalPlaces: 0, rows: [{ value }], complete: true } },
   });
   const content = { columns: ['a'], rows: [['=METRIC(7)'], ['=A2+1']] };
   const { result } = renderHook(() => useCalculatedSheet(content, true));
   await waitFor(() => expect(result.current.values).not.toBeNull());
   expect(JSON.stringify(result.current.values)).not.toMatch(/\d{5}/);
-  expect(result.current.notes).toContain('aiArtifact.metrics.tooLong {"label":"번호","value":"9007199254740993"}');
+  expect(result.current.values?.[0][0]).toHaveProperty('error');
+  expect(result.current.notes).toContain(`aiArtifact.metrics.${note}`);
 });

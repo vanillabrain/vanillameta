@@ -4,7 +4,7 @@ import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { BiService } from '../bi/bi.service';
-import { isDatabaseMetric, tableLabel } from '../bi/database-metric';
+import { isDatabaseMetric, metricTable } from '../bi/database-metric';
 import { DocumentsService } from '../documents/documents.service';
 import { McpOAuthService } from './mcp-oauth.service';
 
@@ -86,7 +86,7 @@ export class McpReadService {
         label,
         unit: definition.unit || null,
         aggregation: definition.aggregation,
-        ...(isDatabaseMetric(definition) ? { table: tableLabel(definition) } : {}),
+        ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),
       })),
       // Of a company database: a dashboard cannot use its metrics yet, an artifact can.
       ...(tables.length

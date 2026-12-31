@@ -59,7 +59,7 @@ export function questionsIn(content: SheetContent): Question[] {
   return Array.from(asked.values());
 }
 
-/** Text is a value with more digits than a cell can calculate with. */
+/** Text is a value that a cell cannot calculate with: too many digits, or no number. */
 export function valueIn({ rows }: Values, name: string | null): number | string | null {
   const row = name === null ? rows[0] : rows.find(item => item.name === name);
   return row?.value ?? null;

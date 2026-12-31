@@ -95,6 +95,11 @@ suite('saved metrics of a company MySQL or MariaDB', () => {
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         sale,
       );
+    // An older table can hold such dates, and a mistyped year is not the year of this century.
+    await admin.query("SET sql_mode = ''");
+    await admin.query(`CREATE TABLE \`${shop}\`.strange (day date)`);
+    await admin.query(`INSERT INTO \`${shop}\`.strange VALUES
+      (NULL), ('0000-00-00'), ('2026-05-00'), ('0026-05-01'), ('2026-05-01')`);
     const oddName = '`odd ``name`` 1.0`';
     await admin.query(`CREATE TABLE \`${shop}\`.${oddName} (${oddName} int, value int)`);
     await admin.query(`INSERT INTO \`${shop}\`.${oddName} VALUES (1, 7), (2, 7), (4, 8)`);
@@ -108,7 +113,7 @@ suite('saved metrics of a company MySQL or MariaDB', () => {
       SELECT amount FROM \`${shop}\`.sales WHERE branch = '부산' AND SLEEP(8) = 0`);
     await admin.query(`CREATE TABLE \`${hidden}\`.salaries (amount int)`);
     await admin.query(`CREATE USER '${reader}'@'%' IDENTIFIED BY 'secret'`);
-    for (const table of ['sales', oddName, 'nothing', '`what?`', 'many', 'slow'])
+    for (const table of ['sales', 'strange', oddName, 'nothing', '`what?`', 'many', 'slow'])
       await admin.query(`GRANT SELECT ON \`${shop}\`.${table} TO '${reader}'@'%'`);
     await admin.query(`GRANT INSERT ON \`${shop}\`.nothing TO '${reader}'@'%'`);
     await admin.query(`CREATE TABLE \`${shop}\`.salaries (amount int)`);
@@ -165,9 +170,9 @@ suite('saved metrics of a company MySQL or MariaDB', () => {
 
   it('offers only the tables that the connection can read, and that a statement can name', async () => {
     const tables = await connections.readDatabase(source, readTables);
-    expect(tables).toHaveLength(5);
+    expect(tables).toHaveLength(6);
     expect(new Set(tables.map(({ tableName }) => tableName))).toEqual(
-      new Set(['many', 'nothing', odd, 'sales', 'slow']),
+      new Set(['many', 'nothing', odd, 'sales', 'slow', 'strange']),
     );
     const columns = (tableName: string, schemaName = shop) =>
       connections.readDatabase(source, query => readColumns(query, { schemaName, tableName }));
@@ -211,7 +216,7 @@ suite('saved metrics of a company MySQL or MariaDB', () => {
     expect(await read({ tableName: 'many', column: 'n' }, { by: 'n' })).toHaveLength(501);
   });
 
-  it('puts an instant on its day in the time zone of the source, in weeks from Monday', async () => {
+  it('puts an instant on its day in the time zone it is given, in weeks from Monday', async () => {
     expect(await counted({ by: 'paid_at', per: 'week' })).toEqual([
       ['2026-03-30', '1'],
       ['2026-03-09', '1'],
@@ -247,6 +252,24 @@ suite('saved metrics of a company MySQL or MariaDB', () => {
       ['2026-01-01', '4'],
     ]);
     expect(await counted({ by: 'wall', per: 'year' })).toEqual([['2026-01-01', '5']]);
+    const strange = async (per: MetricPeriod) =>
+      (await read({ tableName: 'strange', aggregation: 'COUNT' }, { by: 'day', per })).map(
+        ({ dimension }) => dimension,
+      );
+    expect(await strange('month')).toEqual([
+      '2026-05-01',
+      '2026-05-00',
+      '0026-05-01',
+      '0000-00-00',
+      null,
+    ]);
+    expect(await strange('year')).toEqual([
+      '2026-05-00',
+      '2026-01-01',
+      '0026-01-01',
+      '0000-00-00',
+      null,
+    ]);
     expect(await wrongly(counted({ by: 'paid_at', timeZone: 'No/Where' }))).toEqual({
       status: 409,
       code: 'DATABASE_ZONE',

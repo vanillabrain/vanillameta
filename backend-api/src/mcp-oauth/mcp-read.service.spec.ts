@@ -67,15 +67,24 @@ it('names the table of each metric of a company database, and the columns to gro
         label: '주문',
         definition: { schemaName: 'shop', tableName: 'orders', unit: '건', aggregation: 'COUNT' },
       },
+      {
+        id: 9,
+        label: '급여',
+        definition: { schemaName: 'shop', tableName: 'pay', unit: '원', aggregation: 'SUM' },
+      },
     ],
     metricTables: async () => [
       { name: 'shop.orders', columns: [{ name: 'branch' }, { name: 'paid_at', temporal: true }] },
     ],
   });
   expect(await ofDatabase.describe(principal, 3)).toMatchObject({
-    metrics: [{ id: 8, label: '주문', unit: '건', aggregation: 'COUNT', table: 'shop.orders' }],
+    metrics: [
+      { id: 8, label: '주문', unit: '건', aggregation: 'COUNT', table: 'shop.orders' },
+      { id: 9, table: 'shop.pay', problem: expect.stringContaining('cannot be read now') },
+    ],
     tables: [{ name: 'shop.orders', columns: ['branch', 'paid_at'], dateColumns: ['paid_at'] }],
   });
+  expect((await ofDatabase.describe(principal, 3)).metrics[0]).not.toHaveProperty('problem');
 });
 
 it('describes nothing of a source the person may not read', async () => {

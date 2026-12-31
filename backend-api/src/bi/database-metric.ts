@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import type { DatabaseQuery } from '../connection/database-read';
 import { DatabaseDialect, MYSQL, POSTGRES } from './database-dialect';
 import { METRIC_ROWS, MetricPeriod } from './structured-widget';
@@ -26,6 +30,20 @@ export const isDatabaseMetric = (definition: any): definition is DatabaseMetric 
 
 export const tableLabel = ({ schemaName, tableName }: DatabaseTable) =>
   `${schemaName}.${tableName}`;
+
+/** What an AI is told of a metric of a company database, given the tables that can be read now. */
+export function metricTable(metric: DatabaseMetric, tables: DatabaseTableColumns[]) {
+  const table = tableLabel(metric);
+  const columns = tables.find(({ name }) => name === table)?.columns;
+  const readable =
+    columns && (metric.aggregation === 'COUNT' || columns.some(c => c.name === metric.column));
+  return {
+    table,
+    ...(readable
+      ? {}
+      : { problem: 'This metric cannot be read now. Do not use it, and tell the person.' }),
+  };
+}
 
 const dialectOf = ({ client }: DatabaseQuery) => (client === 'mysql2' ? MYSQL : POSTGRES);
 
@@ -131,8 +149,9 @@ export async function readMetric(
     dated: true,
     rows: await rowsOf(
       query,
-      `SELECT ${period} AS dimension, ${text(measure)} AS value ${from}
-       GROUP BY 1 ORDER BY 1 DESC${nullsLast} ${limit}`,
+      `SELECT ${text('dimension')} AS dimension, value FROM (
+         SELECT ${period} AS dimension, ${text(measure)} AS value ${from} GROUP BY 1
+       ) g ORDER BY g.dimension DESC${nullsLast} ${limit}`,
       // PostgreSQL names the zone once, and a `?` in one of its names is escaped.
       isInstant ? period.match(/(?<!\\)\?/g).map(() => zone) : [],
     ),
@@ -151,18 +170,39 @@ function rounded(text: string, places: number): string {
   return /[1-9]/.test(digits) ? sign + number : number;
 }
 
+/** PostgreSQL adds these up like numbers. They stay text, so that a group of them is neither a value nor empty. */
+export const isNotNumber = (text: string | null) => text !== null && !/\d/.test(text);
+
+export const notNumber = () =>
+  new UnprocessableEntityException({
+    code: 'DATABASE_NOT_NUMBER',
+    message:
+      '이 지표의 표에 숫자로 계산할 수 없는 값(NaN 또는 무한대)이 있어 값을 낼 수 없습니다. 지표를 만든 사람에게 알려 주세요.',
+  });
+
+/** What a number in JavaScript and a cell of a sheet both keep. */
+const DIGITS = 15;
+
 /**
- * A number where one shows every digit of the value at the decimal places of the metric, and otherwise the
- * exact digits as text: a number in JavaScript would quietly show other ones.
+ * A number where one shows the value rightly rounded to the decimal places of the metric, and otherwise the exact
+ * digits as text: a number in JavaScript would quietly show other ones.
  */
 export function exactValue(text: string | null, places: number): number | string | null {
-  if (text === null) return null;
-  const value = Number(text);
-  if (!Number.isFinite(value))
-    throw new BadRequestException('이 지표의 계산 결과는 숫자가 아닙니다(NaN 또는 무한대).');
+  if (text === null || isNotNumber(text)) return text;
   // A sum of floats is a float at its source too, and only those come with an exponent.
-  if (/e/i.test(text)) return value;
+  if (/e/i.test(text)) return Number(text);
   const shown = rounded(text, places);
-  if (Number(shown).toFixed(places) === shown) return value;
-  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+  if (shown.replace(/\D/g, '').replace(/^0+/, '').length > DIGITS)
+    return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+  const value = Number(text);
+  // The nearest number can lie on the other side of a half, and the two ways to show one differ there.
+  const ways = [
+    value.toFixed(places),
+    value.toLocaleString('en', {
+      useGrouping: false,
+      minimumFractionDigits: places,
+      maximumFractionDigits: places,
+    }),
+  ];
+  return ways.every(way => rounded(way, places) === shown) ? value : Number(shown);
 }

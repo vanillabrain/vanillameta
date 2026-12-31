@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MetricAnswer, metricReader } from '../artifactMetrics';
+import { isNotNumber, MetricAnswer, metricReader } from '../artifactMetrics';
 import { questionsIn, showsMetrics, valueIn, withMetrics } from './metricCells';
 import type { SheetContent, Value } from './sheetCells';
 import { useSheetValues } from './useSheetValues';
@@ -59,6 +59,7 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean): Ca
       if (typeof value === 'number') return value;
       if (value === null)
         missing.add(t(`aiArtifact.metrics.${complete ? 'noValue' : 'notAmong'}`, { label, name: name ?? '' }));
+      else if (isNotNumber(value)) missing.add(t('aiArtifact.metrics.notNumberIn', { label }));
       else missing.add(t('aiArtifact.metrics.tooLong', { label, value }));
       return null;
     });

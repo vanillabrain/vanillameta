@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { TextField } from '@/components/ui/text-field';
-import { valuesOf } from '@/pages/AiArtifacts/artifactMetrics';
+import { isNotNumber, valuesOf } from '@/pages/AiArtifacts/artifactMetrics';
 
 const PERIODS = ['day', 'week', 'month', 'quarter', 'year'];
 const once = { retry: false, refetchOnWindowFocus: false, gcTime: 0 } as const;
@@ -45,6 +45,7 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
   const { rows, unit, decimalPlaces, complete } = values.data ?? { rows: [], complete: true };
   const shown = (value: number | string | null) => {
     if (value === null) return t('metric.company.none');
+    if (isNotNumber(value)) return t('metric.company.notNumber', { value });
     // Text already is every digit, and a number would lose some of them.
     const digits =
       typeof value === 'string'

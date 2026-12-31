@@ -4,6 +4,7 @@ jest.mock('../ai/ai-settings.service', () => ({ AiSettingsService: class {} }));
 
 import { ForbiddenException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
+import { AddressInfo, Socket, createServer } from 'net';
 import { DataSource } from 'typeorm';
 import { metricsBlock } from '../ai-artifacts/ai-artifact-metrics';
 import { ConnectionService } from '../connection/connection.service';
@@ -19,6 +20,7 @@ import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
 import { BiService } from './bi.service';
+import * as zone from './company-time-zone';
 
 // Opt-in against a throwaway PostgreSQL, same switches as artifacts.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- database-metric.postgres
@@ -121,6 +123,8 @@ suite('saved metrics of a company PostgreSQL', () => {
     admin = await new DataSource(connection).initialize();
     for (const schema of [metadata, shop, hidden]) await admin.query(`CREATE SCHEMA "${schema}"`);
     await admin.query(`CREATE ROLE "${reader}" LOGIN PASSWORD 'secret'`);
+    // An account can have its own way of writing dates.
+    await admin.query(`ALTER ROLE "${reader}" SET DateStyle = 'German'`);
     await admin.query(`GRANT USAGE ON SCHEMA "${shop}" TO "${reader}"`);
     await admin.query(
       `CREATE TABLE "${shop}".sales (branch text, amount numeric(14,2), big bigint, approx real,
@@ -132,11 +136,18 @@ suite('saved metrics of a company PostgreSQL', () => {
     await admin.query(`CREATE TABLE "${shop}".${oddColumn} (${oddColumn} int, flag boolean)`);
     await admin.query(`INSERT INTO "${shop}".${oddColumn} VALUES (1, true), (2, true), (4, null)`);
     await admin.query(`CREATE TABLE "${shop}".nothing (amount numeric, branch text)`);
+    await admin.query(
+      `CREATE TABLE "${shop}".strange (name text, amount float8, day date, at timestamptz)`,
+    );
+    await admin.query(`INSERT INTO "${shop}".strange VALUES
+      ('good', 1.5, '0044-03-15', '0044-03-15Z'), ('good', 2, '0044-03-15 BC', '0044-03-15 00:00Z BC'),
+      ('none', NULL, NULL, NULL), ('nan', 'NaN', 'infinity', 'infinity'), ('nan', 1, '2026-03-02', '2026-03-02Z'),
+      ('endless', '-Infinity', '-infinity', '-infinity')`);
     await admin.query(`CREATE TABLE "${shop}".many AS SELECT g AS n, DATE '2020-01-01' + g AS day
       FROM generate_series(1, 501) g`);
     await admin.query(`CREATE FUNCTION "${shop}".sleep(s float8) RETURNS SETOF int LANGUAGE plpgsql VOLATILE
       AS $$ BEGIN PERFORM pg_sleep(s); RETURN NEXT 1; END $$`);
-    for (const seconds of [1, 8])
+    for (const seconds of [1, 3, 8])
       await admin.query(
         `CREATE VIEW "${shop}".slow${seconds} AS SELECT n FROM "${shop}".sleep(${seconds}) n`,
       );
@@ -210,6 +221,7 @@ suite('saved metrics of a company PostgreSQL', () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     delete process.env.METRIC_QUERY_TIMEOUT_MS;
     delete process.env.ALLOWED_SOURCE_TYPES;
   });
@@ -228,7 +240,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       schemaName.endsWith(tag),
     );
     expect(tables).toEqual(
-      ['many', 'nothing', odd, 'sales', 'slow1', 'slow8'].map(tableName => ({
+      ['many', 'nothing', odd, 'sales', 'slow1', 'slow3', 'slow8', 'strange'].map(tableName => ({
         schemaName: shop,
         tableName,
       })),
@@ -238,7 +250,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       { schemaName: shop, tableName: 'sales' },
       OWNER,
     );
-    expect(timeZone).toBe('Asia/Seoul');
+    expect(timeZone).toBe('UTC');
     expect(columns.filter(({ numeric }) => numeric).map(({ name }) => name)).toEqual([
       'amount',
       'big',
@@ -254,6 +266,11 @@ suite('saved metrics of a company PostgreSQL', () => {
     expect(await wrongly(make({ schemaName: hidden }))).toMatchObject({ status: 409 });
     expect(await wrongly(make({ column: 'branch' }))).toMatchObject({ status: 400 });
     expect(await wrongly(make({ aggregation: 'MAX' }))).toMatchObject({ status: 400 });
+    // As the form for formulas sends it, without a table.
+    const formula = { sourceId: source, aggregation: 'FORMULA', label: '비율', expression: {} };
+    await expect(bi.createMetric(formula, OWNER, 0)).rejects.toThrow(
+      '계산식은 아직 쓸 수 없습니다',
+    );
   });
 
   it('gives the numbers of the table, also past 2^53, and tells no value from zero', async () => {
@@ -294,8 +311,9 @@ suite('saved metrics of a company PostgreSQL', () => {
     ]);
   });
 
-  it('puts an instant on its day in the time zone of the source, in weeks from Monday', async () => {
+  it('puts an instant on its day in the time zone of the company, in weeks from Monday', async () => {
     const count = await make({ aggregation: 'COUNT' });
+    const company = jest.spyOn(zone, 'companyTimeZone').mockResolvedValue('Asia/Seoul');
     expect(await rows(count, { by: 'paid_at', per: 'week' })).toEqual([
       { name: '2026-02-23', value: 1 },
       { name: '2026-03-02', value: 2 },
@@ -308,7 +326,8 @@ suite('saved metrics of a company PostgreSQL', () => {
       '2026-03-08': 1,
       '2026-03-09': 1,
     });
-    await db.getRepository(Database).update(source, { timezone: null });
+    // The source has a zone of its own, which decides nothing.
+    company.mockRestore();
     expect(await byName(count, { by: 'paid_at', per: 'week' })).toEqual({
       '2026-02-23': 2,
       '2026-03-02': 2,
@@ -318,7 +337,7 @@ suite('saved metrics of a company PostgreSQL', () => {
     const written = { '2026-02-28': 1, '2026-03-01': 1, '2026-03-02': 2, null: 1 };
     expect(await byName(count, { by: 'ordered_on' })).toEqual(written);
     const wall = await byName(count, { by: 'wall', per: 'week' });
-    await db.getRepository(Database).update(source, { timezone: 'Asia/Seoul' });
+    jest.spyOn(zone, 'companyTimeZone').mockResolvedValue('Asia/Seoul');
     expect(await byName(count, { by: 'ordered_on' })).toEqual(written);
     expect(await byName(count, { by: 'wall', per: 'week' })).toEqual(wall);
     expect(wall).toEqual({ '2026-02-23': 1, '2026-03-02': 2, '2026-03-09': 1, '2026-03-30': 1 });
@@ -332,6 +351,37 @@ suite('saved metrics of a company PostgreSQL', () => {
     expect(await byName(count, { by: 'wall', per: 'year' })).toEqual({ '2026-01-01': 5 });
     for (const by of [{ by: 'no such' }, { by: 'branch', per: 'day' }])
       expect(await wrongly(rows(count, by))).toMatchObject({ status: 400 });
+  });
+
+  it('says that a value is no number, and keeps the other groups', async () => {
+    const sum = await make({ tableName: 'strange' });
+    expect(await wrongly(rows(sum))).toEqual({ status: 422, code: 'DATABASE_NOT_NUMBER' });
+    expect(await byName(sum, { by: 'name' })).toEqual({
+      nan: 'NaN',
+      good: 3.5,
+      endless: '-Infinity',
+      none: null,
+    });
+  });
+
+  it('keeps no date, no end and the years before Christ apart, in order', async () => {
+    const count = await make({ tableName: 'strange', aggregation: 'COUNT' });
+    const names = async (by: object) => {
+      const found = await rows(count, by);
+      expect(found.every(({ value }) => value === 1)).toBe(true);
+      return found.map(({ name }) => name);
+    };
+    const days = ['-infinity', '0044-03-15 BC', '0044-03-15', '2026-03-02', 'infinity', null];
+    expect(await names({ by: 'day' })).toEqual(days);
+    expect(await names({ by: 'at' })).toEqual(days);
+    expect(await names({ by: 'at', per: 'year' })).toEqual([
+      '-infinity',
+      '0044-01-01 BC',
+      '0044-01-01',
+      '2026-01-01',
+      'infinity',
+      null,
+    ]);
   });
 
   it('cuts at 500 groups and says so: the largest values, or the newest dates in order', async () => {
@@ -383,11 +433,14 @@ suite('saved metrics of a company PostgreSQL', () => {
   });
 
   it('runs two at a time for a source, and refuses the one that waited too long', async () => {
-    const slow = await make({ tableName: 'slow8', aggregation: 'COUNT' });
-    const quick = await make({ tableName: 'slow1', aggregation: 'COUNT' });
+    const counting = (seconds: number, label: string) =>
+      make({ tableName: `slow${seconds}`, aggregation: 'COUNT', label });
+    const quick = await counting(1, 'a');
+    const others = [quick, await counting(1, 'b'), await counting(1, 'c')];
+    const slow = [await counting(8, 'a'), await counting(8, 'b')];
     // The third waits for a place and gets it.
-    expect(await Promise.all([quick, quick, quick].map(id => rows(id)))).toHaveLength(3);
-    const both = Promise.all([rows(slow), rows(slow)]);
+    expect(await Promise.all(others.map(id => rows(id)))).toHaveLength(3);
+    const both = Promise.all(slow.map(id => rows(id)));
     await new Promise(resolve => setTimeout(resolve, 500));
     const third = wrongly(rows(quick));
     await new Promise(resolve => setTimeout(resolve, 1500));
@@ -395,6 +448,83 @@ suite('saved metrics of a company PostgreSQL', () => {
     expect(await third).toEqual({ status: 503, code: 'DATABASE_BUSY' });
     expect(await both).toEqual([[{ value: 1 }], [{ value: 1 }]]);
     expect(await rows(quick)).toEqual([{ value: 1 }]);
+  });
+
+  it('reads the same once for people who open a page together, each with their own rights', async () => {
+    const slow = await make({ tableName: 'slow3', aggregation: 'COUNT' });
+    await grant();
+    const reading = [OWNER, OWNER, OWNER, OWNER, OWNER, OWNER].map(actor => rows(slow, {}, actor));
+    const leaving = rows(slow, {}, GRANTEE).catch(error => error);
+    const outside = rows(slow, {}, OUTSIDER).catch(error => error);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(await running()).toBe(1);
+    await db.getRepository(EnterpriseResourceGrant).delete({ recipientId: GRANTEE });
+    expect(await Promise.all(reading)).toEqual(reading.map(() => [{ value: 1 }]));
+    expect(await leaving).toBeInstanceOf(ForbiddenException);
+    expect(await outside).toBeInstanceOf(ForbiddenException);
+    // What was read is not kept for the next one.
+    const again = rows(slow);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    expect(await running()).toBe(1);
+    await again;
+  });
+
+  it('says soon to everyone that the database cannot be reached, and not that it is busy', async () => {
+    const open: Socket[] = [];
+    const silent = createServer(socket => void open.push(socket));
+    await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve));
+    const { port } = silent.address() as AddressInfo;
+    const { connectionConfig, ...saved } = await db
+      .getRepository(Database)
+      .findOneByOrFail({ id: source });
+    const config = JSON.parse(connectionConfig);
+    const made: number[] = [];
+    try {
+      for (const [change, limit] of [
+        [{ password: 'wrong' }, 2000],
+        [{ port: 1 }, 2000],
+        [{ port }, 4900],
+      ] as const) {
+        const { id } = await db.getRepository(Database).save({
+          ...saved,
+          id: undefined,
+          connectionConfig: JSON.stringify({
+            ...config,
+            connection: { ...config.connection, ...change },
+          }),
+        });
+        made.push(id);
+        const started = Date.now();
+        const answers = await Promise.all(
+          Array.from({ length: 5 }, () =>
+            wrongly(connections.readDatabase(id, query => query('SELECT 1'))),
+          ),
+        );
+        expect(answers).toEqual(answers.map(() => ({ status: 502, code: 'DATABASE_UNREACHABLE' })));
+        expect(Date.now() - started).toBeLessThan(limit);
+      }
+    } finally {
+      for (const id of made) void connections.removeKnex(id);
+      open.forEach(socket => socket.destroy());
+      silent.close();
+    }
+  });
+
+  it('keeps a value through a new name of the source, and says plainly that the connection changed', async () => {
+    const slow = await make({ tableName: 'slow1', aggregation: 'COUNT' });
+    const sources = db.getRepository(Database);
+    const { connectionConfig } = await sources.findOneByOrFail({ id: source });
+    const during = async (change: Partial<Database>) => {
+      const reading = rows(slow).catch(error => error);
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await sources.update(source, change);
+      return reading;
+    };
+    expect(await during({ name: '매장 DB 2' })).toEqual([{ value: 1 }]);
+    const changed = await during({ connectionConfig: connectionConfig + ' ' });
+    await sources.update(source, { name: '매장 DB', connectionConfig });
+    expect(changed.getStatus()).toBe(409);
+    expect(changed.message).toMatch(/^그 사이 이 데이터의 연결 정보가 바뀌었습니다/);
   });
 
   it('answers with the rights of whoever looks, also when they end during the query', async () => {
@@ -453,6 +583,11 @@ suite('saved metrics of a company PostgreSQL', () => {
     const sum = await make({ tableName: 'leaving' });
     await admin.query(`ALTER TABLE "${shop}".leaving RENAME amount TO price`);
     expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });
+    // The table is there, but the metric adds up a column that is not.
+    const [block] = await metricsBlock(bi, source, OWNER);
+    expect(block.match(/"table":"[^"]*","problem"/g)).toEqual([
+      `"table":"${shop}.leaving","problem"`,
+    ]);
     await admin.query(`DROP TABLE "${shop}".leaving`);
     expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });
   });

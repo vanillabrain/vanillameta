@@ -97,10 +97,16 @@ export default {
       noSelection: 'Editing only a selected part is off here, so that no number is sent to the AI.',
       denied: 'You do not have access to this metric. Ask the owner of the data or an administrator.',
       failed: 'The metric could not be read. Refresh the page to try again.',
-      busy: 'The company database is busy with other metrics. Refresh the page in a moment.',
+      busy: 'The company database is busy with other calculations. Refresh the page in a moment.',
       slow: 'The company database took too long and was stopped. Ask the maker of the metric to use a smaller table.',
       changed: 'The table or column of this metric is not in the company database. Tell the maker of the metric.',
       zone: 'The company database does not know the time zone, so it cannot count by date. Ask its administrator to load the time zone tables.',
+      unreachable:
+        'The company database could not be reached. It may be off, or its connection details may have changed. Tell the person who connected it.',
+      notNumber:
+        'The table of this metric holds something that is no number (NaN or infinity), so there is no value. Tell the maker of the metric.',
+      notNumberIn:
+        'Some entries of the metric "{{label}}" cannot be calculated, because the table holds NaN or infinity there.',
       tooLong: 'The value {{value}} of the metric "{{label}}" has too many digits to calculate with exactly in a sheet.',
       invalid: 'The metric or column asked for here was not found. The content has to be changed.',
       tooMany: 'This asks for more metrics than is possible at once.',
@@ -963,6 +969,7 @@ export default {
       name: 'Name',
       value: 'Value',
       none: '(none)',
+      notNumber: 'Cannot be calculated ({{value}})',
       cut: 'Only some of the entries are shown.',
       zone: 'A time with a zone is counted on its day in {{zone}}.',
       use: 'In a sheet, read it with {{formula}}.',

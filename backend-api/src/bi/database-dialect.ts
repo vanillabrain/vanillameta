@@ -18,7 +18,10 @@ export type DatabaseDialect = {
   quote: (name: string) => string;
   text: (sql: string) => string;
   measure: (aggregation: Aggregation, column: string, type: string) => string;
-  /** The first day of the period a column is in, as YYYY-MM-DD. Every `?` in it is the time zone. */
+  /**
+   * The first day of the period a column is in, which reads YYYY-MM-DD as text. What has none, like infinity, stays
+   * as the database writes it, apart from no date. Every `?` in it is the time zone.
+   */
   period: (column: string, per: MetricPeriod, isInstant: boolean) => string;
   nullsLast: string;
   timeZone: (name: string) => string;
@@ -49,9 +52,7 @@ export const POSTGRES: DatabaseDialect = {
   measure: (aggregation, column, type) =>
     `${aggregation}(${column}${type === 'real' ? '::float8' : ''})`,
   period: (column, per, isInstant) =>
-    `to_char(date_trunc('${per}', ${column}${
-      isInstant ? ' AT TIME ZONE ?' : '::timestamp'
-    }), 'YYYY-MM-DD')`,
+    `date_trunc('${per}', ${column}${isInstant ? ' AT TIME ZONE ?' : '::timestamp'})::date`,
   nullsLast: ' NULLS LAST',
   timeZone: name => name,
 };
@@ -75,14 +76,18 @@ export const MYSQL: DatabaseDialect = {
   measure: (aggregation, column) => `${aggregation}(${column})`,
   period: (column, per, isInstant) => {
     const day = isInstant ? `DATE(CONVERT_TZ(${column}, '+00:00', ?))` : `DATE(${column})`;
+    // Not MAKEDATE, which takes the year 26 for 2026.
+    const year = `DATE_SUB(${day}, INTERVAL (DAYOFYEAR(${day}) - 1) DAY)`;
     const first = {
       day,
       week: `DATE_SUB(${day}, INTERVAL (WEEKDAY(${day})) DAY)`,
       month: `DATE_SUB(${day}, INTERVAL (DAYOFMONTH(${day}) - 1) DAY)`,
-      quarter: `DATE_ADD(MAKEDATE(YEAR(${day}), 1), INTERVAL (QUARTER(${day}) - 1) QUARTER)`,
-      year: `MAKEDATE(YEAR(${day}), 1)`,
+      quarter: `DATE_ADD(${year}, INTERVAL (QUARTER(${day}) - 1) QUARTER)`,
+      year,
     }[per];
-    return `DATE_FORMAT(${first}, '%Y-%m-%d')`;
+    // MySQL can hold 0000-00-00 and 2026-05-00, which are in no week or month.
+    return `CASE WHEN MONTH(${column}) * DAYOFMONTH(${column}) > 0 THEN DATE_FORMAT(${first}, '%Y-%m-%d')
+      ELSE LEFT(CAST(${column} AS CHAR), 10) END`;
   },
   // Already so when the largest comes first.
   nullsLast: '',

@@ -6,8 +6,8 @@ import { commentFailure } from '@/components/comments/commentModel';
 
 /** In step with METRIC_CALL in the backend's ai-artifact-metrics.ts, which tells an AI how to ask. */
 const MAX_ASKED = 30;
-/** The server computes one at a time and refuses when too many wait. */
-const AT_ONCE = 4;
+/** As many as the server lets run on one company database, or a page would be refused because of itself. */
+const AT_ONCE = 2;
 /** The server computes on the whole table; the default client timeout is 10 s. */
 const TIMEOUT_MS = 60_000;
 
@@ -21,7 +21,7 @@ const valuesSchema = z.object({
   label: z.string(),
   unit: z.string().nullable(),
   decimalPlaces: z.number(),
-  /** A value is text where a number in JavaScript could not hold its digits. */
+  /** A value is text where a number in JavaScript could not hold its digits, and where it is none, like NaN. */
   rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
 });
@@ -30,6 +30,8 @@ const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string(
 export type Question = z.infer<typeof questionSchema>;
 export type Values = z.infer<typeof valuesSchema>;
 type Answer = { ask?: number; data?: Values; error?: string };
+/** NaN, Infinity or -Infinity, which a company database gives for some data. */
+export const isNotNumber = (value: number | string | null) => typeof value === 'string' && !/\d/.test(value);
 export type MetricSource = z.infer<typeof sourceSchema>;
 
 /** Sources with a saved metric that this person may read. */
@@ -49,9 +51,21 @@ const DATABASE_REASONS: Record<string, Reason> = {
   DATABASE_SLOW: 'slow',
   DATABASE_CHANGED: 'changed',
   DATABASE_ZONE: 'zone',
+  DATABASE_UNREACHABLE: 'unreachable',
+  DATABASE_NOT_NUMBER: 'notNumber',
 };
 
-type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany' | 'busy' | 'slow' | 'changed' | 'zone';
+type Reason =
+  | 'invalid'
+  | 'denied'
+  | 'failed'
+  | 'tooMany'
+  | 'busy'
+  | 'slow'
+  | 'changed'
+  | 'zone'
+  | 'unreachable'
+  | 'notNumber';
 export type MetricAnswer = { data: Values } | { reason: Reason };
 
 /** Reads for one artifact on the screen: each thing once, a few at a time, and not without end. */
@@ -132,7 +146,9 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     if (withheld) return refuse(withheld);
     const found = await (reader.current as ReturnType<typeof metricReader>).read(rest);
     if ('reason' in found) return refuse(found.reason);
-    setRead(add(found.data.label));
+    const { label, rows } = found.data;
+    setRead(add(label));
+    if (rows.some(({ value }) => isNotNumber(value))) setProblems(add(t('aiArtifact.metrics.notNumberIn', { label })));
     return { ask, data: found.data };
   };
   return { answer, read, problems };

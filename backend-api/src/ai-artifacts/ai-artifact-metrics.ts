@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BiService } from '../bi/bi.service';
-import { isDatabaseMetric, tableLabel } from '../bi/database-metric';
+import { isDatabaseMetric, metricTable } from '../bi/database-metric';
 import { asData } from './ai-artifact-files';
 
 /**
@@ -9,8 +9,8 @@ import { asData } from './ai-artifact-files';
  */
 export const METRIC_CALL = [
   "An html page can show live numbers of the company: await vanillameta.metric(id) in its script gives {label, unit, decimalPlaces, rows: [{value}], complete}, and vanillameta.metric(id, {by: 'column name'}) gives one row {name, value} per value of that column, the largest first, or by date when it is a date column.",
-  "With a date column, add per: 'day', 'week', 'month', 'quarter' or 'year', as in {by: 'order date', per: 'month'}: each name is then the first day of the period as YYYY-MM-DD, with a time that has a zone counted in UTC, or in the time zone of the source when that is a company database. A date column of a company database goes by day without per.",
-  'The numbers are read each time the page opens, with the rights of the person who looks. A name or a value can be null. A value with more digits than a number in JavaScript keeps comes as text: show it as it is or through Intl.NumberFormat, and do not calculate with it. At most 500 rows come back: the largest values, or the newest dates. complete is false when others were cut off: say so on the page, or use a longer per. A page can ask for at most 30 different things.',
+  "With a date column, add per: 'day', 'week', 'month', 'quarter' or 'year', as in {by: 'order date', per: 'month'}: each name is then the first day of the period as YYYY-MM-DD, with a time that has a zone counted in UTC. A date column of a company database goes by day without per, and a date like infinity or one before Christ comes as that database writes it.",
+  'The numbers are read each time the page opens, with the rights of the person who looks. A name or a value can be null. A value of more than 15 digits comes as text: show it as it is or through Intl.NumberFormat, and do not calculate with it. The texts NaN, Infinity and -Infinity mean that the data of that name holds something that is no number: say there that it cannot be calculated. At most 500 rows come back: the largest values, or the newest dates. complete is false when others were cut off: say so on the page, or use a longer per. A page can ask for at most 30 different things.',
   'The call fails, with the reason in error.message, for a person without access to the data, behind a public link and in a browser other than a current Chrome or Edge. Show that message in the place of the number, and show that a number is loading until it is there.',
   'In a sheet the formula =METRIC(id) is the whole value, =METRIC(id, "column name", "Seoul") the value of one name in that column, and =METRIC(id, "date column", "2026-12-01", "month") that of one period by its first day. The name can also be a cell that holds it, as in =METRIC(7, "branch", A2). One cell gets one value, and other formulas can use it. A person without access sees #N/A there and in every total over it: do not hide that with IFERROR.',
   'Never write a number of such a metric into the page or the sheet as text or as a fallback, and never make one up.',
@@ -50,7 +50,7 @@ export async function metricsBlock(
       label,
       unit: definition.unit || undefined,
       aggregation: definition.aggregation,
-      table: isDatabaseMetric(definition) ? tableLabel(definition) : undefined,
+      ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),
     })),
     ...(metrics.length > MAX_METRICS ? { moreMetrics: metrics.length - MAX_METRICS } : {}),
     ...(tables.length

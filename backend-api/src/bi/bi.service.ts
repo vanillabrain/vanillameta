@@ -50,11 +50,15 @@ import {
   exactValue,
   hasDatabaseMetrics,
   isDatabaseMetric,
+  isNotNumber,
+  notNumber,
   readColumns,
   readMetric,
   readTables,
   tableLabel,
 } from './database-metric';
+import { sharedRead } from '../connection/database-read';
+import { companyTimeZone } from './company-time-zone';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
 import {
@@ -91,7 +95,7 @@ export type EditorAiResponse = {
 
 /**
  * `rows` is one row without a name when the metric is not grouped. `complete`: no group was cut off. A value is
- * text where a number could not hold its digits, see exactValue.
+ * text where a number could not hold its digits, and NaN, Infinity or -Infinity where it is none, see exactValue.
  */
 export type MetricValues = {
   label: string;
@@ -100,6 +104,15 @@ export type MetricValues = {
   rows: { name?: string | null; value: number | string | null }[];
   complete: boolean;
 };
+
+/** What decides the numbers of a company database. A new name does not. */
+const connectionOf = (source?: Database) =>
+  semanticDigest([source?.engine, source?.type, source?.connectionConfig]);
+const connectionChanged = () =>
+  new ConflictException({
+    code: 'SOURCE_CHANGED',
+    message: '그 사이 이 데이터의 연결 정보가 바뀌었습니다. 다시 시도해 주세요.',
+  });
 
 @Injectable()
 export class BiService {
@@ -577,10 +590,12 @@ export class BiService {
     context: Awaited<ReturnType<typeof catalogActorContext>>,
   ) {
     const { schemaName, tableName, aggregation } = body;
+    if (!DATABASE_AGGREGATIONS.includes(aggregation))
+      throw new BadRequestException(
+        '회사 DB의 지표는 표 하나의 합계, 개수, 평균만 만들 수 있습니다. 계산식은 아직 쓸 수 없습니다.',
+      );
     if (typeof schemaName !== 'string' || typeof tableName !== 'string')
       throw new BadRequestException('지표로 만들 표를 선택해 주세요.');
-    if (!DATABASE_AGGREGATIONS.includes(aggregation))
-      throw new BadRequestException('회사 DB의 지표는 합계, 개수, 평균만 만들 수 있습니다.');
     if (
       !Number.isInteger(body.decimalPlaces) ||
       body.decimalPlaces < 0 ||
@@ -613,8 +628,7 @@ export class BiService {
     const row = await sourceWriteTransaction(this.db, async manager => {
       await assertCatalogActor(manager, context, true);
       const sources = await lockMetricSources(manager, [source.id]);
-      if (semanticDigest(sources.get(source.id)) !== semanticDigest(source))
-        throw new ConflictException('SOURCE_CHANGED');
+      if (connectionOf(sources.get(source.id)) !== connectionOf(source)) throw connectionChanged();
       await this.access.assert('database', source.id, actor, 'edit', manager);
       const repo = manager.getRepository(Metric);
       return repo.save(
@@ -649,7 +663,7 @@ export class BiService {
   /** The columns of one table. Whoever may only read the source sees those of the tables its metrics use. */
   async databaseColumns(sourceId: unknown, table: Partial<DatabaseTable>, actor: number) {
     await this.access.assert('database', sourceId, actor, 'read');
-    const { id, timezone } = await this.databaseSource(sourceId);
+    const { id } = await this.databaseSource(sourceId);
     const { schemaName, tableName } = table;
     if (typeof schemaName !== 'string' || typeof tableName !== 'string')
       throw new BadRequestException('표를 선택해 주세요.');
@@ -666,9 +680,9 @@ export class BiService {
     );
     await this.access.assert('database', id, actor, right);
     if (!columns) throw changed();
-    return { timeZone: timezone || 'UTC', columns };
+    return { timeZone: await companyTimeZone(this.db.manager), columns };
   }
-  /** The tables that the saved metrics of a company database use, for an AI that asks for their columns by name. */
+  /** The tables that the saved metrics of a company database use and that can be read now, for an AI. */
   async metricTables(sourceId: unknown, actor: number): Promise<DatabaseTableColumns[]> {
     const tables = new Map<string, DatabaseTable>();
     for (const { definition } of await this.metrics(sourceId, actor))
@@ -677,8 +691,10 @@ export class BiService {
     const id = this.access.id(sourceId);
     const found = await this.connection.readDatabase(id, async query => {
       const read: DatabaseTableColumns[] = [];
-      for (const [name, table] of tables)
-        read.push({ name, columns: (await readColumns(query, table)) ?? [] });
+      for (const [name, table] of tables) {
+        const columns = await readColumns(query, table);
+        if (columns) read.push({ name, columns });
+      }
       return read;
     });
     await this.access.assert('database', id, actor, 'read');
@@ -1025,10 +1041,12 @@ export class BiService {
   ): Promise<MetricValues> {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const source = await this.databaseSource(metric.sourceId);
+    const group = { by, per, timeZone: await companyTimeZone(this.db.manager) };
     let read: Awaited<ReturnType<typeof readMetric>>, queryError: unknown;
     try {
-      read = await this.connection.readDatabase(source.id, query =>
-        readMetric(query, metric, { by, per, timeZone: source.timezone || 'UTC' }),
+      read = await sharedRead(
+        JSON.stringify([source.id, connectionOf(source), metric, group]),
+        () => this.connection.readDatabase(source.id, query => readMetric(query, metric, group)),
       );
     } catch (error) {
       queryError = error;
@@ -1038,10 +1056,10 @@ export class BiService {
       await this.access.assert('database', source.id, actor, 'read');
       await this.access.assert('metric', metricId, actor, 'read');
       const now = await this.db.manager.findOneBy(Database, { id: source.id });
-      if (semanticDigest(now) !== semanticDigest(source))
-        throw new ConflictException('SOURCE_CHANGED');
+      if (connectionOf(now) !== connectionOf(source)) throw connectionChanged();
     });
     if (queryError) throw queryError;
+    if (by === undefined && isNotNumber(read.rows[0].value)) throw notNumber();
     return this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
       exactValue(value, metric.decimalPlaces),
     );
