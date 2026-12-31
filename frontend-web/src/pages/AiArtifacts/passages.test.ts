@@ -113,6 +113,8 @@ it('shows a quote without the signs of Markdown', () => {
 it.each([
   ['가&nbsp;나 다', '나'],
   ['가 &nbsp;나 &amp; 다', '나'],
+  ['```html\n<p>a &nbsp; bcd</p>\nhello world\n```', 'world'],
+  ['글 `a &nbsp; bcd`', 'bcd'],
 ])('finds a word behind a space that is written as a sign: %s', (markdown, word) => {
   const root = read(markdown);
   expect(quoteOf(root, mark(root, word), markdown)).toBe(word);

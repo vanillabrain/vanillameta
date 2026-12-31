@@ -23,11 +23,11 @@ const placeOf = (node: Nodes): Place => {
 export function lettersOfSource(tree: MarkdownTree, markdown: string): SourceLetters {
   const units: string[] = [];
   const [from, to]: [number[], number[]] = [[], []];
-  const add = (value: string, place: Place) => {
+  const add = (value: string, place: Place, isCode: boolean) => {
     let at = place?.start ?? -1;
     for (const unit of Array.from({ length: value.length }, (_, index) => value.charAt(index))) {
       if (isSpace(unit)) {
-        if (place) at += SPACE_ENTITY.exec(markdown.slice(at, at + 40))?.[0].length ?? 0;
+        if (place && !isCode) at += SPACE_ENTITY.exec(markdown.slice(at, at + 40))?.[0].length ?? 0;
         continue;
       }
       let [start, end] = [-1, -1];
@@ -51,7 +51,7 @@ export function lettersOfSource(tree: MarkdownTree, markdown: string): SourceLet
   };
   const walk = (node: Nodes, code: Place) => {
     if (node.type === 'text' || (node as { type: string }).type === 'raw')
-      add((node as { value: string }).value, placeOf(node) ?? code);
+      add((node as { value: string }).value, placeOf(node) ?? code, !!code);
     if (!('children' in node)) return;
     let inside = code;
     if ((node as Element).tagName === 'code' && placeOf(node)) {
