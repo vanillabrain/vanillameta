@@ -13,6 +13,7 @@ import * as path from 'path';
 import { CommerceImportInput, CommerceImportResult } from './commerce-import';
 import { FileCorrection, FileCorrectionResult } from './file-correction';
 import { FileLookup } from './file-lookup';
+import { FileSchemaColumn } from '../database/file-schema-diff';
 import {
   DeletionImportProof,
   DeletionSqliteProof,
@@ -117,8 +118,13 @@ export class DuckDBService implements OnModuleDestroy {
   /**
    * `withoutZone`: date and time columns of the data that this file replaces. They stay TIMESTAMP, in UTC, so that a
    * source from before JSON times kept their zone still takes its next file and its metrics keep their days.
+   * `replaced`: the columns of that data by their header in its file. A column with the same header keeps its name.
    */
-  async importFile(file: AnalysisUpload, withoutZone: string[] = []): Promise<AnalysisImport> {
+  async importFile(
+    file: AnalysisUpload,
+    withoutZone: string[] = [],
+    replaced: FileSchemaColumn[] = [],
+  ): Promise<AnalysisImport> {
     const extension = path.extname(file?.originalname || '').toLowerCase();
     if (!['.csv', '.json', '.parquet'].includes(extension)) {
       if (file?.path) await fs.rm(file.path, { force: true });
@@ -148,6 +154,7 @@ export class DuckDBService implements OnModuleDestroy {
         sourcePath,
         extension,
         withoutZone,
+        replaced,
         maxStorageBytes: positive(process.env.ANALYSIS_MAX_STORAGE_BYTES, 2 * 1024 * 1024 * 1024),
       };
       await this.checkImportStorage(task);
@@ -286,11 +293,25 @@ export class DuckDBService implements OnModuleDestroy {
       : createHash('sha256').update(file.buffer).digest('hex');
   }
 
-  async sourceDigest(filename: string) {
+  private keptSource(filename: string) {
     const directory = path.dirname(this.managed(filename));
-    const source = ['.csv', '.json', '.parquet']
+    return ['.csv', '.json', '.parquet']
       .map(ext => path.join(directory, 'source' + ext))
       .find(candidate => existsSync(candidate));
+  }
+
+  /** Every column has its `header`, or none when nothing kept can tell what the file called them. */
+  async fileColumns(filename: string): Promise<FileSchemaColumn[]> {
+    filename = this.managed(filename);
+    await fs.access(filename);
+    return this.submit(
+      { kind: 'file-columns', filename, sourcePath: this.keptSource(filename) },
+      positive(process.env.QUERY_TIMEOUT_MS, 60000),
+    );
+  }
+
+  async sourceDigest(filename: string) {
+    const source = this.keptSource(filename);
     if (!source) throw new BadRequestException('보관된 원본 파일을 찾을 수 없습니다.');
     return this.digestPath(source);
   }

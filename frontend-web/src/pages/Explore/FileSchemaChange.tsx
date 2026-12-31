@@ -10,7 +10,7 @@ export default function FileSchemaChange({ value }: { value: unknown }) {
   for (const key of ['added', 'removed', 'typeChanged']) {
     if (!Array.isArray(changes[key])) continue;
     for (const entry of changes[key].slice(0, 25)) {
-      const name = text(entry?.name);
+      const name = text(entry?.header) ?? text(entry?.name);
       if (!name) continue;
       if (key === 'typeChanged') {
         const from = text(entry?.from),

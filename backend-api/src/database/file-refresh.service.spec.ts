@@ -438,6 +438,27 @@ describe('durable file refresh using actual SQLite and DuckDB worker', () => {
     expect(failed.error.changes.removed.map(c => c.name)).toContain('amount');
     expect((await state()).versions).toHaveLength(1);
   });
+  it('recognises columns by their original header and names a changed one as people wrote it', async () => {
+    const csv = (text: string) => ({ originalname: 'sales.csv', buffer: Buffer.from(text) });
+    const refresh = async (text: string) => {
+      const requestId = randomUUID();
+      const { revision: expected } = await state();
+      await service.start(id, csv(text), expected, requestId, 1, undefined, AUTH_EPOCH);
+      await settle();
+      return service.get(id, requestId, 1);
+    };
+    id = (await files.uploadFile(csv('매출,할인\n100,1\n'), 1, AUTH_EPOCH)).data.id;
+    expect((await refresh('할인,매출\n2,200\n')).status).toBe('succeeded');
+    const source = await db.manager.findOneByOrFail(Database, { id });
+    const { filename } = JSON.parse(source.connectionConfig).connection;
+    expect((await worker.query(filename, 'SELECT __, ___ FROM uploaded_data')).datas).toEqual([
+      { __: 200, ___: 2 },
+    ]);
+    const { error } = await refresh('이익,할인\n300,3\n');
+    expect(error.code).toBe('FILE_SCHEMA_CHANGED');
+    expect(error.changes.removed.map(c => c.header)).toEqual(['매출']);
+    expect(error.changes.added.map(c => c.header)).toEqual(['이익']);
+  });
   it('resolves a same-file no-op as one successful receipt without importing or activating again', async () => {
     const spy = jest.spyOn(worker, 'importFile');
     const requestId = randomUUID();

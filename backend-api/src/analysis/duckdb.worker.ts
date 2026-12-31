@@ -1,3 +1,4 @@
+import * as path from 'path';
 import { parentPort } from 'worker_threads';
 import { DuckDBInstance, DuckDBConnection, DuckDBTimestampTZValue } from '@duckdb/node-api';
 import { importCommerce } from './commerce-import';
@@ -24,6 +25,12 @@ const normalize = (value: any): any => {
 };
 
 const JSON_OPTIONS = "format='array', maximum_object_size=16777216";
+const fileReader = (extension: string, source: string, sample = '') =>
+  extension === '.parquet'
+    ? `read_parquet(${source})`
+    : extension === '.json'
+    ? `read_json_auto(${source}, ${JSON_OPTIONS})`
+    : `read_csv(${source}, header=true, ${sample}strict_mode=true)`;
 const WITH_ZONE = String.raw`:\d\d(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)$`;
 /** The reader turns a JSON time with a zone into a TIMESTAMP in UTC, so whether it had one is read from the text. */
 async function columnsWithZone(connection: DuckDBConnection, source: string, names: string[]) {
@@ -36,6 +43,31 @@ async function columnsWithZone(connection: DuckDBConnection, source: string, nam
   );
   const [row] = reader.getRows();
   return new Set(names.filter((_, index) => row[index] === true));
+}
+
+/** The columns of the data and, when the kept upload or the stored comments can tell, their headers in the file. */
+async function fileColumns(connection: DuckDBConnection, sourcePath?: string) {
+  const rows = async (sql: string) => (await connection.runAndReadAll(sql)).getRowObjects();
+  const columns = (await rows('DESCRIBE uploaded_data')).map(column => ({
+    name: String(column.column_name),
+    type: String(column.column_type),
+  }));
+  if (sourcePath) {
+    const reader = fileReader(path.extname(sourcePath), literal(sourcePath));
+    // The import keeps the order of the file, so the columns of both match by position.
+    const read = await rows(`DESCRIBE SELECT * FROM ${reader}`).catch(() => []);
+    if (read.length === columns.length)
+      return columns.map((column, i) => ({ ...column, header: String(read[i].column_name) }));
+  }
+  const comments = new Map(
+    (
+      await rows(
+        "SELECT column_name, comment FROM duckdb_columns() WHERE table_name = 'uploaded_data' AND comment IS NOT NULL",
+      )
+    ).map(row => [String(row.column_name), String(row.comment)]),
+  );
+  if (!comments.size) return columns;
+  return columns.map(column => ({ ...column, header: comments.get(column.name) ?? column.name }));
 }
 
 let runningConnection: DuckDBConnection;
@@ -81,6 +113,7 @@ parentPort.on('message', async task => {
         'commerce-import',
         'file-correction',
         'file-lookup',
+        'file-columns',
       ].includes(task.kind)
         ? 'true'
         : 'false',
@@ -94,7 +127,9 @@ parentPort.on('message', async task => {
     runningConnection = connection;
     if (cancellationRequested) throw new Error('analysis task cancelled');
     let result: any;
-    if (task.kind === 'file-lookup') {
+    if (task.kind === 'file-columns') {
+      result = await fileColumns(connection, task.sourcePath);
+    } else if (task.kind === 'file-lookup') {
       result = normalize(
         await buildFileLookup(
           connection,
@@ -148,12 +183,7 @@ parentPort.on('message', async task => {
       await connection.run('CHECKPOINT');
     } else if (task.kind === 'import') {
       const source = literal(task.sourcePath);
-      const reader =
-        task.extension === '.parquet'
-          ? `read_parquet(${source})`
-          : task.extension === '.json'
-          ? `read_json_auto(${source}, ${JSON_OPTIONS})`
-          : `read_csv(${source}, header=true, sample_size=-1, strict_mode=true)`;
+      const reader = fileReader(task.extension, source, 'sample_size=-1, ');
       if (task.extension === '.json') {
         const invalid = await connection.runAndReadAll(
           `SELECT count(*) AS n FROM read_json_objects(${source}, format='array') WHERE json_type(json) <> 'OBJECT'`,
@@ -163,7 +193,9 @@ parentPort.on('message', async task => {
       }
       await connection.run(`CREATE VIEW imported AS SELECT * FROM ${reader}`);
       const schema = await connection.runAndReadAll('DESCRIBE imported');
-      const seen = new Set<string>();
+      const replaced: { name: string; header: string }[] = task.replaced ?? [];
+      const kept = new Map(replaced.map(({ name, header }) => [header, name]));
+      const seen = new Set(replaced.map(({ name }) => name.toLowerCase()));
       const columns = schema.getRowObjects();
       const times = columns.filter(column => column.column_type === 'TIMESTAMP');
       const zoned = await columnsWithZone(
@@ -174,10 +206,13 @@ parentPort.on('message', async task => {
       const headers = new Map<string, string>();
       const projection = columns.map((column: any, index) => {
         const name = String(column.column_name);
-        let safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
-        if (/^[0-9]/.test(safe)) safe = `_${safe}`;
-        while (seen.has(safe.toLowerCase())) safe += '_';
-        seen.add(safe.toLowerCase());
+        let safe = kept.get(name);
+        if (!safe) {
+          safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
+          if (/^[0-9]/.test(safe)) safe = `_${safe}`;
+          while (seen.has(safe.toLowerCase())) safe += '_';
+          seen.add(safe.toLowerCase());
+        }
         if (safe !== name.trim()) headers.set(safe, name.trim().slice(0, 100));
         const type = String(column.column_type);
         const expression = /STRUCT|MAP|\[/.test(type)

@@ -173,6 +173,22 @@ export async function buildFileLookup(
   const preview = reader.getRowObjects();
   if (materialize) {
     await connection.run(`CREATE TABLE uploaded_data AS ${select}`);
+    const headers = async (file: string) =>
+      (
+        await connection.runAndReadAll(
+          `SELECT column_name, comment FROM duckdb_columns() WHERE database_name = '${file}' AND table_name = 'uploaded_data' AND comment IS NOT NULL`,
+        )
+      )
+        .getRowObjects()
+        .map(row => [String(row.column_name), String(row.comment)]);
+    const stored = await headers('fact_input');
+    for (const [name, header] of await headers('lookup_input'))
+      for (const { column, alias } of definition.attributes)
+        if (column === name) stored.push([alias, header]);
+    for (const [column, header] of stored)
+      await connection.run(
+        `COMMENT ON COLUMN uploaded_data.${identifier(column)} IS ${literal(header)}`,
+      );
     await connection.run('CHECKPOINT');
   }
   return { definition, quality, preview };

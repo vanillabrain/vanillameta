@@ -1120,6 +1120,8 @@ export default {
     titleModify: '데이터셋 수정',
   },
   fileVersions: {
+    headersUnknown:
+      '현재 버전에는 파일의 원래 머리글이 남아 있지 않아, 새 파일에서 열의 이름이나 순서가 바뀌었는지 모두 확인하지는 못합니다.',
     dropTitle: '지워질 버전 확인',
     dropPreview:
       '최근 버전 5개만 보관합니다. 교체하면 {{uploaded}}에 올린 「{{name}}」 버전이 지워집니다. 지운 버전은 되돌릴 수 없습니다.',
