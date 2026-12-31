@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get, post, postForm } from '@/helpers/apiHelper';
 import { getToken } from '@/helpers/authHelper';
 import { editorDraftKey } from '@/helpers/editorDraftStorage';
@@ -125,6 +126,7 @@ export default function FileRefreshJob({
   onCompleted: (result: any) => void;
   onLockedChange: (value: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const [correctionEnabled, setCorrectionEnabled] = useState(false),
     [keyColumn, setKeyColumn] = useState(''),
     [updatedAtColumn, setUpdatedAtColumn] = useState('');
@@ -162,6 +164,8 @@ export default function FileRefreshJob({
   const active = !!job && ['queued', 'running'].includes(job.status);
   const unresolved = !!job && ['queued', 'running', 'failed', 'interrupted'].includes(job.status);
   const locked = busy || checking || unresolved || unknown;
+  // The job keeps the version confirmed when it was sent, so running it again gives the same refusal.
+  const dropRefused = job?.error?.code === 'FILE_VERSION_DROP_UNCONFIRMED';
   useEffect(() => {
     onLockedChange(locked);
     return () => onLockedChange(false);
@@ -514,7 +518,7 @@ export default function FileRefreshJob({
       )}
       {job?.error && (
         <Notice severity="error" className="my-2">
-          {job.error.message}
+          {dropRefused ? t('fileVersions.dropRefused') : job.error.message}
         </Notice>
       )}
       {correctionEnabled && !allowCorrection && (
@@ -570,7 +574,7 @@ export default function FileRefreshJob({
           정리가 끝날 때까지 보관 한도에 포함됩니다.
         </p>
       )}
-      {job && ['failed', 'interrupted'].includes(job.status) && (
+      {job && ['failed', 'interrupted'].includes(job.status) && !dropRefused && (
         <p className="my-2 text-xs text-muted-foreground">
           같은 입력으로 다시 실행하거나 활성화를 취소하세요. 다른 파일은 이 작업을 취소한 뒤 선택할 수 있습니다.
         </p>
@@ -581,7 +585,7 @@ export default function FileRefreshJob({
             같은 갱신 요청 확인
           </Button>
         )}
-        {job && ['queued', 'interrupted', 'failed'].includes(job.status) && !unknown && (
+        {job && ['queued', 'interrupted', 'failed'].includes(job.status) && !unknown && !dropRefused && (
           <Button
             disabled={
               busy ||

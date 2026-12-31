@@ -984,6 +984,8 @@ export default {
     dropPreview:
       '최근 버전 5개만 보관합니다. 교체하면 {{uploaded}}에 올린 「{{name}}」 버전이 지워집니다. 지운 버전은 되돌릴 수 없습니다.',
     dropConfirm: '지우고 교체',
+    dropRefused:
+      '지워질 버전을 확인받지 못해 교체하지 않았습니다. 「활성화 취소」를 누른 뒤 파일을 다시 선택하고 지워질 버전을 확인해 주세요.',
   },
   dataSource: {
     accessUnavailable:

@@ -1004,6 +1004,8 @@ export default {
     dropPreview:
       'Only five versions are kept. Replacing deletes "{{name}}", uploaded {{uploaded}}. You cannot restore a deleted version.',
     dropConfirm: 'Delete and replace',
+    dropRefused:
+      'The file was not replaced because the version to delete was not confirmed. Press "활성화 취소", choose the file again, and confirm the version to delete.',
   },
   dataSource: {
     accessUnavailable:
