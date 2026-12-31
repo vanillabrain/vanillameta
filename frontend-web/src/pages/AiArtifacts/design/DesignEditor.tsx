@@ -38,7 +38,9 @@ type Step = { boards: Board[]; at: string };
 
 const STEPS = 200;
 /** A field of the page has its own undo and paste. */
-const ownsKeys = (target: EventTarget) => /^(INPUT|TEXTAREA|SELECT)$/.test((target as Element).tagName);
+const ownsKeys = (target: EventTarget) => (target as Element).matches('input:not([type=color]), textarea, select');
+const isSame = (some: Board[], others: Board[]) =>
+  some.length === others.length && some.every(({ html }, index) => html === others[index].html);
 
 const sizeOf = async (url: string) => {
   const picture = new Image();
@@ -89,7 +91,6 @@ export default function DesignEditor({
   const [blocked, setBlocked] = useState<Blocked | null>(null);
   const [leaving, setLeaving] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-  const place = useRef<HTMLElement>(null);
   const fonts = useMissingFonts(boards.map(({ id }) => id));
   const save = useAutosave({
     form: DESIGN,
@@ -121,6 +122,7 @@ export default function DesignEditor({
     write();
   };
   const change = (next: Board[], at: string, tag?: string) => {
+    if (isSame(next, latest.current)) return;
     const own = tag && `${at}:${tag}`;
     if (!own || own !== lastTag.current) past.current = [...past.current, { boards: latest.current, at }].slice(-STEPS);
     lastTag.current = own;
@@ -150,19 +152,17 @@ export default function DesignEditor({
     put(step.boards);
     setReveal(at);
   };
-  const undoKey = (event: KeyboardEvent) => {
+  const undoKey = (event: KeyboardEvent | React.KeyboardEvent) => {
     const key = event.key.toLowerCase();
-    if (!(event.metaKey || event.ctrlKey) || !['z', 'y'].includes(key)) return;
-    // After something was removed, nothing on the page has the keyboard.
-    if (event.target !== document.body && !place.current?.contains(event.target as Node)) return;
-    if (ownsKeys(event.target)) return;
+    if (!(event.metaKey || event.ctrlKey) || !['z', 'y'].includes(key) || ownsKeys(event.target)) return;
     event.preventDefault();
     undo(event.shiftKey || key === 'y');
   };
   const onUndoKey = useRef(undoKey);
   onUndoKey.current = undoKey;
   useEffect(() => {
-    const listen = (event: KeyboardEvent) => onUndoKey.current(event);
+    // After something was removed, nothing on the page has the keyboard.
+    const listen = (event: KeyboardEvent) => event.target === document.body && onUndoKey.current(event);
     document.addEventListener('keydown', listen);
     return () => document.removeEventListener('keydown', listen);
   }, []);
@@ -255,10 +255,10 @@ export default function DesignEditor({
 
   return (
     <section
-      ref={place}
       aria-label={say('stage')}
       className="flex min-w-0 flex-col"
       onPointerDownCapture={() => setBlocked(null)}
+      onKeyDown={undoKey}
       onPaste={event => {
         const stage = stages.current.get(activeNow.current);
         if (!stage || stage.typing || ownsKeys(event.target)) return;

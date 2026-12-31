@@ -53,6 +53,9 @@ function wholeRow(boards: Board[], { width, height }: Room, edge: number) {
   return within(Math.min(1, zoom, (height - 2 * edge - HEAD) / tallest));
 }
 
+/** What stands in the menu of a board is not on the canvas, but its events come by too. */
+const isOn = ({ currentTarget, target }: React.SyntheticEvent) => currentTarget.contains(target as Node);
+
 /** Whether the space bar belongs to what has the keyboard. A button that was only clicked has no more use for it. */
 const takesSpace = (target: EventTarget | null) =>
   target instanceof Element && target.matches('input, textarea, select, [contenteditable], :focus-visible:is(button, a)');
@@ -192,10 +195,9 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     const target = event.target as Element;
-    // What stands in a menu of a board is not on the canvas, but its events come by here.
-    if (!event.currentTarget.contains(target) || (event.button !== 0 && event.button !== 1)) return;
-    // Something on a board is being dragged.
-    if (target.hasPointerCapture?.(event.pointerId)) return;
+    if (!isOn(event) || (event.button !== 0 && event.button !== 1)) return;
+    // Something on a board is being dragged. A finger is always captured by what it touches, and is stopped there.
+    if (event.pointerType !== 'touch' && target.hasPointerCapture?.(event.pointerId)) return;
     if (event.button === 0 && target.closest('button, input')) return;
     const from = { x: event.clientX, y: event.clientY };
     if (event.pointerType === 'touch') fingers.current.set(event.pointerId, from);
@@ -328,8 +330,10 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
                 className={cn('relative flex shrink-0 flex-col gap-1.5', board.id === active && 'z-10')}
                 style={{ width: board.width * zoom }}
                 // A finger may only be panning: it picks a board when it is lifted again.
-                onPointerDown={event => event.pointerType !== 'touch' && event.button === 0 && onActive(board.id)}
-                onClick={() => onActive(board.id)}
+                onPointerDown={event =>
+                  event.pointerType !== 'touch' && event.button === 0 && isOn(event) && onActive(board.id)
+                }
+                onClick={event => isOn(event) && onActive(board.id)}
               >
                 {head ? (
                   head(board)

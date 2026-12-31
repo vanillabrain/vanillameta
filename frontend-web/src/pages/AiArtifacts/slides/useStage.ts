@@ -310,6 +310,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
   const begin = (event: React.PointerEvent, handle?: Handle) => {
     if (event.button !== 0 || !section) return;
     stopTyping();
+    touched.current = null;
     const from = at(event);
     const pressed = board || !handle ? under(from) : null;
     if (board && event.pointerType === 'touch' && !handle && !selected.some(item => item.contains(pressed))) {
@@ -337,6 +338,8 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     }
     if (!items.length) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
+    // Any other finger pans the boards.
+    if (board && event.pointerType === 'touch') event.stopPropagation();
     const near = [...Array.from(section.children), ...textBoxes(section)].filter(
       other => other !== notesIn(section) && !items.some(item => item.contains(other) || other.contains(item)),
     );
