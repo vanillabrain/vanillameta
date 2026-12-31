@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import NewArtifact from './NewArtifact';
 import { draftKey, dropDraft, keepDraft } from './keptDrafts';
+import { UnknownKindError } from '@/api/aiArtifactKinds';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { artifactCommentApi } from './artifactCommentApi';
 
@@ -1979,4 +1980,10 @@ it('asks for the repair of the whole page, not of a part marked before', async (
   click('aiArtifact.ai.editSubmit');
   await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalledTimes(1));
   expect(vi.mocked(aiArtifactService.editByAi).mock.calls[0][4]?.selected).toBeUndefined();
+});
+
+it('says that the page must be read again for an artifact of a newer kind', async () => {
+  vi.mocked(aiArtifactService.detail).mockRejectedValue(new UnknownKindError());
+  show('/ai-artifacts/' + id);
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.unknownKind');
 });

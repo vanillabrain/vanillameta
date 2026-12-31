@@ -2,6 +2,7 @@ import React from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
+import { UnknownKindError } from '@/api/aiArtifactKinds';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
@@ -22,12 +23,14 @@ export default function PublicArtifact() {
     gcTime: 0,
   });
   const gone = !token || commentFailure(query.error).status === 404;
+  const isUnknown = query.error instanceof UnknownKindError;
   // A link that was revoked while the page was open leaves its last answer in the query.
   const artifact = gone ? undefined : query.data;
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-10">
       {gone && <p role="alert">{t('aiArtifact.public.gone')}</p>}
-      {!gone && query.isError && (
+      {isUnknown && <p role="alert">{t('aiArtifact.unknownKind')}</p>}
+      {!gone && !isUnknown && query.isError && (
         <div className="flex flex-col items-start gap-3">
           <p role="alert">{t('aiArtifact.public.failed')}</p>
           <Button variant="outline" className="h-10" disabled={query.isFetching} onClick={() => void query.refetch()}>

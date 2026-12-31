@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { History, MessageSquare, MessageSquarePlus, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
+import { AiArtifactDetail, AiArtifactKind, aiArtifactService } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
@@ -244,51 +244,29 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     open || undefined,
   );
 
+  const editor = { artifact, keepAs, actions: commentsButton, onClose: () => setEditing(false) };
+  const autosaved = { ...editor, onReload, onSaved };
+  const form = () => <EditArtifact {...editor} onReload={async () => (await onReload()).data} />;
+  const editors: Record<AiArtifactKind, () => React.ReactNode> = {
+    html: form,
+    chart: form,
+    slides: () => <SlidesEditor {...autosaved} at={slideAt} />,
+    sheet: () => <SheetEditor {...autosaved} />,
+    document: () => (
+      <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
+        <div ref={setPage} className="flex min-w-0 flex-col">
+          <DocumentEditor {...autosaved} onText={setWrittenText} />
+          {commentOffer && <div className={OFFERS}>{commentOffer}</div>}
+        </div>
+      </Suspense>
+    ),
+  };
+
   return (
     <div className="flex min-w-0 flex-1 items-start">
       <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        {editing && artifact.kind === 'slides' ? (
-          <SlidesEditor
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            at={slideAt}
-            onReload={onReload}
-            onSaved={onSaved}
-            onClose={() => setEditing(false)}
-          />
-        ) : editing && artifact.kind === 'sheet' ? (
-          <SheetEditor
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            onReload={onReload}
-            onSaved={onSaved}
-            onClose={() => setEditing(false)}
-          />
-        ) : editing && artifact.kind === 'document' ? (
-          <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
-            <div ref={setPage} className="flex min-w-0 flex-col">
-              <DocumentEditor
-                artifact={artifact}
-                keepAs={keepAs}
-                actions={commentsButton}
-                onReload={onReload}
-                onSaved={onSaved}
-                onClose={() => setEditing(false)}
-                onText={setWrittenText}
-              />
-              {commentOffer && <div className={OFFERS}>{commentOffer}</div>}
-            </div>
-          </Suspense>
-        ) : editing ? (
-          <EditArtifact
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            onReload={async () => (await onReload()).data}
-            onClose={() => setEditing(false)}
-          />
+        {editing ? (
+          editors[artifact.kind]()
         ) : (
           <>
             <ArtifactToolbar

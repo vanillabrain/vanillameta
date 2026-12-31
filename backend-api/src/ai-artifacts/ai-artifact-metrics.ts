@@ -3,6 +3,7 @@ import type { BiService } from '../bi/bi.service';
 import { isDatabaseMetric, metricTable } from '../bi/database-metric';
 import { givenLabel, MetricPlaces } from '../bi/metric-proposal';
 import { asData } from './ai-artifact-files';
+import { AiArtifactKind, KIND_FACTS } from './ai-artifact-kinds';
 import { metricReads } from './page-metric-reads';
 import { isFormula, SheetContent } from './sheet-cells';
 
@@ -32,11 +33,12 @@ const SHEET_READ = /"(?:[^"]|"")*"|(?<![\w.])METRIC\s*\(([^,)]*)/gi;
  * for an id held in a variable or a cell, and when it names more than a page can ask for. null when it reads none.
  */
 export function metricsNamedBy(
-  kind: string,
+  kind: AiArtifactKind,
   content: Record<string, unknown>,
 ): { ids: number[]; unknown: boolean } | null {
-  const asked = kind === 'html' ? metricReads(String(content.html ?? '')) : [];
-  if (kind === 'sheet')
+  const readsMetrics = KIND_FACTS[kind]?.readsMetrics;
+  const asked = readsMetrics === 'script' ? metricReads(String(content.html ?? '')) : [];
+  if (readsMetrics === 'formula')
     for (const row of (content as SheetContent).rows)
       for (const cell of row)
         if (isFormula(cell))

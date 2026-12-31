@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppWindow, ChartColumn, FileText, LucideIcon, Presentation, Table2 } from 'lucide-react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { AiArtifactKind, aiArtifactService } from '@/api/aiArtifactService';
@@ -16,16 +17,37 @@ import { firstDeck } from './slides/layouts';
 import { slideWords } from './slides/SlidesEditor';
 import { useSessionScope } from './useSessionScope';
 
-const KINDS: [AiArtifactKind, LucideIcon][] = [
-  ['chart', ChartColumn],
-  ['html', AppWindow],
-];
+const EMPTY_SHEET = { rows: 10, columns: 4 };
+
+type Card = {
+  icon: LucideIcon;
+  /** What an artifact that is saved as one goes starts with. Null for those that are saved from a form. */
+  start: ((t: TFunction) => Record<string, unknown>) | null;
+};
+/** In the order of the cards. */
+export const CARDS: Record<AiArtifactKind, Card> = {
+  slides: { icon: Presentation, start: t => ({ html: deckText(firstDeck(slideWords(t))) }) },
+  document: { icon: FileText, start: () => ({ markdown: '' }) },
+  sheet: {
+    icon: Table2,
+    start: t => ({
+      columns: Array.from({ length: EMPTY_SHEET.columns }, (_, index) =>
+        t('aiArtifact.edit.defaultColumn', { column: index + 1 }),
+      ),
+      rows: Array.from({ length: EMPTY_SHEET.rows }, () => Array(EMPTY_SHEET.columns).fill(null)),
+    }),
+  },
+  chart: { icon: ChartColumn, start: null },
+  html: { icon: AppWindow, start: null },
+};
+const KINDS = Object.keys(CARDS) as AiArtifactKind[];
 
 const CARD =
   'flex h-full w-full items-start gap-4 rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60';
 
-function KindCard({ kind, icon: Icon }: { kind: AiArtifactKind; icon: LucideIcon }) {
+function KindCard({ kind }: { kind: AiArtifactKind }) {
   const { t } = useTranslation();
+  const Icon = CARDS[kind].icon;
   return (
     <>
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
@@ -39,10 +61,8 @@ function KindCard({ kind, icon: Icon }: { kind: AiArtifactKind; icon: LucideIcon
   );
 }
 
-const EMPTY_SHEET = { rows: 10, columns: 4 };
-
 /** These are saved as one goes, so there is one from the start. */
-function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet' | 'document'; icon: LucideIcon }) {
+function NewSaved({ kind }: { kind: AiArtifactKind }) {
   const { t } = useTranslation();
   const { link } = artifactListNavigation(useLocation());
   const navigate = useNavigate();
@@ -58,18 +78,7 @@ function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet' | 'document'; icon:
   const make = async () => {
     setState('busy');
     try {
-      const content =
-        kind === 'slides'
-          ? { html: deckText(firstDeck(slideWords(t))) }
-          : kind === 'document'
-          ? { markdown: '' }
-          : {
-              columns: Array.from({ length: EMPTY_SHEET.columns }, (_, index) =>
-                t('aiArtifact.edit.defaultColumn', { column: index + 1 }),
-              ),
-              rows: Array.from({ length: EMPTY_SHEET.rows }, () => Array(EMPTY_SHEET.columns).fill(null)),
-            };
-      const made = await aiArtifactService.create(kind, t(`aiArtifact.${kind}.untitled`), content);
+      const made = await aiArtifactService.create(kind, t(`aiArtifact.${kind}.untitled`), CARDS[kind].start(t));
       void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
       // Whoever went elsewhere meanwhile finds it in the list.
       if (!here.current) return;
@@ -82,7 +91,7 @@ function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet' | 'document'; icon:
   return (
     <>
       <button type="button" className={CARD} disabled={state === 'busy'} onClick={() => void make()}>
-        <KindCard kind={kind} icon={icon} />
+        <KindCard kind={kind} />
       </button>
       {state === 'failed' && (
         <p role="alert" className="mt-2 text-sm text-destructive">
@@ -100,7 +109,7 @@ export default function NewArtifact() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const scope = useSessionScope();
-  const kind = KINDS.find(([item]) => item === params.get('kind'))?.[0];
+  const kind = KINDS.find(item => item === params.get('kind') && !CARDS[item].start);
   return (
     <main className="flex w-full min-w-0 flex-1 flex-col bg-muted">
       <Seo title={t('aiArtifact.new.title')} />
@@ -132,20 +141,15 @@ export default function NewArtifact() {
             <CreateByAi examples={[1, 2, 3, 4].map(number => t(`aiArtifact.ai.example${number}`))} />
             <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
-              <li>
-                <NewSaved kind="slides" icon={Presentation} />
-              </li>
-              <li>
-                <NewSaved kind="document" icon={FileText} />
-              </li>
-              <li>
-                <NewSaved kind="sheet" icon={Table2} />
-              </li>
-              {KINDS.map(([item, icon]) => (
+              {KINDS.map(item => (
                 <li key={item}>
-                  <Link to={link(`/ai-artifacts/new?kind=${item}`)} className={CARD}>
-                    <KindCard kind={item} icon={icon} />
-                  </Link>
+                  {CARDS[item].start ? (
+                    <NewSaved kind={item} />
+                  ) : (
+                    <Link to={link(`/ai-artifacts/new?kind=${item}`)} className={CARD}>
+                      <KindCard kind={item} />
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>

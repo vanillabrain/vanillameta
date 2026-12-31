@@ -1,4 +1,5 @@
-// No imports: the server and the MCP Apps page (mcp-view) both build screens from this file.
+// Only a type is imported: the server and the MCP Apps page (mcp-view) both build screens from this file.
+import type { AiArtifactKind } from '../../ai-artifacts/ai-artifact-kinds';
 
 export const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
@@ -27,16 +28,18 @@ const OPEN_IN_PRODUCT = 'VanillaMeta에서 열어 보세요.';
 const PICTURE_READ = 'AI가 이 아티팩트의 그림을 읽었습니다. 그림은 VanillaMeta에서 열어 보세요.';
 const UNREADABLE = '결과를 표시할 수 없습니다.';
 
-type Summary = { id: string; title: string; kind: Kind; revision: number; updatedAt: string };
-type Kind = 'document' | 'html' | 'sheet' | 'chart' | 'slides';
+type Summary = { id: string; title: string; kind: string; revision: number; updatedAt: string };
 
-const KIND_LABEL: Record<Kind, string> = {
+const KIND_LABEL: Record<AiArtifactKind, string> = {
   document: '문서',
   html: 'HTML',
   sheet: '시트',
   chart: '차트',
   slides: '슬라이드',
 };
+/** The page can be older than the server that sends it the list. */
+const labelOf = (kind: string) =>
+  Object.prototype.hasOwnProperty.call(KIND_LABEL, kind) ? KIND_LABEL[kind] : '모르는 종류';
 const NO_ARTIFACTS = '보여 줄 아티팩트가 없습니다.';
 /**
  * A sheet can hold 40 columns of 1,000 rows. The screen shows at most 50 rows and 400 cells, each cell
@@ -67,9 +70,8 @@ function summaryOf(value: unknown): Summary | null {
   const { id, title, kind, revision, updatedAt } = (value ?? {}) as Record<string, unknown>;
   if (typeof id !== 'string' || typeof title !== 'string') return null;
   if (typeof revision !== 'number' || typeof updatedAt !== 'string') return null;
-  const known = typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KIND_LABEL, kind);
-  if (!known) return null;
-  return { id, title, kind: kind as Kind, revision, updatedAt };
+  if (typeof kind !== 'string') return null;
+  return { id, title, kind, revision, updatedAt };
 }
 
 function artifactOf(value: Record<string, unknown> | null): Artifact | null {
@@ -578,7 +580,7 @@ export function artifactListScreen(
         after: `meta${index}`,
       });
     data[`item${index}`] = text(item.title);
-    data[`meta${index}`] = `${KIND_LABEL[item.kind]} · 리비전 ${item.revision} · 갱신 ${
+    data[`meta${index}`] = `${labelOf(item.kind)} · 리비전 ${item.revision} · 갱신 ${
       item.updatedAt
     }`;
   });

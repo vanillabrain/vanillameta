@@ -1,6 +1,7 @@
 import { EntityManager } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { openShares } from './ai-artifact-access';
+import { AI_ARTIFACT_KINDS, KIND_FACTS, MetricReading } from './ai-artifact-kinds';
 import { metricsNamedBy } from './ai-artifact-metrics';
 import { AiArtifact } from './ai-artifact.entity';
 
@@ -14,6 +15,12 @@ export type MetricArtifacts = {
 
 /** So many contents are in memory at a time. */
 const BATCH = 50;
+
+/** Only the texts in which the database can tell that some metric may be read. */
+const MAY_READ: Record<MetricReading, string> = {
+  script: `a.content LIKE '%vanillameta%'`,
+  formula: `UPPER(a.content) LIKE '%METRIC%'`,
+};
 
 type Reads = ReturnType<typeof metricsNamedBy>;
 /** What a revision reads never changes, and to parse thousands of pages takes seconds. The oldest entry goes first. */
@@ -70,7 +77,9 @@ export async function metricArtifacts(
     .where('a.deletedAt IS NULL')
     .andWhere(`(a.ownerId = :actorId OR a.ownerId IN (${colleagues.getQuery()}))`, { actorId })
     .andWhere(
-      `((a.kind = 'html' AND a.content LIKE '%vanillameta%') OR (a.kind = 'sheet' AND UPPER(a.content) LIKE '%METRIC%'))`,
+      `(${AI_ARTIFACT_KINDS.filter(kind => KIND_FACTS[kind].readsMetrics)
+        .map(kind => `(a.kind = '${kind}' AND ${MAY_READ[KIND_FACTS[kind].readsMetrics]})`)
+        .join(' OR ')})`,
     )
     .select(['a.id', 'a.ownerId', 'a.title', 'a.revision'])
     .orderBy('a.updatedAt', 'DESC')
