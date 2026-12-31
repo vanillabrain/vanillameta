@@ -35,6 +35,13 @@ it('gives the values the server allows, names the metric once, and reads the sam
   expect(result.current).toMatchObject({ read: ['매출'], problems: [] });
 });
 
+it('tells the page which zone the days of a company database are counted in, and that nobody set it', async () => {
+  const dated = { ...values, rows: [{ name: '2026-12-28', value: 3 }], timeZone: 'UTC', timeZoneSet: false };
+  post.mockResolvedValue({ data: { data: dated } });
+  const { ask } = page();
+  expect(await ask({ ask: 1, id: 7, by: 'paid_at' })).toEqual({ ask: 1, data: dated });
+});
+
 it.each([
   ['behind a public link', { signedIn: false }, true, 'public'],
   ['when the server did not send the header', { header: false }, true, 'browser'],

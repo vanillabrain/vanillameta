@@ -17,7 +17,7 @@ vi.mock('@/helpers/apiHelper', () => api);
 vi.mock('react-alert', () => ({ useAlert: () => ({ error: api.error, success: api.success }) }));
 vi.mock('@/contexts/AlertContext', () => ({ SnackbarContext: {} }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, args?: any) => (args?.name ? `${key} ${args.name}` : key) }),
+  useTranslation: () => ({ t: (key: string, args?: any) => [key, args?.name ?? args?.zone].filter(Boolean).join(' ') }),
 }));
 vi.mock('@/components/PageTitleBox', () => ({
   default: ({ button, children }: any) => (
@@ -223,7 +223,6 @@ const companyApi = () => {
         ? [{ schemaName: 'shop', tableName: 'empty' }, onDatabase]
         : path === '/bi/sources/5/tables/columns' && params.tableName === 'orders'
         ? {
-            timeZone: 'Asia/Seoul',
             columns: [
               { name: 'branch', numeric: false, temporal: false },
               { name: 'amount', numeric: true, temporal: false },
@@ -248,6 +247,7 @@ const companyApi = () => {
               ]
             : [{ value: '9007199254740993' }],
           complete: !body.by,
+          ...(body.by && { timeZone: 'UTC', timeZoneSet: body.per === 'day' }),
         }),
   );
 };
@@ -301,6 +301,9 @@ it('reads a company metric by period on its own route, and says what the server 
   expect(screen.getAllByText('metric.company.none')).toHaveLength(2);
   expect(screen.getByText('metric.company.notNumber')).toBeTruthy();
   expect(screen.getByText('metric.company.cut')).toBeTruthy();
+  expect(screen.getByText('metric.company.zoneUnset UTC')).toBeTruthy();
+  choose('metric.company.per', 'day');
+  await screen.findByText('metric.company.zone UTC');
   api.post.mockRejectedValue({
     response: { status: 504, data: { success: false, code: 504, data: { code: 'DATABASE_SLOW', message: '멈췄습니다.' } } },
   });

@@ -72,6 +72,16 @@ it('names the table of each metric of a company database, and the columns to gro
         label: '급여',
         definition: { schemaName: 'shop', tableName: 'pay', unit: '원', aggregation: 'SUM' },
       },
+      {
+        id: 10,
+        label: '글자가 된 금액',
+        definition: {
+          schemaName: 'shop',
+          tableName: 'orders',
+          column: 'branch',
+          aggregation: 'SUM',
+        },
+      },
     ],
     metricTables: async () => [
       { name: 'shop.orders', columns: [{ name: 'branch' }, { name: 'paid_at', temporal: true }] },
@@ -81,6 +91,7 @@ it('names the table of each metric of a company database, and the columns to gro
     metrics: [
       { id: 8, label: '주문', unit: '건', aggregation: 'COUNT', table: 'shop.orders' },
       { id: 9, table: 'shop.pay', problem: expect.stringContaining('cannot be read now') },
+      { id: 10, table: 'shop.orders', problem: expect.stringContaining('cannot be read now') },
     ],
     tables: [{ name: 'shop.orders', columns: ['branch', 'paid_at'], dateColumns: ['paid_at'] }],
   });

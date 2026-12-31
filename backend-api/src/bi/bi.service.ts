@@ -29,7 +29,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { ConnectionService } from '../connection/connection.service';
 import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { sourceRevision } from './source-revision';
-import { decryptConnectionConfig } from '../utils/crypto.util';
+import { decryptConnectionConfig, parseConnectionConfig } from '../utils/crypto.util';
 import {
   METRIC_PERIODS,
   METRIC_ROWS,
@@ -63,7 +63,7 @@ import {
   tableLabel,
 } from './database-metric';
 import { sharedRead } from '../connection/database-read';
-import { companyTimeZone } from './company-time-zone';
+import { companyTimeZone } from '../enterprise/company-time';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
 import {
@@ -111,11 +111,22 @@ export type MetricValues = {
   decimalPlaces: number;
   rows: { name?: string | null; value: number | string | null }[];
   complete: boolean;
+  /** By date in a company database: the zone its days and weeks are counted in, and whether an admin set it. */
+  timeZone?: string;
+  timeZoneSet?: boolean;
 };
 
+/** The same details are encrypted to another text at each save. */
+const detailsOf = (stored?: string) => {
+  try {
+    return parseConnectionConfig(stored);
+  } catch {
+    return stored;
+  }
+};
 /** What decides the numbers of a company database. A new name does not. */
 const connectionOf = (source?: Database) =>
-  semanticDigest([source?.engine, source?.type, source?.connectionConfig]);
+  semanticDigest([source?.engine, source?.type, detailsOf(source?.connectionConfig)]);
 const connectionChanged = () =>
   new ConflictException({
     code: 'SOURCE_CHANGED',
@@ -688,7 +699,7 @@ export class BiService {
     );
     await this.access.assert('database', id, actor, right);
     if (!columns) throw changed();
-    return { timeZone: await companyTimeZone(this.db.manager), columns };
+    return { columns };
   }
   /** The tables that the saved metrics of a company database use and that can be read now, for an AI. */
   async metricTables(sourceId: unknown, actor: number): Promise<DatabaseTableColumns[]> {
@@ -1049,7 +1060,8 @@ export class BiService {
   ): Promise<MetricValues> {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const source = await this.databaseSource(metric.sourceId);
-    const group = { by, per, timeZone: await companyTimeZone(this.db.manager) };
+    const { timeZone, set } = await companyTimeZone(this.db.manager);
+    const group = { by, per, timeZone };
     let read: Awaited<ReturnType<typeof readMetric>>, queryError: unknown;
     try {
       read = await sharedRead(
@@ -1068,9 +1080,10 @@ export class BiService {
     });
     if (queryError) throw queryError;
     if (by === undefined && isNotNumber(read.rows[0].value)) throw notNumber();
-    return this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
+    const values = this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
       exactValue(value, metric.decimalPlaces),
     );
+    return read.dated ? { ...values, timeZone, timeZoneSet: set } : values;
   }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
   async canReadMetric(metricId: number, actor: number) {

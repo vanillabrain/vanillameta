@@ -12,6 +12,10 @@ import { DatabaseOptimizerFactory } from '../connection/database-optimizers/data
 import { PostgreSQLOptimizer } from '../connection/database-optimizers/postgresql-optimizer';
 import { StudioCreationService } from '../dashboard-studio/studio-creation.service';
 import { Database } from '../database/entities/database.entity';
+import {
+  COMPANY_SETTINGS_ID,
+  CompanySettings,
+} from '../enterprise/entities/company-settings.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseResourcePolicyService } from '../enterprise/resource-policy.service';
@@ -19,8 +23,8 @@ import { Metric } from '../metric/entities/metric.entity';
 import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
+import { encryptConnectionConfig } from '../utils/crypto.util';
 import { BiService } from './bi.service';
-import * as zone from './company-time-zone';
 
 // Opt-in against a throwaway PostgreSQL, same switches as artifacts.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- database-metric.postgres
@@ -111,6 +115,8 @@ suite('saved metrics of a company PostgreSQL', () => {
       export: false,
       ...rights,
     });
+  const companyZone = (timeZone: string | null) =>
+    db.getRepository(CompanySettings).save({ id: COMPANY_SETTINGS_ID, timeZone });
   const running = async () =>
     (
       await admin.query(
@@ -245,12 +251,11 @@ suite('saved metrics of a company PostgreSQL', () => {
         tableName,
       })),
     );
-    const { timeZone, columns } = await bi.databaseColumns(
+    const { columns } = await bi.databaseColumns(
       source,
       { schemaName: shop, tableName: 'sales' },
       OWNER,
     );
-    expect(timeZone).toBe('UTC');
     expect(columns.filter(({ numeric }) => numeric).map(({ name }) => name)).toEqual([
       'amount',
       'big',
@@ -313,7 +318,7 @@ suite('saved metrics of a company PostgreSQL', () => {
 
   it('puts an instant on its day in the time zone of the company, in weeks from Monday', async () => {
     const count = await make({ aggregation: 'COUNT' });
-    const company = jest.spyOn(zone, 'companyTimeZone').mockResolvedValue('Asia/Seoul');
+    await companyZone('Asia/Seoul');
     expect(await rows(count, { by: 'paid_at', per: 'week' })).toEqual([
       { name: '2026-02-23', value: 1 },
       { name: '2026-03-02', value: 2 },
@@ -327,7 +332,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       '2026-03-09': 1,
     });
     // The source has a zone of its own, which decides nothing.
-    company.mockRestore();
+    await companyZone(null);
     expect(await byName(count, { by: 'paid_at', per: 'week' })).toEqual({
       '2026-02-23': 2,
       '2026-03-02': 2,
@@ -337,7 +342,7 @@ suite('saved metrics of a company PostgreSQL', () => {
     const written = { '2026-02-28': 1, '2026-03-01': 1, '2026-03-02': 2, null: 1 };
     expect(await byName(count, { by: 'ordered_on' })).toEqual(written);
     const wall = await byName(count, { by: 'wall', per: 'week' });
-    jest.spyOn(zone, 'companyTimeZone').mockResolvedValue('Asia/Seoul');
+    await companyZone('Asia/Seoul');
     expect(await byName(count, { by: 'ordered_on' })).toEqual(written);
     expect(await byName(count, { by: 'wall', per: 'week' })).toEqual(wall);
     expect(wall).toEqual({ '2026-02-23': 1, '2026-03-02': 2, '2026-03-09': 1, '2026-03-30': 1 });
@@ -351,6 +356,22 @@ suite('saved metrics of a company PostgreSQL', () => {
     expect(await byName(count, { by: 'wall', per: 'year' })).toEqual({ '2026-01-01': 5 });
     for (const by of [{ by: 'no such' }, { by: 'branch', per: 'day' }])
       expect(await wrongly(rows(count, by))).toMatchObject({ status: 400 });
+    await companyZone(null);
+  });
+
+  it('says which zone the days were counted in, and whether an admin set it', async () => {
+    const count = await make({ aggregation: 'COUNT' });
+    const week = { by: 'paid_at', per: 'week' };
+    const zoneOf = async (by: object) => {
+      const { timeZone, timeZoneSet } = await bi.metricValues(count, by, OWNER, 0);
+      return { timeZone, timeZoneSet };
+    };
+    expect(await zoneOf(week)).toEqual({ timeZone: 'UTC', timeZoneSet: false });
+    await companyZone('Asia/Seoul');
+    expect(await zoneOf(week)).toEqual({ timeZone: 'Asia/Seoul', timeZoneSet: true });
+    // Nothing is counted by day there.
+    expect(await zoneOf({ by: 'branch' })).toEqual({});
+    await companyZone(null);
   });
 
   it('says that a value is no number, and keeps the other groups', async () => {
@@ -510,6 +531,35 @@ suite('saved metrics of a company PostgreSQL', () => {
     }
   });
 
+  it('reads on with the connections it gets when the database gives no more, and else says busy', async () => {
+    const reading = [
+      await make({ aggregation: 'COUNT' }),
+      await make({ tableName: 'slow1', aggregation: 'COUNT' }),
+    ];
+    const both = () => Promise.all(reading.map(id => rows(id)));
+    await connections.removeKnex(source);
+    await admin.query(`ALTER ROLE "${reader}" CONNECTION LIMIT 1`);
+    let other: DataSource;
+    try {
+      // With no connection yet, and with one that is there already.
+      expect(await both()).toEqual([[{ value: 5 }], [{ value: 1 }]]);
+      expect(await both()).toEqual([[{ value: 5 }], [{ value: 1 }]]);
+      await connections.removeKnex(source);
+      other = await new DataSource({
+        ...connection,
+        username: reader,
+        password: 'secret',
+      }).initialize();
+      const started = Date.now();
+      expect(await wrongly(rows(reading[0]))).toEqual({ status: 503, code: 'DATABASE_BUSY' });
+      expect(Date.now() - started).toBeGreaterThan(3500);
+    } finally {
+      await other?.destroy();
+      await admin.query(`ALTER ROLE "${reader}" CONNECTION LIMIT -1`);
+      await connections.removeKnex(source);
+    }
+  });
+
   it('keeps a value through a new name of the source, and says plainly that the connection changed', async () => {
     const slow = await make({ tableName: 'slow1', aggregation: 'COUNT' });
     const sources = db.getRepository(Database);
@@ -520,9 +570,22 @@ suite('saved metrics of a company PostgreSQL', () => {
       await sources.update(source, change);
       return reading;
     };
-    expect(await during({ name: '매장 DB 2' })).toEqual([{ value: 1 }]);
-    const changed = await during({ connectionConfig: connectionConfig + ' ' });
-    await sources.update(source, { name: '매장 DB', connectionConfig });
+    const saved = (config: object) => encryptConnectionConfig(JSON.stringify(config));
+    const { client, connection: details } = JSON.parse(connectionConfig);
+    process.env.CONFIG_SECRET_KEY = tag;
+    let changed: any;
+    try {
+      // The form sends the details again with a new name, in an order of its own.
+      const again = saved({ connection: details, client });
+      expect(await during({ name: '매장 DB 2', connectionConfig: again })).toEqual([{ value: 1 }]);
+      const database = 'other';
+      changed = await during({
+        connectionConfig: saved({ client, connection: { ...details, database } }),
+      });
+    } finally {
+      delete process.env.CONFIG_SECRET_KEY;
+      await sources.update(source, { name: '매장 DB', connectionConfig });
+    }
     expect(changed.getStatus()).toBe(409);
     expect(changed.message).toMatch(/^그 사이 이 데이터의 연결 정보가 바뀌었습니다/);
   });
@@ -581,13 +644,16 @@ suite('saved metrics of a company PostgreSQL', () => {
     await admin.query(`CREATE TABLE "${shop}".leaving (amount numeric)`);
     await admin.query(`GRANT SELECT ON "${shop}".leaving TO "${reader}"`);
     const sum = await make({ tableName: 'leaving' });
+    const problems = async () =>
+      (await metricsBlock(bi, source, OWNER))[0].match(/"table":"[^"]*","problem"/g);
+    expect(await problems()).toBeNull();
+    await admin.query(`ALTER TABLE "${shop}".leaving ALTER amount TYPE text`);
+    expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });
+    expect(await problems()).toEqual([`"table":"${shop}.leaving","problem"`]);
     await admin.query(`ALTER TABLE "${shop}".leaving RENAME amount TO price`);
     expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });
     // The table is there, but the metric adds up a column that is not.
-    const [block] = await metricsBlock(bi, source, OWNER);
-    expect(block.match(/"table":"[^"]*","problem"/g)).toEqual([
-      `"table":"${shop}.leaving","problem"`,
-    ]);
+    expect(await problems()).toEqual([`"table":"${shop}.leaving","problem"`]);
     await admin.query(`DROP TABLE "${shop}".leaving`);
     expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });
   });

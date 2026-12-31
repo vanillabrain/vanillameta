@@ -7,7 +7,6 @@ const TIMEOUT_MS = 60_000;
 const sources = z.array(z.object({ id: z.number(), name: z.string(), databaseMetrics: z.boolean().optional() }));
 const tables = z.array(z.object({ schemaName: z.string(), tableName: z.string() }));
 const columns = z.object({
-  timeZone: z.string(),
   columns: z.array(z.object({ name: z.string(), numeric: z.boolean(), temporal: z.boolean() })),
 });
 
