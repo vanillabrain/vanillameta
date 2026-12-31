@@ -140,6 +140,7 @@ export const clearCells: Command = (state, dispatch) => {
     if (to > from) tr.delete(tr.mapping.map(from), tr.mapping.map(to));
     return false;
   });
+  tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map($from.pos)));
   dispatch?.(tr);
   return true;
 };

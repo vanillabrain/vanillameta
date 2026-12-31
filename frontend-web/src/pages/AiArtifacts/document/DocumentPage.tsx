@@ -10,9 +10,9 @@ import { LOOK } from '../documentLook';
 import { pastedImages } from '../files/attachedImage';
 import { imageAt, ShownImages } from '../shownImages';
 import DocumentBar from './DocumentBar';
-import { Opened, openDocument, readsBack, saveDocument } from './markdown';
-import { DocNode, schema } from './schema';
-import { firstState, nodeViews } from './writing';
+import { canSave, Opened, openDocument, saveDocument } from './markdown';
+import { schema } from './schema';
+import { insertImages, firstState, nodeViews } from './writing';
 
 export type PageHandle = { undo: () => void; redo: () => void; add: (files: File[]) => Promise<void> };
 type Props = {
@@ -32,13 +32,6 @@ type Props = {
   onSteps: (can: { undo: boolean; redo: boolean }) => void;
 };
 
-const canSave = (doc: DocNode) => {
-  let all = true;
-  doc.forEach(node => {
-    all = all && readsBack(node);
-  });
-  return all;
-};
 const isBlank = ({ doc }: EditorState) =>
   doc.childCount === 1 && doc.child(0).type === schema.nodes.paragraph && !doc.child(0).content.size;
 
@@ -58,9 +51,7 @@ const DocumentPage = forwardRef<PageHandle, Props>(function DocumentPage(props, 
     const found = await onImages(files);
     const here = view.current;
     if (!here || here.isDestroyed || !found.length) return;
-    const { tr } = here.state;
-    found.forEach(image => tr.replaceSelectionWith(schema.nodes.image.create(image), false));
-    here.dispatch(tr.scrollIntoView());
+    insertImages(found)(here.state, here.dispatch);
     here.focus();
   };
 

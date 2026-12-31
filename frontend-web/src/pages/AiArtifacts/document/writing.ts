@@ -15,7 +15,7 @@ import { InputRule, inputRules, textblockTypeInputRule, undoInputRule, wrappingI
 import { keymap } from 'prosemirror-keymap';
 import { Fragment, MarkType, Slice } from 'prosemirror-model';
 import { liftListItem, sinkListItem, splitListItem, wrapRangeInList } from 'prosemirror-schema-list';
-import { Command, EditorState, Plugin, Selection } from 'prosemirror-state';
+import { Command, EditorState, Plugin, Selection, TextSelection } from 'prosemirror-state';
 import { findWrapping } from 'prosemirror-transform';
 import { EditorView } from 'prosemirror-view';
 import { defaultUrlTransform } from 'react-markdown';
@@ -182,7 +182,7 @@ const rules = inputRules({
     markRule(/(?:^|[^*])\*([^*\s](?:[^*]*[^*\s])?)\*$/, emphasis, 1),
     markRule(/(?:^|[^~])~~([^~\s](?:[^~]*[^~\s])?)~~$/, strike, 2),
     markRule(/(?:^|[^`])`([^`]+)`$/, inlineCode, 1),
-    new InputRule(/(?:^|\s)(https?:\/\/[^\s<>]+)\s$/, (state, match, start, end) => {
+    new InputRule(/(?:^|\s)(https?:\/\/[^\s<>\u3131-\uD7A3]+)\s$/, (state, match, start, end) => {
       const from = end - match[1].length;
       const url = addressOf(match[1]);
       if (!url || state.doc.rangeHasMark(from, end, link)) return null;
@@ -234,11 +234,59 @@ const keys = keymap({
   ...Object.fromEntries((Object.keys(MARK_KEYS) as Marked[]).map(name => [MARK_KEYS[name], mark(name)])),
 });
 
+/** A picture stands on a line of its own, below the words where the caret is. In a table it goes into the cell. */
+export const insertImages =
+  (images: { url: string; alt: string }[]): Command =>
+  (state, dispatch) => {
+    const { tr } = state;
+    const { $to } = state.selection;
+    const pictures = images.map(image => schema.nodes.image.create(image));
+    const lines = pictures.map(picture => paragraph.create(null, picture));
+    if (tableAt(state)) tr.insert($to.pos, pictures);
+    else if ($to.parent.type === paragraph && !$to.parent.content.size)
+      tr.replaceWith($to.before(), $to.after(), lines).setSelection(TextSelection.near(tr.doc.resolve($to.before() + 2)));
+    else if ($to.depth) {
+      const end = $to.after() + Fragment.from(lines).size;
+      tr.insert($to.after(), lines).setSelection(TextSelection.near(tr.doc.resolve(end - 1)));
+    } else tr.insert($to.pos, lines);
+    dispatch?.(tr.scrollIntoView());
+    return true;
+  };
+
 const endsOpen = (doc: DocNode) => doc.lastChild?.type === paragraph;
 /** There is always a line to write on at the end, also below a table. An empty one is not saved. */
 const lastLine = new Plugin({
   appendTransaction: (_transactions, _before, { doc, tr }) =>
     endsOpen(doc) ? null : tr.insert(doc.content.size, paragraph.create()).setMeta('addToHistory', false),
+});
+
+/** Words of a code block that end up in a line of text: its lines go on, as Markdown reads them. */
+const oneLine = new Plugin({
+  appendTransaction: (_transactions, before, { doc, tr }) => {
+    if (doc.eq(before.doc)) return null;
+    doc.descendants((node, pos, parent) => {
+      const { text } = node;
+      if (!text || parent?.type === schema.nodes.code || !text.includes('\n')) return;
+      for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1))
+        tr.replaceWith(pos + at, pos + at + 1, schema.text(' ', node.marks));
+    });
+    return tr.docChanged ? tr : null;
+  },
+});
+
+/** Writing over several cells empties them first, and goes on in the first one. */
+const overCells = new Plugin({
+  props: {
+    handleTextInput: view => {
+      clearCells(view.state, view.dispatch, view);
+      return false;
+    },
+    // A syllable that is being put together changes the page itself, so the cells are emptied before it starts.
+    handleKeyDown: (view, event) => {
+      if (event.keyCode === 229) clearCells(view.state, view.dispatch, view);
+      return false;
+    },
+  },
 });
 
 /** Copied blocks are new ones, wherever they were before. */
@@ -288,13 +336,15 @@ const pasting = new Plugin({
         if (url) return setLink(url)(state, view.dispatch, view);
       }
       if (!tableAt(state)) return false;
-      view.dispatch(state.tr.replaceWith(from, to, inOneLine(slice)).scrollIntoView());
+      clearCells(state, view.dispatch, view);
+      const { selection, tr } = view.state;
+      view.dispatch(tr.replaceWith(selection.from, selection.to, inOneLine(slice)).scrollIntoView());
       return true;
     },
   },
 });
 
-export const plugins = [history(), rules, keys, keymap(baseKeymap), lastLine, pasting];
+export const plugins = [history(), overCells, rules, keys, keymap(baseKeymap), oneLine, lastLine, pasting];
 
 export function firstState(doc: DocNode): EditorState {
   const open = endsOpen(doc) ? doc : doc.copy(doc.content.addToEnd(paragraph.create()));

@@ -131,6 +131,7 @@ export default {
       quote: '인용',
       rule: '구분선',
       table: '표 고치기',
+      inTable: '표',
       removeTable: '표 삭제',
       state: {
         conflictWhy: '그 사이 다른 곳에서 이 문서가 바뀌었습니다. 이 내용으로 저장하면 그 내용은 버전 기록에 남습니다.',

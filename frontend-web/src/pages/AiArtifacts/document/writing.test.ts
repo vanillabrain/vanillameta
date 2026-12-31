@@ -1,9 +1,9 @@
 import { Command, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { openDocument, readsBack, saveDocument } from './markdown';
+import { canSave, openDocument, saveDocument } from './markdown';
 import { DocNode } from './schema';
 import { addColumn, addRow, alignColumn, insertTable, removeColumn, removeRow } from './tables';
-import { addressOf, firstState, nodeViews, setLink, toggleList, toggleQuote } from './writing';
+import { addressOf, firstState, insertImages, nodeViews, setLink, toggleList, toggleQuote } from './writing';
 
 // jsdom has none.
 beforeAll(() => vi.stubGlobal('ClipboardEvent', class extends Event {}));
@@ -11,13 +11,20 @@ afterAll(() => vi.unstubAllGlobals());
 
 function open(markdown: string) {
   const opened = openDocument(markdown);
-  const view = new EditorView(document.createElement('div'), { state: firstState(opened.doc), nodeViews });
+  const refused: string[] = [];
+  const view: EditorView = new EditorView(document.createElement('div'), {
+    state: firstState(opened.doc),
+    nodeViews,
+    // As on the page: what cannot be saved is not taken.
+    dispatchTransaction: tr => {
+      const next = view.state.apply(tr);
+      if (canSave(next.doc)) view.updateState(next);
+      else refused.push(next.doc.toString());
+    },
+  });
   const saved = () => {
-    const { doc } = view.state;
-    const refused: string[] = [];
-    doc.forEach(node => !readsBack(node) && refused.push(node.toString()));
     expect(refused).toEqual([]);
-    return saveDocument(doc, opened);
+    return saveDocument(view.state.doc, opened);
   };
   /** Puts the caret after these words, or marks them. */
   const go = (words: string, marked = false) => {
@@ -51,6 +58,47 @@ function open(markdown: string) {
   };
   return { view, saved, go, type, press, run, paste };
 }
+
+it('writes over several cells of a table, and joins lines of code to a text', () => {
+  const { view, saved, type, paste } = open('| 가 | 나 |\n| - | - |\n| 1 | 2 |\n\n앞\n\n```\nx\ny\n```\n');
+  const over = (from: string, to: string) => {
+    let [start, end] = [0, 0];
+    view.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text === from) start = pos;
+      if (node.isText && node.text?.startsWith(to)) end = pos + 1;
+    });
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, end)));
+  };
+  over('가', '1');
+  type('합');
+  over('앞', 'x');
+  type('뒤');
+  expect(saved()).toBe('| 합 |   |\n| - | - |\n|   | 2 |\n\n뒤 y\n');
+  over('합', '2');
+  paste('새');
+  expect(saved()).toBe('| 새 |   |\n| - | - |\n|   |   |\n\n뒤 y\n');
+});
+
+it('puts a picture below the words, and into the cell of a table', () => {
+  const picture = { url: 'vm-image:a', alt: '그림' };
+  const { saved, go, run, type } = open('앞뒤\n\n- 하나\n\n| 가 |\n| - |\n| 1 |\n');
+  go('앞');
+  run(insertImages([picture, picture]));
+  type('.');
+  go('1');
+  run(insertImages([picture]));
+  const image = '![그림](vm-image:a)';
+  expect(saved()).toBe(
+    `앞뒤\n\n${image}\n\n${image}.\n\n- 하나\n\n| 가                  |\n| ------------------ |\n| 1${image} |\n`,
+  );
+});
+
+it('keeps an address as the link it is read as, without the word that follows', () => {
+  const { type, saved } = open('');
+  type('*자세히 www.');
+  type('a.kr* 또는 https://b.kr/c입니다. awww.x');
+  expect(saved()).toBe('*자세히 [www.a.kr](http://www.a.kr)* 또는 <https://b.kr/c>입니다. awww\\.x');
+});
 
 it('turns signs into what they mean while writing', () => {
   const { type, press, saved } = open('');

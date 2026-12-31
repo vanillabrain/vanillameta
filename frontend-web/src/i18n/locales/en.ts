@@ -134,6 +134,7 @@ export default {
       quote: 'Quote',
       rule: 'Divider',
       table: 'Change the table',
+      inTable: 'Table',
       removeTable: 'Delete table',
       state: {
         conflictWhy:

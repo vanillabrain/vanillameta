@@ -40,10 +40,12 @@ import {
   toggleQuote,
 } from './writing';
 
-type ToolProps = { label: string; pressed?: boolean } & React.ComponentProps<typeof Button>;
-function Tool({ label, pressed, ...props }: ToolProps) {
+type ToolProps = { label: string; pressed?: boolean } & React.ComponentPropsWithoutRef<typeof Button>;
+/** It passes the ref on: the box for an address opens beside its button. */
+const Tool = React.forwardRef<HTMLButtonElement, ToolProps>(function Tool({ label, pressed, ...props }, ref) {
   return (
     <Button
+      ref={ref}
       type="button"
       variant={pressed ? 'secondary' : 'ghost'}
       size="icon"
@@ -55,7 +57,7 @@ function Tool({ label, pressed, ...props }: ToolProps) {
       {...props}
     />
   );
-}
+});
 const Split = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />;
 
 const LEVELS = [1, 2, 3, 4, 5, 6] as const;
@@ -159,7 +161,7 @@ export default function DocumentBar({ state, run, onImage, busy }: Props) {
           run(setBlock((Number(value) || value) as BlockKind));
         }}
       >
-        {block === null && <option value="" />}
+        {block === null && <option value="">{inTable ? t('aiArtifact.document.inTable') : '–'}</option>}
         {(['paragraph', ...LEVELS, 'code'] as BlockKind[]).map(kind => (
           <option key={kind} value={kind} disabled={kind !== block && !setBlock(kind)(state)}>
             {typeof kind === 'number' ? say('heading', { level: kind }) : say(kind)}

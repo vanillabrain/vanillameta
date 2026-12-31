@@ -92,6 +92,24 @@ function blockNode(node: Nodes): DocNode {
 type Piece = { text?: string; node?: DocNode; marks: readonly Mark[] };
 const markOf = (piece: Piece, name: string) => piece.marks.find(mark => mark.type.name === name);
 
+/** Who reads the document sees a link here, also where nobody made one. Hangul that follows is no part of it. */
+const ADDRESS = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+function withLinks(text: string, marks: readonly Mark[]): Piece[] {
+  const pieces: Piece[] = [];
+  let end = 0;
+  text.replace(ADDRESS, (found, at: number) => {
+    if (/\w/.test(text.charAt(at - 1))) return found;
+    let address = found.replace(/[.,:;!?'"*_~\]”’]+$/, '');
+    if (address.endsWith(')') && !address.includes('(')) address = address.replace(/[).,:;!?'"*_~\]”’]+$/, '');
+    const url = (/^www/i.test(address) ? 'http://' : /^http/i.test(address) ? '' : 'mailto:') + address;
+    pieces.push({ text: text.slice(end, at), marks });
+    pieces.push({ text: address, marks: schema.marks.link.create({ url }).addToSet(marks) });
+    end = at + address.length;
+    return found;
+  });
+  return [...pieces, { text: text.slice(end), marks }].filter(piece => piece.text);
+}
+
 /** The pieces of a line without what Markdown cannot hold: spaces at an end of the line, or just inside a bold word. */
 function piecesOf(parent: DocNode): Piece[] {
   const pieces: Piece[] = [];
@@ -106,16 +124,22 @@ function piecesOf(parent: DocNode): Piece[] {
   parent.forEach(child => children.push(child));
   children.forEach((child, index) => {
     const { text, marks } = child;
-    if (text === undefined) return add({ node: child, marks });
+    // Signs of a mark may not stand right beside a line's end.
+    if (text === undefined) return add({ node: child, marks: child.type === schema.nodes.break ? [] : marks });
     if (schema.marks.inlineCode.isInSet(marks) || !marks.length) return add({ text, marks });
     // Only at the edge of what is marked: a space between two marked words stays marked.
-    const goesOn = (other?: DocNode) => !!other && plainless(other.marks).some(mark => mark.isInSet(plainless(marks)));
+    const goesOn = (other?: DocNode) => other?.isText && plainless(other.marks).some(mark => mark.isInSet(plainless(marks)));
     const [, before, middle, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text) as RegExpExecArray;
     if (before) add({ text: before, marks: goesOn(children[index - 1]) && middle ? marks : plain(marks) });
     if (middle) add({ text: middle, marks });
     if (after) add({ text: after, marks: goesOn(children[index + 1]) ? marks : plain(marks) });
     return undefined;
   });
+  const linked = pieces.reduce<Piece[]>((all, piece) => {
+    const isWritten = piece.text === undefined || markOf(piece, 'link') || markOf(piece, 'inlineCode');
+    return [...all, ...(isWritten ? [piece] : withLinks(piece.text as string, piece.marks))];
+  }, []);
+  pieces.splice(0, pieces.length, ...linked);
   const isBreak = (piece?: Piece) => piece?.node?.type === schema.nodes.break;
   for (;;) {
     const [first] = pieces;
@@ -176,6 +200,9 @@ const childrenOf = (node: DocNode) => {
 /** A line left empty, which Markdown has no place for. */
 const isEmpty = (node: DocNode) => node.type === schema.nodes.paragraph && !piecesOf(node).length;
 
+/** A box needs words behind it: `- [ ]` alone is read as those three signs. */
+const boxOf = (item: DocNode) => (item.firstChild && isEmpty(item.firstChild) ? null : item.attrs.checked);
+
 function treeOf(node: DocNode): Nodes {
   const { type, attrs } = node;
   const blocks = () =>
@@ -192,7 +219,7 @@ function treeOf(node: DocNode): Nodes {
     case 'list':
       return { type: 'list', ordered: attrs.ordered, start: attrs.start, spread: attrs.spread, children: blocks() };
     case 'listItem':
-      return { type: 'listItem', checked: attrs.checked, spread: attrs.spread, children: blocks() };
+      return { type: 'listItem', checked: boxOf(node), spread: attrs.spread, children: blocks() };
     case 'table': {
       const rows = childrenOf(node).map(childrenOf);
       return {
@@ -219,7 +246,12 @@ function meaning(node: DocNode): string {
       marks.map(({ type, attrs }) => [type.name, attrs.url, attrs.title]).sort(),
     ]);
   const read = (one: DocNode): unknown => {
-    const attrs = { ...one.attrs, id: null, spread: null };
+    const attrs = {
+      ...one.attrs,
+      id: null,
+      spread: null,
+      ...(one.type === schema.nodes.listItem && { checked: boxOf(one) }),
+    };
     const inside = one.inlineContent
       ? one.type === schema.nodes.code
         ? one.textContent
@@ -296,6 +328,11 @@ export function readsBack(node: DocNode): boolean {
   }
   known.set(node, same);
   return same;
+}
+
+/** Whether all of it can be saved as it looks. */
+export function canSave(doc: DocNode): boolean {
+  return childrenOf(doc).every(readsBack);
 }
 
 const BLANK_LINE = /\n[ \t]*\r?\n/;
