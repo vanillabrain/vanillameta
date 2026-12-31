@@ -1059,7 +1059,7 @@ export default {
       'Only five versions are kept. Replacing deletes "{{name}}", uploaded {{uploaded}}. You cannot restore a deleted version.',
     dropConfirm: 'Delete and replace',
     dropRefused:
-      'The file was not replaced because the version to delete was not confirmed. Press "활성화 취소", choose the file again, and confirm the version to delete.',
+      'The file was not replaced because the version to delete was not confirmed, or the file versions changed after you confirmed. Press "활성화 취소", choose the file again, and confirm the version to delete.',
   },
   dataSource: {
     accessUnavailable:
@@ -1241,6 +1241,7 @@ export default {
     zoneUnset: 'No time zone is set, so UTC is used.',
     zoneCleared: '{{zone}} is still in use. Saving this empty uses UTC.',
     zoneUnknown: 'Choose a time zone from the list.',
+    zoneNoClock: 'This browser cannot show the time in {{zone}}. You can keep this time zone.',
     zoneRefused: 'This time zone cannot be used. Choose another one from the list.',
     now: 'Time now in {{zone}}: {{time}}',
     mcpLabel: 'Let external AIs (MCP) read reported numbers',
@@ -1249,6 +1250,9 @@ export default {
     save: 'Save',
     saved: 'Saved.',
     saveFailed: 'Could not save. Please try again shortly.',
+    saveUnknown:
+      'The server gave no clear answer, so it is not known whether this was saved. Check the current settings and change them again if needed.',
+    reload: 'Load the settings again',
     conflict:
       'Not saved, because another administrator changed the settings first. Check the latest settings and try again.',
   },

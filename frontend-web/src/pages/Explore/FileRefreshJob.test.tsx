@@ -22,7 +22,13 @@ const job = (request = requestId, status = 'queued') => ({
   attempts: 1,
   ...(status === 'succeeded' ? { result } : {}),
 });
-const props = { sourceId: 1, revision: 'a'.repeat(64), onCompleted: api.done, onLockedChange: api.locked };
+const props = {
+  sourceId: 1,
+  revision: 'a'.repeat(64),
+  onCompleted: api.done,
+  onCancelled: vi.fn(),
+  onLockedChange: api.locked,
+};
 const select = () => {
   const file = new File(['day,amount\n2025-01-01,20'], 'new.csv');
   fireEvent.change(screen.getByLabelText('교체할 파일'), { target: { files: [file] } });
@@ -104,6 +110,7 @@ it('sends the person to cancel and choose again when the version to delete was n
   const error = { code: 'FILE_VERSION_DROP_UNCONFIRMED', message: '서버 문구' };
   api.get.mockResolvedValueOnce(wrap({ ...job(requestId, 'failed'), error }));
   render(<FileRefreshJob {...props} />);
+  await screen.findByText(/확인하지 않았거나, 확인한 뒤 파일 버전이 바뀌어/);
   await screen.findByText(/「활성화 취소」를 누른 뒤 파일을 다시 선택/);
   expect(screen.queryByRole('button', { name: '보관한 입력으로 다시 실행' })).toBeNull();
   expect(screen.queryByText(/같은 입력으로 다시 실행하거나/)).toBeNull();

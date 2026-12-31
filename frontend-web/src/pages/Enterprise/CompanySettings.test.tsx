@@ -122,6 +122,66 @@ it('shows what another admin saved first instead of saving over it', async () =>
 });
 
 it.each([
+  ['no answer', () => Promise.reject(new Error('Network Error'))],
+  ['a 502', () => Promise.reject({ response: { status: 502 } })],
+  ['an unreadable answer', () => Promise.resolve({ data: '<html>' })],
+])('after %s it shows what the server holds, so a switch that was saved can be turned off', async (_answer, put) => {
+  api.get.mockResolvedValueOnce(settings('UTC', false, 1)).mockResolvedValueOnce(settings('UTC', true, 2));
+  api.put.mockImplementationOnce(put).mockResolvedValueOnce(settings('UTC', false, 3));
+  await open();
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(saveButton());
+  expect((await screen.findByRole('alert')).textContent).toContain('저장됐는지 알 수 없습니다.');
+  expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('true');
+
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(saveButton());
+  await screen.findByText('저장했습니다.');
+  expect(api.put.mock.calls[1][1]).toMatchObject({ mcpReportedNumbers: false, expectedVersion: 2 });
+});
+
+it('takes the form away when the settings cannot be read again either, and loads them on request', async () => {
+  api.get.mockResolvedValueOnce(settings('UTC')).mockRejectedValueOnce(new Error('Network Error'));
+  api.put.mockRejectedValueOnce(new Error('Network Error'));
+  await open();
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(saveButton());
+  const reload = await screen.findByRole('button', { name: '설정 다시 불러오기' });
+  expect(screen.getByRole('alert').textContent).toContain('저장됐는지 알 수 없습니다.');
+  expect(screen.queryByRole('switch')).toBeNull();
+
+  api.get.mockResolvedValueOnce(settings('UTC', true, 2));
+  fireEvent.click(reload);
+  expect((await screen.findByRole('switch')).getAttribute('aria-checked')).toBe('true');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('stops saying a zone was refused once another is chosen', async () => {
+  api.get.mockResolvedValueOnce(settings(null));
+  api.put.mockRejectedValueOnce({ response: { status: 400 } });
+  const field = await open();
+  type(field, 'Asia/Seoul');
+  fireEvent.click(saveButton());
+  await screen.findByText(/이 시간대는 쓸 수 없습니다/);
+  type(field, 'Europe/Paris');
+  expect(screen.queryByText(/이 시간대는 쓸 수 없습니다/)).toBeNull();
+});
+
+it('changes the switch beside a stored zone that this browser does not know', async () => {
+  api.get.mockResolvedValueOnce(settings('Mars/Olympus', true, 1));
+  api.put.mockResolvedValueOnce(settings('Mars/Olympus', false, 2));
+  const field = await open();
+  expect(screen.getByText(/Mars\/Olympus의 지금 시각을 보여 줄 수 없습니다/)).toBeTruthy();
+  type(field, 'Mars/Other');
+  expect(saveButton().disabled).toBe(true);
+  type(field, 'Mars/Olympus');
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(saveButton());
+  await screen.findByText('저장했습니다.');
+  expect(api.put.mock.calls[0][1]).toMatchObject({ timeZone: 'Mars/Olympus', mcpReportedNumbers: false });
+});
+
+it.each([
   ['admin', 'managed', true],
   ['editor', 'managed', false],
   ['admin', 'open', false],
