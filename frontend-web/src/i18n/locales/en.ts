@@ -475,6 +475,7 @@ export default {
     versions: {
       title: 'Version history',
       sinceShared: 'You see only the versions saved after it was shared with you.',
+      noneShared: 'There are no earlier versions you can see yet.',
       none: 'No earlier versions yet. Each update keeps what it replaced here.',
       kept: 'The latest {{limit}} earlier versions are kept; older ones are removed.',
       item: 'Version {{revision}}',

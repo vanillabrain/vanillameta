@@ -468,6 +468,7 @@ export default {
     versions: {
       title: '버전 기록',
       sinceShared: '공유받은 뒤에 저장된 버전만 보입니다.',
+      noneShared: '아직 볼 수 있는 이전 버전이 없습니다.',
       none: '아직 이전 버전이 없습니다. 수정하면 바뀌기 전 내용이 여기에 남습니다.',
       kept: '최근 {{limit}}개까지 보관합니다. 넘으면 오래된 것부터 지워집니다.',
       item: '버전 {{revision}}',

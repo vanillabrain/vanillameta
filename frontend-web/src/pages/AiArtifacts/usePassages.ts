@@ -9,7 +9,8 @@ const SETTLED_MS = 200;
 
 export type Passage = { id: string; anchor: TextAnchor };
 type Options = {
-  root: React.RefObject<HTMLElement | null>;
+  /** The element around the document. Another one stands there while it is edited. */
+  root: HTMLElement | null;
   /** The Markdown on the page. Null while there is none to comment on. */
   markdown: string | null;
   /** The passages to show, and the one the person looks at. */
@@ -52,7 +53,7 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
     let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => setIsMarked(!!markedIn(root.current)), SETTLED_MS);
+      timer = setTimeout(() => setIsMarked(!!markedIn(root)), SETTLED_MS);
     };
     document.addEventListener('selectionchange', settle);
     return () => {
@@ -60,15 +61,32 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
       document.removeEventListener('selectionchange', settle);
       setIsMarked(false);
     };
-  }, [enabled]);
+  }, [enabled, root]);
+
+  // The page is drawn after its text is known, and again when it is written on.
+  const [drawn, setDrawn] = useState(0);
+  const hasPassages = passages.length > 0;
+  useEffect(() => {
+    if (!root || !hasPassages) return undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const observer = new MutationObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setDrawn(count => count + 1), SETTLED_MS);
+    });
+    observer.observe(root, { childList: true, characterData: true, subtree: true });
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [root, hasPassages]);
 
   const shown = useRef<{ id: string; range: Range }[]>([]);
   const list = passages.map(({ id, anchor }) => `${id}:${anchor.start}:${anchor.end}`).join();
   useEffect(() => {
     const registry = highlights();
     shown.current = [];
-    if (root.current && letters && passages.length) {
-      const page = lettersOfPage(root.current);
+    if (root && letters && passages.length) {
+      const page = lettersOfPage(root);
       passages.forEach(({ id, anchor }) => {
         const { start, end } = locate(anchor, letters.of);
         const range = start === undefined || end === undefined ? null : rangeOf(page, letters.found, start, end);
@@ -86,7 +104,7 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
       shown.current.filter(({ id }) => id === active).map(({ range }) => range),
     );
     return () => Object.values(NAMES).forEach(name => registry?.delete(name));
-  }, [letters, list, active]);
+  }, [letters, list, active, root, drawn]);
 
   useEffect(() => {
     const place = shown.current.find(({ id }) => id === active)?.range;
@@ -96,8 +114,7 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
   }, [active, !letters]);
 
   useEffect(() => {
-    const page = root.current;
-    if (!page || !enabled) return undefined;
+    if (!root || !enabled) return undefined;
     const pick = (event: MouseEvent) => {
       if (!document.getSelection()?.isCollapsed) return;
       const isHere = ({ range }: { range: Range }) =>
@@ -109,19 +126,19 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
       const [found] = shown.current.filter(isHere).sort((a, b) => a.range.toString().length - b.range.toString().length);
       if (found) onPick(found.id);
     };
-    page.addEventListener('click', pick);
-    return () => page.removeEventListener('click', pick);
-  }, [enabled, onPick]);
+    root.addEventListener('click', pick);
+    return () => root.removeEventListener('click', pick);
+  }, [enabled, onPick, root]);
 
   /** What is marked now, as the place of a comment. */
   const take = useCallback((): TextAnchor | 'long' | 'unclear' => {
-    const marked = markedIn(root.current);
-    if (!marked || !root.current || !letters) return 'unclear';
-    const page = lettersOfPage(root.current);
+    const marked = markedIn(root);
+    if (!marked || !root || !letters) return 'unclear';
+    const page = lettersOfPage(root);
     const here = lettersIn(page, marked);
     const there = here && sameIn(page.text, here, letters.found.text);
     return there ? anchorOf(letters.found, letters.of, there) : 'unclear';
-  }, [letters]);
+  }, [letters, root]);
 
   return { canTake: isMarked && !!letters, take };
 }

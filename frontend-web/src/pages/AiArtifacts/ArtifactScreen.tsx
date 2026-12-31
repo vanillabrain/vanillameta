@@ -116,7 +116,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [pickedThread, setPickedThread] = useState<{ id: string } | null>(null);
   const [writtenText, setWrittenText] = useState<string | null>(null);
-  const page = useRef<HTMLDivElement>(null);
+  const [page, setPage] = useState<HTMLElement | null>(null);
   const isDocument = artifact.kind === 'document';
   const markdown = !isDocument || history.viewing !== null ? null : editing ? writtenText : `${artifact.content.markdown}`;
   const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status, anchor }) =>
@@ -242,7 +242,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
           />
         ) : editing && artifact.kind === 'document' ? (
           <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
-            <div ref={page} className="flex min-w-0 flex-col">
+            <div ref={setPage} className="flex min-w-0 flex-col">
               <DocumentEditor
                 artifact={artifact}
                 keepAs={keepAs}
@@ -355,7 +355,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   {preview && <DraftPreview draft={preview} images={artifact.images} />}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
-                  <div ref={page} className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
+                  <div ref={setPage} className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody
                       artifact={artifact}
                       reader="member"

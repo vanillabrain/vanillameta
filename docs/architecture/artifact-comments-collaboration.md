@@ -158,3 +158,14 @@ type ReportAnchor =
 6. 완료. MCP 1단계 범위·도구·승인 화면. 확인: 범위별 `tools/list`, JWT → `/v1/mcp` 401, MCP 토큰 → `/v1/reports` 401.
 7. 완료. MCP 2단계 공유. 확인: 실제 OAuth 후 SDK 클라이언트로 공유·재전송, 소유자 목록의 "Claude가 공유함".
 8. 완료(claude.ai 커넥터 제외). 문서와 PostgreSQL 17, Ego, 실제 OAuth + SDK 클라이언트, Claude Code 2.1.316 실제 호스트를 확인했다. claude.ai 커넥터는 공개 HTTPS가 필요해 NOT_RUN이다.
+
+## AI 아티팩트 문서의 문장 댓글 (2026-12-31)
+
+보고서와 같은 앵커 함수(`report-anchor`)와 표를 쓴다. 다른 점만 적는다.
+
+- **원문 기준:** 위치는 문서의 마크다운 원문 오프셋이다. 화면은 «빈칸을 뺀 글자의 순서»로 원문과 화면 사이를 옮긴다(`frontend-web/src/pages/AiArtifacts/passages.ts`). 시트, 슬라이드, 웹페이지에는 전체 댓글만 단다.
+- **저장:** 문서는 자동으로 저장되므로 문장 댓글은 버전 일치를 요구하지 않는다. 서버가 지금 본문에서 한 곳으로 찾아 저장하고, 못 찾으면 409 `ARTIFACT_ANCHOR_NOT_LOCATED`로 거절한다.
+- **따라가기:** 앞뒤가 바뀌면 따라간다. 고른 문장 자체를 고치면 «지금 본문에 없습니다»라고 적고 인용만 남긴다. 되돌리면 다시 찾는다.
+- **나중에 공유받은 사람:** 이전 댓글은 보지만, 공유 전에 단 댓글의 인용과 앞뒤 글은 지금 본문에 남아 있는 것만 받는다. 본문에서 지운 글이 인용으로 새지 않게 하기 위해서다.
+- **외부 AI:** `vm_add_artifact_comment`가 인용과 앞뒤 글로 위치를 받는다. `vm_resolve_artifact_comment`는 새 범위 `comments:resolve`가 있을 때만 보인다. 운영 클라이언트에 범위를 더하면 기존 연결을 다시 승인받아야 한다.
+- **버전:** 편집 권한이 있는 동료는 공유받은 뒤에 저장된 버전만 `/ai-artifacts/shared/:id/versions`로 보고 되돌린다.

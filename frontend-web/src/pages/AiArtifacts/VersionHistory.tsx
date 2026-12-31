@@ -148,7 +148,11 @@ export function VersionList({
       <h2 className="pr-10 text-base leading-8 font-semibold">{t('aiArtifact.versions.title')}</h2>
       {!owned && <p className="text-sm text-muted-foreground">{t('aiArtifact.versions.sinceShared')}</p>}
       {versions.isError && <p role="alert">{t('aiArtifact.versions.loadFailed')}</p>}
-      {versions.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.versions.none')}</p>}
+      {versions.data?.items.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          {t(owned ? 'aiArtifact.versions.none' : 'aiArtifact.versions.noneShared')}
+        </p>
+      )}
       {!!versions.data?.items.length && (
         <>
           <ul className="-mx-4 flex flex-col gap-1">

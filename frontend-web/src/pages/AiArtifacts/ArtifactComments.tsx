@@ -91,6 +91,10 @@ export default function ArtifactComments({
   }, [pickedOnPage]);
   useEffect(() => onActive?.(active), [active]);
   const list = useRef<HTMLOListElement | null>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (passage) composer.current?.querySelector('textarea')?.focus();
+  }, [passage]);
   useEffect(() => {
     if (pickedOnPage && list.current)
       Array.from(list.current.children)
@@ -198,7 +202,11 @@ export default function ArtifactComments({
                     meta={resolved ? t('aiArtifact.comments.resolved') : ''}
                     notes={
                       <>
-                        {quote && <blockquote className="report-comment-quote line-clamp-3">{plainQuote(quote)}</blockquote>}
+                        {quote && (
+                          <blockquote className="line-clamp-3 border-l-2 border-amber-400 pl-2 text-sm break-words text-muted-foreground">
+                            {plainQuote(quote)}
+                          </blockquote>
+                        )}
                         {lost && <CommentFlag>{t('aiArtifact.comments.lost')}</CommentFlag>}
                         {quote && place.status === 'ambiguous' && (
                           <CommentFlag>{t('aiArtifact.comments.unclear')}</CommentFlag>
@@ -232,10 +240,10 @@ export default function ArtifactComments({
             </ol>
           )}
           {query.data && (
-            <div hidden={pausedOnEarlier}>
+            <div ref={composer} hidden={pausedOnEarlier}>
               {passage && (
                 <div className="mb-2 flex items-start gap-2 text-sm">
-                  <blockquote className="report-comment-quote line-clamp-3 min-w-0 flex-1">
+                  <blockquote className="line-clamp-3 border-l-2 border-amber-400 pl-2 text-sm break-words text-muted-foreground min-w-0 flex-1">
                     {plainQuote(passage.quote)}
                   </blockquote>
                   <Button
