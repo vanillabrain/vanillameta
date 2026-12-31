@@ -419,6 +419,12 @@ export default {
       suspended: '중지됨',
       suspendedHint: '계정이나 소속이 바뀌어 열리지 않습니다. 다시 공유해야 열립니다.',
       notAllowed: '지금 등급으로는 새로 공유할 수 없습니다. 회수는 할 수 있습니다.',
+      metrics: {
+        all: '지표 숫자를 볼 수 있습니다.',
+        partly: '지표 숫자 일부만 볼 수 있습니다.',
+        none: '지표 숫자를 볼 수 없습니다.',
+        unchecked: '지표 숫자를 볼 수 있는지 확인할 수 없습니다.',
+      },
       failed: '처리하지 못했습니다. 다시 시도해 주세요.',
       loadFailed: '공유 상태를 읽지 못했습니다.',
       view: '보기',
@@ -428,6 +434,7 @@ export default {
     link: {
       title: '회사 밖 링크',
       hint: '링크가 있는 사람은 로그인 없이 봅니다. 나중에 고친 내용은 다시 게시해야 보입니다.',
+      metricsHint: '지표 숫자는 회사 밖 링크로 보이지 않습니다.',
       shows: '회사 밖 링크에 보이는 버전 {{revision}}',
       outdated: '링크에 보이는 내용은 버전 {{shown}}입니다. 지금 버전은 {{current}}입니다.',
       publish: '버전 {{revision}} 게시',

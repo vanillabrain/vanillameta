@@ -1,5 +1,10 @@
 import { DATE_FORMATS, stringType } from './business-variable';
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { DataSource, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
@@ -76,6 +81,9 @@ import {
   layoutColumns,
   LayoutSize,
 } from '../ai/responsive-layout';
+
+/** A deleted metric keeps its row, and one without a definition cannot be computed. */
+const isSaved = ({ definition, useYn }: Metric) => !!definition && useYn === 'Y';
 
 /**
  * UC-013~UC-016 AI editor response. `editMode` discriminates: a batch carries the
@@ -816,7 +824,7 @@ export class BiService {
     const row = await this.db
       .getRepository(Metric)
       .findOne({ where: { id: this.access.id(body.metricId) } });
-    if (!row.definition || row.useYn !== 'Y' || row.databaseId !== profile.sourceId)
+    if (!isSaved(row) || row.databaseId !== profile.sourceId)
       throw new BadRequestException('이 소스의 저장 지표를 선택해 주세요.');
     const definition = JSON.parse(row.definition);
     if (
@@ -1063,6 +1071,19 @@ export class BiService {
     return this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
       exactValue(value, metric.decimalPlaces),
     );
+  }
+  /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
+  async canReadMetric(metricId: number, actor: number) {
+    const metric = await this.db.manager.findOne(Metric, { where: { id: metricId } });
+    if (!metric || !isSaved(metric)) return false;
+    try {
+      await this.access.assert('database', metric.databaseId, actor, 'read');
+      await this.access.assert('metric', metricId, actor, 'read');
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return false;
+      throw error;
+    }
   }
   /** The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. */
   async metricColumns(sourceId: unknown, actor: number) {
