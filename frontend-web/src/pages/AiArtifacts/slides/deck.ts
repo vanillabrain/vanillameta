@@ -100,6 +100,12 @@ export function notesOf(slide: string) {
   return notes.textContent.replace(/^\s+|\s+$/g, '');
 }
 
+/** For the screen that others look at: rules of a deck can show what the page hides. The place stays, for the rules. */
+export const withoutNotes = (slide: string) =>
+  changed(slide, section =>
+    Array.from(section.children).forEach(child => child.tagName === 'ASIDE' && child.replaceChildren()),
+  );
+
 /** On a slide that is drawn, where notes are not seen, or on one apart from any page. */
 export function setNotes(section: HTMLElement, text: string) {
   const page = section.ownerDocument;
