@@ -13,6 +13,7 @@ import {
 import DatabaseService from '@/api/databaseService';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { setToken } from '@/helpers/authHelper';
+import i18n from '@/i18n';
 const api = vi.hoisted(() => ({ get: vi.fn(), del: vi.fn(), put: vi.fn(), post: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
 const target = { id: 7, title: 'Existing target title' };
@@ -25,6 +26,7 @@ const impact = (over: Record<string, unknown> = {}) => ({
   canDelete: true,
   managedFileCount: 2,
   dependencies: deps(),
+  weekReports: 0,
   ...over,
 });
 const response = (data: any) => ({ data: { status: 'SUCCESS', data } });
@@ -67,7 +69,8 @@ function Harness({ selected = target, deleted = vi.fn() }: any) {
     </>
   );
 }
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage('ko');
   vi.resetAllMocks();
   localStorage.clear();
   sessionStorage.clear();
@@ -102,6 +105,12 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   expect(api.put).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
 });
+it('says how many reported numbers go with the source, without blocking the deletion', async () => {
+  api.get.mockResolvedValueOnce(response(impact({ weekReports: 4 })));
+  render(<Harness />);
+  expect(await screen.findByText(/아티팩트에 보고한 숫자 4개도 소스와 함께 삭제/)).toBeTruthy();
+  expect(button('소스 삭제').disabled).toBe(false);
+});
 it.each(Object.keys(sourceDeletionDependencyLabels))('blocks %s without auto-stopping any reference', async kind => {
   api.get.mockResolvedValueOnce(
     response(
@@ -119,6 +128,29 @@ it.each(Object.keys(sourceDeletionDependencyLabels))('blocks %s without auto-sto
   click('소스 삭제');
   expect(api.del).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
+});
+it('lets the owner take back the right that holds up the deletion, and reads the impact again', async () => {
+  const people = [{ recipientId: 20, userId: 'mate', active: true, version: 3, more: false }];
+  const blocked = deps().map(entry => (entry.kind === 'directPermissions' ? { ...entry, count: 1 } : entry));
+  api.get.mockImplementation(async (path: string) =>
+    path.endsWith('/readers')
+      ? { data: { sourceId: 7, people, groups: [] } }
+      : response(people.length ? impact({ canDelete: false, dependencies: blocked }) : impact()),
+  );
+  api.del.mockImplementationOnce(async () => {
+    people.pop();
+    return { data: {} };
+  });
+  render(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'mate 회수' }));
+
+  await ready();
+  expect(api.del).toHaveBeenCalledWith(
+    '/enterprise/resources/source/7/readers',
+    expect.objectContaining({ data: { recipientId: 20, expectedVersion: 3 } }),
+  );
+  expect(button('소스 삭제').disabled).toBe(false);
+  expect(screen.queryByText('볼 수 있는 사람')).toBeNull();
 });
 it('requires explicit impact reload after 409 and uses a new frozen revision, actor and organization', async () => {
   render(<Harness />);

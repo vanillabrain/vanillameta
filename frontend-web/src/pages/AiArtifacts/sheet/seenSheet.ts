@@ -1,5 +1,5 @@
 import type { Cell } from '../artifactDraft';
-import { readsMetric } from './metricCells';
+import { readsClock, readsMetric, showsMetrics } from './metricCells';
 import { referencesIn, span } from './references';
 import { FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 import { copied, goesByPlace } from './sheetChanges';
@@ -21,8 +21,11 @@ export function seenSheet(
   if (!values) return { columns, rows, values };
   const asSaved = places.length === rows.length && places.every((place, index) => place === index);
   const end = FIRST_ROW + rows.length;
+  const readsMetrics = showsMetrics({ rows });
   const isLive = (cell: Cell, place: number) => {
     if (!isFormula(cell) || readsMetric(cell)) return false;
+    // The numbers stay as they were read, so the week beside them must not move on.
+    if (readsMetrics && readsClock(cell)) return false;
     if (asSaved && !notes.length) return true;
     if (goesByPlace(cell)) return false;
     if (asSaved) return referencesIn(cell).every(reference => (span(reference, 'row')?.[1] ?? Infinity) < end);

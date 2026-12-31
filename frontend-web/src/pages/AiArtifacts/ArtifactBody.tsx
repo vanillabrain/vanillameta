@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { amount, chartOption, chartSchema } from './chartOption';
 import ArtifactMarkdown from './ArtifactMarkdown';
 import { useArtifactEntries } from './artifactEntries';
-import { useArtifactMetrics } from './artifactMetrics';
+import { MetricReads, useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
@@ -19,6 +19,7 @@ import type { SeenSheet } from './sheet/seenSheet';
 import SheetBody from './sheet/SheetBody';
 import SlidesView from './slides/SlidesView';
 import { printsWide, table } from './tableLook';
+import WeekReports from './WeekReports';
 
 const htmlSchema = z.object({ html: z.string() });
 const documentSchema = z.object({ markdown: z.string() });
@@ -27,7 +28,7 @@ type Reader = 'member' | 'public';
 /** `images`: the pictures that the content names. */
 type Drawn = Pick<AiArtifactDetail, 'kind' | 'content'> & { images?: ShownImages };
 type OnSelect = (part: SelectedPart | null) => void;
-/** The artifact whose saved entries an html page may use, and whether this person owns it. */
+/** The artifact whose saved entries an html page may use and whose weeks are reported, and whether this person owns it. */
 type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
@@ -45,7 +46,13 @@ type FailureProps = {
   /** It failed on the screen of someone it is shared with. */
   failedForOthers?: boolean;
 };
-type HtmlProps = FailureProps & { reader: Reader; onSelect?: OnSelect; entries?: Entries };
+type HtmlProps = FailureProps & {
+  reader: Reader;
+  onSelect?: OnSelect;
+  entries?: Entries;
+  madeAt?: string;
+  onReads?: (reads: MetricReads) => void;
+};
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -75,6 +82,8 @@ function HtmlFrame({
   onFailed,
   failedForOthers,
   entries,
+  madeAt,
+  onReads,
 }: HtmlProps & { html: string }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -83,9 +92,10 @@ function HtmlFrame({
   select.current = onSelect;
   const failed = useRef(onFailed);
   failed.current = onFailed;
-  const metrics = useArtifactMetrics(reader === 'member', allowlisted);
+  const metrics = useArtifactMetrics(reader === 'member', allowlisted, madeAt);
   const answer = useRef(metrics.answer);
   answer.current = metrics.answer;
+  useEffect(() => onReads?.(metrics.reads), [metrics.reads]);
   const saved = useArtifactEntries({ id: entries?.id, html, signedIn: reader === 'member', allowlisted });
   const answerEntry = useRef(saved.answer);
   answerEntry.current = saved.answer;
@@ -167,7 +177,7 @@ function HtmlFrame({
           {onSelect && ` ${t('aiArtifact.metrics.noSelection')}`}
         </p>
       )}
-      {metrics.problems.map(problem => (
+      {[...metrics.changes, ...metrics.problems].map(problem => (
         <p key={problem} role="status" className="text-sm break-words text-muted-foreground">
           {problem}
         </p>
@@ -306,7 +316,15 @@ function Content({
     );
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet')
-    return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} />;
+    return (
+      <SheetBody
+        content={artifact.content}
+        signedIn={rest.reader === 'member'}
+        madeAt={rest.madeAt}
+        onSeen={onSeen}
+        onReads={rest.onReads}
+      />
+    );
   return <ChartBody content={artifact.content} />;
 }
 
@@ -317,6 +335,7 @@ export default function ArtifactBody({
   title,
   onSelect,
   entries,
+  madeAt,
   slideAt,
   ...failing
 }: SlidesProps &
@@ -328,10 +347,13 @@ export default function ArtifactBody({
     title?: string;
     /** Hears what the person marks in the content, and null once nothing is marked. */
     onSelect?: OnSelect;
-    /** Without it an html page can neither read nor save entries. */
+    /** Without it an html page can neither read nor save entries, and no week is shown or reported. */
     entries?: Entries;
+    /** When it was made. Without it nothing tells that a metric in it was calculated in another way then. */
+    madeAt?: string;
   }) {
   const { t } = useTranslation();
+  const [reads, setReads] = useState<MetricReads | null>(null);
   const { markdown: source, rows } = artifact.content;
   const framed = artifact.kind === 'html' || artifact.kind === 'slides';
   const shown = useRef<HTMLDivElement>(null);
@@ -348,18 +370,38 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} slideAt={slideAt} {...failing} />
+      <Content
+        artifact={artifact}
+        reader={reader}
+        onSelect={onSelect}
+        entries={entries}
+        madeAt={madeAt}
+        slideAt={slideAt}
+        onReads={setReads}
+        {...failing}
+      />
     </ChartErrorBoundary>
   );
+  // Outside the page, so that a new version of it does not end a report that is running.
+  const week = reader === 'member' && entries && reads && <WeekReports key={entries.id} id={entries.id} reads={reads} />;
   // A frame prints only what is in sight. Slides have a print of their own.
-  if (framed) return body;
+  if (framed)
+    return (
+      <>
+        {week}
+        {body}
+      </>
+    );
   return (
-    <div ref={shown} data-print-area className="flex min-w-0 flex-col">
-      {/* A document that starts with its own title needs no second one. */}
-      {title && !(typeof source === 'string' && /^\s*# /.test(source)) && (
-        <p className="hidden pb-4 text-2xl font-semibold print:block">{title}</p>
-      )}
-      {body}
-    </div>
+    <>
+      {week}
+      <div ref={shown} data-print-area className="flex min-w-0 flex-col">
+        {/* A document that starts with its own title needs no second one. */}
+        {title && !(typeof source === 'string' && /^\s*# /.test(source)) && (
+          <p className="hidden pb-4 text-2xl font-semibold print:block">{title}</p>
+        )}
+        {body}
+      </div>
+    </>
   );
 }

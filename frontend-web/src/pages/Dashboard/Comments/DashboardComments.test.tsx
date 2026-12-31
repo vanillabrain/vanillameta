@@ -193,11 +193,11 @@ it('replies inside a thread', async () => {
   );
 });
 
-it('shows an AI author as Claude with its client name', async () => {
+it('shows an AI author by the name of its connection', async () => {
   const ai = { kind: 'ai', userId: 'owner', clientName: 'Claude Code' };
   await openPanel(list([thread(1, { author: ai, comments: [{ ...thread(1).comments[0], author: ai, body: 'AI 의견' }] })]));
   const item = await waitFor(() => threadItem('대시보드 전체'));
-  expect(within(item).getByText('Claude · Claude Code')).toBeTruthy();
+  expect(within(item).getByText('AI · Claude Code')).toBeTruthy();
 });
 
 it('hides the comment UI when the list is forbidden and returns focus to the trigger', async () => {

@@ -119,6 +119,21 @@ describe('UserStorageService (real SQLite, real files)', () => {
     expect(await service.usage(db.manager, 3)).toEqual({ sources: 0, bytes: 0 });
   });
 
+  it('counts a dropped version until its files are gone', async () => {
+    const [kept, dropped] = [importDir(1000), importDir(2000)];
+    await source(1, [kept], {
+      connectionConfig: encryptConnectionConfig(
+        JSON.stringify({
+          connection: { filename: path.join(kept, 'data.duckdb') },
+          droppedFiles: [path.join(dropped, 'data.duckdb')],
+        }),
+      ),
+    });
+    expect((await service.usage(db.manager, 1)).bytes).toBe(3000);
+    fs.rmSync(dropped, { recursive: true });
+    expect((await service.usage(db.manager, 1)).bytes).toBe(1000);
+  });
+
   it('counts a directory once however many places point at it, and ignores other engines and outside paths', async () => {
     const shared = importDir(1000);
     await source(1, [shared, shared]);

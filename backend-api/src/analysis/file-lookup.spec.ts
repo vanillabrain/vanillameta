@@ -63,6 +63,25 @@ describe('fact-preserving lookup snapshots in actual DuckDB', () => {
     expect(rows).toEqual([{ n: BigInt(5), amount: '370.00', matched: BigInt(3) }]);
     expect([await hash(fact), await hash(lookup)]).toEqual(before);
   });
+  it('keeps the original headers of both files', async () => {
+    const header = "매출 '원'";
+    const fact = await create(
+        'fact',
+        `${factSql}; COMMENT ON COLUMN uploaded_data.amount IS '${header.replace(/'/g, "''")}'`,
+      ),
+      lookup = await create(
+        'lookup',
+        `${lookupSql}; COMMENT ON COLUMN uploaded_data.name IS '기관'`,
+      );
+    await buildFileLookup(connection, fact, lookup, definition, true);
+    const stored = await connection.runAndReadAll(
+      "SELECT column_name, comment FROM duckdb_columns() WHERE database_name = current_database() AND table_name = 'uploaded_data' AND comment IS NOT NULL",
+    );
+    expect(stored.getRowObjects()).toEqual([
+      { column_name: 'amount', comment: header },
+      { column_name: 'provider_name', comment: '기관' },
+    ]);
+  });
   it('returns quality without joining or materializing duplicate lookup keys, even exact duplicate rows', async () => {
     const fact = await create('fact', factSql),
       lookup = await create(

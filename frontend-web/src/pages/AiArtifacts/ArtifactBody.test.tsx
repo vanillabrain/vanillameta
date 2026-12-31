@@ -158,6 +158,38 @@ it('shows an error and no zero to someone without access to the metric', async (
   expect(screen.getByText('aiArtifact.metrics.denied')).toBeInTheDocument();
 });
 
+it.each([
+  ['after the sheet was made', '2026-12-01T00:00:00.000Z', 1],
+  ['before the sheet was made', '2026-12-25T00:00:00.000Z', 0],
+])('says next to a sheet that a calculation changed %s: %s', async (_when, madeAt, times) => {
+  const calculationChangedAt = '2026-12-20T01:02:03.000Z';
+  post.mockResolvedValue({
+    data: {
+      data: { label: '매출', unit: null, decimalPlaces: 0, rows: [{ value: 70 }], complete: true, calculationChangedAt },
+    },
+  });
+  const content = { columns: ['a'], rows: [['=METRIC(7)'], ['=METRIC(7)+1']] };
+  render(<ArtifactBody artifact={{ kind: 'sheet', content }} reader="member" madeAt={madeAt} />);
+  expect(await screen.findByText('71')).toBeInTheDocument();
+  expect(screen.queryAllByText('aiArtifact.metrics.calculationChanged')).toHaveLength(times);
+});
+
+it('says next to a page that a calculation changed after it was made', async () => {
+  const values = { label: 'Revenue', unit: null, decimalPlaces: 0, rows: [{ value: 311 }], complete: true };
+  post.mockResolvedValue({ data: { data: { ...values, calculationChangedAt: '2026-12-20T01:02:03.000Z' } } });
+  vi.stubGlobal('fetch', async () => new Response(null, { headers: { 'Connection-Allowlist': '()' } }));
+  const artifact = { kind: 'html' as const, content: { html: '<p>x</p>' } };
+  const { container } = render(<ArtifactBody artifact={artifact} reader="member" madeAt="2026-12-01T00:00:00.000Z" />);
+  const source = container.querySelector('iframe')?.contentWindow as Window;
+  vi.spyOn(source, 'postMessage').mockImplementation(() => undefined);
+  act(
+    () =>
+      void window.dispatchEvent(new MessageEvent('message', { data: { metric: { ask: 1, id: 7 }, sealed: true }, source })),
+  );
+  expect(await screen.findByText('aiArtifact.metrics.calculationChanged')).toBeInTheDocument();
+  vi.unstubAllGlobals();
+});
+
 it.each(['사번', 'user_id', 'Order ID', 'Order Number', 'orderId', 'customerCode', '우편번호', 'No.'])(
   'leaves the numbers of %s as they are',
   name => {

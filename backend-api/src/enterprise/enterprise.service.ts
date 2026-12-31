@@ -14,9 +14,12 @@ import { User } from '../user/entities/user.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { isManagedMode, mayCreateOrganization } from './organization-mode';
+import { managesOneOrganization } from './company-time';
 import { isMemberRole, mayPublish, normalizeRole, StoredRole } from './role-capabilities';
 import { closeOwnerLinks, openOwnerLinks } from './owner-links';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
+import { COMPANY_SETTINGS_ID, CompanySettings } from './entities/company-settings.entity';
+import { validateBusinessTimeZone } from '../ai/dashboard-date-range';
 
 @Injectable()
 export class EnterpriseService {
@@ -100,9 +103,13 @@ export class EnterpriseService {
       return {
         organization,
         membership: { userId: membership.userId, role: membership.role, team: membership.team },
-        ...(isManagedMode() ? { mode: 'managed' as const, canCreateOrganization: false } : {}),
+        ...this.memberMode(),
       };
     });
+  }
+  /** What a member is told about the managed mode. */
+  private memberMode() {
+    return isManagedMode() ? { mode: 'managed' as const, canCreateOrganization: false } : {};
   }
   async enrollment(actor: number, body: unknown) {
     const input = this.fields(body, ['organizationId']);
@@ -203,7 +210,63 @@ export class EnterpriseService {
       return {
         organization,
         membership: { userId: actor, role: membership.role, team: membership.team },
+        ...this.memberMode(),
       };
+    });
+  }
+  /** These settings hold for the whole server, so an admin of one of several organizations has no say. */
+  private async settingsScope(actor: number, manager = this.db.manager) {
+    const { organization } = await this.scope(actor, manager, true);
+    if (!(await managesOneOrganization(manager)))
+      throw new ForbiddenException('회사 설정은 조직 하나를 관리하는 서버에서만 쓸 수 있습니다.');
+    return organization;
+  }
+  async settings(actor: number) {
+    return serializeMetadataWork(this.db, async () => {
+      await this.settingsScope(actor);
+      const saved = await this.db.manager.findOneBy(CompanySettings, { id: COMPANY_SETTINGS_ID });
+      return {
+        timeZone: saved?.timeZone ?? null,
+        mcpReportedNumbers: saved?.mcpReportedNumbers ?? false,
+        version: saved?.version ?? 1,
+      };
+    });
+  }
+  async saveSettings(actor: number, body: unknown) {
+    const input = this.fields(body, ['timeZone', 'mcpReportedNumbers', 'expectedVersion']);
+    const timeZone = input.timeZone === null ? null : validateBusinessTimeZone(input.timeZone),
+      expected = this.version(input.expectedVersion);
+    const mcpReportedNumbers = input.mcpReportedNumbers;
+    if (typeof mcpReportedNumbers !== 'boolean')
+      throw new BadRequestException('변경 항목을 확인해 주세요.');
+    return this.mutation(async manager => {
+      const organization = await this.settingsScope(actor, manager);
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(CompanySettings)
+        .values({ id: COMPANY_SETTINGS_ID })
+        .orIgnore()
+        .updateEntity(false)
+        .execute();
+      const before = await manager.findOneByOrFail(CompanySettings, { id: COMPANY_SETTINGS_ID });
+      const version = expected + 1;
+      const result = await manager.update(
+        CompanySettings,
+        { id: COMPANY_SETTINGS_ID, version: expected },
+        { timeZone, mcpReportedNumbers, version },
+      );
+      if (before.version !== expected || result.affected !== 1)
+        throw new ConflictException('다른 관리자가 먼저 바꿨습니다. 최신 설정을 확인해 주세요.');
+      const actions = [
+        before.timeZone !== timeZone && 'settings.time_zone_changed',
+        before.mcpReportedNumbers !== mcpReportedNumbers &&
+          `settings.mcp_reported_numbers_${mcpReportedNumbers ? 'on' : 'off'}`,
+      ];
+      for (const action of actions)
+        if (action)
+          await this.audit(manager, organization.id, actor, action, organization.id, version);
+      return { timeZone, mcpReportedNumbers, version };
     });
   }
   async members(actor: number, afterId?: unknown, query?: unknown) {

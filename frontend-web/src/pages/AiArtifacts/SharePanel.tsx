@@ -1,13 +1,15 @@
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { aiArtifactService, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
+import { aiArtifactService, AiArtifactOwnData, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
+import { sourceReadersService } from '@/api/sourceReadersService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
+import MissingData from './MissingData';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
 const DAY = 24 * 60 * 60 * 1000;
@@ -34,7 +36,9 @@ export default function SharePanel({
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<'share.failed' | 'link.changed' | null>(null);
+  const [failed, setFailed] = useState<'share.failed' | 'link.changed' | 'share.data.changed' | null>(null);
+  // What became of someone's right to the data behind the numbers.
+  const [said, setSaid] = useState<string | null>(null);
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
@@ -52,6 +56,7 @@ export default function SharePanel({
     if (busy) return;
     setBusy(true);
     setFailed(null);
+    setSaid(null);
     try {
       await work();
     } catch {
@@ -66,6 +71,17 @@ export default function SharePanel({
         await write();
       } finally {
         await shares.refetch();
+      }
+    });
+  const giveData = (recipientId: number, user: string, own: AiArtifactOwnData[]) =>
+    change(async () => {
+      try {
+        for (const { sourceId, version } of own) await sourceReadersService.give(sourceId, recipientId, version);
+        const names = own.map(({ name }) => t('aiArtifact.share.data.name', { name })).join(', ');
+        setSaid(t('aiArtifact.share.data.given', { user, names }));
+      } catch (error) {
+        if (commentFailure(error).status !== 409) throw error;
+        setFailed('share.data.changed');
       }
     });
   const search = (text: string, afterId: number) =>
@@ -133,6 +149,11 @@ export default function SharePanel({
           {t(`aiArtifact.${failed}`)}
         </p>
       )}
+      {said && (
+        <p role="status" className="text-sm break-words">
+          {said}
+        </p>
+      )}
       {shares.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
       <ul className="flex flex-col gap-2">
         {shares.data?.items.map(item => (
@@ -160,10 +181,34 @@ export default function SharePanel({
               variant="outline"
               disabled={busy}
               aria-label={`${item.userId} ${t('aiArtifact.share.revoke')}`}
-              onClick={() => void change(() => aiArtifactService.revoke(id, item.recipientId))}
+              onClick={() =>
+                void change(async () => {
+                  await aiArtifactService.revoke(id, item.recipientId);
+                  if (item.metrics && item.metrics !== 'none')
+                    setSaid(
+                      t(`aiArtifact.share.data.${item.metrics === 'unchecked' ? 'mayKeep' : 'kept'}`, { user: item.userId }),
+                    );
+                })
+              }
             >
               {t('aiArtifact.share.revoke')}
             </Button>
+            {item.status === 'active' && item.metrics && (
+              <p className="w-full text-sm text-muted-foreground">
+                {t(`aiArtifact.share.metrics.${item.metrics}`)}
+                {item.deleted && ` ${t('aiArtifact.share.metrics.deleted')}`}
+              </p>
+            )}
+            {item.status === 'active' && (
+              <MissingData
+                userId={item.userId}
+                missing={item.missing}
+                choices={item.choices}
+                canShare={canShare}
+                busy={busy}
+                onGive={own => giveData(item.recipientId, item.userId, own)}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -254,6 +299,7 @@ export default function SharePanel({
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>
         <p className="text-sm text-muted-foreground">{t('aiArtifact.link.hint')}</p>
+        {shares.data?.readsMetrics && <p className="text-sm text-muted-foreground">{t('aiArtifact.link.metricsHint')}</p>}
         {link && (
           <p className="text-sm">
             {t(`aiArtifact.link.${link.status}`)}

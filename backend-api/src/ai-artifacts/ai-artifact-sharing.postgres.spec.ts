@@ -37,6 +37,7 @@ import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
 import { imagesOf } from './ai-artifact-images';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -118,6 +119,7 @@ suite('AI artifact sharing on PostgreSQL', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         AiUsageLedger,
         ...REPORT_COMMENT_ENTITIES,
         ...ARTIFACT_ENTITIES,
@@ -127,7 +129,10 @@ suite('AI artifact sharing on PostgreSQL', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+      canReadKeptNumber: async () => false,
+    });
     comments = new AiArtifactCommentService(db);
     bell = new CommentNotificationService(db, {} as any);
     owner = await person('owner', 'editor');

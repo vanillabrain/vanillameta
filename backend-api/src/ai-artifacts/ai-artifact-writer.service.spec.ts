@@ -23,6 +23,7 @@ import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
@@ -65,6 +66,7 @@ describe('AI artifact writer', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         User,
         EnterpriseMembership,
         ...REPORT_COMMENT_ENTITIES,
@@ -89,6 +91,7 @@ describe('AI artifact writer', () => {
       AiArtifactEntry,
       AiArtifactImage,
       AiArtifactWeek,
+      AiArtifactWeekReport,
       AiArtifact,
       EnterpriseMembership,
       User,
@@ -263,6 +266,90 @@ describe('AI artifact writer', () => {
     await expect(create()).rejects.toMatchObject({ status: 403 });
     await expect(create()).rejects.toMatchObject({ status: 400 });
     expect(generate).not.toHaveBeenCalled();
+  });
+
+  describe('a metric that is missing', () => {
+    const line = 'metric: {"label": "주문 수", "aggregation": "COUNT", "unit": "건"}';
+    const proposed = {
+      sourceId: 3,
+      label: '주문 수',
+      aggregation: 'COUNT',
+      unit: '건',
+      decimalPlaces: 0,
+    };
+    const make = () => writer.create(owner, '주문 현황', {}, undefined, undefined, 3);
+    beforeEach(() => {
+      bi.metrics.mockResolvedValue([]);
+      bi.metricColumns.mockResolvedValue({
+        name: '주문',
+        columns: [{ name: 'amount', numeric: true }, { name: 'region' }],
+      });
+    });
+
+    it('is proposed beside the reply, also for a file without any metric, and stays in the conversation', async () => {
+      answer(`reply: 주문 수 지표가 없습니다.\n${line}\n${answerOf('html', '주문', PAGE)}`);
+      const page = await make();
+      expect(generate.mock.calls[0][0].prompt).toContain('"metrics":[]');
+      expect(page.turn).toMatchObject({ reply: '주문 수 지표가 없습니다.', metric: proposed });
+      expect(await artifacts.get(owner, page.id)).toMatchObject({ content: { html: PAGE } });
+
+      answer(`reply: 그 지표는 없습니다.\n${line}`);
+      const edit = (source?: number) =>
+        writer.edit(owner, page.id, 1, '주문 수도', {}, undefined, undefined, undefined, source);
+      expect(await edit(3)).toMatchObject({
+        revision: 1,
+        turn: { reply: '그 지표는 없습니다.', metric: proposed },
+      });
+      // The model was told of no source, so there is nothing that a metric could be made on.
+      expect((await edit()).turn).toMatchObject({ reply: '그 지표는 없습니다.', metric: null });
+      const { items } = await writer.turns(1, page.id);
+      expect(items.map(({ metric }) => metric)).toEqual([proposed, proposed, null]);
+    });
+
+    it('names a column as people do, to the model and beside the reply, and ignores empty fields', async () => {
+      bi.metricColumns.mockResolvedValue({
+        name: '주문',
+        columns: [
+          { name: '___________', label: '금액 & 세금', numeric: true },
+          { name: '____', label: '할인율', numeric: true },
+        ],
+      });
+      answer(
+        `reply: 없습니다.\nmetric: {"label":"매출","table":"","aggregation":"SUM","column":"___________","unit":""}\n${answerOf(
+          'html',
+          '주문',
+          PAGE,
+        )}`,
+      );
+      expect((await make()).turn.metric).toMatchObject({
+        column: '___________',
+        columnLabel: '금액 & 세금',
+      });
+      const { prompt } = generate.mock.calls[0][0];
+      expect(prompt).toContain('{"name":"____","label":"할인율","type":"number"}');
+    });
+
+    it.each([
+      [
+        'a column that the source does not have',
+        '{"label":"a","aggregation":"SUM","column":"secret"}',
+      ],
+      ['a column of text', '{"label":"a","aggregation":"SUM","column":"region"}'],
+      ['no JSON', '{label}'],
+    ])('is not shown with %s, and the page is saved', async (_, metric) => {
+      answer(`reply: 없습니다.\nmetric: ${metric}\n${answerOf('html', '주문', PAGE)}`);
+      expect((await make()).turn).toMatchObject({ reply: '없습니다.', revision: 1, metric: null });
+    });
+
+    it('is asked for in words that say what the app reads', async () => {
+      answer(answerOf('html', '주문', PAGE));
+      await make();
+      const { system } = generate.mock.calls[0][0];
+      for (const field of ['label', 'table', 'aggregation', 'column', 'unit', 'decimalPlaces'])
+        expect(system).toContain(`"${field}": `);
+      expect(system).toContain('When the request needs a number that no metric there gives');
+      expect(system).toContain('never say that it was made');
+    });
   });
 
   it('refuses an empty or oversized instruction before any model call', async () => {

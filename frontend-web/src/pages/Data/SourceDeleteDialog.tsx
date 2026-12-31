@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import SourceReaders from './SourceReaders';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
 import {
   SourceDeleteImpact,
@@ -28,6 +30,7 @@ type Props = {
 };
 const toolsClass = 'min-w-0 max-w-full whitespace-normal break-words text-sm';
 export default function SourceDeleteDialog({ target, open, onOpenChange, onDeleted }: Props) {
+  const { t } = useTranslation();
   const [, refreshScope] = useState(0);
   const queryClient = useQueryClient();
   const [moreLoading, setMoreLoading] = useState(false);
@@ -346,6 +349,13 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
                 파일은 만료 상태를 확인해 주세요.
               </Notice>
             )}
+            {value.dependencies.some(entry => /Permissions$/.test(entry.kind) && entry.count > 0) && (
+              <section className="space-y-2 rounded-lg border border-border p-3">
+                <h3 className="font-semibold">{t('sourceReaders.title')}</h3>
+                <SourceReaders sourceId={value.sourceId} onChanged={() => void readImpact()} />
+              </section>
+            )}
+            {value.weekReports > 0 && <p>{t('dataSource.weekReportsGo', { count: value.weekReports })}</p>}
             {value.canDelete && (
               <p>현재 확인한 사용처가 없습니다. 소스 연결 정보를 영구 삭제하며 파일 정리는 별도로 실행합니다.</p>
             )}

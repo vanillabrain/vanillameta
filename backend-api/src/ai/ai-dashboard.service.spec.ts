@@ -10,6 +10,10 @@ import { DataSource, EntityManager } from 'typeorm';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { DashboardShare } from '../dashboard/entities/dashboard_share.entity';
 import { DashboardWidget } from '../dashboard/dashboard-widget/entities/dashboard-widget.entity';
+import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { User } from '../user/entities/user.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { Dataset } from '../dataset/entities/dataset.entity';
 import { Widget } from '../widget/entities/widget.entity';
@@ -147,6 +151,10 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
         Dataset,
         Widget,
         Component,
+        User,
+        EnterpriseMembership,
+        AiArtifact,
+        AiArtifactShare,
       ],
     });
     await db.initialize();
@@ -960,10 +968,9 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
     const after = (await service.analysis(saved.data.id, 7)).data;
     expect(after.widgets[0].sql).toContain('AVG("amount")');
     expect(after.widgets[1]).toEqual(before.widgets[1]);
-    expect(
-      JSON.parse((await db.manager.findOne(Metric, { where: { id: metric.id } })).definition)
-        .definitionVersion,
-    ).toBe(2);
+    const changed = await db.manager.findOne(Metric, { where: { id: metric.id } });
+    expect(JSON.parse(changed.definition).definitionVersion).toBe(2);
+    expect(Date.now() - Date.parse(changed.calculationChangedAt)).toBeLessThan(60_000);
     expect(
       (await service.metricChoices(1, 7)).data.find(m => m.id === metric.id).definitionVersion,
     ).toBe(2);
@@ -1123,7 +1130,21 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
   }
   it('UC-004 discovers owned proven links, previews and atomically updates multiple analyses', async () => {
     const { body, metric, primary, other, unlinked } = await batchFixture();
+    const page = { ownerId: 7, kind: 'html' as const, revision: 1, createdAt: '', updatedAt: '' };
+    await db.manager.save(AiArtifact, [
+      {
+        ...page,
+        id: 'reads',
+        title: 'Weekly',
+        content: { html: `<script>vanillameta.metric(${metric.id})</script>` },
+      },
+      { ...page, id: 'plain', title: 'Plain', content: { html: '<p>vanillameta</p>' } },
+    ]);
     const impact = await service.metricImpact(body, 7);
+    expect(impact.data.artifacts).toEqual({
+      reading: { count: 1, open: [{ id: 'reads', title: 'Weekly' }] },
+      unclear: { count: 0, open: [] },
+    });
     expect(impact.data.analyses.map(a => a.dashboardId)).toEqual([primary.data.id, other.data.id]);
     const preview = await service.metricBatchPreview(body, 7);
     expect(preview.data.analyses).toHaveLength(2);
@@ -1139,10 +1160,9 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
     );
     const result = await service.metricBatchSave(body, 7);
     expect(result.data.updatedAnalyses).toEqual([primary.data.id, other.data.id]);
-    expect(
-      JSON.parse((await db.manager.findOne(Metric, { where: { id: metric.id } })).definition)
-        .definitionVersion,
-    ).toBe(2);
+    const changed = await db.manager.findOne(Metric, { where: { id: metric.id } });
+    expect(JSON.parse(changed.definition).definitionVersion).toBe(2);
+    expect(Date.now() - Date.parse(changed.calculationChangedAt)).toBeLessThan(60_000);
     for (const id of result.data.updatedAnalyses)
       expect((await service.analysis(id, 7)).data.widgets[0].sql).toContain('AVG("amount")');
     expect((await service.analysis(unlinked.data.id, 7)).data.widgets[0].sql).toContain(

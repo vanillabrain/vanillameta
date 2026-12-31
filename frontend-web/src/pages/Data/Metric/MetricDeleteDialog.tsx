@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
+import MetricArtifacts from './MetricArtifacts';
 import {
   MetricDeleteImpact,
   MetricDeleteRequest,
@@ -24,6 +26,7 @@ type Props = {
 };
 const toolsClass = 'min-w-0 max-w-full whitespace-normal break-words text-sm';
 export default function MetricDeleteDialog({ target, open, onOpenChange, onDeleted }: Props) {
+  const { t } = useTranslation();
   const [, refreshScope] = useState(0);
   const scope = personalLibrarySessionScope();
   const identity = JSON.stringify([target?.id ?? null, scope]);
@@ -215,7 +218,11 @@ export default function MetricDeleteDialog({ target, open, onOpenChange, onDelet
                 않습니다.
               </Notice>
             )}
-            {value.canDelete && <p>현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.</p>}
+            {value.weekReports > 0 && <p>{t('metric.weekReportsStay', { count: value.weekReports })}</p>}
+            <MetricArtifacts artifacts={value.artifacts} effect={t('metric.artifacts.lost')} />
+            {value.canDelete && !value.artifacts.reading.count && !value.artifacts.unclear.count && (
+              <p>현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.</p>
+            )}
           </div>
         )}
         <div className="flex min-w-0 flex-wrap gap-2">

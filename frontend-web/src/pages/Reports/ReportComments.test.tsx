@@ -133,7 +133,7 @@ it('renders the untrimmed document text, highlights located open threads and lab
   const marks = article().querySelectorAll('mark');
   expect(Array.from(marks).map(mark => mark.textContent)).toEqual(['매출이']);
   expect(screen.getAllByText('peer').length).toBeGreaterThan(0);
-  expect(screen.getByText('Claude · Claude Desktop')).toBeTruthy();
+  expect(screen.getByText('AI · Claude Desktop')).toBeTruthy();
   expect(screen.getByText(/원문에서 찾을 수 없음/)).toBeTruthy();
 });
 

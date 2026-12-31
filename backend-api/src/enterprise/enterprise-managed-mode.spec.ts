@@ -83,6 +83,8 @@ describe('EnterpriseService in the managed mode', () => {
     it('lets the bootstrap account create it and become its administrator', async () => {
       const created = await service.create(1, { name: '바닐라메타' });
       expect(created.membership).toMatchObject({ userId: 1, role: 'admin' });
+      // The screen goes on with this answer, and shows the company settings only in the managed mode.
+      expect(created).toEqual(await service.context(1));
       expect(await state()).toEqual({ organizations: 1, memberships: 1, audits: 1 });
       expect((await audits.find())[0].action).toBe('organization.created');
     });

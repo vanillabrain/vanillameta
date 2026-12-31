@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -6,6 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { get, post } from '@/helpers/apiHelper';
+import { metricArtifactsSchema } from '@/api/metricDeletionService';
+import { metricMaking } from '@/api/metricProposal';
+import MetricArtifacts from '@/pages/Data/Metric/MetricArtifacts';
 import { errorMessage, responseData, validPreview } from '../dashboardPreview';
 import { analysisFieldClassName } from '@/components/analysis/AnalysisUi';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
@@ -73,7 +77,10 @@ export default function MetricCalculationEditor({
   comparePrevious,
   onApplied,
 }: any) {
+  const { t } = useTranslation();
   const [calculation, setCalculation] = useState<any>({});
+  /** What people read for the columns that they named. */
+  const [labels, setLabels] = useState<Record<string, string>>({});
   const [columns, setColumns] = useState<any[]>([]);
   const [preview, setPreview] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -126,10 +133,20 @@ export default function MetricCalculationEditor({
       .catch(e => {
         if (active) setError(errorMessage(e));
       });
+    const reading = new AbortController();
+    metricMaking(draft.databaseId, reading.signal)
+      .then(({ columns: named }) => {
+        if (active) setLabels(Object.fromEntries(named?.flatMap(({ name, label }) => (label ? [[name, label]] : [])) ?? []));
+      })
+      // The columns still have their own names.
+      .catch(() => undefined);
     return () => {
       active = false;
+      reading.abort();
     };
   }, [open, metric, draft.databaseId]);
+  const inWords = (expression: string) =>
+    expression.replace(/"((?:[^"]|"")*)"/g, (quoted, name) => labels[name.replace(/""/g, '"')] ?? quoted);
   const loadImpact = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -139,7 +156,11 @@ export default function MetricCalculationEditor({
     setPreview(null);
     try {
       const next = responseData(await post('/ai/metric-change/impact', input, { timeout: 180000 }));
-      if (!Array.isArray(next.analyses) || !next.analyses.some(a => a.dashboardId === dashboardId))
+      if (
+        !metricArtifactsSchema.safeParse(next.artifacts).success ||
+        !Array.isArray(next.analyses) ||
+        !next.analyses.some(a => a.dashboardId === dashboardId)
+      )
         throw new Error('영향받는 분석을 확인하지 못했습니다.');
       setImpact(next);
       setSelectedAnalyses(next.analyses.slice(0, 10).map(a => a.dashboardId));
@@ -213,7 +234,7 @@ export default function MetricCalculationEditor({
       label={label}
       value={calculation[key] ?? ''}
       disabled={busy}
-      options={options.map(c => ({ value: c.name, label: c.name }))}
+      options={options.map(c => ({ value: c.name, label: labels[c.name] ?? c.name }))}
       onChange={value => setCalculation(c => ({ ...c, [key]: value }))}
     />
   );
@@ -236,7 +257,8 @@ export default function MetricCalculationEditor({
             {metric?.label} · {draft.widgets[selectedWidget]?.title}
           </p>
           <p className="text-xs text-muted-foreground">
-            저장하면 지표와 선택한 분석의 계산식이 함께 변경됩니다. 연결된 다른 분석을 확인해 함께 반영할 수 있습니다.
+            저장하면 지표와 선택한 분석의 계산식이 함께 변경됩니다. 이 지표를 읽는 아티팩트도 바뀐 계산으로 숫자를 보여
+            줍니다. 연결된 다른 분석을 확인해 함께 반영할 수 있습니다.
           </p>
           <AnalysisSelect
             id="metric-calculation-aggregation"
@@ -315,6 +337,7 @@ export default function MetricCalculationEditor({
               <p className="text-xs text-muted-foreground">
                 선택 {selectedAnalyses.length}개 · 미연결 분석 {impact.unlinked}개 제외
               </p>
+              <MetricArtifacts artifacts={impact.artifacts} effect={t('metric.change.follow')} />
             </div>
           )}
           {error && (
@@ -334,8 +357,8 @@ export default function MetricCalculationEditor({
                 v{preview.metric.definitionVersion} → v{preview.metric.nextVersion}
               </p>
               <pre className="m-0 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-                기존: {preview.metric.previousExpression}
-                {'\n'}변경: {preview.metric.expression}
+                기존: {inWords(preview.metric.previousExpression)}
+                {'\n'}변경: {inWords(preview.metric.expression)}
               </pre>
               <div className={target.type === 'BOARD_NUMERIC' ? 'h-[150px]' : 'h-[280px]'}>
                 <WidgetViewer

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
 import { anonymous } from './fileArtifactService';
+import { keptProposalSchema } from './metricProposal';
 import { postNdjson } from './ndjsonClient';
 import { AttachedImage, sentImage } from '@/pages/AiArtifacts/files/attachedImage';
 
@@ -18,6 +19,7 @@ const writerSchema = z.object({ name: z.string().nullable() }).nullable();
 /** The pictures that the content names, by id. Only data: addresses of pictures, so showing one asks no server. */
 const imagesSchema = z.record(z.string().regex(/^data:image\/(png|jpeg|webp);base64,/)).default({});
 const detailSchema = summarySchema.extend({
+  createdAt: z.string().optional(),
   content: z.record(z.unknown()),
   images: imagesSchema,
   ownership: z.enum(['owned', 'received']),
@@ -59,15 +61,40 @@ const turnSchema = z.object({
   files: z.array(z.string()).nullable(),
   /** The start of the part of the artifact that the request was about. */
   selected: z.string().nullable(),
+  /** The metric the AI proposed because it was missing. */
+  metric: keptProposalSchema.nullish(),
 });
 const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
+/** Data behind the metric numbers that a recipient has no right to read. */
+const ownDataSchema = z.object({
+  mine: z.literal(true),
+  sourceId: z.number().int().positive(),
+  name: z.string(),
+  /** Of the right that the recipient holds now; goes back when it is given. */
+  version: z.number().int().nonnegative(),
+});
+const missingDataSchema = z.discriminatedUnion('mine', [
+  ownDataSchema,
+  z.object({
+    mine: z.literal(false),
+    sourceId: z.number().int().positive(),
+    name: z.string(),
+    ownerName: z.string(),
+  }),
+]);
 const shareSchema = z.object({
   recipientId: accountId,
   userId: z.string(),
   team: z.string(),
   permission: permissionSchema,
   status: statusSchema,
+  metrics: z.enum(['all', 'partly', 'none', 'unchecked']).optional(),
+  missing: z.array(missingDataSchema).default([]),
+  /** The sharer's own data to choose from, where the server cannot tell which data is read. */
+  choices: z.array(ownDataSchema).default([]),
+  /** A metric that is read was deleted. */
+  deleted: z.boolean().default(false),
 });
 const peerSchema = z.object({ id: accountId, userId: z.string(), team: z.string() });
 const adminShareSchema = z.object({
@@ -102,12 +129,47 @@ const publicArtifactSchema = z.object({
   images: imagesSchema,
 });
 
+/** One number of a company metric as it was reported for a week. Text where a number would lose digits. */
+const weekReportSchema = z.object({
+  metricId: z.number().int().positive(),
+  dateColumn: z.string(),
+  /** What people call that column. */
+  dateColumnLabel: z.string().optional(),
+  week: z.string(),
+  label: z.string(),
+  unit: z.string().nullable(),
+  decimalPlaces: z.number(),
+  value: z.union([z.number(), z.string()]).nullable(),
+  inProgress: z.boolean(),
+  reportedAt: z.string(),
+  /** Null for someone who has left. */
+  reportedBy: z.string().nullable(),
+  timeZone: z.string(),
+  calculationChanged: z.boolean(),
+  /** The number stays, and cannot be read or reported again. */
+  metricDeleted: z.boolean().default(false),
+});
+const weekReportsSchema = z.object({
+  /** A week is its Monday, as YYYY-MM-DD in the time zone of the company. */
+  currentWeek: z.string(),
+  timeZone: z.string(),
+  timeZoneSet: z.boolean(),
+  canReport: z.boolean(),
+  reports: z.array(weekReportSchema),
+  /** How many this person may not see. */
+  hidden: z.number(),
+});
+
+export type AiArtifactWeekReport = z.infer<typeof weekReportSchema>;
+export type AiArtifactWeekReports = z.infer<typeof weekReportsSchema>;
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactTurn = z.infer<typeof turnSchema>;
 export type AiArtifactAnswered = z.infer<typeof answeredSchema>;
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
 export type AiArtifactVersion = z.infer<typeof versionSchema>;
+export type AiArtifactMissingData = z.infer<typeof missingDataSchema>;
+export type AiArtifactOwnData = z.infer<typeof ownDataSchema>;
 export type AiArtifactShare = z.infer<typeof shareSchema>;
 export type AiArtifactPermission = z.infer<typeof permissionSchema>;
 export type AiArtifactWriter = z.infer<typeof writerSchema>;
@@ -127,8 +189,8 @@ const once = { _retry: true };
 // An expired sign-in is refused before the model is asked, so these two may be sent again after a refresh.
 // The server allows a model call up to 180 s; the default client timeout is 10 s.
 const AI_TIMEOUT_MS = 190_000;
-// Pictures take longer than text on a slow line.
-const UPLOAD = { timeout: 60_000 };
+// Pictures take longer than text on a slow line, and a metric is computed on the whole table.
+const SLOW = { timeout: 60_000 };
 
 /** An answer the AI is still writing: what it makes, and the text so far. */
 export type AiArtifactDraft = {
@@ -213,7 +275,7 @@ export const aiArtifactService = {
     images: AttachedImage[] = [],
   ): Promise<AiArtifactSummary> {
     const body = { kind, title, content, images: images.map(sentImage) };
-    return summarySchema.parse((await post(root, body, images.length ? UPLOAD : undefined)).data);
+    return summarySchema.parse((await post(root, body, images.length ? SLOW : undefined)).data);
   },
   /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
   async createByAi(
@@ -255,7 +317,7 @@ export const aiArtifactService = {
     continues = false,
   ): Promise<number> {
     const body = { expectedRevision, title, content, images: images.map(sentImage), ...(continues && { continues }) };
-    return summarySchema.parse((await put(artifactPath(id), body, images.length ? UPLOAD : undefined)).data).revision;
+    return summarySchema.parse((await put(artifactPath(id), body, images.length ? SLOW : undefined)).data).revision;
   },
   // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
   async entries(id: string, list: unknown) {
@@ -271,6 +333,14 @@ export const aiArtifactService = {
   /** For the owner: the entries of everyone. */
   async clearEntries(id: string): Promise<void> {
     await del(`${artifactPath(id)}/entries`);
+  },
+  async weekReports(id: string, signal?: AbortSignal): Promise<AiArtifactWeekReports> {
+    return weekReportsSchema.parse((await get(`${artifactPath(id)}/week-reports`, undefined, { signal })).data);
+  },
+  /** The server computes the number. `newer`: someone reported the same week later, and that one stays. */
+  async reportWeek(id: string, week: string, metric: { metricId: number; dateColumn: string }) {
+    const response = await put(`${artifactPath(id)}/week-reports/${week}`, metric, SLOW);
+    return z.object({ report: weekReportSchema, kept: z.enum(['this', 'newer']) }).parse(response.data);
   },
   async versions(id: string, owned: boolean, signal?: AbortSignal) {
     const response = await get(versionsPath(id, owned), undefined, { signal });
@@ -302,7 +372,12 @@ export const aiArtifactService = {
   async shares(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z
-      .object({ copyable: z.boolean().default(true), items: z.array(shareSchema), link: linkSchema.nullable() })
+      .object({
+        copyable: z.boolean().default(true),
+        readsMetrics: z.boolean().default(false),
+        items: z.array(shareSchema),
+        link: linkSchema.nullable(),
+      })
       .parse(response.data);
   },
   /** `expectedRevision`: what the owner is looking at; 409 when somebody saved another one meanwhile. */

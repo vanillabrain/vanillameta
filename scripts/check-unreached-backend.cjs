@@ -14,6 +14,7 @@ const REACHED_OTHERWISE = {
   'src/mcp-oauth/tool-screens.ts': 'imported by mcp-view, which is its own package',
   'src/test-support/route-scan.ts': 'test helper',
   'src/bi/studio-reuse.fixture.ts': 'test fixture',
+  'src/bi/week-boundary.fixture.ts': 'test fixture',
   'src/utils/aggregation.util.ts': 'test helper',
 };
 

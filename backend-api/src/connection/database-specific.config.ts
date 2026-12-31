@@ -55,6 +55,27 @@ const calculateMaxConnections = (baseMax: number): number => {
   return Math.ceil(baseMax * envMultiplier * memoryMultiplier);
 };
 
+/** Encrypted, without a check of the certificate of the server. */
+export const TLS_UNCHECKED = 'no-verify';
+
+/** The saved choice of encryption. Connections from before there was one: PostgreSQL in production is encrypted. */
+export const savedTls = (client: string, ssl?: unknown): unknown =>
+  ssl !== undefined ? ssl : client === 'pg' && process.env.NODE_ENV === 'prod' && TLS_UNCHECKED;
+
+/** Every connection to PostgreSQL, MySQL and MariaDB is opened with this, the connection test too. */
+export const withSavedTls = (config: Knex.Config): Knex.Config => {
+  if (config.client !== 'pg' && config.client !== 'mysql2') return config;
+  const connection = config.connection as Record<string, unknown>;
+  const ssl = savedTls(config.client, connection?.ssl);
+  return {
+    ...config,
+    connection: {
+      ...connection,
+      ssl: ssl === TLS_UNCHECKED ? { rejectUnauthorized: false } : ssl,
+    } as Knex.StaticConnectionConfig,
+  };
+};
+
 /**
  * MySQL/MariaDB 특화 설정
  */
@@ -127,7 +148,7 @@ export const getPostgreSQLConfig = (): DatabaseSpecificConfig => ({
   connectionConfig: {
     client: 'pg',
     connection: {
-      ssl: process.env.NODE_ENV === 'prod' ? { rejectUnauthorized: false } : false,
+      ssl: savedTls('pg') as any,
       statement_timeout: 30000,
       idle_in_transaction_session_timeout: 60000,
       timezone: 'Asia/Seoul',

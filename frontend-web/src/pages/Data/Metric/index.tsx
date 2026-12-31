@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import PageTitleBox from '@/components/PageTitleBox';
@@ -10,16 +11,27 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
+import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 import DeleteButton from '@/components/button/DeleteButton';
+import type { ListedMetric } from '@/api/companyMetricService';
+import { calculationOf, proposalIn } from '@/api/metricProposal';
 import MetricService, { MetricDefinition } from '@/api/metricService';
+import ChangeMetric from './ChangeMetric';
+import CompanyMetricForm from './CompanyMetricForm';
+import CompanyMetricValues, { companyTable } from './CompanyMetricValues';
+import ProposedMetric from './ProposedMetric';
 import MetricDeleteDialog, { MetricDeleteTarget } from './MetricDeleteDialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
 import DatabaseService from '@/api/databaseService';
 import { createColumns } from '@/utils/util';
 import { SnackbarContext } from '@/contexts/AlertContext';
+
+/** A saved sum, count or average, of a company database or a file. */
+const isChangeable = ({ definition, aggregation }: { definition?: string | null; aggregation: string }) =>
+  !!definition && ['SUM', 'COUNT', 'AVG'].includes(aggregation);
 
 type Aggregation = MetricDefinition['aggregation'];
 
@@ -72,6 +84,18 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const [evalResult, setEvalResult] = useState<{ id: number; name: string; rows: any[] } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MetricDeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const [company, setCompany] = useState<ListedMetric | null>(null);
+  const [changing, setChanging] = useState<{ id: number; databaseId: number } | null>(null);
+  const { hash, pathname } = useLocation();
+  const navigate = useNavigate();
+  const proposal = useMemo(() => proposalIn(hash), [hash]);
+  const closeCompany = () => {
+    setCompanyOpen(false);
+    setChanging(null);
+    // Or a reload would open the same proposal again, and make the metric twice.
+    if (hash) navigate(pathname, { replace: true });
+  };
   const mounted = useRef(true);
   const evaluation = useRef(0);
   useEffect(() => {
@@ -139,6 +163,11 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
     if (!isCurrent()) return;
     evaluation.current += 1;
     const attempt = evaluation.current;
+    setCompany(metric.definition ? metric : null);
+    if (metric.definition) {
+      setEvalResult(null);
+      return;
+    }
     try {
       const res = await MetricService.evaluateMetric(metric.id);
       if (!isCurrent() || attempt !== evaluation.current) return;
@@ -156,15 +185,46 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const set = (key: TextFieldKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
+  const calculation = (m: any) => {
+    const { aggregation, expression: column, columnLabel, tableName, groupBy, groupByLabel } = m;
+    if (isChangeable(m)) return calculationOf(t, { ...companyTable(m), aggregation, column, columnLabel });
+    const grouped = groupBy ? ` GROUP BY ${groupByLabel ?? groupBy}` : '';
+    return `${aggregation}(${columnLabel ?? column}) FROM ${tableName}${grouped}`;
+  };
+  const proposed = !!proposal && proposal !== 'broken';
+  const showValue = (metric: ListedMetric) => {
+    closeCompany();
+    evaluation.current += 1;
+    setEvalResult(null);
+    setCompany(metric);
+  };
+  const companyForm = {
+    scope,
+    onClose: closeCompany,
+    onMade: (made: ListedMetric) => {
+      if (!isCurrent()) return;
+      void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+      // The value that is shown may be of the calculation before.
+      void queryClient.invalidateQueries({ queryKey: ['company-metric', scope, 'values'] });
+      snackbar.success(t(changing ? 'metric.change.saved' : 'metric.form.created'));
+      showValue(made);
+    },
+  };
+
   return (
     <PageTitleBox
       upperTitle={t('nav.data')}
       upperTitleLink="/data"
       title={t('metric.title')}
       button={
-        <Button disabled={!scope} onClick={() => setDialogOpen(true)}>
-          {t('metric.add')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!scope} onClick={() => setCompanyOpen(true)}>
+            {t('metric.company.add')}
+          </Button>
+          <Button disabled={!scope} onClick={() => setDialogOpen(true)}>
+            {t('metric.add')}
+          </Button>
+        </div>
       }
       className="h-full w-full p-0"
     >
@@ -172,6 +232,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
       <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
         <span className="text-sm text-muted-foreground">{t('metric.description')}</span>
 
+        {proposal === 'broken' && <Notice severity="warning">{t('metric.proposal.broken')}</Notice>}
         {metricQuery.isError && (
           <p role="alert">
             지표 목록을 읽지 못했습니다.{' '}
@@ -180,7 +241,9 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
             </Button>
           </p>
         )}
-        {metrics.length === 0 && <span className="text-sm text-muted-foreground">{t('metric.empty')}</span>}
+        {metricQuery.isSuccess && metrics.length === 0 && (
+          <span className="text-sm text-muted-foreground">{t('metric.empty')}</span>
+        )}
 
         <ul className="grid list-none grid-cols-1 gap-3 p-0 xl:grid-cols-2">
           {metrics.map((m: any) => (
@@ -190,9 +253,8 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold [overflow-wrap:anywhere]">{m.name}</p>
                     <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                      {m.aggregation}({m.expression}) FROM {m.tableName}
-                      {m.groupBy ? ` GROUP BY ${m.groupBy}` : ''}
-                      {m.description ? ` — ${m.description}` : ''}
+                      {calculation(m)}
+                      {m.description && m.description !== m.name ? ` — ${m.description}` : ''}
                     </p>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -204,6 +266,16 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     >
                       {t('metric.evaluate')}
                     </Button>
+                    {isChangeable(m) && (
+                      <Button
+                        aria-label={t('metric.change.openNamed', { name: m.description || m.name })}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setChanging(m)}
+                      >
+                        {t('metric.change.open')}
+                      </Button>
+                    )}
                     <DeleteButton
                       aria-label={t('data.deleteItem', { name: m.name })}
                       size="icon-sm"
@@ -239,6 +311,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
             )}
           </div>
         )}
+        {company && !metricQuery.isError && <CompanyMetricValues key={company.id} metric={company} scope={scope} />}
       </div>
 
       <MetricDeleteDialog
@@ -249,9 +322,24 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
           if (!isCurrent()) return;
           evaluation.current += 1;
           setEvalResult(previous => (previous?.id === receipt.metricId ? null : previous));
+          setCompany(previous => (previous?.id === receipt.metricId ? null : previous));
           void queryClient.invalidateQueries({ queryKey: ['metrics'] });
         }}
       />
+      <Dialog open={companyOpen || proposed || !!changing} onOpenChange={next => !next && closeCompany()}>
+        <DialogContent showCloseButton={false} className="max-h-[90vh] overflow-y-auto sm:max-w-[600px]">
+          <DialogTitle>
+            {t(changing ? 'metric.change.title' : proposed ? 'metric.proposal.title' : 'metric.company.add')}
+          </DialogTitle>
+          {changing ? (
+            <ChangeMetric key={changing.id} metric={changing} {...companyForm} />
+          ) : proposed ? (
+            <ProposedMetric key={hash} proposal={proposal} onShow={showValue} {...companyForm} />
+          ) : (
+            <CompanyMetricForm {...companyForm} />
+          )}
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={dialogOpen}
         onOpenChange={next => {

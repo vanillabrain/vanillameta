@@ -24,6 +24,7 @@ import { SentImage, addImage, keepImages, shownImage } from './ai-artifact-image
 import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { deleteWeekReports } from './ai-artifact-week-report.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { AiArtifact, AiArtifactKind } from './ai-artifact.entity';
 
@@ -117,7 +118,7 @@ export const failedForOthers = (row: AiArtifact) => row.failedRevision === row.r
  * Holds the artifact row until the transaction ends, so a share, a deletion or another write on it
  * happens before or after this one. Not on SQLite, which already runs one write at a time.
  */
-async function lockArtifact(manager: EntityManager, id: string) {
+export async function lockArtifact(manager: EntityManager, id: string) {
   if (manager.connection.options.type === 'sqlite') return;
   await manager.findOne(AiArtifact, {
     select: { id: true },
@@ -426,7 +427,7 @@ export class AiArtifactsService {
     input: { id: unknown; expectedRevision: unknown },
     manager?: EntityManager,
   ): Promise<{ id: string; deleted: boolean }> {
-    // The row, its shares, earlier revisions, AI conversations, saved entries, images and comments go together, from MCP or from the screen.
+    // The row, its shares, earlier revisions, AI conversations, saved entries, images, week reports and comments go together, from MCP or from the screen.
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
         this.delete(actor, input, transaction),
@@ -455,6 +456,7 @@ export class AiArtifactsService {
     await manager.delete(AiArtifactTurn, { artifactId: id });
     await manager.delete(AiArtifactEntry, { artifactId: id });
     await manager.delete(AiArtifactImage, { artifactId: id });
+    await deleteWeekReports(manager, { artifactId: id });
     await deleteArtifactComments(manager, AI_ARTIFACT_COMMENT_KIND, [id]);
     return { id, deleted: true };
   }

@@ -5,6 +5,9 @@ import { useAlert } from 'react-alert';
 import { isCancelledError, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import SourceDeleteDialog, { SourceDeleteTarget } from './SourceDeleteDialog';
+import SourceReaders from './SourceReaders';
+import { fetchContext } from '@/api/enterpriseService';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
 import DatabaseService from '@/api/databaseService';
@@ -99,6 +102,7 @@ const ScopedDataLayout = props => {
   const mounted = useRef(true);
   const [deleteTarget, setDeleteTarget] = useState<SourceDeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [readersOf, setReadersOf] = useState<DatabaseProps | null>(null);
   const isCurrent = () => mounted.current && !!scope && personalLibrarySessionScope() === scope;
 
   useEffect(() => {
@@ -121,6 +125,13 @@ const ScopedDataLayout = props => {
       if (response.data?.status !== STATUS.SUCCESS || !Array.isArray(response.data.data)) throw new Error('invalid sources');
       return response.data.data;
     },
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  const organization = useQuery({
+    queryKey: ['enterprise-context', scope, 'dataLayout'],
+    enabled: !!scope && !isViewMode,
+    queryFn: ({ signal }) => fetchContext({ signal }),
     retry: false,
     refetchOnWindowFocus: false,
   });
@@ -149,7 +160,7 @@ const ScopedDataLayout = props => {
       DatabaseService.selectDatabase(selectedDatabase.id).then(response => {
         if (signal.aborted || !isCurrent()) throw new Error('session changed');
         if (response.data.status !== STATUS.SUCCESS) {
-          throw new Error(response.data.message || t('common.dbFetchFailed'));
+          throw Object.assign(new Error(response.data.message || t('common.dbFetchFailed')), { code: response.data.code });
         }
         return response.data.data;
       }),
@@ -166,7 +177,8 @@ const ScopedDataLayout = props => {
     setGridData([]);
     setGridColumns([]);
     setSelectedDataset(null);
-    if (!isCancelledRequest(databaseInfoError)) alert.error(t('common.dbFetchFailed'));
+    if (!isCancelledRequest(databaseInfoError))
+      alert.error(t(databaseInfoError?.['code'] === 'DATABASE_NO_TLS' ? 'dataSource.noTls' : 'common.dbFetchFailed'));
   }, [selectedDatabase.id, isDatabaseInfoError, databaseInfoError, databaseListQuery.isError]);
 
   useEffect(() => {
@@ -335,6 +347,7 @@ const ScopedDataLayout = props => {
           isViewMode={isViewMode}
           handleDataClick={handleDatabaseClick}
           handleDataRemove={handleDatabaseRemove}
+          handleReaders={organization.data?.organization ? setReadersOf : undefined}
         />
       </div>
 
@@ -389,6 +402,15 @@ const ScopedDataLayout = props => {
           </ModalPopup>
         </div>
       </div>
+      <Dialog open={!!readersOf} onOpenChange={open => !open && setReadersOf(null)}>
+        <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto">
+          <DialogTitle className="pr-8 break-words">
+            {t('sourceReaders.title')} · {readersOf?.name}
+          </DialogTitle>
+          <DialogDescription>{t('sourceReaders.hint')}</DialogDescription>
+          {readersOf && <SourceReaders sourceId={Number(readersOf.id)} />}
+        </DialogContent>
+      </Dialog>
       <SourceDeleteDialog
         target={deleteTarget}
         open={deleteOpen}

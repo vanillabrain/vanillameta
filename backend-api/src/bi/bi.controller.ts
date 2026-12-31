@@ -8,6 +8,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -40,6 +41,22 @@ export class BiController {
   @Get('metric-sources') async metricSources(@Req() req) {
     return this.success(await this.bi.metricSources(this.actor(req)));
   }
+  @Get('sources/:id/metric-making') async metricMaking(@Param('id') id: string, @Req() req) {
+    return this.success(await this.bi.metricMaking(id, this.actor(req)));
+  }
+  @Get('sources/:id/tables') async databaseTables(@Param('id') id: string, @Req() req) {
+    return this.success(await this.bi.databaseTables(id, this.actor(req)));
+  }
+  @Get('sources/:id/tables/columns') async databaseColumns(
+    @Param('id') id: string,
+    @Query('schemaName') schemaName: string,
+    @Query('tableName') tableName: string,
+    @Req() req,
+  ) {
+    return this.success(
+      await this.bi.databaseColumns(id, { schemaName, tableName }, this.actor(req)),
+    );
+  }
   @Header('Cache-Control', 'no-store')
   // All of it is in the body: the address goes to the access log, and what a page asks may hold what it has read.
   @HttpCode(200)
@@ -64,6 +81,16 @@ export class BiController {
   @Post('metrics') async createMetric(@Body() body: any, @Req() req) {
     return this.success(
       await this.bi.createMetric(body, this.actor(req), req.user.accessKeyData.authVersion ?? 0),
+    );
+  }
+  @Put('metrics/:id') async changeMetric(@Param('id') id: string, @Body() body: any, @Req() req) {
+    return this.success(
+      await this.bi.changeMetric(
+        id,
+        body,
+        this.actor(req),
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
     );
   }
   @Post('formulas/preview') async previewFormula(@Body() body: any, @Req() req) {

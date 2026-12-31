@@ -58,5 +58,8 @@ export function assertSourceEngineAllowed(
   env: NodeJS.ProcessEnv = process.env,
 ): void {
   if (!isSourceEngineAllowed(engine, env))
-    throw new ForbiddenException('This data source type is not available in this environment.');
+    throw new ForbiddenException({
+      code: 'SOURCE_TYPE_OFF',
+      message: 'This data source type is not available in this environment.',
+    });
 }

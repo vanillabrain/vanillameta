@@ -5,6 +5,7 @@ import MetricDeleteDialog from './MetricDeleteDialog';
 import { metricDeletionDependencyLabels, fetchMetricDeleteImpact, submitMetricDeletion } from '@/api/metricDeletionService';
 import MetricService from '@/api/metricService';
 import { setToken } from '@/helpers/authHelper';
+import i18n from '@/i18n';
 const api = vi.hoisted(() => ({ get: vi.fn(), del: vi.fn(), put: vi.fn(), post: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
 const target = { id: 7, title: 'Existing target title' };
@@ -16,6 +17,8 @@ const impact = (over: Record<string, unknown> = {}) => ({
   revision: 'a'.repeat(64),
   canDelete: true,
   dependencies: deps(),
+  weekReports: 0,
+  artifacts: { reading: { count: 0, open: [] }, unclear: { count: 0, open: [] } },
   ...over,
 });
 const response = (data: unknown) => ({ data: { status: 'SUCCESS', data } });
@@ -62,7 +65,10 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   await ready();
   expect(screen.getByRole('dialog', { name: '지표 삭제 영향' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
-  expect(api.get).toHaveBeenCalledWith('/metric/7/delete-impact', undefined, { signal: expect.anything() });
+  expect(api.get).toHaveBeenCalledWith('/metric/7/delete-impact', undefined, {
+    signal: expect.anything(),
+    timeout: 60_000,
+  });
   expect(api.del).not.toHaveBeenCalled();
   click('지표 삭제');
   await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
@@ -79,6 +85,32 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.put).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
+});
+it('says how many reported numbers stay, without keeping the metric for them', async () => {
+  await i18n.changeLanguage('ko');
+  api.get.mockResolvedValueOnce(response(impact({ weekReports: 3 })));
+  render(<Harness />);
+  expect(await screen.findByText('아티팩트에 보고한 숫자 3개는 지표를 삭제해도 남습니다.')).toBeTruthy();
+  expect(button('지표 삭제').disabled).toBe(false);
+});
+it('names the artifacts that read the metric where they can be opened, and never says it is used nowhere', async () => {
+  await i18n.changeLanguage('ko');
+  const reading = { count: 3, open: [{ id: 'abc', title: '주간 현황' }] };
+  api.get.mockResolvedValueOnce(response(impact({ artifacts: { reading, unclear: { count: 0, open: [] } } })));
+  render(<Harness />);
+  expect(await screen.findByText(/이 지표를 읽는 아티팩트: 3개/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '주간 현황' }).getAttribute('href')).toBe('/ai-artifacts/abc');
+  expect(screen.getByText(/이름을 보여 주지 않는 것: 2개/)).toBeTruthy();
+  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
+  expect(button('지표 삭제').disabled).toBe(false);
+});
+it('says so when an artifact does not show which metrics it reads', async () => {
+  await i18n.changeLanguage('ko');
+  const unclear = { count: 1, open: [] };
+  api.get.mockResolvedValueOnce(response(impact({ artifacts: { reading: { count: 0, open: [] }, unclear } })));
+  render(<Harness />);
+  expect(await screen.findByText(/알 수 없는 아티팩트: 1개/)).toBeTruthy();
+  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
 });
 it.each(Object.keys(metricDeletionDependencyLabels))('blocks %s without auto-stopping any reference', async kind => {
   api.get.mockResolvedValueOnce(
@@ -276,6 +308,9 @@ it('hides stale impact on a read failure and never renders backend title or SQL 
   await screen.findByText(/사용처를 확인하지 못했습니다/);
   expect(screen.queryByText('대시보드 정의')).toBeNull();
   expect(button('지표 삭제').disabled).toBe(true);
+  click('사용처 다시 읽기');
+  await ready();
+  expect(button('지표 삭제').disabled).toBe(false);
 });
 
 it('allows ordinary pre-delete cancellation and a fresh impact for a different target without any DELETE', async () => {
@@ -289,7 +324,10 @@ it('allows ordinary pre-delete cancellation and a fresh impact for a different t
   await ready();
   expect(screen.getByText(/Next ordinary target/)).toBeTruthy();
   expect(button('지표 삭제').disabled).toBe(false);
-  expect(api.get).toHaveBeenLastCalledWith('/metric/8/delete-impact', undefined, { signal: expect.anything() });
+  expect(api.get).toHaveBeenLastCalledWith('/metric/8/delete-impact', undefined, {
+    signal: expect.anything(),
+    timeout: 60_000,
+  });
   expect(api.del).not.toHaveBeenCalled();
 });
 

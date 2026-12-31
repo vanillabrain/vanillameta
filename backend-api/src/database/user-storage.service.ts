@@ -21,7 +21,8 @@ export interface StorageUsage {
  * What one user's uploaded files cost, and whether one more upload fits. The bytes are not stored
  * anywhere: they are read from the directories the user's data points at. That is three places, and
  * the file-versions of a live source alone would miss two of them:
- * - every directory a live uploaded source refers to (current file and kept versions);
+ * - every directory a live uploaded source refers to (current file, kept versions and
+ *   dropped versions whose files are not removed yet);
  * - files of a deleted source whose cleanup has not finished (the row is gone, the files are not);
  * - refresh inputs staged for the user (`refresh-input/<id>`), which are not yet any version.
  * Commerce bundles that were imported but not connected have no owner on disk or in the database
@@ -59,6 +60,7 @@ export class UserStorageService {
         const config = JSON.parse(decryptConnectionConfig(row.connectionConfig));
         add(config?.connection?.filename);
         for (const version of config?.fileVersions ?? []) add(version?.filename);
+        for (const filename of config?.droppedFiles ?? []) add(filename);
       } catch {
         this.logger.warn(`upload accounting could not read source ${row.id}`);
       }

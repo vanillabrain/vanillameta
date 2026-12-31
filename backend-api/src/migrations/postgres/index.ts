@@ -26,6 +26,11 @@ import { AddAiArtifactEntry1793750000000 } from './1793750000000-add-ai-artifact
 import { AddAiArtifactImage1793760000000 } from './1793760000000-add-ai-artifact-image';
 import { AddAiArtifactCopy1793770000000 } from './1793770000000-add-ai-artifact-copy';
 import { AddAiArtifactFailedRevision1793780000000 } from './1793780000000-add-ai-artifact-failed-revision';
+import { AddFileRefreshDropVersion1793790000000 } from './1793790000000-add-file-refresh-drop-version';
+import { AddCompanySettings1793800000000 } from './1793800000000-add-company-settings';
+import { AddMetricCalculationChangedAt1793810000000 } from './1793810000000-add-metric-calculation-changed-at';
+import { AddAiArtifactWeekReport1793820000000 } from './1793820000000-add-ai-artifact-week-report';
+import { AddAiArtifactTurnMetric1793830000000 } from './1793830000000-add-ai-artifact-turn-metric';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -57,4 +62,9 @@ export const POSTGRES_MIGRATIONS = [
   AddAiArtifactImage1793760000000,
   AddAiArtifactCopy1793770000000,
   AddAiArtifactFailedRevision1793780000000,
+  AddFileRefreshDropVersion1793790000000,
+  AddCompanySettings1793800000000,
+  AddMetricCalculationChangedAt1793810000000,
+  AddAiArtifactWeekReport1793820000000,
+  AddAiArtifactTurnMetric1793830000000,
 ];

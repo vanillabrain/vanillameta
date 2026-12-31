@@ -21,6 +21,7 @@ const view = (turn: AiArtifactTurn): AiArtifactTurnView => ({
   createdAt: turn.createdAt,
   files: turn.files,
   selected: turn.selected,
+  metric: turn.metric,
 });
 
 /** This person's own turns about the artifact, oldest first. */
@@ -40,7 +41,10 @@ export async function ownTurns(
 export async function addTurn(
   manager: EntityManager,
   { artifactId, userId }: Whose,
-  turn: Pick<AiArtifactTurn, 'instruction' | 'reply' | 'ai' | 'revision' | 'files' | 'selected'>,
+  turn: Pick<
+    AiArtifactTurn,
+    'instruction' | 'reply' | 'ai' | 'revision' | 'files' | 'selected' | 'metric'
+  >,
 ): Promise<AiArtifactTurnView> {
   const saved = await manager.save(AiArtifactTurn, {
     ...turn,

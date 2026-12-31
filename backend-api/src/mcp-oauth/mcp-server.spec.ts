@@ -4,6 +4,7 @@ jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import {
+  BadRequestException,
   ForbiddenException,
   INestApplication,
   InternalServerErrorException,
@@ -64,6 +65,7 @@ import { McpReadService } from './mcp-read.service';
 import { McpReportService, REPORT_PAGE_UNITS } from './mcp-report.service';
 import { buildMcpServer, MCP_INSTRUCTIONS, mcpError, McpServerDeps } from './mcp-server';
 import { McpController } from './mcp.controller';
+import { databaseFailure } from '../connection/database-read';
 
 const api = 'http://127.0.0.1:4444/v1';
 const web = 'http://127.0.0.1:3333';
@@ -111,7 +113,7 @@ const DASHBOARD_COMMENT_TOOLS = {
   'comments:write': ['vm_add_dashboard_comment', 'vm_reply_dashboard_comment'],
 };
 const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
-  'sources:read': ['vm_describe_source', 'vm_list_sources'],
+  'sources:read': ['vm_describe_source', 'vm_list_sources', 'vm_propose_metric'],
   'artifacts:read': ['vm_get_artifact', 'vm_list_artifacts'],
   'artifacts:write': ['vm_create_artifact', 'vm_delete_artifact', 'vm_update_artifact'],
   'artifacts:read-shared': ['vm_get_shared_artifact', 'vm_list_shared_artifacts'],
@@ -122,6 +124,8 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'artifacts:copy': [],
   // Only together with artifacts:read-shared: see mcp-artifact-team.spec.
   'comments:resolve': [],
+  'week-reports:read': ['vm_read_week_reports'],
+  'week-reports:write': ['vm_report_week'],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -454,6 +458,60 @@ describe('remote MCP tools/list per scope', () => {
     ).toBe(true);
   });
 
+  it('gives a missing metric as a link to the app, and says why a proposal does not fit', async () => {
+    const proposeMetric = jest.fn(async () => ({
+      path: '/data/metric#sourceId=3',
+      canConfirm: false,
+      sourceOwner: 'kim',
+    }));
+    const deps = { ...stub, webBase: 'https://app.test', read: { proposeMetric } };
+    const session = await connect(principal(['sources:read']), deps);
+    const metric = { sourceId: 3, label: '주문 수', aggregation: 'COUNT' };
+    const ask = async () => {
+      const result = await session.client.callTool({
+        name: 'vm_propose_metric',
+        arguments: metric,
+      });
+      return JSON.parse((result.content as any)[0].text);
+    };
+    expect(await ask()).toEqual({
+      url: 'https://app.test/data/metric#sourceId=3',
+      canConfirm: false,
+      sourceOwner: 'kim',
+    });
+    proposeMetric.mockRejectedValueOnce(new BadRequestException('column: a number column'));
+    expect((await ask()).error).toMatchObject({
+      code: 'INVALID',
+      detail: 'column: a number column',
+    });
+    const { tools } = await session.client.listTools();
+    await session.close();
+    const words = (name: string) => tools.find(tool => tool.name === name).description;
+    expect(words('vm_describe_source')).toContain('see vm_propose_metric');
+    expect(words('vm_propose_metric')).toContain('makes and stores nothing');
+  });
+
+  it('gives the reason of a company database, and keeps that of any other failure to itself', async () => {
+    const describeSource = jest.fn();
+    const deps = { ...stub, webBase: 'https://app.test', read: { describe: describeSource } };
+    const session = await connect(principal(['sources:read']), deps);
+    const answerTo = async (failure: unknown) => {
+      describeSource.mockRejectedValueOnce(failure);
+      const result: any = await session.client.callTool({
+        name: 'vm_describe_source',
+        arguments: { sourceId: 3 },
+      });
+      return result.content[0].text;
+    };
+    const noTls = await answerTo(databaseFailure({ code: 'HANDSHAKE_NO_SSL_SUPPORT' }, false));
+    const off = await answerTo(databaseFailure({ code: 'ECONNREFUSED' }, false));
+    const other = await answerTo(new Error('password=hunter2'));
+    await session.close();
+    expect(noTls).toMatch(/암호화\(TLS\)를 지원하지 않아.*사용 안 함/);
+    expect(off).toContain('DB가 꺼져 있거나 연결 정보가 바뀌었을 수 있습니다');
+    expect(other).toBe('The read could not be completed right now. Try again shortly.');
+  });
+
   it('tells the AI that an html artifact runs scripts and what it cannot reach', async () => {
     const tools = await names(['artifacts:read', 'artifacts:write']);
     const create = tools.find(tool => tool.name === 'vm_create_artifact').description;
@@ -654,6 +712,7 @@ describe('remote MCP report tools with real SQLite transactions', () => {
       artifacts: {} as any,
       teamArtifacts: {} as any,
       artifactImages: {} as any,
+      weekReports: {} as any,
       webBase: 'http://localhost:3000',
     });
     sessions.push(session);

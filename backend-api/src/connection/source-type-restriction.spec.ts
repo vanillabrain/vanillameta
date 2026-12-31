@@ -77,6 +77,9 @@ describe('network source types are closed when ALLOWED_SOURCE_TYPES excludes the
       ),
     });
     await expect(connections.getKnex(5)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(connections.getKnex(5)).rejects.toMatchObject({
+      response: { code: 'SOURCE_TYPE_OFF' },
+    });
     await expect(
       (connections as any).runQueryInner({ id: 5, query: 'select 1' }),
     ).rejects.toBeInstanceOf(ForbiddenException);

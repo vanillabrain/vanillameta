@@ -256,6 +256,106 @@ describe('durable file refresh using actual SQLite and DuckDB worker', () => {
       else process.env.ACCESS_SECRET = previousSecret;
     }
   });
+  describe('at five kept versions', () => {
+    const keyed = (amount: string, updated: string) => ({
+      originalname: 'keyed.csv',
+      buffer: Buffer.from(
+        'order_id,updated_at,amount\n1,' + updated + ' 00:00:00,' + amount + '\n',
+      ),
+    });
+    const begin = async (upload = file('60.00'), confirmed?: string, correction?: unknown) => {
+      const requestId = randomUUID();
+      await service.start(
+        id,
+        upload,
+        (
+          await state()
+        ).revision,
+        requestId,
+        1,
+        correction,
+        AUTH_EPOCH,
+        confirmed,
+      );
+      return requestId;
+    };
+    const fill = async (uploads: any[]) => {
+      for (const upload of uploads)
+        await files.replaceFile(id, upload, (await state()).revision, 1, AUTH_EPOCH);
+    };
+    beforeEach(() => fill(['20.00', '30.00', '40.00', '50.00'].map(file)));
+
+    it('drops the confirmed version', async () => {
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(undefined, oldest);
+      await settle();
+      expect((await service.get(id, requestId, 1)).status).toBe('succeeded');
+      const { versions } = await state();
+      expect(versions).toHaveLength(5);
+      expect(versions.map(v => v.id)).not.toContain(oldest);
+      await expect(fs.stat(path.join(root, oldest))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+    it('drops the confirmed version for a correction', async () => {
+      id = (await files.uploadFile(keyed('10', '2025-01-01'), 1, AUTH_EPOCH)).data.id;
+      await fill(['02', '03', '04', '05'].map(day => keyed('10', '2025-01-' + day)));
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(keyed('90', '2025-02-01'), oldest, {
+        keyColumn: 'order_id',
+        updatedAtColumn: 'updated_at',
+      });
+      await settle();
+      expect((await service.get(id, requestId, 1)).status).toBe('succeeded');
+      const { versions } = await state();
+      expect(versions).toHaveLength(5);
+      expect(versions.map(v => v.id)).not.toContain(oldest);
+    });
+    it('stops and says so when another version would go by the time it runs', async () => {
+      const schedule = jest.spyOn(service as any, 'schedule').mockImplementation(() => undefined);
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(undefined, oldest);
+      await files.restoreFile(
+        id,
+        { expectedRevision: (await state()).revision, versionId: oldest },
+        1,
+        AUTH_EPOCH,
+      );
+      const before = await state();
+      expect(before.dropVersionId).not.toBe(oldest);
+      schedule.mockRestore();
+      // A new instance has only what the job row carries.
+      service = make();
+      await service.retry(id, requestId, 1, AUTH_EPOCH);
+      await settle();
+      const job = await service.get(id, requestId, 1);
+      expect(job.status).toBe('failed');
+      expect(job.error.message).toContain('지워질 버전이 확인한 버전과 달라');
+      expect(await state()).toEqual(before);
+      for (const { id: version } of before.versions) await fs.stat(path.join(root, version));
+    });
+    it('frees the space of an earlier failed removal before it checks the storage limit', async () => {
+      const { revision: base, dropVersionId: oldest } = await state();
+      const removal = jest
+        .spyOn(worker, 'removeOwnedImport')
+        .mockRejectedValue(new Error('server stopped'));
+      await files.replaceFile(id, file('60.00'), base, 1, AUTH_EPOCH, undefined, undefined, oldest);
+      await fs.stat(path.join(root, oldest));
+      removal.mockRestore();
+      jest.spyOn(service as any, 'schedule').mockImplementation(() => undefined);
+      jest.spyOn(files, 'assertUploadWithinLimits').mockImplementation(async () => {
+        await expect(fs.stat(path.join(root, oldest))).rejects.toMatchObject({ code: 'ENOENT' });
+      });
+      await begin(file('70.00'), (await state()).dropVersionId);
+    });
+    it('stops and asks for a confirmation when none was given', async () => {
+      const before = await state();
+      const requestId = await begin();
+      await settle();
+      const job = await service.get(id, requestId, 1);
+      expect(job.status).toBe('failed');
+      expect(job.error.message).toContain('지워질 버전을 먼저 확인해 주세요');
+      expect(await state()).toEqual(before);
+    });
+  });
   it('rejects a different payload or actor without applying an additional version', async () => {
     const requestId = randomUUID();
     await service.start(id, file(), revision, requestId, 1, undefined, AUTH_EPOCH);
@@ -337,6 +437,27 @@ describe('durable file refresh using actual SQLite and DuckDB worker', () => {
     expect(failed.error.code).toBe('FILE_SCHEMA_CHANGED');
     expect(failed.error.changes.removed.map(c => c.name)).toContain('amount');
     expect((await state()).versions).toHaveLength(1);
+  });
+  it('recognises columns by their original header and names a changed one as people wrote it', async () => {
+    const csv = (text: string) => ({ originalname: 'sales.csv', buffer: Buffer.from(text) });
+    const refresh = async (text: string) => {
+      const requestId = randomUUID();
+      const { revision: expected } = await state();
+      await service.start(id, csv(text), expected, requestId, 1, undefined, AUTH_EPOCH);
+      await settle();
+      return service.get(id, requestId, 1);
+    };
+    id = (await files.uploadFile(csv('매출,할인\n100,1\n'), 1, AUTH_EPOCH)).data.id;
+    expect((await refresh('할인,매출\n2,200\n')).status).toBe('succeeded');
+    const source = await db.manager.findOneByOrFail(Database, { id });
+    const { filename } = JSON.parse(source.connectionConfig).connection;
+    expect((await worker.query(filename, 'SELECT __, ___ FROM uploaded_data')).datas).toEqual([
+      { __: 200, ___: 2 },
+    ]);
+    const { error } = await refresh('이익,할인\n300,3\n');
+    expect(error.code).toBe('FILE_SCHEMA_CHANGED');
+    expect(error.changes.removed.map(c => c.header)).toEqual(['매출']);
+    expect(error.changes.added.map(c => c.header)).toEqual(['이익']);
   });
   it('resolves a same-file no-op as one successful receipt without importing or activating again', async () => {
     const spy = jest.spyOn(worker, 'importFile');

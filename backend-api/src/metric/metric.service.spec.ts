@@ -7,6 +7,8 @@ import { DataSource } from 'typeorm';
 import { User } from '../user/entities/user.entity';
 import { Database } from '../database/entities/database.entity';
 
+jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
+
 describe('MetricService', () => {
   const rawMock = jest.fn();
   const mockKnex: any = { raw: rawMock };
@@ -307,7 +309,7 @@ describe('MetricService', () => {
     'controller-derived actor/epoch fences %s changes before either legacy write',
     async change => {
       await seed({ id: 5, name: 'plain' });
-      const controller = new MetricController(service, new SourceAccessService(db));
+      const controller = new MetricController(service, new SourceAccessService(db), {} as any);
       const request = { user: { accessKeyData: { id: 7, authVersion: 0 } } };
       const repo = db.getRepository(Metric);
       const dto = {

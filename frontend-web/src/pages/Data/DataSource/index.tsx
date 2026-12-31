@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,8 @@ import { Notice } from '@/components/ui/notice';
 import DatabaseService from '@/api/databaseService';
 import { STATUS } from '@/constant';
 import { getDatabaseIcon } from '@/widget/utils/iconUtil';
-import DatabaseForm from '@/pages/Data/DataSource/form/DatabaseForm';
+import { fileReplacementPath } from '@/utils/fileReplacement';
+import DatabaseForm, { TLS_UNCHECKED } from '@/pages/Data/DataSource/form/DatabaseForm';
 import BigQueryDatabaseForm from '@/pages/Data/DataSource/form/BigQueryDatabaseForm';
 import { SnackbarContext } from '@/contexts/AlertContext';
 import { LoadingContext } from '@/contexts/LoadingContext';
@@ -20,6 +21,11 @@ import SnowflakeDatabaseForm from '@/pages/Data/DataSource/form/SnowflakeDatabas
 import OracleDatabaseForm from '@/pages/Data/DataSource/form/OracleDatabaseForm';
 
 const stepTitleClassName = 'mb-4 block text-base font-semibold text-foreground sm:text-lg';
+
+/** Engines that read a file of this server. They are always listed. */
+const FILE_ENGINES = ['duckdb', 'sqlite', 'sqlite3', 'better-sqlite3'];
+
+const REASONS = { DATABASE_NO_TLS: 'dataSource.noTls', DATABASE_NEEDS_TLS: 'dataSource.needsTls' };
 
 const buildFormData = databaseInfo => {
   const temp: any = {
@@ -59,6 +65,7 @@ const buildFormData = databaseInfo => {
       port: Number(databaseInfo.connectionConfig.port),
       user: databaseInfo.connectionConfig.user,
       database: databaseInfo.connectionConfig.database,
+      ssl: databaseInfo.connectionConfig.ssl,
     };
   }
   return temp;
@@ -145,7 +152,12 @@ function DataSource() {
     if (savedDatabase) setFormData(buildFormData(savedDatabase));
   }, [savedDatabase]);
 
+  // Another host, password or encryption has to be tested before it is saved.
+  useEffect(() => setIsConnected(false), [formData.default]);
+
   const testConnect = item => {
+    // On a phone the last answer would lie over the next one.
+    snackbar.removeAll();
     showLoading();
     const param = {
       name: item.name,
@@ -155,12 +167,12 @@ function DataSource() {
     };
     DatabaseService.testConnection(param)
       .then(response => {
-        console.log(response);
         if (response.data.status === STATUS.SUCCESS) {
           setIsConnected(true);
           snackbar.success(t('dataSource.connectOk'));
         } else {
-          snackbar.error(t('dataSource.connectFail'));
+          setIsConnected(false);
+          snackbar.error(t(REASONS[response.data.code] ?? 'dataSource.connectFail'));
         }
       })
       .catch(error => {
@@ -218,9 +230,7 @@ function DataSource() {
             if (isModifyMode) {
               DatabaseService.updateDatabase(sourceId, param)
                 .then(response => {
-                  console.log(response.data);
                   if (response.data.status === STATUS.SUCCESS) {
-                    console.log('데이터베이스 저장', param);
                     navigate('/data');
                     snackbar.success(t('dataSource.modified'));
                   } else {
@@ -234,7 +244,6 @@ function DataSource() {
               DatabaseService.createDatabase(param)
                 .then(response => {
                   if (response.data.status === STATUS.SUCCESS) {
-                    console.log('데이터베이스 저장', param);
                     navigate('/data');
                     snackbar.success(t('dataSource.created'));
                   } else {
@@ -255,7 +264,8 @@ function DataSource() {
     if (item.type === formData.type) return;
     setDataType(item);
     setIsConnected(false);
-    setFormData({ type: item.type });
+    // The server keeps a choice of encryption for these two drivers.
+    setFormData({ type: item.type, ...(['pg', 'mysql2'].includes(item.engine) && { default: { ssl: TLS_UNCHECKED } }) });
   };
 
   const handleCancelClick = () => {
@@ -312,7 +322,9 @@ function DataSource() {
             {t('data.cancel')}
           </Button>
         </Notice>
-      ) : savedDatabase && ['duckdb', 'sqlite', 'sqlite3', 'better-sqlite3'].includes(savedDatabase.engine) ? (
+      ) : savedDatabase?.engine === 'duckdb' ? (
+        <Navigate to={fileReplacementPath(sourceId)} replace />
+      ) : savedDatabase && FILE_ENGINES.includes(savedDatabase.engine) ? (
         <div className="p-4 sm:p-6">{fileSourceGuide()}</div>
       ) : isModifyMode &&
         savedDatabase &&
@@ -334,6 +346,9 @@ function DataSource() {
               setSelectedType={setDataType}
               handleTypeClick={handleTypeClick}
             />
+            {typeList.length > 0 && typeList.every(({ engine }) => FILE_ENGINES.includes(engine)) && (
+              <p className="mt-4 text-sm text-muted-foreground">{t('dataSource.onlyFiles')}</p>
+            )}
           </div>
           <div className="border-t border-border bg-muted px-4 py-6 sm:px-6">
             <span className={stepTitleClassName}>{t('dataSource.step2')}</span>

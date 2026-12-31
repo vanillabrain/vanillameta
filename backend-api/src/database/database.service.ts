@@ -35,6 +35,7 @@ import { createHash } from 'crypto';
 import { AnalysisUpload, DuckDBService } from '../analysis/duckdb.service';
 import { diffFileSchema } from './file-schema-diff';
 import { FileCorrection } from '../analysis/file-correction';
+import { savedTls } from '../connection/database-specific.config';
 import { assertSourceEngineAllowed, isSourceEngineAllowed } from '../connection/source-type-policy';
 import { UserStorageService } from './user-storage.service';
 
@@ -74,7 +75,10 @@ export class DatabaseService {
     return Object.fromEntries(
       Object.entries(value)
         .filter(
-          ([key]) => !['password', 'connectionstring', 'fileversions'].includes(key.toLowerCase()),
+          ([key]) =>
+            !['password', 'connectionstring', 'fileversions', 'droppedfiles'].includes(
+              key.toLowerCase(),
+            ),
         )
         .map(([key, item]) => [key, this.publicConnectionConfig(item)]),
     );
@@ -224,7 +228,7 @@ export class DatabaseService {
     const config = JSON.parse(decryptConnectionConfig(row.connectionConfig));
     const filename = config.connection?.filename;
     // A commerce bundle has several tables and a separate publishing contract.
-    await this.duckdbService.query(filename, 'DESCRIBE uploaded_data');
+    const columns = await this.duckdbService.fileColumns(filename);
     const versions = config.fileVersions || [
       {
         id: path.basename(path.dirname(filename)),
@@ -243,9 +247,26 @@ export class DatabaseService {
     return {
       row,
       config,
+      columns,
       versions,
       revision: createHash('sha256').update(row.connectionConfig).digest('hex'),
     };
+  }
+
+  /** With five kept, a new version deletes the oldest one that is not current. */
+  private versionToDrop(state: any) {
+    if (state.versions.length < 5) return undefined;
+    return state.versions.find(v => v.filename !== state.config.connection.filename);
+  }
+
+  private expectDropConfirmed(state: any, confirmed: unknown) {
+    if ((this.versionToDrop(state)?.id ?? null) === (confirmed || null)) return;
+    throw new ConflictException({
+      code: 'FILE_VERSION_DROP_UNCONFIRMED',
+      message: confirmed
+        ? '지워질 버전이 확인한 버전과 달라 교체하지 않았습니다. 버전 목록을 새로 불러와 다시 확인해 주세요.'
+        : '보관 한도 5개를 넘어 교체하지 않았습니다. 교체하면 지워질 버전을 먼저 확인해 주세요.',
+    });
   }
 
   private publicVersions(state: any) {
@@ -255,9 +276,11 @@ export class DatabaseService {
         sourceId: state.row.id,
         supportsCorrection: !state.config.fileModel,
         ...(state.config.fileModel ? { supportsRefresh: false } : {}),
+        ...(state.columns.every(c => c.header !== undefined) ? {} : { headersUnknown: true }),
         revision: state.revision,
         limit: 5,
         currentVersionId: path.basename(path.dirname(state.config.connection.filename)),
+        dropVersionId: this.versionToDrop(state)?.id ?? null,
         versions: state.versions.map(v => ({
           id: v.id,
           originalname: v.originalname,
@@ -376,6 +399,7 @@ export class DatabaseService {
     epochOrCommit?: number | FileReplacementCommit,
     correction?: FileCorrection,
     refreshEpoch?: number,
+    dropVersionId?: unknown,
   ) {
     const commit = typeof epochOrCommit === 'function' ? epochOrCommit : undefined;
     const expectedEpoch = typeof epochOrCommit === 'number' ? epochOrCommit : refreshEpoch;
@@ -387,6 +411,8 @@ export class DatabaseService {
         throw new BadRequestException(
           '연결 모델은 고정 스냅샷입니다. 원본 품질을 다시 확인해 새 연결 소스로 만들어 주세요.',
         );
+      // Before the revision, which changes with every version, so the answer names the real reason.
+      if (dropVersionId) this.expectDropConfirmed(state, dropVersionId);
       this.expectFileRevision(state, expectedRevision);
       const sha256 = await this.duckdbService.uploadDigest(file);
       const current = state.versions.find(v => v.filename === state.config.connection.filename);
@@ -398,15 +424,18 @@ export class DatabaseService {
       ) {
         return this.confirmFileUnchanged(state, expectedRevision, ownerId, expectedEpoch, commit);
       }
-      if (!correction && state.versions.length >= 5)
-        throw new BadRequestException(
-          '최대 5개 파일 버전을 보관합니다. 추가 갱신은 보존 정책 정리 후 진행해 주세요.',
-        );
+      this.expectDropConfirmed(state, dropVersionId);
+      const dropped = this.versionToDrop(state);
+      const leftovers = await this.removeDroppedFiles(id, state.config);
       // A refresh passes a commit callback and was checked when its input was staged; counting it
       // again here would count the staged copy and the new version as two files. Checked after the
       // cheap rejections above so a stale revision or an unchanged file keeps its own answer.
       if (!commit) await this.assertUploadWithinLimits(ownerId, await this.incomingBytes(file));
-      imported = await this.duckdbService.importFile(file);
+      imported = await this.duckdbService.importFile(
+        file,
+        state.columns.filter(({ type }) => type === 'TIMESTAMP').map(({ name }) => name),
+        state.columns,
+      );
       // The converted import (source file plus DuckDB file) is what the version really costs. This
       // check is not under the actor lock: concurrent replacements by one user can overshoot by one.
       if (!commit)
@@ -414,15 +443,8 @@ export class DatabaseService {
           ownerId,
           await this.duckdbService.directoryBytes(path.dirname(imported.filename)),
         );
-      const columns = async (filename: string) =>
-        (await this.duckdbService.query(filename, 'DESCRIBE uploaded_data')).datas.map(c => ({
-          name: c.column_name,
-          type: c.column_type,
-        }));
-      const schemaDiff = diffFileSchema(
-        await columns(state.config.connection.filename),
-        await columns(imported.filename),
-      );
+      const columns = await this.duckdbService.fileColumns(imported.filename);
+      const schemaDiff = diffFileSchema(state.columns, columns);
       if (schemaDiff.changed)
         throw new BadRequestException({
           code: 'FILE_SCHEMA_CHANGED',
@@ -452,10 +474,6 @@ export class DatabaseService {
           correctionStats,
         );
       if (correctionStats) imported.rows = correctionStats.rows;
-      if (state.versions.length >= 5)
-        throw new BadRequestException(
-          '최대 5개 파일 버전을 보관합니다. 추가 갱신은 보존 정책 정리 후 진행해 주세요.',
-        );
       const version = {
         id: path.basename(path.dirname(imported.filename)),
         filename: imported.filename,
@@ -472,10 +490,15 @@ export class DatabaseService {
                 return { ...result, data: { ...result.data, correctionStats } };
               })
           : commit;
+      // Listed in the same commit that drops the version, so a failed removal is tried again.
+      const config = {
+        ...state.config,
+        droppedFiles: [...leftovers, ...(dropped ? [dropped.filename] : [])],
+      };
       const result = await this.switchFile(
-        state,
+        { ...state, config, columns },
         version,
-        [...state.versions, version],
+        [...state.versions.filter(v => v !== dropped), version],
         ownerId,
         expectedEpoch,
         activate,
@@ -486,6 +509,7 @@ export class DatabaseService {
       } catch {
         this.logger.warn(`analysis manifest registration failed for database ${id}`);
       }
+      await this.removeDroppedFiles(id, config);
       return correctionStats ? { ...result, data: { ...result.data, correctionStats } } : result;
     } finally {
       // Only discard this request's unregistered candidate, never an active or historical file.
@@ -512,6 +536,29 @@ export class DatabaseService {
     }
   }
 
+  /**
+   * Removes files of versions that a committed replacement dropped, and returns those still on disk.
+   * They stay in the config, where the next replacement, the source deletion and the storage limit
+   * find them. A replacement in progress is never listed there.
+   */
+  async removeDroppedFiles(id: number, config: any): Promise<string[]> {
+    const left: string[] = [];
+    for (const filename of config.droppedFiles ?? []) {
+      try {
+        const proof = await this.duckdbService.validateDeletionImport(filename, id, {
+          allowUnregistered: true,
+          allowMissing: true,
+          allowEmpty: true,
+        });
+        await this.duckdbService.removeOwnedImport(filename, id, proof);
+      } catch {
+        left.push(filename);
+        this.logger.warn(`dropped file version cleanup deferred for database ${id}`);
+      }
+    }
+    return left;
+  }
+
   async restoreFile(id: number, body: any, ownerId: number, expectedEpoch?: number) {
     sourceWriteFields(body, ['expectedRevision', 'versionId']);
     const state = await this.fileState(id, ownerId);
@@ -523,8 +570,8 @@ export class DatabaseService {
     const version = state.versions.find(v => v.id === body?.versionId);
     if (!version) throw new BadRequestException('보관된 파일 버전을 선택해 주세요.');
     if (version.filename === state.config.connection.filename) return this.publicVersions(state);
-    await this.duckdbService.query(version.filename, 'DESCRIBE uploaded_data');
-    return this.switchFile(state, version, state.versions, ownerId, expectedEpoch);
+    const columns = await this.duckdbService.fileColumns(version.filename);
+    return this.switchFile({ ...state, columns }, version, state.versions, ownerId, expectedEpoch);
   }
 
   /**
@@ -670,6 +717,9 @@ export class DatabaseService {
         '데이터 소스 접속 정보를 복호화할 수 없습니다 (키가 변경됐거나 데이터가 손상됐습니다)',
       );
     }
+    // The form shows what is in use now, also for a connection from before there was a choice.
+    if (['pg', 'mysql2'].includes(databaseInfo.engine))
+      connection.ssl = savedTls(databaseInfo.engine, connection.ssl);
     databaseInfo.connectionConfig = connection;
     databaseInfo.connectionConfig = this.publicConnectionConfig(databaseInfo.connectionConfig);
     return { status: ResponseStatus.SUCCESS, data: { databaseInfo } };

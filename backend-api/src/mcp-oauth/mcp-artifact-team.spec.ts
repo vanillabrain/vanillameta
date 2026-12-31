@@ -17,11 +17,15 @@ import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
 import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
 import { metadataTransaction } from '../common/metadata-work';
+import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import { Metric } from '../metric/entities/metric.entity';
 import { User } from '../user/entities/user.entity';
 import { MCP_SCOPES, McpScope } from './config';
 import { McpArtifactService } from './mcp-artifact.service';
@@ -66,6 +70,7 @@ const EARLIER_TOOLS = [
   'vm_list_reports',
   'vm_list_sources',
   'vm_preview_dashboard',
+  'vm_propose_metric',
   'vm_propose_report_edit',
   'vm_read_dashboard',
   'vm_read_dashboard_outline',
@@ -83,6 +88,8 @@ const EARLIER_TOOLS = [
 describe('AI artifacts shared through MCP', () => {
   let db: DataSource, artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
   let owner: number, mate: number, peer: number;
+  let metricRights: Set<string>;
+  let metricChecksInTransaction: boolean[];
   let artifactId: string;
   const sessions: Array<() => Promise<void>> = [];
   const assertGrant = jest.fn();
@@ -163,6 +170,9 @@ describe('AI artifacts shared through MCP', () => {
       entities: [
         User,
         EnterpriseMembership,
+        EnterpriseResourceGrant,
+        Database,
+        Metric,
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
@@ -171,12 +181,24 @@ describe('AI artifacts shared through MCP', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         ...REPORT_COMMENT_ENTITIES,
       ],
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    metricRights = new Set();
+    metricChecksInTransaction = [];
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async (metricId, actor) => {
+        metricChecksInTransaction.push(db.createQueryRunner().isTransactionActive);
+        return metricRights.has(`${metricId}:${actor}`);
+      },
+      canReadKeptNumber: async (metricId, actor) => {
+        metricChecksInTransaction.push(db.createQueryRunner().isTransactionActive);
+        return metricRights.has(`${metricId}:${actor}`);
+      },
+    });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');
     peer = await person('peer', 'editor');
@@ -699,6 +721,69 @@ describe('AI artifacts shared through MCP', () => {
       { userId: 'peer', team: 'peer-team' },
     ]);
     expect(listed.text).not.toMatch(/recipientId|@example/);
+  });
+
+  it('tells the owner what each teammate can see of the metric numbers, as the screen does', async () => {
+    const page = await artifacts.create({ actorId: owner }, ORG, {
+      kind: 'html',
+      title: 'Sales',
+      content: { html: '<script>vanillameta.metric(7)</script>' },
+    });
+    metricRights = new Set([`7:${owner}`, `7:${mate}`]);
+    const mine = await sharer();
+
+    const shared = await mine.call('vm_share_artifact', shareArgs({ id: page.id }));
+    expect(shared.json.recipients).toEqual([{ userId: 'mate', outcome: 'shared', metrics: 'all' }]);
+    expect(metricChecksInTransaction).toEqual([false, false]);
+
+    const listed = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    expect(listed.json).toMatchObject({
+      readsMetrics: true,
+      recipients: [{ userId: 'mate', metrics: 'all' }],
+    });
+    for (const tool of await mine.tools())
+      expect(tool.description).toMatch(/all, partly, none or unchecked/);
+  });
+
+  it('says where the owner of the data gives the right to it when a teammate lacks it, and names no data', async () => {
+    const page = await artifacts.create({ actorId: owner }, ORG, {
+      kind: 'html',
+      title: 'Sales',
+      content: { html: '<script>vanillameta.metric(7)</script>' },
+    });
+    const { id: databaseId } = await db.getRepository(Database).save({
+      name: 'Secret orders',
+      ownerId: owner,
+      description: '',
+      engine: 'duckdb',
+      type: 'file',
+      connectionConfig: '{}',
+    });
+    await db.getRepository(Metric).insert({
+      id: 7,
+      databaseId,
+      name: 'orders',
+      tableName: 'uploaded_data',
+      aggregation: 'SUM' as any,
+      expression: 'amount',
+    });
+    metricRights = new Set([`7:${owner}`]);
+    const mine = await sharer();
+
+    const shared = await mine.call('vm_share_artifact', shareArgs({ id: page.id }));
+    const listed = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    for (const answer of [shared, listed]) {
+      expect(answer.json).toMatchObject({
+        recipients: [{ userId: 'mate', metrics: 'none' }],
+        dataRights: expect.stringMatching(/share panel of the artifact at url/),
+        url: expect.stringContaining(`/ai-artifacts/${page.id}`),
+      });
+      expect(answer.text).not.toContain('Secret orders');
+    }
+
+    metricRights.add(`7:${mate}`);
+    const all = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    expect(all.json).not.toHaveProperty('dataRights');
   });
 
   it('tells the owner whether anyone with the link can open the artifact, without the token', async () => {

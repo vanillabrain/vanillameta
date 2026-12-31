@@ -17,6 +17,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseGroupGrant } from '../enterprise/entities/enterprise-group.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
 import { MetricAggregation } from '../metric/entities/metric.entity';
@@ -55,6 +56,7 @@ suite('UC055 owned MySQL 8.4 permanent source metadata deletion', () => {
     EnterpriseResourceGrant,
     EnterpriseGroupGrant,
     Metric,
+    AiArtifactWeekReport,
     Database,
     Dataset,
     TableQuery,

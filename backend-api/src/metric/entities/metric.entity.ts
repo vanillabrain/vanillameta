@@ -27,6 +27,10 @@ export class Metric extends BaseEntity {
   })
   definition: string;
 
+  /** When a saved definition was last replaced by another calculation, as an ISO time. */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  calculationChangedAt: string | null;
+
   @Column({ unique: true, length: 100, comment: '메트릭명' })
   name: string;
 

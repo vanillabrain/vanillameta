@@ -20,6 +20,8 @@ const scopeSchema = z.enum([
   'artifacts:restore',
   'artifacts:images',
   'artifacts:copy',
+  'week-reports:read',
+  'week-reports:write',
 ]);
 export const AI_SCOPES = scopeSchema.options;
 const scopesSchema = z

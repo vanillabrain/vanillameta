@@ -20,6 +20,7 @@ import {
 } from 'typeorm';
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { existsSync } from 'fs';
 import { metadataTransaction, serializeMetadataWork } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -28,6 +29,10 @@ import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resou
 import { EnterpriseGroupGrant } from '../enterprise/entities/enterprise-group.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { lockMetricSources } from '../metric/metric-write-lock';
+import {
+  AiArtifactWeekReport,
+  deleteWeekReports,
+} from '../ai-artifacts/ai-artifact-week-report.entity';
 import { Database } from './entities/database.entity';
 import { Dataset } from '../dataset/entities/dataset.entity';
 import { TableQuery } from '../widget/tabel-query/entity/table-query.entity';
@@ -126,6 +131,14 @@ export class SourceDeletionService {
     } catch {}
     throw new ConflictException('저장된 사용처를 확인할 수 없습니다. 삭제하지 않았습니다.');
   }
+  /** Only metrics that are already deleted can have some left: those in use stop the deletion. */
+  private async weekReportsOf(sourceId: number, m: EntityManager) {
+    const metrics = await m.find(Metric, {
+      where: { databaseId: sourceId },
+      select: { id: true },
+    });
+    return { metricId: In(metrics.map(({ id }) => id)) };
+  }
   private async revision(row: Database, m: EntityManager) {
     const catalog = await m.findOne(SourceCatalogEntry, {
       where: { sourceId: row.id },
@@ -188,8 +201,12 @@ export class SourceDeletionService {
       ),
     ];
     if (files.length > 5) throw new ConflictException('관리 파일 버전을 확인할 수 없습니다.');
+    // Dropped versions whose files could not be removed at the time go with the source.
+    const dropped = (config.droppedFiles ?? [])
+      .map(f => path.resolve(f))
+      .filter(f => existsSync(path.dirname(f)));
     // External local database files are never removed by source deletion.
-    return files
+    return [...files, ...dropped]
       .filter(f => /^[0-9a-f-]{36}[\\/]data\.duckdb$/.test(path.relative(root, f)))
       .map(filename => ({ kind: 'duckdb', filename }));
   }
@@ -425,7 +442,11 @@ export class SourceDeletionService {
         row = await this.owned(id, actor, this.db.manager);
       const revision = await this.revision(row, this.db.manager),
         targets = this.targets(row),
-        dependencies = await this.dependencies(row, this.db.manager, targets);
+        dependencies = await this.dependencies(row, this.db.manager, targets),
+        weekReports = await this.db.manager.countBy(
+          AiArtifactWeekReport,
+          await this.weekReportsOf(id, this.db.manager),
+        );
       const current = await this.owned(id, actor, this.db.manager);
       if (
         (await this.scope(actor, epoch, this.db.manager)) !== org ||
@@ -441,6 +462,8 @@ export class SourceDeletionService {
           revision,
           canDelete: dependencies.every(d => d.count === 0),
           managedFileCount: targets.length,
+          /** Numbers reported in artifacts. Nobody could see them without the source, so they go with it. */
+          weekReports,
           dependencies,
         },
       };
@@ -493,7 +516,6 @@ export class SourceDeletionService {
         typeof value.connectionClosed !== 'boolean' ||
         !Array.isArray(value.files) ||
         value.files.length !== row.managedFiles ||
-        value.files.length > 5 ||
         value.files.some(
           f =>
             !['duckdb', 'sqlite'].includes(f?.kind) ||
@@ -520,6 +542,7 @@ export class SourceDeletionService {
           ? await this.duckdb.validateDeletionImport(target.filename, row.id, {
               allowUnregistered: true,
               allowMissing: true,
+              allowEmpty: true,
             })
           : await this.duckdb.validateDeletionSqlite(target.filename, row.id);
       files.push({ ...target, proof, done: false });
@@ -593,6 +616,7 @@ export class SourceDeletionService {
             '관리 파일의 소유·경계를 확인할 수 없습니다. 소스와 파일은 유지됩니다.',
           );
         }
+        await deleteWeekReports(m, await this.weekReportsOf(id, m));
         const removed = await m.delete(Database, {
           id,
           ownerId: actor,

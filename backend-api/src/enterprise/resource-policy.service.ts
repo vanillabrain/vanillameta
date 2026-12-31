@@ -17,13 +17,13 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
+import { Brackets, DataSource, EntityManager, In, QueryFailedError } from 'typeorm';
 import { Database } from '../database/entities/database.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
-import { mayPublish } from './role-capabilities';
+import { mayPublish, roleAllows } from './role-capabilities';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
 import {
   EnterpriseResourceGrant,
@@ -40,6 +40,8 @@ export {
 const resourceLabel = (value: string) =>
   value.length <= 300 ? value : value.slice(0, 299).replace(/[\uD800-\uDBFF]$/, '') + '…';
 const actions: ResourceAction[] = ['read', 'edit', 'publish', 'export'];
+const NO_RIGHTS: ResourceRights = { read: false, edit: false, publish: false, export: false };
+type GrantAuthority = { membership: EnterpriseMembership; resource: { ownerId: number } };
 @Injectable()
 export class EnterpriseResourcePolicyService {
   constructor(private readonly db: DataSource) {}
@@ -128,6 +130,26 @@ export class EnterpriseResourcePolicyService {
     if (!membership || membership.role !== 'admin') this.denied();
     const owner = await this.member(resource.ownerId, manager);
     if (!owner || owner.organizationId !== membership.organizationId) this.denied();
+    return { membership, resource };
+  }
+  /**
+   * The owner of a source decides which colleagues read it (docs/goals.md, 2026-12-31). Giving needs
+   * the grade that may share, as for an artifact. Taking back needs none.
+   */
+  private async ownerAuthority(
+    id: number,
+    actor: number,
+    giving: boolean,
+    manager: EntityManager,
+  ): Promise<GrantAuthority> {
+    await lockMetricSources(manager, [id]);
+    const [membership, resource] = await Promise.all([
+      this.member(actor, manager),
+      this.resource('source', id, manager),
+    ]);
+    if (!membership || resource.ownerId !== actor) this.denied();
+    if (giving && !roleAllows(membership.role, 'share'))
+      throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
     return { membership, resource };
   }
   /** UC050: management remains available while normal source access is disabled. */
@@ -562,7 +584,13 @@ export class EnterpriseResourcePolicyService {
       }
       const mappings = await this.db.manager.find(UserMapping, { where: { userInfoId: actor } });
       const dashboardIds = mappings.map(row => row.dashboardId);
-      const rows: Array<{ kind: ResourceKind; id: number; label: string }> = [];
+      const rows: Array<{
+        kind: ResourceKind;
+        id: number;
+        label: string;
+        /** Only on a source of another member: whose it is. */
+        ownerName?: string;
+      }> = [];
       if ((!cursor || cursor.kind === 'dashboard') && dashboardIds.length) {
         const dashboards = await this.db
           .getRepository(Dashboard)
@@ -584,20 +612,56 @@ export class EnterpriseResourcePolicyService {
         }
       }
       if (rows.length <= 20) {
-        const sources = await this.db
-          .getRepository(Database)
-          .createQueryBuilder('s')
-          .where('s.ownerId = :owner', { owner: actor })
-          .andWhere('s.id > :after', { after: cursor?.kind === 'source' ? cursor.id : 0 })
+        const query = this.db.getRepository(Database).createQueryBuilder('s');
+        const readable = (entity: typeof EnterpriseResourceGrant | typeof EnterpriseGroupGrant) =>
+          'EXISTS ' +
+          query
+            .subQuery()
+            .select('1')
+            .from(entity, 'g')
+            .where(
+              "g.resourceKind = 'source' AND g.resourceId = s.id AND g.ownerId = s.ownerId AND g.organizationId = :org AND g.read = :on",
+            )
+            .getQuery();
+        // Another member's source is listed only once somebody was given a right to it.
+        const sources = await query
+          .leftJoin(User, 'owner', 'owner.id = s.ownerId AND owner.active = :on')
+          .leftJoin(
+            EnterpriseMembership,
+            'ownerMember',
+            'ownerMember.userId = owner.id AND ownerMember.organizationId = :org',
+          )
+          .where(
+            new Brackets(where =>
+              where
+                .where('s.ownerId = :actor')
+                .orWhere(
+                  `(ownerMember.userId IS NOT NULL AND (${readable(
+                    EnterpriseResourceGrant,
+                  )} OR ${readable(EnterpriseGroupGrant)}))`,
+                ),
+            ),
+          )
+          .andWhere('s.id > :after')
+          .setParameters({
+            actor,
+            org: membership.organizationId,
+            on: true,
+            after: cursor?.kind === 'source' ? cursor.id : 0,
+          })
           .orderBy('s.id', 'ASC')
-          .take(21)
-          .select(['s.id', 's.name'])
-          .getMany();
+          .limit(21)
+          .select('s.id', 'id')
+          .addSelect('s.name', 'name')
+          .addSelect('s.ownerId', 'ownerId')
+          .addSelect('owner.userId', 'ownerName')
+          .getRawMany<{ id: number; name: string; ownerId: number; ownerName: string }>();
         rows.push(
           ...sources.map(s => ({
             kind: 'source' as const,
             id: s.id,
             label: resourceLabel(s.name),
+            ...(s.ownerId === actor ? {} : { ownerName: s.ownerName }),
           })),
         );
       }
@@ -641,6 +705,100 @@ export class EnterpriseResourcePolicyService {
       return { kind, resourceId: id, entries };
     });
   }
+  /** Who may read a source, for its owner: the right of each person, and the groups that hold one. */
+  async readers(id: number, actor: number) {
+    return serializeMetadataWork(this.db, async () => {
+      const { manager } = this.db;
+      const membership = await this.member(actor, manager);
+      if ((await this.resource('source', id, manager)).ownerId !== actor) this.denied();
+      if (!membership) return { sourceId: id, people: [], groups: [] };
+      const { organizationId } = membership;
+      const held = {
+        resourceKind: 'source' as const,
+        resourceId: id,
+        ownerId: actor,
+        organizationId,
+        read: true,
+      };
+      const grants = await manager.find(EnterpriseResourceGrant, {
+        where: held,
+        order: { recipientId: 'ASC' },
+      });
+      const groupIds = (await manager.findBy(EnterpriseGroupGrant, held)).map(row => row.groupId);
+      const groups = await manager.find(EnterpriseGroup, {
+        where: { id: In(groupIds), organizationId },
+        order: { id: 'ASC' },
+      });
+      const joined = await manager.find(EnterpriseGroupMember, {
+        where: { groupId: In(groupIds) },
+        order: { userId: 'ASC' },
+      });
+      const people = In([...grants.map(row => row.recipientId), ...joined.map(row => row.userId)]);
+      const members = new Set(
+        (await manager.findBy(EnterpriseMembership, { userId: people, organizationId })).map(
+          row => row.userId,
+        ),
+      );
+      const users = new Map(
+        (
+          await manager.find(User, {
+            where: { id: people },
+            select: { id: true, userId: true, active: true },
+          })
+        )
+          .filter(user => members.has(user.id))
+          .map(user => [user.id, user]),
+      );
+      return {
+        sourceId: id,
+        people: grants.map(row => ({
+          recipientId: row.recipientId,
+          /** null for someone who is no longer in the organization. */
+          userId: users.get(row.recipientId)?.userId ?? null,
+          active: users.get(row.recipientId)?.active === true,
+          version: row.version,
+          /** An administrator gave more than reading. Taking the right back ends that too. */
+          more: row.edit || row.export,
+        })),
+        groups: groups.map(({ id: groupId, name, active }) => ({
+          groupId,
+          name,
+          active,
+          members: joined
+            .filter(row => row.groupId === groupId && users.get(row.userId)?.active)
+            .map(row => users.get(row.userId).userId),
+        })),
+      };
+    });
+  }
+  /** Gives a colleague the right to read. What an administrator gave them besides stays as it is. */
+  async giveRead(id: number, actor: number, body: unknown) {
+    const { recipientId, version } = this.readChange(body, 0);
+    return this.write('source', id, actor, recipientId, version, {
+      authority: manager => this.ownerAuthority(id, actor, true, manager),
+      next: held => (held.read ? held : { ...NO_RIGHTS, read: true }),
+    });
+  }
+  /** Takes it back. No right works without reading, so none is left. */
+  async takeRead(id: number, actor: number, body: unknown) {
+    const { recipientId, version } = this.readChange(body, 1);
+    return this.write('source', id, actor, recipientId, version, {
+      authority: manager => this.ownerAuthority(id, actor, false, manager),
+      next: () => NO_RIGHTS,
+    });
+  }
+  private readChange(body: any, lowest: 0 | 1) {
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Object.keys(body).sort().join() !== 'expectedVersion,recipientId' ||
+      !Number.isSafeInteger(body.expectedVersion) ||
+      body.expectedVersion < lowest ||
+      body.expectedVersion >= 2147483647
+    )
+      throw new BadRequestException('권한·대상·버전을 확인해 주세요.');
+    return { recipientId: this.id(body.recipientId), version: body.expectedVersion as number };
+  }
   async set(kind: ResourceKind, id: number, actor: number, body: any) {
     this.kind(kind);
     this.id(id);
@@ -671,6 +829,24 @@ export class EnterpriseResourcePolicyService {
       recipientId === actor
     )
       throw new BadRequestException('권한·대상·버전을 확인해 주세요.');
+    const next = this.rights(rights);
+    return this.write(kind, id, actor, recipientId, version, {
+      authority: manager => this.grantAuthority(kind, id, actor, manager),
+      next: () => next,
+    });
+  }
+  /** The one place that changes a person's rights: `next` says what they come to from what is held now. */
+  private async write(
+    kind: ResourceKind,
+    id: number,
+    actor: number,
+    recipientId: number,
+    version: number,
+    change: {
+      authority: (manager: EntityManager) => Promise<GrantAuthority>;
+      next: (held: ResourceRights) => ResourceRights;
+    },
+  ) {
     const run = async () =>
       this.db.transaction(async manager => {
         // The owner's account is locked with the others before the authority is read, as every
@@ -679,33 +855,32 @@ export class EnterpriseResourcePolicyService {
         // a lock to know whom to lock, then confirmed.
         const ownerBefore = (await this.resource(kind, id, manager)).ownerId;
         await lockStaffWrite(manager, [actor, recipientId, ownerBefore]);
-        const { membership, resource } = await this.grantAuthority(kind, id, actor, manager);
+        const { membership, resource } = await change.authority(manager);
         if (resource.ownerId !== ownerBefore)
           throw new ConflictException('자원 소유자가 바뀌었습니다. 최신 상태를 확인해 주세요.');
-        // The owner already holds every right, so a grant to the owner would only be dead data.
-        // Taking an existing one away stays possible.
-        if (recipientId === resource.ownerId && actions.some(action => rights[action]))
-          throw new BadRequestException('권한·대상·버전을 확인해 주세요.');
         const prior = await manager.findOneBy(EnterpriseResourceGrant, {
           resourceKind: kind,
           resourceId: id,
           recipientId,
         });
-        const revocable =
+        const sameAuthority =
           prior?.ownerId === resource.ownerId &&
           prior?.organizationId === membership.organizationId;
-        const recipient = actions.some(action => rights[action])
+        const rights = change.next(sameAuthority ? this.rights(prior) : NO_RIGHTS);
+        const giving = actions.some(action => rights[action]);
+        // The owner already holds every right, so a grant to the owner would only be dead data.
+        // Taking an existing one away stays possible.
+        if (recipientId === resource.ownerId && giving)
+          throw new BadRequestException('권한·대상·버전을 확인해 주세요.');
+        const recipient = giving
           ? await this.member(recipientId, manager)
           : await manager.findOneBy(EnterpriseMembership, { userId: recipientId });
         if (
           (!recipient || recipient.organizationId !== membership.organizationId) &&
-          (actions.some(action => rights[action]) || !revocable)
+          (giving || !sameAuthority)
         )
           this.denied();
         const key = { resourceKind: kind, resourceId: id, recipientId };
-        const sameAuthority =
-          prior?.ownerId === resource.ownerId &&
-          prior?.organizationId === membership.organizationId;
         if ((sameAuthority ? prior.version : 0) !== version)
           throw new ConflictException(
             '다른 권한 변경이 먼저 반영됐습니다. 최신 권한을 확인해 주세요.',
@@ -714,7 +889,7 @@ export class EnterpriseResourcePolicyService {
           organizationId: membership.organizationId,
           ownerId: resource.ownerId,
           version: version + 1,
-          ...this.rights(rights),
+          ...rights,
         };
         if (prior) {
           const changed = await manager.update(
@@ -752,7 +927,7 @@ export class EnterpriseResourcePolicyService {
           resourceId: id,
           recipientId,
           version: version + 1,
-          rights: this.rights(rights),
+          rights,
         };
       });
     const execute = async () => {

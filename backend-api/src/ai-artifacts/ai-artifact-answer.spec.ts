@@ -6,6 +6,7 @@ import {
   parseArtifactEdit,
   parseReplyOnly,
   replyOf,
+  takeProposal,
 } from './ai-artifact-answer';
 
 const HTML = '<h1>설문</h1>\n<pre>\n```\ncode\n```\n</pre>';
@@ -324,6 +325,29 @@ describe('parseArtifactAnswer', () => {
     ['a sheet that is not JSON', 'kind: sheet\ntitle: x\n---\nx'],
   ])('refuses %s', (_, answer) => {
     expect(parseArtifactAnswer(answer)).toBeNull();
+  });
+});
+
+describe('a proposed metric', () => {
+  const metric = { label: 'a } b', aggregation: 'COUNT' };
+  const page = 'kind: html\ntitle: T\n---\n<p>x</p>';
+
+  it.each([
+    ['after the reply', `reply: r\nmetric: ${JSON.stringify(metric)}\n${page}`],
+    ['before it', `metric: ${JSON.stringify(metric)}\nreply: r\n${page}`],
+    ['on several lines', `reply: r\nmetric: ${JSON.stringify(metric, null, 2)}\n${page}`],
+    ['inside the header', page.replace('---', `metric: ${JSON.stringify(metric)}\n---`)],
+    ['with other line breaks', `reply: r\r\nmetric: ${JSON.stringify(metric)}\r\n${page}`],
+  ])('is taken out %s', (_, raw) => {
+    const { text, proposal } = takeProposal(raw);
+    expect(proposal).toEqual(metric);
+    expect(parseArtifactAnswer(text)).toMatchObject({ title: 'T', content: { html: '<p>x</p>' } });
+    expect(replyOf(text)).toBe(raw.includes('reply') ? 'r' : null);
+  });
+
+  it('is not looked for in the artifact itself', () => {
+    const raw = 'reply: r\nkind: document\ntitle: T\n---\nmetric: {"label": "text of the page"}';
+    expect(takeProposal(raw)).toEqual({ text: raw, proposal: null });
   });
 });
 

@@ -15,7 +15,7 @@ const SignedIn = ({ children }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const loginPath = isLoginReturnPath(location.pathname)
-    ? `/login?returnTo=${encodeURIComponent(location.pathname)}`
+    ? `/login?returnTo=${encodeURIComponent(location.pathname)}${location.hash}`
     : '/login';
   const alert = useAlert();
   const token = getToken();

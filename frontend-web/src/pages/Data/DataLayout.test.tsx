@@ -46,6 +46,7 @@ const impact = {
   canDelete: true,
   managedFileCount: 2,
   dependencies: Object.keys(sourceDeletionDependencyLabels).map(kind => ({ kind, count: 0 })),
+  weekReports: 0,
 };
 const deferred = () => {
   let resolve!: (value: any) => void;
@@ -107,6 +108,27 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+it('leads from a file source to replacing its file, and from another one to its connection', async () => {
+  api.get.mockImplementation(async path =>
+    response(
+      path === '/database'
+        ? [
+            { ...source, engine: 'duckdb' },
+            { ...other, engine: 'pg' },
+          ]
+        : { datasets: [], tables: [] },
+    ),
+  );
+  setup();
+
+  const replace = await screen.findByRole('link', { name: `data.replaceFileOf ${source.name}` });
+  expect(replace.textContent).toBe('data.replaceFile');
+  expect(replace.getAttribute('href')).toBe('/explore?sourceId=7#file-versions');
+  expect(screen.queryByRole('link', { name: `data.editItem ${source.name}` })).toBeNull();
+  expect(screen.getByRole('link', { name: `data.editItem ${other.name}` }).getAttribute('href')).toBe(
+    '/data/source/modify/8',
+  );
+});
 it('uses the source card id and refreshes only after confirmed metadata deletion, keeping cleanup explicit', async () => {
   setup();
   await openDelete();
@@ -250,6 +272,16 @@ it('recovers from a failed source detail read when another source is selected', 
   fireEvent.click(screen.getByRole('button', { name: `data.selectSource ${other.name}` }));
   await screen.findByText('Healthy dataset');
 });
+it('says what to choose when the server of a source has no TLS', async () => {
+  api.get.mockImplementation(async path =>
+    path === '/database'
+      ? response([source])
+      : { data: { status: 'ERROR', code: 'DATABASE_NO_TLS', message: 'for another screen' } },
+  );
+  setup();
+  await waitFor(() => expect(api.error).toHaveBeenCalledWith('dataSource.noTls'));
+  expect(api.error).toHaveBeenCalledTimes(1);
+});
 it.each(['semantic', 'transport'])('clears preview rows on authenticated %s failure', async kind => {
   setup();
   await screen.findByText(dataset.title);
@@ -269,4 +301,26 @@ it('does not alert on an intentionally cancelled source detail request', async (
   await waitFor(() => expect(api.get).toHaveBeenCalledWith('/database/7', null));
   await act(async () => Promise.resolve());
   expect(api.error).not.toHaveBeenCalled();
+});
+it('shows who can see a source from its card, only where there is an organization', async () => {
+  const { unmount } = setup();
+  await screen.findByText(source.name);
+  await waitFor(() => expect(api.get.mock.calls.some(([path]) => path === '/enterprise/context')).toBe(true));
+  expect(screen.queryByRole('button', { name: `sourceReaders.open ${source.name}` })).toBeNull();
+  unmount();
+
+  const answer = api.get.getMockImplementation();
+  const context = {
+    organization: { id: 3, name: 'Team', version: 1 },
+    membership: { userId: 19, role: 'editor', team: '' },
+  };
+  const people = [{ recipientId: 20, userId: 'mate', active: true, version: 1, more: false }];
+  api.get.mockImplementation(async path => {
+    if (path === '/enterprise/context') return { data: context };
+    if (path === '/enterprise/resources/source/7/readers') return { data: { sourceId: 7, people, groups: [] } };
+    return answer(path);
+  });
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: `sourceReaders.open ${source.name}` }));
+  expect(await screen.findByText('mate')).toBeTruthy();
 });

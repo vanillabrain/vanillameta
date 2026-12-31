@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AiChoice } from '@/api/aiStatus';
 import { AiArtifactDraft, AiArtifactTurn, aiArtifactService } from '@/api/aiArtifactService';
+import { calculationOf, proposalPath } from '@/api/metricProposal';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { cn } from '@/lib/utils';
@@ -185,6 +186,21 @@ export default function ArtifactAiPanel({
                 </p>
               )}
               {turn.reply && <p className="leading-6 break-words whitespace-pre-wrap">{turn.reply}</p>}
+              {turn.metric && (
+                <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border p-3 break-words">
+                  <p className="font-medium">{t('aiArtifact.ai.metric.title', { label: turn.metric.label })}</p>
+                  <p>
+                    {calculationOf(t, turn.metric)}
+                    {turn.metric.unit && ` · ${turn.metric.unit}`}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{t('aiArtifact.ai.metric.hint')}</p>
+                  <Button asChild variant="outline" size="sm" className="mt-1 self-start">
+                    <a href={proposalPath(turn.metric)} target="_blank" rel="noreferrer">
+                      {t('aiArtifact.ai.metric.open')}
+                    </a>
+                  </Button>
+                </div>
+              )}
               <p className="text-xs break-words text-muted-foreground">
                 {turn.ai && `${turn.ai} · `}
                 <span>{outcomeOf(turn)}</span>

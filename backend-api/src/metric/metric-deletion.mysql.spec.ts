@@ -15,6 +15,9 @@ import { ExploreView } from '../bi/entities/explore-view.entity';
 import { ExportJob, ExportJobStatus } from '../bi/entities/export-job.entity';
 import { PersonalView } from '../dashboard/entities/personal-view.entity';
 import { Metric, MetricAggregation } from './entities/metric.entity';
+import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
+import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { MetricDeleteReceipt } from './entities/metric-delete-receipt.entity';
 import { MetricDeletionService } from './metric-deletion.service';
 import { AddMetricDeleteReceipts1792540000000 } from '../migrations/1792540000000-add-metric-delete-receipts';
@@ -40,6 +43,9 @@ suite('UC055 owned MySQL 8.4 metric deletion', () => {
     ExportJob,
     PersonalView,
     Metric,
+    AiArtifact,
+    AiArtifactShare,
+    AiArtifactWeekReport,
     MetricDeleteReceipt,
   ];
   let db: DataSource, peer: DataSource, service: MetricDeletionService;
