@@ -21,7 +21,8 @@ const valuesSchema = z.object({
   label: z.string(),
   unit: z.string().nullable(),
   decimalPlaces: z.number(),
-  rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.number().nullable() })),
+  /** A value is text where a number in JavaScript could not hold its digits. */
+  rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
@@ -36,14 +37,20 @@ export async function metricSources(signal: AbortSignal): Promise<MetricSource[]
   return z.array(sourceSchema).parse((await get('/bi/metric-sources', undefined, { signal })).data.data);
 }
 
-async function valuesOf(question: Question): Promise<Values> {
+export async function valuesOf(question: Question): Promise<Values> {
   const response = await post('/bi/metrics/values', question, { timeout: TIMEOUT_MS });
   return valuesSchema.parse(response.data.data);
 }
 
 const REASONS: Record<number, Reason> = { 400: 'invalid', 403: 'denied', 404: 'denied' };
+/** What a company database could not do now, by the code of the server. */
+const DATABASE_REASONS: Record<string, Reason> = {
+  DATABASE_BUSY: 'busy',
+  DATABASE_SLOW: 'slow',
+  DATABASE_CHANGED: 'changed',
+};
 
-type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany';
+type Reason = 'invalid' | 'denied' | 'failed' | 'tooMany' | 'busy' | 'slow' | 'changed';
 export type MetricAnswer = { data: Values } | { reason: Reason };
 
 /** Reads for one artifact on the screen: each thing once, a few at a time, and not without end. */
@@ -72,10 +79,11 @@ export function metricReader() {
       try {
         return { data: await (asked.get(key) as Promise<Values>) };
       } catch (cause) {
-        const reason = REASONS[commentFailure(cause).status ?? 0];
+        const { status, code } = commentFailure(cause);
+        const reason = REASONS[status ?? 0];
         // It may be asked again for what only failed.
         if (!reason) asked.delete(key);
-        return { reason: reason ?? 'failed' };
+        return { reason: reason ?? DATABASE_REASONS[code ?? ''] ?? 'failed' };
       }
     },
   };

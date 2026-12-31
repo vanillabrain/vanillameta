@@ -57,6 +57,20 @@ it.each([
   expect(await ask({ ask: 1, id: 7 })).toEqual({ ask: 1, error: reason(expected) });
 });
 
+it.each([
+  [503, 'DATABASE_BUSY', 'busy'],
+  [504, 'DATABASE_SLOW', 'slow'],
+  [409, 'DATABASE_CHANGED', 'changed'],
+  [502, 'DATABASE_FAILED', 'failed'],
+])('says what a company database could not do, and asks again (%i %s)', async (status, code, expected) => {
+  post.mockRejectedValueOnce({ response: { status, data: { success: false, code: status, data: { code, message: 'x' } } } });
+  const { ask } = page();
+  expect(await ask({ ask: 1, id: 7 })).toEqual({ ask: 1, error: reason(expected) });
+  const exact = { ...values, rows: [{ value: '9007199254740993' }] };
+  post.mockResolvedValueOnce({ data: { status: 'SUCCESS', data: exact } });
+  expect(await ask({ ask: 2, id: 7 })).toEqual({ ask: 2, data: exact });
+});
+
 it.each([{ id: '7/../../users' }, { id: -1 }, { id: 7, by: 5 }, {}])('sends no request for %j', async question => {
   const { ask } = page();
   expect(await ask({ ask: 1, ...question })).toEqual({ ask: 1, error: reason('invalid') });

@@ -207,3 +207,102 @@ it('keeps form state on healthy same-actor refresh without refetch or mutation',
   expect(api.post).not.toHaveBeenCalled();
   expect(api.del).not.toHaveBeenCalled();
 });
+
+const onDatabase = { schemaName: 'shop', tableName: 'orders' };
+const companyApi = () => {
+  api.get.mockImplementation(async (path, params) =>
+    response(
+      path === '/metric'
+        ? [{ id: 8, name: '매출', tableName: 'shop.orders', definition: JSON.stringify({ sourceId: 5, ...onDatabase }) }]
+        : path === '/bi/sources'
+        ? [
+            { id: 4, name: '파일', engine: 'duckdb' },
+            { id: 5, name: '매장 DB', engine: 'pg', databaseMetrics: true },
+          ]
+        : path === '/bi/sources/5/tables'
+        ? [{ schemaName: 'shop', tableName: 'empty' }, onDatabase]
+        : path === '/bi/sources/5/tables/columns' && params.tableName === 'orders'
+        ? {
+            timeZone: 'Asia/Seoul',
+            columns: [
+              { name: 'branch', numeric: false, temporal: false },
+              { name: 'amount', numeric: true, temporal: false },
+              { name: 'paid_at', numeric: false, temporal: true },
+            ],
+          }
+        : [],
+    ),
+  );
+  api.post.mockImplementation(async (path, body) =>
+    path === '/bi/metrics'
+      ? response({ id: 9, definition: { sourceId: 5, ...onDatabase } })
+      : response({
+          label: '매출',
+          unit: '원',
+          decimalPlaces: 0,
+          rows: body.by
+            ? [
+                { name: '2026-12-28', value: 1200 },
+                { name: null, value: null },
+              ]
+            : [{ value: '9007199254740993' }],
+          complete: !body.by,
+        }),
+  );
+};
+const choose = (name: string | RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(name), { target: { value } });
+
+it('makes a metric from a table and a column that are picked, and shows its value', async () => {
+  companyApi();
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'metric.company.add' }));
+  await screen.findByRole('option', { name: '매장 DB' });
+  expect(screen.queryByRole('option', { name: '파일' })).toBeNull();
+  choose(/company.source/, '5');
+  await screen.findByRole('option', { name: 'shop.orders' });
+  choose(/company.table/, '1');
+  await screen.findByRole('option', { name: 'amount' });
+  expect(screen.queryByRole('option', { name: 'branch' })).toBeNull();
+  choose(/company.column/, 'amount');
+  const make = screen.getByRole('button', { name: 'metric.form.create' }) as HTMLButtonElement;
+  expect(make.disabled).toBe(true);
+  choose(/form.name/, '새 매출');
+  fireEvent.click(make);
+  // Every digit of a value that a number cannot hold.
+  await screen.findByText('9007199254740993 원');
+  expect(api.post.mock.calls[0].slice(0, 2)).toEqual([
+    '/bi/metrics',
+    {
+      sourceId: 5,
+      ...onDatabase,
+      label: '새 매출',
+      aggregation: 'SUM',
+      column: 'amount',
+      unit: '',
+      decimalPlaces: 0,
+      numberNotation: 'plain',
+    },
+  ]);
+  expect(api.post.mock.calls[1].slice(0, 2)).toEqual(['/bi/metrics/values', { id: 9 }]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('reads a company metric by period on its own route, and says what the server refused', async () => {
+  companyApi();
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'metric.evaluateNamed 매출' }));
+  await screen.findByRole('option', { name: 'paid_at' });
+  choose('metric.company.by', 'paid_at');
+  await screen.findByText('1,200 원');
+  expect(api.post.mock.calls.every(([path]) => path === '/bi/metrics/values')).toBe(true);
+  expect(api.post.mock.lastCall?.[1]).toEqual({ id: 8, by: 'paid_at', per: 'week' });
+  expect(screen.getAllByText('metric.company.none')).toHaveLength(2);
+  expect(screen.getByText('metric.company.cut')).toBeTruthy();
+  api.post.mockRejectedValue({
+    response: { status: 504, data: { success: false, code: 504, data: { code: 'DATABASE_SLOW', message: '멈췄습니다.' } } },
+  });
+  choose('metric.company.per', 'month');
+  await screen.findByText('멈췄습니다.');
+  expect(screen.queryByText('1,200 원')).toBeNull();
+});

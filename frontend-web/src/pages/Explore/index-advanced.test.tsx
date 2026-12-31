@@ -358,3 +358,22 @@ it('denies missing current business basis rather than offering native arithmetic
   expect((screen.getByLabelText('데이터 소스') as HTMLSelectElement).value).toBe('1');
   expect(api.post).not.toHaveBeenCalled();
 });
+
+it('says where metrics of a company database are made, which it cannot chart', async () => {
+  vi.mocked(fetchBusinessBasis).mockRejectedValue(new Error('not a file'));
+  const connected = {
+    ...profile,
+    engine: 'pg',
+    supported: false,
+    status: 'unsupported',
+    columns: [],
+    databaseMetrics: true,
+  };
+  api.get.mockImplementation(async (url: string) =>
+    success(url.endsWith('/profile') ? connected : url === '/bi/metrics' ? [] : [{ id: 1, name: '매장 DB', engine: 'pg' }]),
+  );
+  render(<Explore />);
+  fireEvent.click(await screen.findByRole('button', { name: '지표 목록으로 가기' }));
+  expect(api.navigate).toHaveBeenCalledWith('/data/metric');
+  expect(screen.queryByText(/불러오지 못했습니다/)).toBeNull();
+});

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MetricAnswer, metricReader } from '../artifactMetrics';
-import { numberIn, questionsIn, showsMetrics, withMetrics } from './metricCells';
+import { questionsIn, showsMetrics, valueIn, withMetrics } from './metricCells';
 import type { SheetContent, Value } from './sheetCells';
 import { useSheetValues } from './useSheetValues';
 
@@ -55,10 +55,12 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean): Ca
       }
       const { label, complete } = answer.data;
       read.add(label);
-      const number = numberIn(answer.data, name);
-      if (number === null)
+      const value = valueIn(answer.data, name);
+      if (typeof value === 'number') return value;
+      if (value === null)
         missing.add(t(`aiArtifact.metrics.${complete ? 'noValue' : 'notAmong'}`, { label, name: name ?? '' }));
-      return number;
+      else missing.add(t('aiArtifact.metrics.tooLong', { label, value }));
+      return null;
     });
     const names = Array.from(read).join(', ');
     return { filled, notes: [...(names ? [t('aiArtifact.metrics.readAt', { names, at })] : []), ...Array.from(missing)] };

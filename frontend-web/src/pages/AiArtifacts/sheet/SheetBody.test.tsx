@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useCalculatedSheet } from './useCalculatedSheet';
 import SheetBody from './SheetBody';
 
 vi.mock('react-i18next', () => {
-  const t = (key: string) => key;
+  const t = (key: string, args?: object) => (args ? `${key} ${JSON.stringify(args)}` : key);
   return { useTranslation: () => ({ t }) };
 });
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/helpers/apiHelper', () => ({ get: vi.fn(), post }));
 afterEach(cleanup);
 
 it('tells of a sheet once, also when a new version has other columns', async () => {
@@ -32,4 +35,15 @@ it('tells of a sheet once, also when a new version has other columns', async () 
   await act(async () => void (await new Promise(resolve => setTimeout(resolve, 50))));
   expect(screen.getAllByRole('columnheader')).toHaveLength(2);
   expect(told.mock.calls.length).toBeLessThan(10);
+});
+
+it('puts no number in the place of a value that a cell cannot hold, and says which', async () => {
+  post.mockResolvedValue({
+    data: { data: { label: '번호', unit: null, decimalPlaces: 0, rows: [{ value: '9007199254740993' }], complete: true } },
+  });
+  const content = { columns: ['a'], rows: [['=METRIC(7)'], ['=A2+1']] };
+  const { result } = renderHook(() => useCalculatedSheet(content, true));
+  await waitFor(() => expect(result.current.values).not.toBeNull());
+  expect(JSON.stringify(result.current.values)).not.toMatch(/\d{5}/);
+  expect(result.current.notes).toContain('aiArtifact.metrics.tooLong {"label":"번호","value":"9007199254740993"}');
 });

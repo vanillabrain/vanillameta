@@ -13,7 +13,10 @@ import { Field, FieldLabel } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 import DeleteButton from '@/components/button/DeleteButton';
+import type { ListedMetric } from '@/api/companyMetricService';
 import MetricService, { MetricDefinition } from '@/api/metricService';
+import CompanyMetricForm from './CompanyMetricForm';
+import CompanyMetricValues, { companyTable } from './CompanyMetricValues';
 import MetricDeleteDialog, { MetricDeleteTarget } from './MetricDeleteDialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
@@ -72,6 +75,8 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const [evalResult, setEvalResult] = useState<{ id: number; name: string; rows: any[] } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MetricDeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [companyOpen, setCompanyOpen] = useState(false);
+  const [company, setCompany] = useState<ListedMetric | null>(null);
   const mounted = useRef(true);
   const evaluation = useRef(0);
   useEffect(() => {
@@ -139,6 +144,12 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
     if (!isCurrent()) return;
     evaluation.current += 1;
     const attempt = evaluation.current;
+    const onDatabase = !!companyTable(metric);
+    setCompany(onDatabase ? metric : null);
+    if (onDatabase) {
+      setEvalResult(null);
+      return;
+    }
     try {
       const res = await MetricService.evaluateMetric(metric.id);
       if (!isCurrent() || attempt !== evaluation.current) return;
@@ -162,9 +173,14 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
       upperTitleLink="/data"
       title={t('metric.title')}
       button={
-        <Button disabled={!scope} onClick={() => setDialogOpen(true)}>
-          {t('metric.add')}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" disabled={!scope} onClick={() => setCompanyOpen(true)}>
+            {t('metric.company.add')}
+          </Button>
+          <Button disabled={!scope} onClick={() => setDialogOpen(true)}>
+            {t('metric.add')}
+          </Button>
+        </div>
       }
       className="h-full w-full p-0"
     >
@@ -192,7 +208,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {m.aggregation}({m.expression}) FROM {m.tableName}
                       {m.groupBy ? ` GROUP BY ${m.groupBy}` : ''}
-                      {m.description ? ` — ${m.description}` : ''}
+                      {m.description && m.description !== m.name ? ` — ${m.description}` : ''}
                     </p>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -239,6 +255,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
             )}
           </div>
         )}
+        {company && !metricQuery.isError && <CompanyMetricValues key={company.id} metric={company} scope={scope} />}
       </div>
 
       <MetricDeleteDialog
@@ -249,9 +266,28 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
           if (!isCurrent()) return;
           evaluation.current += 1;
           setEvalResult(previous => (previous?.id === receipt.metricId ? null : previous));
+          setCompany(previous => (previous?.id === receipt.metricId ? null : previous));
           void queryClient.invalidateQueries({ queryKey: ['metrics'] });
         }}
       />
+      <Dialog open={companyOpen} onOpenChange={setCompanyOpen}>
+        <DialogContent showCloseButton={false} className="sm:max-w-[600px]">
+          <DialogTitle>{t('metric.company.add')}</DialogTitle>
+          <CompanyMetricForm
+            scope={scope}
+            onClose={() => setCompanyOpen(false)}
+            onMade={made => {
+              if (!isCurrent()) return;
+              void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+              snackbar.success(t('metric.form.created'));
+              setCompanyOpen(false);
+              evaluation.current += 1;
+              setEvalResult(null);
+              setCompany(made);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={dialogOpen}
         onOpenChange={next => {
