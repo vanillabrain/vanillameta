@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
+import { BiService } from '../bi/bi.service';
 import { metadataTransaction } from '../common/metadata-work';
 import { NotificationActor } from '../reports/comment-notification';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -27,6 +29,7 @@ import {
   publishedColumns,
 } from './ai-artifact-access';
 import { mayCopy } from './ai-artifact-copy';
+import { metricsNamedBy } from './ai-artifact-metrics';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { imagesFor } from './ai-artifact-images';
 import { AiArtifactLink } from './ai-artifact-link.entity';
@@ -73,6 +76,8 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 
 export type ShareStatus = 'active' | 'suspended';
 export type LinkStatus = 'active' | 'expired' | 'suspended';
+/** What a recipient can see of the company metrics an artifact reads: all, some, none, or not checkable. */
+export type MetricReach = 'all' | 'partly' | 'none' | 'unchecked';
 type ShareOutcome = 'shared' | 'already' | 'renewed';
 
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -108,10 +113,36 @@ export class AiArtifactSharingService {
 
   constructor(
     @InjectRepository(AiArtifactShare) private readonly repository: Repository<AiArtifactShare>,
+    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric'>,
   ) {}
 
   private get manager() {
     return this.repository.manager;
+  }
+
+  /**
+   * What a recipient may see of the metrics the artifact reads, with their rights now. A metric the owner cannot
+   * read, or an id the text does not show, gives 'unchecked': nothing about the rights on such a metric reaches
+   * the owner.
+   */
+  private async metricReach(
+    manager: EntityManager,
+    artifact: AiArtifact,
+    named: { ids: number[]; unknown: boolean },
+    recipientId: number,
+  ): Promise<MetricReach> {
+    const ownerReads = named.unknown
+      ? 0
+      : await this.countReadable(manager, artifact.ownerId, named.ids);
+    if (named.unknown || ownerReads < named.ids.length) return 'unchecked';
+    const reads = await this.countReadable(manager, recipientId, named.ids);
+    return reads === named.ids.length ? 'all' : reads === 0 ? 'none' : 'partly';
+  }
+
+  private async countReadable(manager: EntityManager, actorId: number, ids: number[]) {
+    let count = 0;
+    for (const id of ids) if (await this.bi.canReadMetric(id, actorId, manager)) count += 1;
+    return count;
   }
 
   private async openKeys(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
@@ -495,8 +526,17 @@ export class AiArtifactSharingService {
       .addSelect(publishedColumns.revision, 'revision')
       .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
+    const named = metricsNamedBy(artifact.kind, artifact.content);
+    const reach = new Map<number, MetricReach>();
+    if (named)
+      for (const row of rows)
+        reach.set(
+          row.recipientId,
+          await this.metricReach(manager, artifact, named, row.recipientId),
+        );
     return {
       copyable: artifact.copyable,
+      readsMetrics: named !== null,
       items: rows.map(row => ({
         recipientId: row.recipientId,
         userId: row.userId ?? '',
@@ -505,6 +545,7 @@ export class AiArtifactSharingService {
         status: (open.has(`${artifact.id}:${row.recipientId}`)
           ? 'active'
           : 'suspended') as ShareStatus,
+        ...(named ? { metrics: reach.get(row.recipientId) } : {}),
       })),
       link: link
         ? {
@@ -695,7 +736,17 @@ export class AiArtifactSharingService {
       if (onlyIfOpen && shared.outcome !== 'already')
         throw new ConflictException('이미 회수되었거나 중지된 공유입니다.');
       const { userId, team, permission: granted } = shared;
-      return { recipientId, userId, team, permission: granted, status: 'active' as ShareStatus };
+      const named = metricsNamedBy(artifact.kind, artifact.content);
+      return {
+        recipientId,
+        userId,
+        team,
+        permission: granted,
+        status: 'active' as ShareStatus,
+        ...(named
+          ? { metrics: await this.metricReach(manager, artifact, named, recipientId) }
+          : {}),
+      };
     });
   }
 
@@ -716,7 +767,12 @@ export class AiArtifactSharingService {
       throw new ConflictException(
         `The artifact is now at revision ${artifact.revision}. Show the user the current content before sharing it.`,
       );
-    const recipients: Array<{ userId: string; outcome: ShareOutcome }> = [];
+    const recipients: Array<{
+      userId: string;
+      outcome: ShareOutcome;
+      metrics?: MetricReach;
+    }> = [];
+    const named = metricsNamedBy(artifact.kind, artifact.content);
     for (const loginId of input.recipientUserIds) {
       const user = await manager.findOneBy(User, { userId: loginId });
       const shared = user && (await this.addRecipient(manager, artifact, user.id, actor));
@@ -727,7 +783,11 @@ export class AiArtifactSharingService {
             64,
           )}" is not another active member of this organization. Nobody was shared. Use a login ID from vm_list_artifact_shares candidates.`,
         );
-      recipients.push({ userId: shared.userId, outcome: shared.outcome });
+      recipients.push({
+        userId: shared.userId,
+        outcome: shared.outcome,
+        ...(named ? { metrics: await this.metricReach(manager, artifact, named, user.id) } : {}),
+      });
     }
     return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
   }

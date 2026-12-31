@@ -1,6 +1,11 @@
 import { DATE_FORMATS, stringType } from './business-variable';
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import { DataSource, In, IsNull, Not } from 'typeorm';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
@@ -838,6 +843,19 @@ export class BiService {
       })),
       complete: rows.length <= METRIC_ROWS,
     };
+  }
+  /** Whether `actor` may read a saved metric's values now: the two checks a read of them makes. */
+  async canReadMetric(metricId: number, actor: number, manager: EntityManager = this.db.manager) {
+    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+    if (!metric) return false;
+    try {
+      await this.access.assert('database', metric.databaseId, actor, 'read', manager);
+      await this.access.assert('metric', metricId, actor, 'read', manager);
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenException) return false;
+      throw error;
+    }
   }
   /** The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. */
   async metricColumns(sourceId: unknown, actor: number) {

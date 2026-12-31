@@ -83,6 +83,7 @@ const EARLIER_TOOLS = [
 describe('AI artifacts shared through MCP', () => {
   let db: DataSource, artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
   let owner: number, mate: number, peer: number;
+  let metricRights: Set<string>;
   let artifactId: string;
   const sessions: Array<() => Promise<void>> = [];
   const assertGrant = jest.fn();
@@ -176,7 +177,10 @@ describe('AI artifacts shared through MCP', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    metricRights = new Set();
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async (metricId, actor) => metricRights.has(`${metricId}:${actor}`),
+    });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');
     peer = await person('peer', 'editor');
@@ -699,6 +703,25 @@ describe('AI artifacts shared through MCP', () => {
       { userId: 'peer', team: 'peer-team' },
     ]);
     expect(listed.text).not.toMatch(/recipientId|@example/);
+  });
+
+  it('tells the owner what each teammate can see of the metric numbers, as the screen does', async () => {
+    const page = await artifacts.create({ actorId: owner }, ORG, {
+      kind: 'html',
+      title: 'Sales',
+      content: { html: '<script>vanillameta.metric(7)</script>' },
+    });
+    metricRights = new Set([`7:${owner}`, `7:${mate}`]);
+    await sharing.share(owner, page.id, { recipientId: mate });
+
+    const listed = await (
+      await sharer()
+    ).call('vm_list_artifact_shares', { id: page.id, query: '' });
+
+    expect(listed.json).toMatchObject({
+      readsMetrics: true,
+      recipients: [{ userId: 'mate', metrics: 'all' }],
+    });
   });
 
   it('tells the owner whether anyone with the link can open the artifact, without the token', async () => {

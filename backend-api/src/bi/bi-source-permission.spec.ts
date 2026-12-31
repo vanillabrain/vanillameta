@@ -333,6 +333,15 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('tells whether a person may read a metric now, with the checks a read of its value makes', async () => {
+    expect(await bi.canReadMetric(1, GRANTEE)).toBe(false);
+    await grant();
+    expect(await bi.canReadMetric(1, GRANTEE)).toBe(true);
+    expect(await bi.canReadMetric(1, OUTSIDER)).toBe(false);
+    await db.getRepository(EnterpriseResourceGrant).clear();
+    expect(await bi.canReadMetric(1, GRANTEE)).toBe(false);
+  });
+
   it('groups by what the catalog declares: a date that is a category there comes largest first', async () => {
     const read = await catalog.read({ sourceId: 1 }, OWNER);
     await catalog.save(

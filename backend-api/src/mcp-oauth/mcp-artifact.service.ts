@@ -85,15 +85,17 @@ export class McpArtifactService {
   async shares(principal: McpOAuthPrincipal, id: string, query: string) {
     const { actorId, organizationId } = principal;
     const artifact = await this.sharing.ownedHead(actorId, organizationId, id);
-    const { items, link } = await this.sharing.shares(actorId, id);
+    const { items, link, readsMetrics } = await this.sharing.shares(actorId, id);
     const peers = await this.sharing.peers(actorId, id, { q: query });
     return {
       ...artifact,
-      recipients: items.map(({ userId, team, status, permission }) => ({
+      readsMetrics,
+      recipients: items.map(({ userId, team, status, permission, metrics }) => ({
         userId,
         team,
         status,
         permission,
+        ...(metrics === undefined ? {} : { metrics }),
       })),
       publicLink: link
         ? { status: link.status, expiresAt: link.expiresAt, revision: link.revision }

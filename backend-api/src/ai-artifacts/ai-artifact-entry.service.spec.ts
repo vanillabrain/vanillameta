@@ -67,7 +67,9 @@ describe('what people save through an html artifact', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     entries = new AiArtifactEntryService(db);
     ann = await person('ann', 'editor');
     ben = await person('ben', 'viewer');

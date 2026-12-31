@@ -68,6 +68,7 @@ const shareSchema = z.object({
   team: z.string(),
   permission: permissionSchema,
   status: statusSchema,
+  metrics: z.enum(['all', 'partly', 'none', 'unchecked']).optional(),
 });
 const peerSchema = z.object({ id: accountId, userId: z.string(), team: z.string() });
 const adminShareSchema = z.object({
@@ -302,7 +303,12 @@ export const aiArtifactService = {
   async shares(id: string, signal?: AbortSignal) {
     const response = await get(`${artifactPath(id)}/shares`, undefined, { signal });
     return z
-      .object({ copyable: z.boolean().default(true), items: z.array(shareSchema), link: linkSchema.nullable() })
+      .object({
+        copyable: z.boolean().default(true),
+        readsMetrics: z.boolean().default(false),
+        items: z.array(shareSchema),
+        link: linkSchema.nullable(),
+      })
       .parse(response.data);
   },
   /** `expectedRevision`: what the owner is looking at; 409 when somebody saved another one meanwhile. */

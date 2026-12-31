@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BiService } from '../bi/bi.service';
 import { asData } from './ai-artifact-files';
+import { isFormula, SheetContent } from './sheet-cells';
 
 /**
  * How an html artifact reads a saved metric. The web app answers the call (artifactMetrics.ts), and both the AI in
@@ -14,6 +15,36 @@ export const METRIC_CALL = [
   'In a sheet the formula =METRIC(id) is the whole value, =METRIC(id, "column name", "Seoul") the value of one name in that column, and =METRIC(id, "date column", "2026-12-01", "month") that of one period by its first day. The name can also be a cell that holds it, as in =METRIC(7, "branch", A2). One cell gets one value, and other formulas can use it. A person without access sees #N/A there and in every total over it: do not hide that with IFERROR.',
   'Never write a number of such a metric into the page or the sheet as text or as a fallback, and never make one up.',
 ].join(' ');
+
+/**
+ * The saved metrics a page or a sheet reads, by id. `unknown` is set when a call names its metric in a way the
+ * text does not show, such as an id held in a variable or a cell. null when it reads none.
+ */
+export function metricsNamedBy(
+  kind: string,
+  content: Record<string, unknown>,
+): { ids: number[]; unknown: boolean } | null {
+  const args: string[] = [];
+  if (kind === 'html')
+    for (const [, arg] of String(content.html ?? '').matchAll(
+      /vanillameta\s*\.\s*metric\s*\(([^,)]*)/g,
+    ))
+      args.push(arg);
+  if (kind === 'sheet')
+    for (const row of (content as SheetContent).rows)
+      for (const cell of row)
+        if (isFormula(cell))
+          for (const [, arg] of cell.matchAll(/METRIC\s*\(([^,)]*)/gi)) args.push(arg);
+  if (!args.length) return null;
+  const ids = new Set<number>();
+  let unknown = false;
+  for (const arg of args) {
+    const value = arg.trim();
+    if (/^\d+$/.test(value)) ids.add(Number(value));
+    else unknown = true;
+  }
+  return { ids: [...ids], unknown };
+}
 
 const MAX_METRICS = 100;
 
