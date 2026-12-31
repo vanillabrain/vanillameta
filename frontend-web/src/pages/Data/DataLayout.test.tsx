@@ -251,6 +251,16 @@ it('recovers from a failed source detail read when another source is selected', 
   fireEvent.click(screen.getByRole('button', { name: `data.selectSource ${other.name}` }));
   await screen.findByText('Healthy dataset');
 });
+it('says what to choose when the server of a source has no TLS', async () => {
+  api.get.mockImplementation(async path =>
+    path === '/database'
+      ? response([source])
+      : { data: { status: 'ERROR', code: 'DATABASE_NO_TLS', message: 'for another screen' } },
+  );
+  setup();
+  await waitFor(() => expect(api.error).toHaveBeenCalledWith('dataSource.noTls'));
+  expect(api.error).toHaveBeenCalledTimes(1);
+});
 it.each(['semantic', 'transport'])('clears preview rows on authenticated %s failure', async kind => {
   setup();
   await screen.findByText(dataset.title);

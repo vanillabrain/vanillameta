@@ -160,7 +160,7 @@ const ScopedDataLayout = props => {
       DatabaseService.selectDatabase(selectedDatabase.id).then(response => {
         if (signal.aborted || !isCurrent()) throw new Error('session changed');
         if (response.data.status !== STATUS.SUCCESS) {
-          throw new Error(response.data.message || t('common.dbFetchFailed'));
+          throw Object.assign(new Error(response.data.message || t('common.dbFetchFailed')), { code: response.data.code });
         }
         return response.data.data;
       }),
@@ -177,7 +177,8 @@ const ScopedDataLayout = props => {
     setGridData([]);
     setGridColumns([]);
     setSelectedDataset(null);
-    if (!isCancelledRequest(databaseInfoError)) alert.error(t('common.dbFetchFailed'));
+    if (!isCancelledRequest(databaseInfoError))
+      alert.error(t(databaseInfoError?.['code'] === 'DATABASE_NO_TLS' ? 'dataSource.noTls' : 'common.dbFetchFailed'));
   }, [selectedDatabase.id, isDatabaseInfoError, databaseInfoError, databaseListQuery.isError]);
 
   useEffect(() => {

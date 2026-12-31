@@ -49,7 +49,7 @@ const unwrap = (response: any) => {
 };
 export async function fetchMetricDeleteImpact(id: number, signal?: AbortSignal): Promise<MetricDeleteImpact> {
   if (!positive(id)) throw new Error('invalid metric target');
-  const data = unwrap(await get(`/metric/${id}/delete-impact`, undefined, { signal }));
+  const data = unwrap(await get(`/metric/${id}/delete-impact`, undefined, { signal, timeout: 60_000 }));
   const kinds = Object.keys(metricDeletionDependencyLabels);
   if (
     !data ||

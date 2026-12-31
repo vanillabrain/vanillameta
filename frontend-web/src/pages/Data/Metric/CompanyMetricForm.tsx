@@ -226,6 +226,7 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
           ))}
         </TextField>
       </div>
+      {change && table && at !== proposed && <Notice severity="warning">{t('metric.change.otherTable')}</Notice>}
       {missing && <Notice severity="warning">{t(change ? 'metric.change.missing' : 'metric.proposal.missing')}</Notice>}
       {given && calculated && (
         <p className="text-sm break-words">

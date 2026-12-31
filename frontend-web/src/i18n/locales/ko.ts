@@ -627,7 +627,7 @@ export default {
     suggestionsWrite: '보고서 본문 수정 제안',
     sharesWrite: '내 보고서를 같은 조직 구성원에게 공유',
     sharesWriteWarning:
-      'Claude가 이 보고서를 같은 조직 구성원에게 공유할 수 있습니다. 보고서·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',
+      '연결한 AI가 이 보고서를 같은 조직 구성원에게 공유할 수 있습니다. 보고서·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',
     dashboardsRead: '내가 만든 대시보드와 변경 이력, 공유받은 대시보드의 제목과 차트 구성 읽기(데이터 값 제외)',
     dashboardsWrite: '내 대시보드 만들기·수정·되돌리기',
     dashboardsWriteWarning:
@@ -1030,6 +1030,7 @@ export default {
       exportJobs: '기다리거나 실행 중인 출력 작업 {{count}}개는 실패할 수 있습니다.',
       weekReports: '아티팩트에 이미 보고한 숫자 {{count}}개는 바뀌지 않습니다.',
       willBe: '바꾼 뒤: {{source}} · {{calculation}}',
+      otherTable: '다른 표를 골랐습니다. 새 표에 없는 열로 나눠 보는 페이지와 시트에는 숫자 대신 오류가 나옵니다.',
       missing: '지금 쓰는 표나 숫자 열이 이 데이터에 없습니다. 다른 것을 고르세요.',
       saving: '지표를 바꾸는 중입니다.',
       failed: '지표를 바꾸지 못했습니다. 다시 시도해 주세요.',
@@ -1211,6 +1212,7 @@ export default {
     uploadFile: '파일 업로드',
 
     connectOk: '데이터베이스 연결에 성공했습니다.',
+    needsTls: '이 데이터베이스 서버는 암호화(TLS) 연결만 받습니다. 암호화를 «사용»으로 바꿔 다시 시험해 주세요.',
     connectFail: '데이터베이스에 연결할 수 없습니다. 데이터베이스 정보를 확인해주세요',
     noTls:
       '이 데이터베이스 서버는 암호화(TLS)를 지원하지 않습니다. 서버에서 TLS를 켜거나, 암호화를 «사용 안 함»으로 바꿔 다시 시험해 주세요.',

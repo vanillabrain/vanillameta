@@ -128,6 +128,9 @@ export const hasNoTls = (error: any): boolean =>
   error?.message === 'The server does not support SSL connections' ||
   error?.code === 'HANDSHAKE_NO_SSL_SUPPORT';
 
+/** The server takes no plain connection. PostgreSQL gives one answer for this and for an account it does not let in. */
+export const needsTls = (error: any): boolean => error?.code === 'ER_SECURE_TRANSPORT_REQUIRED';
+
 export const NO_TLS = {
   code: 'DATABASE_NO_TLS',
   message:

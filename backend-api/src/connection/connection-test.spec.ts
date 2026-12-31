@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 /** The server of mysql2 itself, which speaks no TLS. */
-const mysqlServer = async () => {
+const mysqlServer = async (refusal: unknown = null) => {
   const server = (mysql as any).createServer();
   server.on('connection', connection => {
     connection.on('error', () => undefined);
@@ -46,7 +46,8 @@ const mysqlServer = async () => {
       statusFlags: 2,
       characterSet: 33,
       capabilityFlags: 0xffffff & ~2048 & ~32,
-      authCallback: (_: unknown, done: (error: unknown) => void) => done(null),
+      authCallback: (_: unknown, done: (error: unknown, refusal: unknown) => void) =>
+        done(null, refusal),
     });
     const answer = () => {
       connection.sequenceId = 1;
@@ -74,6 +75,23 @@ it('tests a MySQL server through the real pool, and says when it has no TLS', as
   } finally {
     server.close();
   }
+}, 20000);
+
+it('says when a MySQL server takes no plain connection, and says nothing of TLS for a wrong password', async () => {
+  const refusedWith = async (code: number, message: string) => {
+    const { server, port } = await mysqlServer({ code, message });
+    try {
+      return await service().testConnection({
+        engine: 'mysql2',
+        connectionConfig: { host: '127.0.0.1', port, user: 'u', password: 'p', ssl: false },
+      } as any);
+    } finally {
+      server.close();
+    }
+  };
+  const plain = 'Connections using insecure transport are prohibited';
+  expect(await refusedWith(3159, plain)).toMatchObject({ code: 'DATABASE_NEEDS_TLS' });
+  expect(await refusedWith(1045, 'Access denied for user')).not.toHaveProperty('code');
 }, 20000);
 
 it.each([

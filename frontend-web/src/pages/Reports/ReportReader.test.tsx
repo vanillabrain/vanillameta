@@ -342,15 +342,15 @@ it('labels a share made through a connected AI and rejects an unknown sharer kin
   };
   api.get.mockResolvedValue({ data: aiShares });
   const view = showShares();
-  expect(await screen.findByText(/Claude가 공유함 · Claude Desktop/)).toBeTruthy();
-  expect(screen.getAllByText(/Claude가 공유함/)).toHaveLength(1);
+  expect(await screen.findByText(/AI가 공유함 · Claude Desktop/)).toBeTruthy();
+  expect(screen.getAllByText(/AI가 공유함/)).toHaveLength(1);
   view.unmount();
   api.get.mockResolvedValue({
     data: { ...base, items: [{ ...base.items[0], sharedBy: { kind: 'user', clientName: 'x' } }] },
   });
   showShares();
   expect(await screen.findByRole('alert')).toBeTruthy();
-  expect(screen.queryByText(/Claude가 공유함/)).toBeNull();
+  expect(screen.queryByText(/AI가 공유함/)).toBeNull();
 });
 it('preserves the owner sharing shell while both reader and recipient authority refresh', async () => {
   api.get.mockImplementation(async (url: string) => ({

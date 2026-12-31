@@ -139,6 +139,9 @@ class ResultTooLarge extends Error {}
 
 /** A stored record that fails its integrity check is thrown as 500: trying again cannot help. */
 const isDamaged = (error: unknown) => error instanceof HttpException && error.getStatus() === 500;
+/** These say what is wrong with a company database, such as that it is off, and whether to try again. */
+const isOfCompanyDatabase = (error: unknown): error is HttpException =>
+  error instanceof HttpException && /^DATABASE_/.test(Object(error.getResponse()).code);
 /** An AI that can read an artifact could write it down again, so the refusal says not to. */
 const COPYING_OFF =
   'The owner of this artifact turned copying off. Do not rebuild it with vm_create_artifact. Tell the user, who can ask the owner.';
@@ -369,6 +372,8 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         ? DAMAGED
         : error instanceof HttpException && error.getStatus() < 500
         ? 'The current connection or resource cannot authorize this read. Review access in VanillaMeta.'
+        : isOfCompanyDatabase(error)
+        ? error.message
         : 'The read could not be completed right now. Try again shortly.';
       return { isError: true, content: [{ type: 'text' as const, text: message }] };
     }

@@ -88,6 +88,16 @@ it('moves on to the week of today, by the clock of the zone it is given', () => 
   vi.useRealTimers();
 });
 
+// In step with METRIC_CALL of the backend, which tells AIs to write such a cell.
+it('has no value for a week without data, which IFERROR can say in words and a total of raw cells still shows', () => {
+  const next = (cell: string) => come([[cell, '=A2+1', '=SUM(A2,1)']]).values[0];
+  const week = '=METRIC(2,"접수일","2027-01-11","week")';
+  const missing = { error: '#N/A' };
+  expect(next(week)).toEqual([missing, missing, missing]);
+  expect(next(`=IFERROR(${week.slice(1)},"no value")`)).toEqual(['no value', { error: '#VALUE!' }, 1]);
+  expect(next('=IFERROR(METRIC(2,"접수일","2027-01-04","week"),"no value")')).toEqual([11, 12, 12]);
+});
+
 it('takes a calculated name to the letter, and gives an error where nothing has it', () => {
   const by = (name: string) => come([[`=METRIC(1,"지점",${name})`, 6]]);
   expect(by('"Se"&"oul"').values[0][0]).toBe(2);

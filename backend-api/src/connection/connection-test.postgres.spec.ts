@@ -74,8 +74,10 @@ suite('the encryption of a company PostgreSQL', () => {
           ),
         query: await connections
           .executeQuery({ id: 1, query: USES_TLS })
-          .then(({ status, datas, message }) =>
-            status === 'SUCCESS' ? datas[0].ssl : /TLS.*사용 안 함/.test(message),
+          .then(({ status, datas, message, ...rest }) =>
+            status === 'SUCCESS'
+              ? datas[0].ssl
+              : /TLS.*사용 안 함/.test(message) && (rest as { code?: string }).code,
           ),
         analyzed,
       };
@@ -100,7 +102,7 @@ suite('the encryption of a company PostgreSQL', () => {
     const refused = {
       test: 'DATABASE_NO_TLS',
       metric: 'DATABASE_NO_TLS',
-      query: true,
+      query: 'DATABASE_NO_TLS',
       analyzed: 'refused',
     };
     expect(await outcome('plain', 'no-verify')).toEqual(refused);
