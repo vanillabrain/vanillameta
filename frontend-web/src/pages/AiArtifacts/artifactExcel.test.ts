@@ -181,3 +181,38 @@ it('puts a value alone where a formula may not go in, and never reads it as a fo
     ['e', null, '#VALUE!'],
   ]);
 });
+
+it('tells Excel which formulas work on a range cell by cell', () => {
+  const formulas = {
+    '=SUM(B2:B4)': false,
+    '=IFERROR(C2/SUM(B$2:B$4),0)': false,
+    '=SUMIF(A2:A4,"b",B2:B4)': false,
+    '=VLOOKUP(A2,A$2:C$4,3,FALSE)': false,
+    '=A2&"(B2:B4*2)"': false,
+    '=B3*C3/SUM(B$2:B$4*C$2:C$4)': true,
+    '=SUM(IF(A2:A4="b",B2:B4,0))': true,
+    '=SUM(COUNTIF(A2:A4,A2:A4))': true,
+    '=SUM(ROUND(B2:B4,0))': true,
+    '=SUM(SEQUENCE(3)*2)': true,
+  };
+  const rows = Object.keys(formulas).map(formula => [formula]);
+  const files = unzipSync(
+    excelFile(
+      'x',
+      { columns: ['a'], rows },
+      rows.map(() => [1]),
+    ),
+  );
+  const sheet = new DOMParser().parseFromString(strFromU8(files['xl/worksheets/sheet1.xml']), 'application/xml');
+  const arrays = Array.from(sheet.querySelectorAll('f')).map((f, index) => f.getAttribute('ref') === `A${index + 2}`);
+  expect(arrays).toEqual(Object.values(formulas));
+});
+
+it('leaves a text that reads as a date a text', () => {
+  const rows = [['=TEXT(MAX(B$2:B$3),"yyyy-mm-dd")'], ['=MAX(B$2:B$3)']];
+  const values = [['2026-02-15'], ['2026-02-15']];
+  const files = unzipSync(excelFile('x', { columns: ['a'], rows }, values, [[false], [false]]));
+  const sheet = new DOMParser().parseFromString(strFromU8(files['xl/worksheets/sheet1.xml']), 'application/xml');
+  const cells = Array.from(sheet.querySelectorAll('c')).slice(1);
+  expect(cells.map(cell => cell.textContent)).toEqual(['2026-02-15', '46068']);
+});

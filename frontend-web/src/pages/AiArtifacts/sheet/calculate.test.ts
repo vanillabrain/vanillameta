@@ -209,3 +209,18 @@ it('sends to Excel only functions that the engine knows', () => {
   expect([...OLDER, ...NEWER].filter(unknown)).toEqual([]);
   expect(['WEBSERVICE', 'IMAGE', 'RTD', 'STOCKHISTORY'].every(unknown)).toBe(true);
 });
+
+it('says that it cannot count for many conditions at once, instead of 0', () => {
+  const rows = ['a', 'b', 'a'];
+  const last = (formula: string) =>
+    come(
+      ['a', 'b'],
+      rows.map((name, row) => [name, row ? null : formula]),
+    )[0][1];
+  const wrong = { error: '#VALUE!' };
+  expect(last('=SUM(COUNTIF(A2:A4,A2:A4))')).toEqual(wrong);
+  expect(last('=IFERROR(SUM(1/COUNTIF(A2:A4,LEFT(A2:A4,1))),0)')).toEqual(wrong);
+  expect(last('=SUM(SWITCH(A2:A4,"a",1,0))')).toEqual(wrong);
+  expect(last('=COUNTIF(A2:A4,MAX(A2:A4)&"a:b")+COUNTIF(A2:A4,"a")')).toBe(2);
+  expect(last('=COUNTIFS(A2:A4,"a",A2:A4,"<>b")')).toBe(2);
+});

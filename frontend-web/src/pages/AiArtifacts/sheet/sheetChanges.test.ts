@@ -153,9 +153,24 @@ it('refuses an order that would change what a formula comes to', () => {
     '=SUM(INDEX(A2:A3,1))',
     '=OFFSET(A2,1,0)',
     '=MATCH(1,A2:A3,0)',
+    '=SUMPRODUCT(A2:A3,{1;2})',
+    '=INDEX(SUMIF(A2:A3,A2:A3),1)',
+    '=ROUND(A2:A3,0)',
   ];
   expect(refused.map(swapped)).toEqual(refused.map(() => null));
-  const taken = ['=SUM(A2:A3)', '=ROUND(1,0)+SUMPRODUCT((A2:A3>1)*(A2:A3))', '=COUNTIF(A2:A3,"INDEX(A2:A3)")', '=A3*2'];
+  const taken = [
+    '=ROUND(SUM(A2:A3)*1.1,0)',
+    '=IFERROR(A2/SUM(A$2:A$3),0)',
+    '=IF(SUM(A2:A3)=0,0,SUM(A2:A3)/COUNT(A2:A3))',
+    '=ROUND(SUM(A2:B2),0)',
+    '=TEXTJOIN("-",TRUE,A2:B2)',
+    '=SUBTOTAL(9,A2:A3)',
+    '=SUM(IF(ROUND(A2:A3,0)=1,A2:A3,0))',
+    '=SUM(A2:A3)',
+    '=ROUND(1,0)+SUMPRODUCT((A2:A3>1)*(A2:A3))',
+    '=COUNTIF(A2:A3,"INDEX(A2:A3)")',
+    '=A3*2',
+  ];
   expect(taken.map(swapped)).not.toContain(null);
 });
 

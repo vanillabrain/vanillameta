@@ -5,6 +5,7 @@ import { Cell, Grid } from './artifactDraft';
 import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
 import { amountIn, dayIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
 import { excelFormula } from './sheet/excelFormula';
+import { needsArray } from './sheet/ranges';
 import { isError } from './sheet/shownSheet';
 import { sheetSchema } from './sheetSchema';
 
@@ -49,12 +50,18 @@ const letters = (column: number): string =>
 const EXCEL_ERRORS = ['#DIV/0!', '#N/A', '#NAME?', '#NUM!', '#REF!', '#VALUE!'];
 const DATE = /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/;
 
+/** Such a formula gives a text, also when it reads as a date. */
+const MAKES_TEXT = /^=\s*(TEXT|LEFT|RIGHT|MID|CONCAT|CONCATENATE|TEXTJOIN|SUBSTITUTE|REPLACE|TRIM|UPPER|LOWER)\s*\(/i;
+
 const cellOf = (at: string, style: number, type: string, inside: string) =>
   `<c r="${at}" s="${style}"${type && ` t="${type}"`}>${inside}</c>`;
 
 /** What a formula comes to, with the formula, or alone when Excel would come to something else or may not run it. */
-const resultXml = (value: Value, at: string, formula: string | null) => {
-  const f = formula === null ? '' : `<f>${xmlEscape(xmlText(formula))}</f>`;
+const resultXml = (value: Value, at: string, cell: string, live: boolean) => {
+  const formula = live ? excelFormula(cell) : null;
+  // Without this Excel takes only the cell of a range that is in the same row.
+  const array = formula !== null && needsArray(cell) ? ` t="array" ref="${at}"` : '';
+  const f = formula === null ? '' : `<f${array}>${xmlEscape(xmlText(formula))}</f>`;
   // An error stays one, or IFERROR in another cell would find a text. Excel knows no others by name.
   if (isError(value))
     return EXCEL_ERRORS.includes(value.error)
@@ -65,7 +72,7 @@ const resultXml = (value: Value, at: string, formula: string | null) => {
   if (typeof value === 'boolean') return cellOf(at, STYLE.plain, 'b', `${f}<v>${value ? '1' : '0'}</v>`);
   const text = value ?? '';
   const [date, time] = DATE.exec(text) ?? [];
-  const day = date && formula === null ? dayIn(text) : null;
+  const day = date && formula === null && !MAKES_TEXT.test(cell) ? dayIn(text) : null;
   const style = date ? (time ? STYLE.time : STYLE.date) : STYLE.plain;
   return day === null ? cellOf(at, style, 'str', `${f}<v>${escape(text)}</v>`) : cellOf(at, style, '', `<v>${day}</v>`);
 };
@@ -104,8 +111,7 @@ const sheetName = (title: string) => {
 export function excelFile(title: string, { columns, rows }: Grid, values: Value[][] | null = null, live?: boolean[][]) {
   const counted = !!values && hasFormula({ columns, rows });
   const written = (cell: Cell, row: number, column: number, at: string) => {
-    if (values && isFormula(cell))
-      return resultXml(values[row][column], at, live?.[row][column] === false ? null : excelFormula(cell));
+    if (values && isFormula(cell)) return resultXml(values[row][column], at, cell, live?.[row][column] !== false);
     // A total here counts "1.50". Excel would leave the text out, and come to another total.
     const amount = counted && typeof cell === 'string' ? amountIn(cell) : null;
     const sign = amount === null ? -1 : CURRENCIES.findIndex(mark => String(cell).includes(mark));

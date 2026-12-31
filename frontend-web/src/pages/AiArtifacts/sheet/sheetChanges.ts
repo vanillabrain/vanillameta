@@ -1,4 +1,5 @@
 import type { Cell } from '../artifactDraft';
+import { mindsNoOrder, rangesIn } from './ranges';
 import { mapReferences, Reference, referencesIn, span, spanning } from './references';
 import { amountIn, CALLS, FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 
@@ -63,7 +64,7 @@ export const removeColumn = ({ columns, rows }: SheetContent, index: number): Sh
   rows: rewritten(rows, shrunk('column', index + 1)).map(row => without(row, index)),
 });
 
-const TOTAL = /^\s*(총\s*)?(합계|총계|소계|누계|평균)|^\s*((grand\s+)?totals?|sub-?totals?|sum|average)\s*([:(].*)?$/i;
+const TOTAL = /^\s*(총\s*)?(합계|총계|총액|소계|누계|평균)|^\s*((grand\s+)?totals?|sub-?totals?|sum|average)\s*([:(].*)?$/i;
 
 /** A formula that gathers several rows above its own. One that builds on a single row may be a running balance. */
 function gathers(cell: Cell, row: number): boolean {
@@ -153,27 +154,17 @@ export const goesByPlace = (formula: string) => {
   return found;
 };
 
-/** These come to the same for a range in any order. INDEX, MATCH, NPV or CONCAT do not. */
-const ANY_ORDER =
-  /^((SUM|COUNT|AVERAGE|MAX|MIN)(IFS?|A)?|COUNTBLANK|SUMPRODUCT|SUMSQ|PRODUCT|MEDIAN|(STDEV|VAR)(A|P|PA|\.P|\.S)?|LARGE|SMALL|RANK(\.EQ|\.AVG)?|PERCENTILE(\.INC|\.EXC)?|QUARTILE(\.INC|\.EXC)?|PERCENTRANK(\.INC|\.EXC)?|GEOMEAN|HARMEAN|AVEDEV|DEVSQ|ROWS|COLUMNS)$/i;
-const TOKEN = new RegExp(`${CALLS.source}|[^"'()]+?(?=["'()]|(?<![\\w.])[A-Z][\\w.]*\\s*\\(|$)`, 'gi');
+/** A list written into the formula, {1;2;3}, stays as it is while the rows beside it move. */
+const hasOwnList = (formula: string) => formula.replace(/"(?:[^"]|"")*"/g, '').includes('{');
 
-/** Whether each range stands only inside functions that do not mind the order of its rows. */
-function mindsNoOrder(formula: string): boolean {
-  const open: string[] = [];
-  let safe = true;
-  formula.replace(TOKEN, (token, _text, name) => {
-    if (/^["']/.test(token)) return token;
-    if (token === ')') open.pop();
-    else if (token.slice(-1) === '(') open.push(name ?? '');
-    else if (referencesIn(token).some(({ range }) => range)) {
-      const inside = open.filter(Boolean);
-      if (!inside.length || !inside.every(called => ANY_ORDER.test(called))) safe = false;
-    }
-    return token;
+/** What a range over several rows comes to must not depend on their order. */
+const keepsValue = (formula: string) =>
+  !goesByPlace(formula) &&
+  !hasOwnList(formula) &&
+  rangesIn(formula).every(use => {
+    const rows = span(use.reference, 'row');
+    return (rows && rows[0] === rows[1]) || mindsNoOrder(use);
   });
-  return safe;
-}
 
 /**
  * The rows put into another order so that every formula comes to what it did before: a reference to one row follows
@@ -185,7 +176,7 @@ export function reordered({ columns, rows }: SheetContent, places: number[]): Sh
   if (!moved.length) return { columns, rows };
   const [top, bottom] = [FIRST_ROW + moved[0], FIRST_ROW + moved[moved.length - 1]];
   const newRow = new Map(places.map((from, to) => [FIRST_ROW + from, FIRST_ROW + to]));
-  let torn = rows.some(row => row.some(cell => isFormula(cell) && (goesByPlace(cell) || !mindsNoOrder(cell))));
+  let torn = rows.some(row => row.some(cell => isFormula(cell) && !keepsValue(cell)));
   const next = rewritten(rows, reference => {
     const cells = span(reference, 'row');
     if (!cells) return reference;

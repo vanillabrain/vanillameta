@@ -17,10 +17,46 @@ const TEXT = 2;
 const BOOLEAN = 4;
 const ERROR = 16;
 
+const PARTS = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?:(?<![\w.])([A-Z][\w.]*)\s*)?\(|[),:]/gi;
+/** Where the engine takes one value only: with a range there it counts nothing, and says 0 without an error. */
+const ONE_VALUE: [RegExp, (argument: number) => boolean][] = [
+  [/^(COUNT|AVERAGE|SUM)IF$/, argument => argument === 1],
+  [/^COUNTIFS$/, argument => argument % 2 === 1],
+  [/^(SUM|AVERAGE|MAX|MIN)IFS$/, argument => argument > 0 && argument % 2 === 0],
+  [/^SWITCH$/, () => true],
+];
+/** Around a range these still give one value for each of its cells. */
+const EACH =
+  /^(|IF|IFERROR|LEFT|RIGHT|MID|TRIM|UPPER|LOWER|TEXT|VALUE|ABS|ROUND|INT|YEAR|MONTH|DAY)$/;
+
+function comesToZero(formula: string): boolean {
+  const open: { name: string; argument: number }[] = [];
+  let found = false;
+  formula.replace(PARTS, (token, name) => {
+    if (token === ')') open.pop();
+    else if (token === ',') {
+      if (open.length) open[open.length - 1].argument += 1;
+    } else if (token === ':') {
+      const call = open
+        .slice()
+        .reverse()
+        .find(around => !EACH.test(around.name));
+      if (
+        call &&
+        ONE_VALUE.some(([called, takes]) => called.test(call.name) && takes(call.argument))
+      )
+        found = true;
+    } else if (token.slice(-1) === '(')
+      open.push({ name: String(name ?? '').toUpperCase(), argument: 0 });
+    return token;
+  });
+  return found;
+}
+
 function input(cell: unknown) {
   if (typeof cell === 'boolean') return cell ? 'TRUE' : 'FALSE';
   if (typeof cell === 'number') return String(cell);
-  if (isFormula(cell)) return withDays(cell);
+  if (isFormula(cell)) return comesToZero(cell) ? '=#VALUE!' : withDays(cell);
   const amount = amountIn(String(cell)) ?? dayIn(String(cell));
   // After a quote the engine takes a text as it is: it would read "007" as 7.
   return amount === null ? `'${cell}` : String(amount);
