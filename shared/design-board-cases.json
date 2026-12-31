@@ -1697,7 +1697,7 @@
   },
   {
     "name": "shapes with Korean and dotted names that are drawn again",
-    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><symbol id=\"아이콘_1.a-b\"><path d=\"M0 0\"/></symbol><use href=\"#아이콘_1.a-b\"/></svg></section>",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><symbol id=\"아이콘_1.a-b\"><path d=\"M0 0\"/></symbol><symbol id=\"i/étoile:图标\"><path d=\"M0 0\"/></symbol><use href=\"#아이콘_1.a-b\"/><use href=\"#i/étoile:图标\"/></svg></section>",
     "boards": [
       {
         "id": "b1",
