@@ -4,6 +4,7 @@ jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
 jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
 jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import {
+  BadRequestException,
   ForbiddenException,
   INestApplication,
   InternalServerErrorException,
@@ -111,7 +112,7 @@ const DASHBOARD_COMMENT_TOOLS = {
   'comments:write': ['vm_add_dashboard_comment', 'vm_reply_dashboard_comment'],
 };
 const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
-  'sources:read': ['vm_describe_source', 'vm_list_sources'],
+  'sources:read': ['vm_describe_source', 'vm_list_sources', 'vm_propose_metric'],
   'artifacts:read': ['vm_get_artifact', 'vm_list_artifacts'],
   'artifacts:write': ['vm_create_artifact', 'vm_delete_artifact', 'vm_update_artifact'],
   'artifacts:read-shared': ['vm_get_shared_artifact', 'vm_list_shared_artifacts'],
@@ -452,6 +453,39 @@ describe('remote MCP tools/list per scope', () => {
     expect(
       (await names(['reports:read', 'comments:read'])).every(tool => tool.annotations.readOnlyHint),
     ).toBe(true);
+  });
+
+  it('gives a missing metric as a link to the app, and says why a proposal does not fit', async () => {
+    const proposeMetric = jest.fn(async () => ({
+      path: '/data/metric#sourceId=3',
+      canConfirm: false,
+      sourceOwner: 'kim',
+    }));
+    const deps = { ...stub, webBase: 'https://app.test', read: { proposeMetric } };
+    const session = await connect(principal(['sources:read']), deps);
+    const metric = { sourceId: 3, label: '주문 수', aggregation: 'COUNT' };
+    const ask = async () => {
+      const result = await session.client.callTool({
+        name: 'vm_propose_metric',
+        arguments: metric,
+      });
+      return JSON.parse((result.content as any)[0].text);
+    };
+    expect(await ask()).toEqual({
+      url: 'https://app.test/data/metric#sourceId=3',
+      canConfirm: false,
+      sourceOwner: 'kim',
+    });
+    proposeMetric.mockRejectedValueOnce(new BadRequestException('column: a number column'));
+    expect((await ask()).error).toMatchObject({
+      code: 'INVALID',
+      detail: 'column: a number column',
+    });
+    const { tools } = await session.client.listTools();
+    await session.close();
+    const words = (name: string) => tools.find(tool => tool.name === name).description;
+    expect(words('vm_describe_source')).toContain('see vm_propose_metric');
+    expect(words('vm_propose_metric')).toContain('makes and stores nothing');
   });
 
   it('tells the AI that an html artifact runs scripts and what it cannot reach', async () => {

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ArtifactAiPanel from './ArtifactAiPanel';
+import { MetricProposal, proposalIn } from '@/api/metricProposal';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -34,6 +35,7 @@ const turn = (turnId: number, instruction: string, revision: number | null, repl
   undone: false,
   files: null as string[] | null,
   selected: null as string | null,
+  metric: null as MetricProposal | null,
 });
 const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) => ({
   id,
@@ -92,6 +94,24 @@ it('shows what was said on an earlier visit, and reads it only when the panel is
   expect(screen.getByText('aiArtifact.ai.answered')).toBeInTheDocument();
   // A question in between does not take the way back from the last change away.
   expect(undoButton()).toBeEnabled();
+});
+
+it('shows a metric that the AI proposed as a card that leads to the filled-in form', async () => {
+  const metric: MetricProposal = {
+    sourceId: 3,
+    label: '주문 수',
+    aggregation: 'COUNT',
+    unit: '건',
+    decimalPlaces: 0,
+  };
+  answers({ ...turn(1, '주문 수도', null, '그 지표는 없습니다.'), metric });
+  show();
+  send('주문 수도');
+  expect(await screen.findByText('metric.proposal.COUNT · 건')).toBeInTheDocument();
+  const link = screen.getByRole('link', { name: 'aiArtifact.ai.metric.open' }) as HTMLAnchorElement;
+  const { pathname, hash } = new URL(link.href);
+  expect(pathname).toBe('/data/metric');
+  expect(proposalIn(hash)).toEqual(metric);
 });
 
 it('shows the new revision after a change, and takes it back through the server', async () => {

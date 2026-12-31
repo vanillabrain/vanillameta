@@ -11,7 +11,8 @@ const columns = z.object({
 });
 
 export type CompanyTable = z.infer<typeof tables>[number];
-export type CompanyMetric = CompanyTable & {
+/** A metric on a table of a company database, or on an uploaded file, which has no table to name. */
+export type CompanyMetric = Partial<CompanyTable> & {
   sourceId: number;
   label: string;
   aggregation: 'SUM' | 'COUNT' | 'AVG';

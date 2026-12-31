@@ -19,7 +19,7 @@ const Login = () => {
   const { t } = useTranslation();
   const { showLoading, hideLoading } = useContext(LoadingContext);
   const navigate = useNavigate();
-  const { search } = useLocation();
+  const { search, hash } = useLocation();
   const alert = useAlert();
   const snackbar = useAlert(SnackbarContext);
   const [userInfo, setUserInfo] = useState({
@@ -34,7 +34,7 @@ const Login = () => {
     console.log('APP_MODE', APP_MODE);
     if (token) {
       // token이 있으면 대시보드로 보내기
-      navigate(reuseReturn(search));
+      navigate(reuseReturn(search, hash));
     }
   }, [token]);
 
@@ -60,7 +60,7 @@ const Login = () => {
         .then(response => {
           if (response.status === 201) {
             setToken(response.data.accessToken);
-            navigate(reuseReturn(search));
+            navigate(reuseReturn(search, hash));
           }
         })
         .catch(error => {

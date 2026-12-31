@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BiService } from '../bi/bi.service';
 import { isDatabaseMetric, metricTable } from '../bi/database-metric';
+import type { MetricPlaces } from '../bi/metric-proposal';
 import { asData } from './ai-artifact-files';
 import { metricReads } from './page-metric-reads';
 import { isFormula, SheetContent } from './sheet-cells';
@@ -54,25 +55,26 @@ const typeOf = ({ numeric, temporal }: { numeric?: boolean; temporal?: boolean }
 const columnsOf = (columns: { name: string; numeric?: boolean; temporal?: boolean }[]) =>
   columns.map(column => ({ name: column.name, type: typeOf(column) }));
 
-/** The names of what one source can answer, for the prompt. No value of the data goes to the model. */
+/** The names of what one source can answer, for the prompt and for what the model proposes. No value goes to the model. */
 export async function metricsBlock(
   bi: BiService,
   sourceId: unknown,
   actor: number,
-): Promise<string[]> {
-  if (sourceId === undefined) return [];
+): Promise<{ block: string[]; places: MetricPlaces | null }> {
+  if (sourceId === undefined) return { block: [], places: null };
   const [metrics, source] = await Promise.all([
     bi.metrics(sourceId, actor),
     bi.metricColumns(sourceId, actor),
   ]);
-  if (!metrics.length)
+  // The columns of a file are enough to propose its first metric.
+  if (!metrics.length && !source.columns.length)
     throw new BadRequestException({
       error: 'NO_SAVED_METRIC',
       message: '이 데이터에는 저장한 지표가 없습니다.',
     });
   const tables = metrics.some(({ definition }) => isDatabaseMetric(definition))
     ? await bi.metricTables(sourceId, actor)
-    : [];
+    : null;
   const catalog = {
     source: source.name,
     metrics: metrics.slice(0, MAX_METRICS).map(({ id, label, definition }) => ({
@@ -83,9 +85,12 @@ export async function metricsBlock(
       ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),
     })),
     ...(metrics.length > MAX_METRICS ? { moreMetrics: metrics.length - MAX_METRICS } : {}),
-    ...(tables.length
+    ...(tables?.length
       ? { tables: tables.map(({ name, columns }) => ({ name, columns: columnsOf(columns) })) }
       : { columns: columnsOf(source.columns) }),
   };
-  return [`<metrics>\n${asData(JSON.stringify(catalog))}\n</metrics>`];
+  return {
+    block: [`<metrics>\n${asData(JSON.stringify(catalog))}\n</metrics>`],
+    places: { sourceId: Number(sourceId), columns: source.columns, tables },
+  };
 }

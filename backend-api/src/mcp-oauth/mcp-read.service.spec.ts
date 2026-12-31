@@ -98,6 +98,49 @@ it('names the table of each metric of a company database, and the columns to gro
   expect((await ofDatabase.describe(principal, 3)).metrics[0]).not.toHaveProperty('problem');
 });
 
+describe('a metric that is missing', () => {
+  const making = { owner: 'kim', canMake: false };
+  const file = service(true, {
+    metricMaking: async () => ({ ...making, columns: [{ name: '금액 & 세금', numeric: true }] }),
+  });
+  const metric = { label: '매출', aggregation: 'SUM', column: '금액 & 세금' };
+
+  it('comes back as a link that holds it, with whom to ask', async () => {
+    const proposed = await file.proposeMetric(principal, { sourceId: 3, unit: '원', ...metric });
+    expect(proposed).toMatchObject({ canConfirm: false, sourceOwner: 'kim' });
+    const [path, fields] = proposed.path.split('#');
+    expect(path).toBe('/data/metric');
+    expect(Object.fromEntries(new URLSearchParams(fields))).toEqual({
+      sourceId: '3',
+      ...metric,
+      unit: '원',
+      decimalPlaces: '0',
+    });
+  });
+
+  it('is refused for a column that is not there, and for a source the person may not read', async () => {
+    const ask = (from: McpReadService, input = {}) =>
+      from.proposeMetric(principal, { sourceId: 3, ...metric, ...input });
+    await expect(ask(file, { column: 'region' })).rejects.toThrow('a number column');
+    await expect(ask(service(false))).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('is only for tables of a company database that a metric uses already', async () => {
+    const amount = { name: 'amount', numeric: true };
+    const database = service(true, {
+      metricMaking: async () => ({ ...making, columns: null }),
+      metricTables: async () => [
+        { name: 'shop.orders', schemaName: 'shop', tableName: 'orders', columns: [amount] },
+      ],
+    });
+    const ask = (table?: string) =>
+      database.proposeMetric(principal, { sourceId: 3, ...metric, column: 'amount', table });
+    expect((await ask('shop.orders')).path).toContain('schemaName=shop&tableName=orders&');
+    for (const table of ['shop.salaries', undefined])
+      await expect(ask(table)).rejects.toThrow('one of the tables that vm_describe_source lists');
+  });
+});
+
 it('describes nothing of a source the person may not read', async () => {
   await expect(service(false).describe(principal, 3)).rejects.toBeInstanceOf(ForbiddenException);
 });

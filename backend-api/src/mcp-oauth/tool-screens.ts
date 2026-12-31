@@ -52,6 +52,10 @@ export const TOOL_SCREENS: Record<string, ToolScreen> = {
 
   vm_list_sources: SOURCE,
   vm_describe_source: SOURCE,
+  vm_propose_metric: {
+    none: 'text',
+    why: 'The answer is a link to the form in the app, where a person checks and makes the metric.',
+  },
   vm_list_documents: DOCUMENT,
   vm_read_document: DOCUMENT,
 

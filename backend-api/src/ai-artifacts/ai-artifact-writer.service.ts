@@ -15,6 +15,7 @@ import { estimateTokens } from '../ai/llm-json';
 import { LONGEST_ANSWER_TOKENS } from '../ai/providers/ai-config';
 import { aiChoicesNow, aiEnabled } from '../ai/providers/ai-resolve';
 import { BiService } from '../bi/bi.service';
+import { MetricPlaces, MetricProposal, metricProposal } from '../bi/metric-proposal';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { roleAllows } from '../enterprise/role-capabilities';
@@ -28,6 +29,7 @@ import {
   parseArtifactEdit,
   parseReplyOnly,
   replyOf,
+  takeProposal,
 } from './ai-artifact-answer';
 import { copyArtifact } from './ai-artifact-copy';
 import { AiArtifactTurnView, addTurn, conversationFor, ownTurns } from './ai-artifact-conversation';
@@ -117,6 +119,12 @@ async function assertMayWrite(manager: EntityManager, userId: number) {
 
 const namesOf = (sent: { name: string }[]) => (sent.length ? sent.map(({ name }) => name) : null);
 
+/** Left out when it does not fit what the model was told of the source: the reply still says what is missing. */
+function proposalOf(raw: unknown, places: MetricPlaces | null): MetricProposal | null {
+  const proposal = raw && places && metricProposal(raw, places);
+  return proposal && typeof proposal !== 'string' ? proposal : null;
+}
+
 const whose = ({ actorId: userId }: AiArtifactWriteActor, artifactId: string) => ({
   artifactId,
   userId,
@@ -151,9 +159,9 @@ export class AiArtifactWriterService {
     const images = imagesOf(pictures);
     this.assertConfigured();
     await assertMayWrite(this.db.manager, actor.actorId);
-    const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
+    const { block: metrics, places } = await metricsBlock(this.bi, metricSource, actor.actorId);
     const ai = aiNameOf(modelId);
-    const raw = await this.ask(
+    const said = await this.ask(
       actor,
       'artifact-create',
       CREATE_ARTIFACT_SYSTEM,
@@ -162,6 +170,7 @@ export class AiArtifactWriterService {
       modelId,
       images,
     );
+    const { text: raw, proposal } = takeProposal(said);
     const answer = validAnswer(parseArtifactAnswer(raw));
     return this.commit(actor, run.signal, async manager => {
       const made = await this.artifacts.createOwn(
@@ -176,6 +185,7 @@ export class AiArtifactWriterService {
         revision: made.revision,
         files: namesOf([...files, ...images]),
         selected: null,
+        metric: proposalOf(proposal, places),
       };
       return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
     });
@@ -212,12 +222,12 @@ export class AiArtifactWriterService {
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
       });
-    const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
+    const { block: metrics, places } = await metricsBlock(this.bi, metricSource, actor.actorId);
     const conversation = await conversationFor(this.db.manager, whose(actor, current.id));
     const values = await sheetValues(current);
     const ai = aiNameOf(modelId);
     const askFor = async (whole: boolean) => {
-      const raw = await this.ask(
+      const answered = await this.ask(
         actor,
         'artifact-edit',
         EDIT_ARTIFACT_SYSTEM,
@@ -233,10 +243,11 @@ export class AiArtifactWriterService {
         modelId,
         images,
       );
+      const { text: raw, proposal } = takeProposal(answered);
       const only = parseReplyOnly(raw, whole);
-      if (only) return { reply: only, answer: null };
+      if (only) return { reply: only, answer: null, proposal };
       const answer = parseArtifactEdit(raw, { title: current.title, body }, whole);
-      return answer && { reply: replyOf(raw), answer };
+      return answer && { reply: replyOf(raw), answer, proposal };
     };
     // Changes that do not fit are never made in part: the same model is asked once more, for the whole.
     const said = (await askFor(false)) ?? (await askFor(true));
@@ -267,6 +278,7 @@ export class AiArtifactWriterService {
         revision: answer ? saved.revision : null,
         files: namesOf([...files, ...images]),
         selected: selected ? keptPart(selected) : null,
+        metric: proposalOf(said.proposal, places),
       };
       return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
     });

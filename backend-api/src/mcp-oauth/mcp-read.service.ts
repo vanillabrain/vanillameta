@@ -1,10 +1,11 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { BiService } from '../bi/bi.service';
 import { isDatabaseMetric, metricTable } from '../bi/database-metric';
+import { metricProposal, proposalPath } from '../bi/metric-proposal';
 import { DocumentsService } from '../documents/documents.service';
 import { McpOAuthService } from './mcp-oauth.service';
 
@@ -101,6 +102,20 @@ export class McpReadService {
       // Named apart from `temporal`, which dashboards go by: these can be grouped by date in an artifact.
       dateColumns: declared.filter(({ temporal }) => temporal).map(({ name }) => name),
     };
+  }
+
+  /** Checks a metric that is missing and gives the place in the app where a person can make it. Stores nothing. */
+  async proposeMetric(
+    principal: McpPrincipal,
+    { sourceId, ...metric }: { sourceId: number; [field: string]: unknown },
+  ) {
+    await this.source(principal, sourceId);
+    const { owner, canMake, columns } = await this.bi.metricMaking(sourceId, principal.actorId);
+    const tables = columns ? null : await this.bi.metricTables(sourceId, principal.actorId);
+    await this.source(principal, sourceId);
+    const proposal = metricProposal(metric, { sourceId, columns: columns ?? [], tables });
+    if (typeof proposal === 'string') throw new BadRequestException(proposal);
+    return { path: proposalPath(proposal), canConfirm: canMake, sourceOwner: owner };
   }
 
   async documentList(principal: McpPrincipal) {

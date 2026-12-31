@@ -1,7 +1,8 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Metric from './index';
 import { metricDeletionDependencyLabels } from '@/api/metricDeletionService';
 import { setToken } from '@/helpers/authHelper';
@@ -17,7 +18,12 @@ vi.mock('@/helpers/apiHelper', () => api);
 vi.mock('react-alert', () => ({ useAlert: () => ({ error: api.error, success: api.success }) }));
 vi.mock('@/contexts/AlertContext', () => ({ SnackbarContext: {} }));
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string, args?: any) => [key, args?.name ?? args?.zone].filter(Boolean).join(' ') }),
+  useTranslation: () => ({
+    t: (key: string, args?: any) =>
+      [key, args?.name ?? args?.zone ?? args?.calculation ?? args?.table ?? args?.column ?? args?.owner]
+        .filter(Boolean)
+        .join(' '),
+  }),
 }));
 vi.mock('@/components/PageTitleBox', () => ({
   default: ({ button, children }: any) => (
@@ -52,11 +58,13 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-const setup = () => {
+const setup = (hash = '') => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <Metric />
+      <MemoryRouter initialEntries={['/data/metric' + hash]}>
+        <Metric />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { client, ...view };
@@ -310,4 +318,123 @@ it('reads a company metric by period on its own route, and says what the server 
   choose('metric.company.per', 'month');
   await screen.findByText('멈췄습니다.');
   expect(screen.queryByText('1,200 원')).toBeNull();
+});
+
+describe('a proposed metric', () => {
+  const link = (fields: object) =>
+    '#' +
+    new URLSearchParams({
+      sourceId: '5',
+      aggregation: 'SUM',
+      column: 'amount',
+      label: '새 매출',
+      unit: '원',
+      decimalPlaces: '2',
+      ...fields,
+    });
+  const making = (answer: object | Error) => {
+    const others = api.get.getMockImplementation();
+    api.get.mockImplementation(async (path, ...rest) => {
+      if (path !== '/bi/sources/5/metric-making') return others?.(path, ...rest);
+      if (answer instanceof Error) throw answer;
+      return response({ name: '매장', owner: 'kim', canMake: true, columns: null, ...answer });
+    });
+  };
+  const made = () => api.post.mock.calls.filter(([path]) => path === '/bi/metrics').map(([, body]) => body);
+  const create = () => screen.getByRole('button', { name: 'metric.form.create' }) as HTMLButtonElement;
+
+  it('fills in the form for a company database, and is made only when the button is pressed', async () => {
+    companyApi();
+    making({});
+    setup(link(onDatabase));
+    // The calculation in words is that of the form, not of the link.
+    await screen.findByText('metric.proposal.willMake metric.proposal.inTable shop.orders');
+    expect(screen.getByRole('dialog', { name: 'metric.proposal.title' })).toBeTruthy();
+    expect(screen.getByDisplayValue('새 매출')).toBeTruthy();
+    expect(made()).toEqual([]);
+    fireEvent.click(create());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(made()).toEqual([
+      {
+        sourceId: 5,
+        ...onDatabase,
+        label: '새 매출',
+        aggregation: 'SUM',
+        column: 'amount',
+        unit: '원',
+        decimalPlaces: 2,
+        numberNotation: 'plain',
+      },
+    ]);
+  });
+
+  it('is made on an uploaded file, which has no table to pick', async () => {
+    companyApi();
+    making({
+      columns: [{ name: 'amount', numeric: true }, { name: 'rate', numeric: true, nonAdditive: true }, { name: 'branch' }],
+    });
+    api.post.mockResolvedValue(response({ id: 9, definition: { sourceId: 5, tableName: 'uploaded_data' } }));
+    setup(link({}));
+    await screen.findByText('metric.proposal.willMake metric.proposal.SUM amount');
+    expect(screen.queryByLabelText(/company.table/)).toBeNull();
+    for (const name of ['rate', 'branch']) expect(screen.queryByRole('option', { name })).toBeNull();
+    choose(/company.aggregation/, 'COUNT');
+    await screen.findByText(/willMake metric.proposal.COUNT/);
+    choose(/company.aggregation/, 'SUM');
+    fireEvent.click(create());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(made()).toEqual([
+      {
+        sourceId: 5,
+        label: '새 매출',
+        aggregation: 'SUM',
+        column: 'amount',
+        unit: '원',
+        decimalPlaces: 2,
+        numberNotation: 'plain',
+      },
+    ]);
+  });
+
+  it.each([
+    ['table', { ...onDatabase, tableName: 'salaries' }],
+    ['column', { ...onDatabase, column: 'branch' }],
+  ])('puts nothing in the place of a %s that is not there', async (field, fields) => {
+    companyApi();
+    making({});
+    setup(link(fields));
+    await screen.findByText('metric.proposal.missing');
+    expect(create().disabled).toBe(true);
+    expect((screen.getByLabelText(new RegExp(`company.${field}`)) as HTMLSelectElement).value).toBe('');
+    expect(screen.queryByText(/willMake/)).toBeNull();
+  });
+
+  it('tells a person without the right whom to ask, and gives the link to send', async () => {
+    making({ canMake: false });
+    setup(link(onDatabase));
+    await screen.findByText('metric.proposal.askOwner kim');
+    expect(screen.getByText('새 매출')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'metric.proposal.copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'metric.form.create' })).toBeNull();
+  });
+
+  it('says that the data cannot be opened, without a name of it', async () => {
+    making(Object.assign(new Error('403'), { response: { status: 403, data: {} } }));
+    setup(link(onDatabase));
+    await screen.findByText('metric.proposal.denied');
+    expect(screen.queryByRole('button', { name: 'metric.proposal.copy' })).toBeNull();
+  });
+
+  it.each([
+    ['another calculation', { aggregation: 'MAX' }],
+    ['no column', { column: '' }],
+    ['a source that is no number', { sourceId: '5/../6' }],
+    ['a schema without a table', { schemaName: 'shop' }],
+    ['a name that is too long', { label: 'a'.repeat(101) }],
+  ])('is not opened from a link with %s', async (_, fields) => {
+    setup(link(fields));
+    await screen.findByText('metric.proposal.broken');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(api.get.mock.calls.some(([path]) => path.startsWith('/bi/'))).toBe(false);
+  });
 });

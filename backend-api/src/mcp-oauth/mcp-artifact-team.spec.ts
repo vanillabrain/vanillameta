@@ -66,6 +66,7 @@ const EARLIER_TOOLS = [
   'vm_list_reports',
   'vm_list_sources',
   'vm_preview_dashboard',
+  'vm_propose_metric',
   'vm_propose_report_edit',
   'vm_read_dashboard',
   'vm_read_dashboard_outline',

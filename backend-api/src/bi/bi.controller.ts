@@ -40,6 +40,9 @@ export class BiController {
   @Get('metric-sources') async metricSources(@Req() req) {
     return this.success(await this.bi.metricSources(this.actor(req)));
   }
+  @Get('sources/:id/metric-making') async metricMaking(@Param('id') id: string, @Req() req) {
+    return this.success(await this.bi.metricMaking(id, this.actor(req)));
+  }
   @Get('sources/:id/tables') async databaseTables(@Param('id') id: string, @Req() req) {
     return this.success(await this.bi.databaseTables(id, this.actor(req)));
   }

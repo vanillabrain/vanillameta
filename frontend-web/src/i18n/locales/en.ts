@@ -35,6 +35,11 @@ export default {
       selectedRemove: 'Remove the selected part',
       selectedOf: 'Selected part: {{text}}',
       selectedOutdated: 'The artifact has changed since. Select the part again or remove it.',
+      metric: {
+        title: 'Missing metric proposed: {{label}}',
+        hint: 'The metric exists only after a person checks and creates it. Then choose this data and ask the AI again.',
+        open: 'Check and create',
+      },
       file: {
         attach: 'Attach files',
         reading: 'Reading files…',
@@ -996,6 +1001,29 @@ export default {
       zone: 'A time with a zone is counted on its day in {{zone}}.',
       zoneUnset: 'A time with a zone is counted on its day in UTC. An administrator has not set the company time zone yet.',
       use: 'In a sheet, read it with {{formula}}.',
+    },
+    proposal: {
+      title: 'Proposed metric',
+      hint: 'An AI proposed this metric. Check the calculation, change it if needed, and create it.',
+      file: 'Uploaded file',
+      SUM: 'Sum of "{{column}}"',
+      COUNT: 'Number of rows',
+      AVG: 'Average of "{{column}}"',
+      inTable: '{{words}} in table {{table}}',
+      willMake: 'Metric to create: {{source}} · {{calculation}}',
+      missing:
+        'The proposed table or number column is not in this data. Choose another one, or tell the person who sent the proposal.',
+      saving: 'Creating the metric.',
+      checking: 'Checking your access to this data.',
+      denied: 'You do not have access to this data, or it is gone. Tell the person who sent you the link.',
+      failed: 'The data could not be checked. Try again.',
+      askOwner:
+        'You are not allowed to create metrics on this data. Its owner is {{owner}}. Send them the link below and ask them to check it.',
+      noOwner: 'You are not allowed to create metrics on this data. Send the link below to an administrator.',
+      link: 'Link to the proposal',
+      copy: 'Copy link',
+      copied: 'Copied.',
+      broken: 'This link to a proposed metric is not valid. Ask the person who sent it for a new one.',
     },
   },
   signup: {

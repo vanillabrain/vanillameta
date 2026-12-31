@@ -64,6 +64,10 @@ import {
 } from './database-metric';
 import { sharedRead } from '../connection/database-read';
 import { companyTimeZone } from '../enterprise/company-time';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { isManagedMode } from '../enterprise/organization-mode';
+import { roleAllows } from '../enterprise/role-capabilities';
+import { User } from '../user/entities/user.entity';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
 import {
@@ -711,8 +715,9 @@ export class BiService {
     const found = await this.connection.readDatabase(id, async query => {
       const read: DatabaseTableColumns[] = [];
       for (const [name, table] of tables) {
+        const { schemaName, tableName } = table;
         const columns = await readColumns(query, table);
-        if (columns) read.push({ name, columns });
+        if (columns) read.push({ name, schemaName, tableName, columns });
       }
       return read;
     });
@@ -960,7 +965,7 @@ export class BiService {
       this.previewSnapshot(body, actor, authVersion),
     );
   }
-  /** Sources this person may read that have a saved metric. */
+  /** Sources this person may read whose metrics an AI can use. For a file it can also propose the first one. */
   async metricSources(actor: number): Promise<{ id: number; name: string }[]> {
     const sources = (await this.sources(actor)).filter(
       source =>
@@ -973,7 +978,9 @@ export class BiService {
       select: { id: true, databaseId: true },
     });
     const having = new Set(saved.map(({ databaseId }) => databaseId));
-    return sources.filter(({ id }) => having.has(id)).map(({ id, name }) => ({ id, name }));
+    return sources
+      .filter(({ id, engine }) => engine === 'duckdb' || having.has(id))
+      .map(({ id, name }) => ({ id, name }));
   }
   /**
    * The value of a saved metric now, for a page that knows only its id. Whoever looks is `actor`: the source
@@ -1108,7 +1115,30 @@ export class BiService {
         name: string;
         numeric?: boolean;
         temporal?: boolean;
+        nonAdditive?: boolean;
       }[],
+    };
+  }
+  /**
+   * Whether this person may make a metric on a source, as createMetric and its route check it, and whom to ask
+   * otherwise. `columns` are those of a file; null for a company database, which has tables.
+   */
+  async metricMaking(sourceId: unknown, actor: number) {
+    const id = this.access.id(sourceId);
+    const { edit } = await this.access.sourceCapabilities(id, actor);
+    const { name, columns } = await this.metricColumns(id, actor);
+    const { manager } = this.db;
+    const source = await manager.findOneBy(Database, { id });
+    const [owner, member] = await Promise.all([
+      manager.findOneBy(User, { id: source.ownerId }),
+      manager.findOneBy(EnterpriseMembership, { userId: actor }),
+    ]);
+    const mayWrite = member ? roleAllows(member.role, 'write') : !isManagedMode();
+    return {
+      name,
+      owner: owner?.userId ?? null,
+      canMake: edit && mayWrite,
+      columns: hasDatabaseMetrics(source) ? null : columns,
     };
   }
   private async previewSnapshot(
