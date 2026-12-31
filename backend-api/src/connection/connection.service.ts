@@ -767,14 +767,18 @@ export class ConnectionService {
       // 보안: SQL 에러 메시지를 일반화하여 DB 구조 정보 노출 방지
       let safeErrorMessage = '데이터베이스 연결 테스트에 실패했습니다.';
 
-      // 일반적인 연결 오류에 대해서만 구체적인 메시지 제공
+      // 일반적인 연결 오류에 대해서만 구체적인 메시지 제공. PostgreSQL은 서버 언어로 말하므로 코드로 가린다.
       if (e.message?.includes('ECONNREFUSED')) {
         safeErrorMessage = '데이터베이스 서버에 연결할 수 없습니다.';
       } else if (e.message?.includes('ETIMEDOUT')) {
         safeErrorMessage = '연결 시간이 초과되었습니다.';
-      } else if (e.message?.includes('Access denied') || e.message?.includes('authentication')) {
+      } else if (
+        e.code === '28P01' ||
+        e.message?.includes('Access denied') ||
+        e.message?.includes('authentication')
+      ) {
         safeErrorMessage = '인증에 실패했습니다. 사용자명과 비밀번호를 확인해주세요.';
-      } else if (e.message?.includes('Unknown database')) {
+      } else if (e.code === '3D000' || e.message?.includes('Unknown database')) {
         safeErrorMessage = '데이터베이스를 찾을 수 없습니다.';
       }
 
