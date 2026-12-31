@@ -100,6 +100,9 @@ describe('AdminAiSettings', () => {
     render(<AdminAiSettings />);
     expect(await screen.findByText('adminAi.envReadOnly')).toBeTruthy();
     expect(modelInput().disabled).toBe(true);
+    expect(modelInput().value).toBe('gpt-env');
+    expect(limitInput().value).toBe('900');
+    expect(service.fetchAiModelOptions).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -108,6 +111,7 @@ describe('AdminAiSettings', () => {
     render(<AdminAiSettings />);
     expect(await screen.findByText('adminAi.envInvalid')).toBeTruthy();
     expect(screen.queryByText('adminAi.notConfigured')).toBeNull();
+    expect(limitInput().value).toBe('');
     expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

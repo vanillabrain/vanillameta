@@ -22,15 +22,19 @@ import { DEFAULT_LIMIT, LimitPicker, ModelPicker } from './pickers';
 type Form = { provider: AiSettingsProvider; model: string; baseUrl: string; limit: string; apiKey: string };
 type Banner = { severity: 'success' | 'error'; text: string } | null;
 
-const formFrom = (view: AiSettingsView): Form => ({
-  provider: (PROVIDERS as readonly string[]).includes(view.saved?.provider ?? '')
-    ? (view.saved?.provider as AiSettingsProvider)
-    : 'anthropic',
-  model: view.saved?.model ?? '',
-  baseUrl: view.saved?.baseUrl ?? '',
-  limit: view.saved ? String(view.saved.monthlyTokenLimit) : DEFAULT_LIMIT,
-  apiKey: '',
-});
+const formFrom = (view: AiSettingsView): Form => {
+  const shown = view.readOnly ? view.effective : view.saved;
+  const limit = shown?.monthlyTokenLimit;
+  return {
+    provider: (PROVIDERS as readonly string[]).includes(shown?.provider ?? '')
+      ? (shown?.provider as AiSettingsProvider)
+      : 'anthropic',
+    model: shown?.model ?? '',
+    baseUrl: shown?.baseUrl ?? '',
+    limit: limit ? String(limit) : view.readOnly ? '' : DEFAULT_LIMIT,
+    apiKey: '',
+  };
+};
 
 export default function AdminAiSettings() {
   const session = useConnectionScope();

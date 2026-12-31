@@ -152,6 +152,7 @@ export function LimitPicker({
           onChange(type ? '' : event.target.value);
         }}
       >
+        {!value && <option value="" />}
         {choices.map(limit => (
           <option key={limit} value={limit}>
             {t('adminAi.limitOption', { amount: Number(limit).toLocaleString() })}
