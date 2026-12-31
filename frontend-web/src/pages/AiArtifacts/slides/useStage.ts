@@ -1,31 +1,47 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { Look } from '../design/look';
+import { lookOf } from '../design/look';
+import { back, Shape, shapeOf } from '../design/shape';
 import {
+  Blocked,
+  blockedAt,
   Box,
   boxOf,
+  cellOf,
   changeTable,
   duplicate,
   Guide,
+  hasWordsAt,
   insert,
+  isBoard,
   moveBy,
   NewObject,
+  notesIn,
   objectOf,
   objectsOf,
+  outOfLine,
+  pasteOnBoard,
   putCopy,
+  resizeShape,
   resizeTo,
   sectionOf,
+  seenAt,
   setFill,
   slideText,
   snapped,
   styleText,
+  surfaceOf,
   TableChange,
   TextStyle,
   textBoxAt,
   textBoxes,
   tidyTyped,
   toLayer,
+  wordsOf,
+  writtenOf,
 } from './edit';
 import type { ShownImages } from '../shownImages';
-import { setNotes } from './deck';
+import { setNotes, SLIDE } from './deck';
 
 type Point = { x: number; y: number };
 /** Which sides a handle moves: -1 the first, 1 the last, 0 none. */
@@ -38,14 +54,21 @@ type Drag = {
   others: Box[];
   /** What a press without a move picks: something inside the selection. */
   inner?: HTMLElement | null;
+  /** On a board: how the one that is resized stood, and what puts it back there. */
+  shape?: Shape;
+  restore?: () => void;
 };
 
 /** Screen px before a press becomes a move. */
 const STILL = 4;
 const SMALLEST = 8;
+/** Screen px from which a guide pulls on a board, which may be shown at any size. */
+const NEAR = 6;
+const TWICE_MS = 350;
 
 /** One thing copied on a slide, for another slide or another deck in this tab. */
-let clip: { html: string; text: string; at: Box; images: ShownImages } | null = null;
+let clip: { html: string; text: string; at: Box; shape: Shape; look: Look; from: Element; images: ShownImages } | null =
+  null;
 
 const around = (boxes: Box[]): Box => {
   const x = Math.min(...boxes.map(box => box.x));
@@ -65,25 +88,36 @@ type Options = {
   onChange: (section: string, tag?: string) => void;
   /** Pictures that come along with something pasted, before `onChange` hears of it. */
   onImages: (images: ShownImages) => void;
+  /** Someone wants to type where nobody can. */
+  onBlocked?: (why: Blocked) => void;
+  /** A font of a design is chosen for something on this page. */
+  onFont?: (page: Document, family: string) => void;
 };
 
 /**
  * What is selected, moved and typed on the slide in the frame. The slide in the frame is the truth while someone
  * works on it; `onChange` hears its text after each step. The same `tag` twice in a row is one step to undo.
  */
-export function useStage({ skipped, images, onChange, onImages }: Options) {
+export function useStage({ skipped, images, onChange, onImages, onBlocked, onFont }: Options) {
   const [page, setPage] = useState<Document | null>(null);
   const [selected, setSelected] = useState<HTMLElement[]>([]);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
+  /** On a board: the one cell of the selected table that words, colours and fonts go to. */
+  const [marked, setMarked] = useState<HTMLElement | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
   const [, redraw] = useState(0);
   const drag = useRef<Drag | null>(null);
+  /** A finger that has not moved yet: it may pick something, or pan. */
+  const touched = useRef<{ under: Element | null } | null>(null);
+  const lastTap = useRef({ time: 0, x: 0, y: 0 });
   const overlay = useRef<HTMLDivElement>(null);
   const round = useRef(0);
   const refresh = () => redraw(value => value + 1);
   const focus = () => overlay.current?.focus({ preventScroll: true });
 
   const section = page && sectionOf(page);
+  const board = !!section && isBoard(section);
+  const surface = section ? surfaceOf(section) : SLIDE;
   const commit = (tag?: string) => {
     const now = page && sectionOf(page);
     if (now) onChange(slideText(now, skipped), tag);
@@ -92,22 +126,28 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
 
   const stopTyping = () => {
     if (!typing) return;
+    const whole = typing.closest<HTMLElement>('table') ?? (board && objectOf(typing, section)) ?? typing;
     typing.removeAttribute('contenteditable');
-    tidyTyped(typing);
+    if (!board) tidyTyped(typing);
     page?.getSelection()?.removeAllRanges();
     typing.blur();
+    // What was made only to type in goes away here, and the caret must have left it.
+    if (board) tidyTyped(typing);
     commit(`type:${round.current}`);
     // An empty text box that someone added and left is only in the way.
     if (!typing.textContent.trim() && typing.parentElement === section && !typing.children.length) {
       typing.remove();
       setSelected([]);
       commit(`type:${round.current}`);
-    } else setSelected([typing.closest<HTMLElement>('table') ?? typing]);
+    } else setSelected([whole || typing]);
+    setMarked(board ? cellOf(typing, whole || undefined) : null);
     setTyping(null);
   };
 
-  const type = (box: HTMLElement | null, at?: Point) => {
-    if (!box || !page) return;
+  const type = (hit: HTMLElement | null, at?: Point) => {
+    if (!hit || !page) return;
+    const caretAt = () => (at && page.caretRangeFromPoint?.(at.x, at.y)) || null;
+    const box = board ? wordsOf(hit, caretAt()?.startContainer) : hit;
     if (typing && typing !== box) {
       typing.removeAttribute('contenteditable');
       tidyTyped(typing);
@@ -116,24 +156,26 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     box.setAttribute('contenteditable', 'true');
     box.focus({ preventScroll: true });
     const selection = page.getSelection();
-    const caret = at && page.caretRangeFromPoint?.(at.x, at.y);
+    const caret = caretAt();
     if (caret && box.contains(caret.startContainer)) {
       selection?.removeAllRanges();
       selection?.addRange(caret);
     } else selection?.selectAllChildren(box);
-    setSelected([box.closest<HTMLElement>('table') ?? box]);
+    setSelected([box.closest<HTMLElement>('table') ?? hit]);
+    setMarked(null);
     setTyping(box);
   };
 
   const select = (items: HTMLElement[]) => {
     round.current += 1;
     setSelected(items);
+    setMarked(null);
   };
 
   /** Runs on what is selected, then saves the step. */
-  const each = (change: (item: HTMLElement) => void, tag?: string) => {
-    if (!selected.length) return;
-    selected.forEach(change);
+  const each = (change: (item: HTMLElement) => void, tag?: string, items = selected) => {
+    if (!items.length) return;
+    items.forEach(change);
     commit(tag && `${tag}:${round.current}`);
   };
 
@@ -158,10 +200,15 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
 
   /** Only the marked words while someone types, otherwise every word that is selected. */
   const look = (name: TextStyle, value: string) => {
+    if (name === 'fontFamily') onFont?.(page, value);
     const selection = typing && page?.getSelection();
-    const command = { fontWeight: 'bold', fontStyle: 'italic', textDecorationLine: 'underline', color: 'foreColor' }[
-      name as string
-    ];
+    const command = {
+      fontFamily: 'fontName',
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+      textDecorationLine: 'underline',
+      color: 'foreColor',
+    }[name as string];
     if (selection && !selection.isCollapsed && command) {
       page.execCommand('styleWithCSS', false, 'true');
       page.execCommand(command, false, value);
@@ -169,18 +216,21 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
       return;
     }
     if (typing) {
-      styleText(typing, name, value);
+      // Words that were opened alone stand in a line, and only the box around them has sides.
+      styleText((board && name === 'textAlign' && objectOf(typing, section)) || typing, name, value);
       commit(`type:${round.current}`);
-    } else each(item => styleText(item, name, value), name);
+    } else each(item => styleText(item, name, value), name, marked ? [marked] : undefined);
   };
 
-  const cell = typing?.closest<HTMLTableCellElement>('td, th') ?? null;
+  const cell = typing?.closest<HTMLElement>('td, th') ?? marked;
   const table = selected.length === 1 && selected[0].tagName === 'TABLE' ? (selected[0] as HTMLTableElement) : null;
   const tableChange = (change: TableChange) => {
     if (!table) return;
     const leaves = change.startsWith('remove') && cell;
-    if (!changeTable(table, cell, change)) return;
+    // At the caption someone is in no row.
+    if (!changeTable(table, cell?.tagName === 'CAPTION' ? null : (cell as HTMLTableCellElement), change)) return;
     if (leaves) setTyping(null);
+    if (marked && !marked.isConnected) setMarked(null);
     commit();
   };
 
@@ -206,9 +256,16 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
       event.preventDefault();
       stopTyping();
       focus();
+    } else if (key === ' ' && board && typing.closest('button')) {
+      // A button takes the space bar for a press.
+      event.preventDefault();
+      page.execCommand('insertText', false, ' ');
     } else if (key === 'Tab' && cell) {
       event.preventDefault();
       nextCell(shiftKey);
+    } else if (key === 'Tab' && board) {
+      // It would lead into a drawn field.
+      event.preventDefault();
     } else if (key === 'Enter') {
       event.preventDefault();
       const line = typing.tagName === 'LI' && !shiftKey;
@@ -236,18 +293,33 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
 
   const at = (event: { clientX: number; clientY: number }): Point => {
     const place = overlay.current.getBoundingClientRect();
-    const scale = place.width / 1920;
+    const scale = place.width / surface.width;
     return { x: (event.clientX - place.left) / scale, y: (event.clientY - place.top) / scale };
+  };
+
+  const under = ({ x, y }: Point) => (board ? seenAt(section, { x, y }) : page.elementFromPoint(x, y));
+
+  const blocked = (why: Blocked | null) => why && onBlocked?.(why);
+  const openAt = (point: Point) => {
+    const seen = under(point);
+    const box = textBoxAt(seen, section);
+    if (box) type(box, point);
+    else if (board) blocked(blockedAt(seen) ?? (hasWordsAt(section, point) ? 'loose' : null));
   };
 
   const begin = (event: React.PointerEvent, handle?: Handle) => {
     if (event.button !== 0 || !section) return;
     stopTyping();
     const from = at(event);
+    const pressed = board || !handle ? under(from) : null;
+    if (board && event.pointerType === 'touch' && !handle && !selected.some(item => item.contains(pressed))) {
+      touched.current = { under: pressed };
+      return;
+    }
     let items = selected;
     let inner: HTMLElement | null | undefined;
     if (!handle) {
-      const hit = objectOf(page.elementFromPoint(from.x, from.y), section);
+      const hit = objectOf(pressed, section);
       if (event.shiftKey) {
         if (hit) select(selected.includes(hit) ? selected.filter(item => item !== hit) : [...selected, hit]);
         return;
@@ -257,11 +329,16 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
         items = hit ? [hit] : [];
         select(items);
       }
+      if (board) setMarked(cellOf(pressed, items.length === 1 ? items[0] : undefined));
+    } else if (board) {
+      // The handles of something small lie over what stands beside it.
+      const hit = objectOf(pressed, section);
+      if (hit && !selected.includes(hit)) inner = hit;
     }
     if (!items.length) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const near = [...Array.from(section.children), ...textBoxes(section)].filter(
-      other => other.tagName !== 'ASIDE' && !items.some(item => item.contains(other) || other.contains(item)),
+      other => other !== notesIn(section) && !items.some(item => item.contains(other) || other.contains(item)),
     );
     drag.current = {
       from,
@@ -270,6 +347,7 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
       moved: false,
       start: items.map(boxOf),
       others: near.map(boxOf).filter(box => box.width && box.height),
+      ...(board && handle && { shape: shapeOf(items[0]), restore: writtenOf(items[0]) }),
     };
   };
 
@@ -279,12 +357,17 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     const point = at(event);
     let dx = point.x - now.from.x;
     let dy = point.y - now.from.y;
-    const scale = overlay.current.getBoundingClientRect().width / 1920;
+    const scale = overlay.current.getBoundingClientRect().width / surface.width;
     if (!now.moved && Math.hypot(dx, dy) * scale < STILL) return;
+    if (board && !now.moved && !now.handle) {
+      selected.forEach(outOfLine);
+      now.start = selected.map(boxOf);
+    }
     now.moved = true;
     if (now.handle) {
       const { x, y } = now.handle;
-      const [box] = now.start;
+      const box = now.shape ?? now.start[0];
+      if (now.shape) ({ x: dx, y: dy } = back(now.shape.linear, { x: dx, y: dy }));
       let width = Math.max(SMALLEST, box.width + x * dx);
       let height = Math.max(SMALLEST, box.height + y * dy);
       // A picture keeps its shape at a corner, and anything else does with Shift.
@@ -292,6 +375,13 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
         const grown = Math.max(width / box.width, height / box.height);
         width = box.width * grown;
         height = box.height * grown;
+      }
+      if (now.shape) {
+        // Always from where it started, so that the way there leaves nothing behind.
+        now.restore();
+        if (width !== box.width || height !== box.height) resizeShape(selected[0], now.shape, { width, height }, now.handle);
+        refresh();
+        return;
       }
       resizeTo(selected[0], {
         x: x < 0 ? box.x + box.width - width : box.x,
@@ -311,7 +401,7 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     const pull =
       event.ctrlKey || event.metaKey
         ? { dx: 0, dy: 0, guides: [] }
-        : snapped({ ...whole, x: whole.x + dx, y: whole.y + dy }, now.others);
+        : snapped({ ...whole, x: whole.x + dx, y: whole.y + dy }, now.others, surface, board ? NEAR / scale : undefined);
     setGuides(pull.guides);
     selected.forEach((item, index) => {
       const box = boxOf(item);
@@ -320,7 +410,27 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     refresh();
   };
 
-  const end = () => {
+  const end = (event: React.PointerEvent) => {
+    if (touched.current) {
+      const { under: tapped } = touched.current;
+      touched.current = null;
+      if (event.type === 'pointercancel') return;
+      const hit = objectOf(tapped, section);
+      select(hit ? [hit] : []);
+      setMarked(cellOf(tapped, hit ?? undefined));
+      focus();
+    }
+    // Not every browser makes a double click of two taps.
+    if (board && event.pointerType === 'touch' && event.type === 'pointerup' && !drag.current?.moved) {
+      const { time, x, y } = lastTap.current;
+      const isSecond = event.timeStamp - time < TWICE_MS && Math.hypot(event.clientX - x, event.clientY - y) < 24;
+      lastTap.current = { time: isSecond ? 0 : event.timeStamp, x: event.clientX, y: event.clientY };
+      if (isSecond) {
+        drag.current = null;
+        openAt(at(event));
+        return;
+      }
+    }
     const now = drag.current;
     drag.current = null;
     setGuides([]);
@@ -337,6 +447,8 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
       // From here on Tab goes through the slide, and Escape lets go of it again.
       if (key !== 'enter') return;
       select(objectsOf(section).slice(0, 1));
+    } else if (key === 'tab' && marked && besideMarked(event.shiftKey)) {
+      setMarked(besideMarked(event.shiftKey));
     } else if (key === 'tab') {
       const all = objectsOf(section);
       const now = all.findIndex(item => selected[0].contains(item));
@@ -350,19 +462,37 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
         const [width, height] = [box.width + step[0] * by, box.height + step[1] * by];
         return { ...box, width: Math.max(SMALLEST, width), height: Math.max(SMALLEST, height) };
       };
-      each(item => resizeTo(item, grown(item)), 'size');
+      const grow = (item: HTMLElement) => {
+        const shape = shapeOf(item);
+        const [width, height] = [shape.width + step[0] * by, shape.height + step[1] * by];
+        resizeShape(item, shape, { width: Math.max(SMALLEST, width), height: Math.max(SMALLEST, height) });
+      };
+      each(item => (board ? grow(item) : resizeTo(item, grown(item))), 'size');
     } else if (step && !command) {
       const by = event.shiftKey ? 10 : 1;
       each(item => moveBy(item, step[0] * by, step[1] * by), 'nudge');
+    } else if ((key === 'delete' || key === 'backspace') && marked) {
+      // As in a spreadsheet: the words of the cell go, not the table.
+      marked.replaceChildren(page.createElement('br'));
+      commit();
     } else if (key === 'delete' || key === 'backspace') remove();
+    else if (key === 'escape' && marked) setMarked(null);
     else if (key === 'escape') {
       const up = selected[0].parentElement;
       select(selected.length === 1 && up && up !== section ? [up] : []);
-    } else if (key === 'enter') type(textBoxes(selected[0])[0] ?? null);
-    else if (command && key === 'd') copyHere();
+    } else if (key === 'enter') {
+      const [box] = textBoxes(marked ?? selected[0]);
+      if (box || marked) type(box ?? marked);
+      else if (board) blocked(blockedAt(selected[0]));
+    } else if (command && key === 'd') copyHere();
     else return;
     event.preventDefault();
     event.stopPropagation();
+  };
+
+  const besideMarked = (isBack: boolean) => {
+    const cells = Array.from(selected[0].querySelectorAll<HTMLElement>('td, th'));
+    return cells[cells.indexOf(marked) + (isBack ? -1 : 1)] ?? null;
   };
 
   const copyHere = () => {
@@ -376,7 +506,15 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     const [item] = selected;
     const html = item.outerHTML;
     const shown = Object.entries(images).filter(([, url]) => html.includes(url));
-    clip = { html, text: item.textContent.trim(), at: boxOf(item), images: Object.fromEntries(shown) };
+    clip = {
+      html,
+      text: item.textContent.trim(),
+      at: boxOf(item),
+      shape: shapeOf(item),
+      look: lookOf(item),
+      from: section,
+      images: Object.fromEntries(shown),
+    };
     event.clipboardData.setData('text/plain', clip.text);
     event.preventDefault();
     if (cut) remove();
@@ -387,7 +525,11 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     const text = event.clipboardData.getData('text/plain').trim();
     // The same words on the clipboard: nothing else was copied since.
     if (clip && section && clip.text === text) {
-      const copy = putCopy(section, clip.html, clip.at);
+      const isOwn = clip.from.id === section.id && clip.from.ownerDocument === page;
+      if (board) onFont?.(page, clip.look.html);
+      const copy = board
+        ? pasteOnBoard(section, clip.html, clip.shape, isOwn ? undefined : clip.look)
+        : putCopy(section, isBoard(clip.from) ? clip.look.html : clip.html, clip.at);
       if (copy) {
         select([copy]);
         focus();
@@ -409,23 +551,32 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     guides,
     overlay,
     table,
+    board,
+    cell: marked,
+    refresh,
     /** For a slide that was drawn anew: nothing on it is selected yet. */
     onDrawn: (next: Document) => {
       setPage(next);
       setSelected([]);
+      setMarked(null);
+      touched.current = null;
       setTyping(null);
       drag.current = null;
       refresh();
     },
     focus,
     stopTyping,
+    /** Someone goes on to another board. */
+    leave: () => {
+      stopTyping();
+      setSelected([]);
+      setMarked(null);
+    },
     begin,
     move,
     end,
     onDoubleClick: (event: React.MouseEvent) => {
-      if (!section) return;
-      const point = at(event);
-      type(textBoxAt(page.elementFromPoint(point.x, point.y), section), point);
+      if (section) openAt(at(event));
     },
     onKeyDown,
     onCopy,
@@ -435,7 +586,7 @@ export function useStage({ skipped, images, onChange, onImages }: Options) {
     copyHere,
     look,
     tableChange,
-    fill: (color: string) => each(item => setFill(item, color), 'fill'),
+    fill: (color: string) => each(item => setFill(item, color), 'fill', marked ? [marked] : undefined),
     layer: (to: 'front' | 'back') => each(item => toLayer(item, to)),
     notes: (text: string) => {
       if (!section) return;
