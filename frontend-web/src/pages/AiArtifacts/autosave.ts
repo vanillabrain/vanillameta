@@ -3,12 +3,27 @@ import type { AiArtifactDetail } from '@/api/aiArtifactService';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
-import { AttachedImage, imageBytes, MAX_SENT_BYTES } from '../files/attachedImage';
-import { dropDraft, keepDraft } from '../keptDrafts';
+import { AttachedImage, imageBytes, MAX_SENT_BYTES } from './files/attachedImage';
+import type { Draft } from './artifactDraft';
+import { dropDraft, keepDraft } from './keptDrafts';
 
-export type Written = { title: string; html: string };
+/** `text`: the content as one text, so that two of them can be told apart. */
+export type Written = { title: string; text: string };
+/** How a kind of artifact is written as one text, and read from it. */
+export type Form = {
+  textOf: (content: Record<string, unknown>) => string;
+  contentOf: (text: string) => Record<string, unknown>;
+  draftOf: (text: string) => Draft;
+  limit: number;
+};
+export const SLIDES: Form = {
+  textOf: content => String(content.html),
+  contentOf: html => ({ html }),
+  draftOf: text => ({ kind: 'slides', text }),
+  limit: 200_000,
+};
 /** `images`: those that the server did not have before. */
-export type Saved = Written & { revision: number; images: AttachedImage[] };
+export type Saved = { title: string; content: Record<string, unknown>; revision: number; images: AttachedImage[] };
 export type SaveState =
   | 'saved'
   | 'waiting'
@@ -23,16 +38,19 @@ export type SaveState =
   | 'imagesTooLarge'
   | 'rejected';
 
+/** What the person has to do something about. The other states pass on their own. */
+export const STUCK: SaveState[] = ['conflict', 'refused', 'noTitle', 'tooLong', 'imagesTooLarge', 'rejected'];
+
 /** Long enough for a word, short enough to lose nothing. */
 const PAUSE_MS = 1500;
 const RETRY_MS = 10_000;
 /** The versions keep a step of a long piece of work this often; saves in between go on with the last one. */
 const VERSION_MS = 10 * 60_000;
-const TEXT_LIMIT = 200_000;
 /** The first is the likely one to have arrived, just before the connection was lost: it is never dropped. */
 const MAX_UNANSWERED = 20;
 
 type Options = {
+  form: Form;
   artifact: Pick<AiArtifactDetail, 'id' | 'title' | 'content' | 'revision'>;
   keepAs: string;
   /** Unsaved text from an earlier visit, and the revision it was written over. */
@@ -56,11 +74,11 @@ const savers = new Map<string, Saver>();
  * Saves what is written a moment after the last change, one save at a time. Until the server has it, it is also kept
  * in the page, so that leaving the editor loses nothing and leaving the page asks first.
  */
-export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
+export function useAutosave({ form, artifact, keepAs, kept, onSaved }: Options) {
   const { id } = artifact;
   const [state, setState] = useState<SaveState>(kept ? 'waiting' : 'saved');
   const { current: me } = useRef<Saver>({
-    saved: { title: artifact.title, html: String(artifact.content.html) },
+    saved: { title: artifact.title, text: form.textOf(artifact.content) },
     base: kept?.base ?? artifact.revision,
     unanswered: [],
     running: null,
@@ -76,19 +94,22 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
   const stopped = useRef<SaveState | null>(null);
   /** Not while an answer is missing: the server may then have something else than the last save it confirmed. */
   const isSaved = () =>
-    !me.unanswered.length && latest.current.title === me.saved.title && latest.current.html === me.saved.html;
+    !me.unanswered.length && latest.current.title === me.saved.title && latest.current.text === me.saved.text;
   const isMine = () => savers.get(keepAs) === me;
 
+  const start = useRef<{ of: Written; draft: { title: string; draft: Draft } }>();
   const keep = () => {
     if (!isMine()) return;
     if (isSaved()) {
       dropDraft(keepAs);
       return;
     }
-    const draft = ({ title, html }: Written) => ({ title, draft: { kind: 'slides' as const, text: html } });
+    const draft = ({ title, text }: Written) => ({ title, draft: form.draftOf(text) });
+    // Reading a full sheet takes a quarter of a second, and this one stays the same until the next save.
+    if (start.current?.of !== me.saved) start.current = { of: me.saved, draft: draft(me.saved) };
     keepDraft(keepAs, {
       ...draft(latest.current),
-      start: draft(me.saved),
+      start: start.current.draft,
       base: me.base,
       images: images.current,
     });
@@ -97,14 +118,21 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
   const send = async (written: Written): Promise<SaveState> => {
     if (personalLibrarySessionScope() !== scope) return 'refused';
     if (!written.title.trim()) return 'noTitle';
-    if (written.html.length > TEXT_LIMIT) return 'tooLong';
-    const added = images.current.filter(image => written.html.includes(`vm-image:${image.id}`));
+    if (written.text.length > form.limit) return 'tooLong';
+    const added = images.current.filter(image => written.text.includes(`vm-image:${image.id}`));
     if (added.reduce((total, image) => total + imageBytes(image), 0) > MAX_SENT_BYTES) return 'imagesTooLarge';
     const continues = since.current !== null && Date.now() - since.current < VERSION_MS;
     const earlier = me.unanswered;
     if (!earlier.includes(written)) me.unanswered = [...earlier.slice(0, MAX_UNANSWERED - 1), written];
     try {
-      me.base = await aiArtifactService.update(id, me.base, written.title.trim(), { html: written.html }, added, continues);
+      me.base = await aiArtifactService.update(
+        id,
+        me.base,
+        written.title.trim(),
+        form.contentOf(written.text),
+        added,
+        continues,
+      );
     } catch (error) {
       const { status } = commentFailure(error);
       if (status === null || status >= 500) return 'offline';
@@ -115,7 +143,7 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
       }
       const there = await aiArtifactService.detail(id).catch(() => null);
       if (!there) return 'offline';
-      const isThere = ({ title, html }: Written) => there.content.html === html && there.title === title.trim();
+      const isThere = ({ title, text }: Written) => form.textOf(there.content) === text && there.title === title.trim();
       if (!isThere(written)) {
         // The answer to an earlier save may have been lost on the way: then this goes on from it.
         const arrived = me.unanswered.find(isThere);
@@ -131,7 +159,7 @@ export function useAutosave({ artifact, keepAs, kept, onSaved }: Options) {
     images.current = images.current.filter(image => !added.includes(image));
     me.saved = written;
     me.unanswered = [];
-    onSaved?.({ title: written.title.trim(), html: written.html, revision: me.base, images: added });
+    onSaved?.({ title: written.title.trim(), content: form.contentOf(written.text), revision: me.base, images: added });
     return 'saved';
   };
 

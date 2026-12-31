@@ -15,6 +15,7 @@
     "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
     "@emotion/react": "^11.9.3",
     "@emotion/styled": "^11.9.3",
+    "@ironcalc/wasm": "0.10.0",
     "@microsoft/fetch-event-source": "^2.0.1",
     "@mui/icons-material": "^5.8.4",
     "@mui/lab": "^5.0.0-alpha.92",

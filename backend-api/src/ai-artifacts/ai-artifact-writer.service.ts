@@ -48,6 +48,7 @@ import {
   AiArtifactsService,
   aiArtifactContentSchemas,
 } from './ai-artifacts.service';
+import { sheetValues } from './sheet-values';
 
 /** The artifact as it is after a request to the AI, and the turn that was kept of it. */
 export type AiArtifactAnswered = AiArtifactSummary & { turn: AiArtifactTurnView };
@@ -213,13 +214,21 @@ export class AiArtifactWriterService {
       });
     const metrics = await metricsBlock(this.bi, metricSource, actor.actorId);
     const conversation = await conversationFor(this.db.manager, whose(actor, current.id));
+    const values = await sheetValues(current);
     const ai = aiNameOf(modelId);
     const askFor = async (whole: boolean) => {
       const raw = await this.ask(
         actor,
         'artifact-edit',
         EDIT_ARTIFACT_SYSTEM,
-        editArtifactPrompt(text, current, { conversation, whole, files, metrics, selected }),
+        editArtifactPrompt(text, current, {
+          conversation,
+          whole,
+          files,
+          metrics,
+          selected,
+          values: values && 'values' in values ? values.values : null,
+        }),
         run,
         modelId,
         images,

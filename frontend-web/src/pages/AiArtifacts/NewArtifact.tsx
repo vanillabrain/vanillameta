@@ -18,7 +18,6 @@ import { useSessionScope } from './useSessionScope';
 
 const KINDS: [AiArtifactKind, LucideIcon][] = [
   ['document', FileText],
-  ['sheet', Table2],
   ['chart', ChartColumn],
   ['html', AppWindow],
 ];
@@ -41,8 +40,10 @@ function KindCard({ kind, icon: Icon }: { kind: AiArtifactKind; icon: LucideIcon
   );
 }
 
-/** Slides are saved as one goes, so there is one from the start. */
-function NewSlides() {
+const EMPTY_SHEET = { rows: 10, columns: 4 };
+
+/** These are saved as one goes, so there is one from the start. */
+function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet'; icon: LucideIcon }) {
   const { t } = useTranslation();
   const { link } = artifactListNavigation(useLocation());
   const navigate = useNavigate();
@@ -58,8 +59,16 @@ function NewSlides() {
   const make = async () => {
     setState('busy');
     try {
-      const deck = firstDeck(slideWords(t));
-      const made = await aiArtifactService.create('slides', t('aiArtifact.slides.untitled'), { html: deckText(deck) });
+      const content =
+        kind === 'slides'
+          ? { html: deckText(firstDeck(slideWords(t))) }
+          : {
+              columns: Array.from({ length: EMPTY_SHEET.columns }, (_, index) =>
+                t('aiArtifact.edit.defaultColumn', { column: index + 1 }),
+              ),
+              rows: Array.from({ length: EMPTY_SHEET.rows }, () => Array(EMPTY_SHEET.columns).fill(null)),
+            };
+      const made = await aiArtifactService.create(kind, t(`aiArtifact.${kind}.untitled`), content);
       void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'ai-artifacts'] });
       // Whoever went elsewhere meanwhile finds it in the list.
       if (!here.current) return;
@@ -72,11 +81,11 @@ function NewSlides() {
   return (
     <>
       <button type="button" className={CARD} disabled={state === 'busy'} onClick={() => void make()}>
-        <KindCard kind="slides" icon={Presentation} />
+        <KindCard kind={kind} icon={icon} />
       </button>
       {state === 'failed' && (
         <p role="alert" className="mt-2 text-sm text-destructive">
-          {t('aiArtifact.slides.notMade')}
+          {t(`aiArtifact.${kind}.notMade`)}
         </p>
       )}
     </>
@@ -123,7 +132,10 @@ export default function NewArtifact() {
             <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
               <li>
-                <NewSlides />
+                <NewSaved kind="slides" icon={Presentation} />
+              </li>
+              <li>
+                <NewSaved kind="sheet" icon={Table2} />
               </li>
               {KINDS.map(([item, icon]) => (
                 <li key={item}>

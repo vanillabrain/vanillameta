@@ -5,7 +5,7 @@ export const BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/ba
 export type A2uiMessage = Record<string, unknown>;
 
 /** A sheet's header and cell text, ready for a markdown Text, and its full row count. */
-type Table = { columns: string[]; rows: string[][]; total: number };
+type Table = { columns: string[]; rows: string[][]; total: number; keepsLast: boolean };
 
 /** A chart's content, checked: every series has one finite value per label. */
 type Chart = {
@@ -45,6 +45,7 @@ const NO_ARTIFACTS = '보여 줄 아티팩트가 없습니다.';
 const SHEET_ROWS = 50;
 const SHEET_CELLS = 400;
 const CELL_CHARACTERS = 100;
+const NOT_CALCULATED = '(VanillaMeta에서 확인)';
 const NO_ROWS = '행이 없습니다.';
 
 /** The parsed JSON text of a successful tool result, or null. */
@@ -77,7 +78,7 @@ function artifactOf(value: Record<string, unknown> | null): Artifact | null {
   const { id, title, revision, updatedAt } = summary;
   const base = { id, title, revision, updatedAt };
   if (summary.kind === 'sheet') {
-    const table = tableOf(value.content);
+    const table = tableOf(calculated(value), 'values' in value || 'valuesError' in value);
     return table ? { ...base, body: { table } } : null;
   }
   if (summary.kind === 'chart') {
@@ -303,8 +304,29 @@ function pieSvg({ labels, series }: Chart): string {
   )}</svg>`;
 }
 
+/** The sheet with what its formulas come to in their place. A formula without a value says so, not a number. */
+function calculated({ content, values }: Record<string, unknown>) {
+  const { columns, rows } = (content ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(rows)) return content;
+  const known = (values ?? {}) as Record<string, unknown>;
+  const valueAt = (row: number, column: number) => {
+    const letters = (column < 26 ? '' : 'A') + String.fromCharCode(65 + (column % 26));
+    return known[letters + (row + 2)] ?? NOT_CALCULATED;
+  };
+  return {
+    columns,
+    rows: rows.map((row, index) =>
+      Array.isArray(row)
+        ? row.map((cell, column) =>
+            typeof cell === 'string' && /^=./.test(cell) ? valueAt(index, column) : cell,
+          )
+        : row,
+    ),
+  };
+}
+
 /** A sheet's content as text cells, written as VanillaMeta's sheet view writes them. */
-function tableOf(content: unknown): Table | null {
+function tableOf(content: unknown, keepsLast = false): Table | null {
   const { columns, rows } = (content ?? {}) as Record<string, unknown>;
   if (!Array.isArray(columns) || columns.length === 0) return null;
   if (!columns.every(column => typeof column === 'string')) return null;
@@ -325,12 +347,15 @@ function tableOf(content: unknown): Table | null {
     if (!Array.isArray(row) || row.length !== columns.length) return null;
     const texts = row.map(cell);
     if (texts.some(text => text === null)) return null;
-    if (shown.length < limit) shown.push(texts as string[]);
+    shown.push(texts as string[]);
   }
+  // The last row of a sheet with formulas stays: it often holds the totals.
+  if (shown.length > limit) shown.splice(keepsLast ? limit - 1 : limit, shown.length - limit);
   return {
     columns: columns.map(column => literal(short(column))),
     rows: shown,
     total: rows.length,
+    keepsLast,
   };
 }
 
@@ -491,12 +516,14 @@ export function artifactScreen(
   const { body } = artifact;
   if (!body) return surface(id, { ...head, body: OPEN_IN_PRODUCT }, buttons);
   if ('markdown' in body) return surface(id, { ...head, body: text(body.markdown) }, buttons);
-  const { total, rows } = body.table;
+  const { total, rows, keepsLast } = body.table;
   const note =
     total === 0
       ? NO_ROWS
       : total > rows.length
-      ? `전체 ${total}행 중 처음 ${rows.length}행입니다. 나머지는 ${OPEN_IN_PRODUCT}`
+      ? `전체 ${total}행 중 ${
+          keepsLast ? `처음 ${rows.length - 1}행과 마지막 행` : `처음 ${rows.length}행`
+        }입니다. 나머지는 ${OPEN_IN_PRODUCT}`
       : null;
   if (!body.chart)
     return surface(id, note ? { ...head, note } : head, buttons, {

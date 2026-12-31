@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { TextField } from '@/components/ui/text-field';
 import ArtifactBody from './ArtifactBody';
-import { cn } from '@/lib/utils';
 import { AttachedImage, IMAGE_TYPES, imageBytes, MAX_SENT_BYTES, pastedImages } from './files/attachedImage';
 import { MAX_FILE_MB, readAttachedFile } from './files/attachedFile';
 import { ShownImages } from './shownImages';
@@ -139,7 +138,7 @@ export default function ArtifactEditor({
   const waiting = kind === 'html' && !shownText.trim() && typedText.trim() !== '';
   const stale = kind === 'html' && ranText.trim() !== '' && typedText !== ranText;
   const preview = useMemo(() => {
-    const outcome = kind === 'sheet' || waiting ? null : contentOf(latest);
+    const outcome = waiting ? null : contentOf(latest);
     return outcome?.content ? (
       <ArtifactBody artifact={{ kind, content: outcome.content, images }} reader="member" />
     ) : (
@@ -359,38 +358,34 @@ export default function ArtifactEditor({
             </div>
           </div>
         )}
-        {(draft.kind === 'sheet' || draft.kind === 'chart') && (
-          <div className={cn('grid min-w-0 items-start gap-5', draft.kind === 'chart' && '@4xl:grid-cols-2')}>
+        {draft.kind === 'chart' && (
+          <div className="grid min-w-0 items-start gap-5 @4xl:grid-cols-2">
             <div className="flex min-w-0 flex-col gap-4">
-              {draft.kind === 'chart' && (
-                <div role="group" aria-label={t('aiArtifact.edit.chartType')} className="flex flex-wrap gap-2">
-                  {CHART_TYPES.map(chartType => (
-                    <Button
-                      key={chartType}
-                      size="sm"
-                      variant={draft.chartType === chartType ? 'default' : 'outline'}
-                      aria-pressed={draft.chartType === chartType}
-                      onClick={() => setDraft({ ...draft, chartType })}
-                    >
-                      {t(`aiArtifact.edit.${chartType}`)}
-                    </Button>
-                  ))}
-                </div>
-              )}
+              <div role="group" aria-label={t('aiArtifact.edit.chartType')} className="flex flex-wrap gap-2">
+                {CHART_TYPES.map(chartType => (
+                  <Button
+                    key={chartType}
+                    size="sm"
+                    variant={draft.chartType === chartType ? 'default' : 'outline'}
+                    aria-pressed={draft.chartType === chartType}
+                    onClick={() => setDraft({ ...draft, chartType })}
+                  >
+                    {t(`aiArtifact.edit.${chartType}`)}
+                  </Button>
+                ))}
+              </div>
               <ArtifactGrid
                 grid={draft.grid}
                 onChange={grid => setDraft({ ...draft, grid })}
-                limit={GRID_LIMITS[draft.kind]}
-                labelHeading={draft.kind === 'chart' ? t('aiArtifact.category') : undefined}
+                limit={GRID_LIMITS.chart}
+                labelHeading={t('aiArtifact.category')}
                 columnName={columnName}
               />
             </div>
-            {draft.kind === 'chart' && (
-              <div className="flex min-w-0 flex-col gap-3">
-                <h2 className="flex min-h-8 items-center text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
-                {preview}
-              </div>
-            )}
+            <div className="flex min-w-0 flex-col gap-3">
+              <h2 className="flex min-h-8 items-center text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
+              {preview}
+            </div>
           </div>
         )}
       </fieldset>
