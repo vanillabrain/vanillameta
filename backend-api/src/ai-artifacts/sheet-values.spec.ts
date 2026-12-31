@@ -49,13 +49,14 @@ describe('the formulas of a sheet on the server', () => {
   it.each([
     ['sheet-cells.ts', 'sheetCells.ts'],
     ['sheet-calculate.ts', 'calculate.ts'],
+    ['sheet-ranges.ts', 'ranges.ts'],
   ])('calculates as the screen does: %s', (here, there) => {
     const screen = path.join(__dirname, '../../../frontend-web/src/pages/AiArtifacts/sheet', there);
     const plain = (file: string) =>
       readFileSync(file, 'utf8')
         .replace(/^(import|export type (Cell|\{ Cell \}))[^;]*;$/gm, '')
         .replace(/\s+/g, '')
-        .replace(/,(?=[)\]}])/g, '')
+        .replace(/[,;](?=[)\]}])/g, '')
         // The two packages are formatted differently, and only in their parentheses.
         .replace(/[()]/g, '');
     expect(plain(path.join(__dirname, here))).toBe(plain(screen));

@@ -141,7 +141,7 @@ it('refuses an order that would change what a formula comes to', () => {
         rows: [
           [2, formula],
           [1, null],
-          ['합계', formula.replace(/A2:A3/, 'A2:A4')],
+          ['합계', formula.replace(/A2:A3/g, 'A2:A4')],
         ],
       },
       [1, 0, 2],
@@ -156,6 +156,10 @@ it('refuses an order that would change what a formula comes to', () => {
     '=SUMPRODUCT(A2:A3,{1;2})',
     '=INDEX(SUMIF(A2:A3,A2:A3),1)',
     '=ROUND(A2:A3,0)',
+    '=SUM(A2:INDEX(A2:A3,2))',
+    '=SUMPRODUCT(A2:A3,SEQUENCE(2))',
+    '=SUMPRODUCT(--(A2:A3>A1:A3))',
+    '=SUMIF(A1:A3,"a",A2:A4)',
   ];
   expect(refused.map(swapped)).toEqual(refused.map(() => null));
   const taken = [
@@ -167,11 +171,12 @@ it('refuses an order that would change what a formula comes to', () => {
     '=SUBTOTAL(9,A2:A3)',
     '=SUM(IF(ROUND(A2:A3,0)=1,A2:A3,0))',
     '=SUM(A2:A3)',
+    '=SUM(A2:A3)/COUNTA(A1:A4)',
     '=ROUND(1,0)+SUMPRODUCT((A2:A3>1)*(A2:A3))',
     '=COUNTIF(A2:A3,"INDEX(A2:A3)")',
     '=A3*2',
   ];
-  expect(taken.map(swapped)).not.toContain(null);
+  expect(taken.filter(formula => !swapped(formula))).toEqual([]);
 });
 
 it('takes a running balance for rows of the list, and what gathers rows for a total', () => {

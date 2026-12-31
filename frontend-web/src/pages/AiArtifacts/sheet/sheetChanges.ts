@@ -1,5 +1,5 @@
 import type { Cell } from '../artifactDraft';
-import { mindsNoOrder, rangesIn } from './ranges';
+import { isTiedToPlace, rangesIn } from './ranges';
 import { mapReferences, Reference, referencesIn, span, spanning } from './references';
 import { amountIn, CALLS, FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 
@@ -154,17 +154,16 @@ export const goesByPlace = (formula: string) => {
   return found;
 };
 
-/** A list written into the formula, {1;2;3}, stays as it is while the rows beside it move. */
-const hasOwnList = (formula: string) => formula.replace(/"(?:[^"]|"")*"/g, '').includes('{');
-
-/** What a range over several rows comes to must not depend on their order. */
-const keepsValue = (formula: string) =>
-  !goesByPlace(formula) &&
-  !hasOwnList(formula) &&
-  rangesIn(formula).every(use => {
-    const rows = span(use.reference, 'row');
-    return (rows && rows[0] === rows[1]) || mindsNoOrder(use);
-  });
+/** Whether a formula comes to the same after its rows moved, each range still over the same ones. */
+function keepsValue(formula: string): boolean {
+  if (goesByPlace(formula) || isTiedToPlace(formula)) return false;
+  const over = rangesIn(formula)
+    .map(range => ({ ...range, rows: referencesIn(range.text).map(reference => span(reference, 'row'))[0] }))
+    .filter(({ rows }) => !rows || rows[0] !== rows[1]);
+  // Next to each other but one row apart, two ranges would put other cells together.
+  const together = over.filter(({ single }) => !single).map(({ rows }) => String(rows));
+  return over.every(({ anyOrder }) => anyOrder) && new Set(together).size <= 1;
+}
 
 /**
  * The rows put into another order so that every formula comes to what it did before: a reference to one row follows

@@ -223,4 +223,21 @@ it('says that it cannot count for many conditions at once, instead of 0', () => 
   expect(last('=SUM(SWITCH(A2:A4,"a",1,0))')).toEqual(wrong);
   expect(last('=COUNTIF(A2:A4,MAX(A2:A4)&"a:b")+COUNTIF(A2:A4,"a")')).toBe(2);
   expect(last('=COUNTIFS(A2:A4,"a",A2:A4,"<>b")')).toBe(2);
+  const unsure = [
+    '=SUM(COUNTIF(A2:A4,{"a","b"}))',
+    '=COUNT(IF(A2:A4="a",1))',
+    '=COUNT(UNIQUE(A2:A4))',
+    '=SUM(COUNTIF(A2:A4,UNIQUE(A2:A4)))',
+    '=SUMPRODUCT(ISNUMBER(MATCH(A2:A4,A2:A3,0))*1)',
+    '=SUM(IFERROR(MOD(A2:A4,2),0))',
+  ];
+  expect(unsure.map(last)).toEqual(unsure.map(() => wrong));
+  const sure = {
+    '=SUM(IF(A2:A4="a",1,0))': 2,
+    '=SUMPRODUCT((A2:A4="a")*(LEN(A2:A4)=1))': 2,
+    '=COUNTA(UNIQUE(A2:A4))': 2,
+    '=MATCH("b",A2:A4,0)': 2,
+    '=ROUND(SUM(LEN(A2:A4))/2,1)': 1.5,
+  };
+  expect(Object.keys(sure).map(last)).toEqual(Object.values(sure));
 });

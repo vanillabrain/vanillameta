@@ -61,7 +61,7 @@ export function excelFormula(formula: string): string | null {
   const code = formula.replace(/"(?:[^"]|"")*"/g, '""').replace(/#(REF|DIV\/0|NUM|VALUE|N\/A|NAME\?|NULL)!?/gi, '');
   if (/[!'[\]|{}@\\]/.test(code)) return null;
   // Excel calls a file broken that has a longer text in a formula.
-  if (/"(?:[^"]|""){256,}"/.test(formula)) return null;
+  if (formula.match(/"(?:[^"]|"")*"/g)?.some(text => text.length > 257)) return null;
   const called: string[] = code.match(/[^\s()+\-*/^&=<>,;:"%]+(?=\s*\()/g) ?? [];
   if (!called.every(name => FILE_NAMES.has(name.toUpperCase()))) return null;
   return withDays(formula)
