@@ -1,0 +1,86 @@
+import { z } from 'zod';
+import { DatabaseTableColumns } from './database-metric';
+
+const proposalSchema = z.object({
+  label: z.string().trim().min(1).max(100),
+  aggregation: z.enum(['SUM', 'COUNT', 'AVG']),
+  // An empty one is as good as none: an answer often keeps a field that it does not need.
+  column: z.string().max(255).nullish(),
+  table: z.string().max(255).nullish(),
+  unit: z
+    .string()
+    .trim()
+    .max(12)
+    .nullish()
+    .transform(unit => unit ?? ''),
+  decimalPlaces: z
+    .number()
+    .int()
+    .min(0)
+    .max(6)
+    .nullish()
+    .transform(places => places ?? 0),
+});
+
+/** A saved metric that an AI suggests. Nothing is stored of it but these words: a person makes the metric. */
+export type MetricProposal = {
+  sourceId: number;
+  /** Only of a company database. */
+  schemaName?: string;
+  tableName?: string;
+  label: string;
+  aggregation: 'SUM' | 'COUNT' | 'AVG';
+  /** None when rows are counted. */
+  column?: string;
+  /** What people call the column, for the card in the chat. */
+  columnLabel?: string;
+  unit: string;
+  decimalPlaces: number;
+};
+
+type NamedColumn = { name: string; label?: string; numeric?: boolean; nonAdditive?: boolean };
+
+/** Whether a metric can add up a column. */
+export const isMeasure = ({ numeric, nonAdditive }: NamedColumn) => !!numeric && !nonAdditive;
+
+/** The name that people gave a column in the source catalog, where it says more than its own. */
+export const givenLabel = ({ name, label }: NamedColumn) =>
+  label && label !== name ? { label } : {};
+
+/** What an AI was told of a source: the columns of a file, or the tables that the metrics of a company database use. */
+export type MetricPlaces = {
+  sourceId: number;
+  columns: NamedColumn[];
+  tables: DatabaseTableColumns[] | null;
+};
+
+/** The proposal, or as a text why it cannot be one. It names nothing of the source that the AI was not told. */
+export function metricProposal(
+  raw: unknown,
+  { sourceId, columns, tables }: MetricPlaces,
+): MetricProposal | string {
+  const read = proposalSchema.safeParse(raw);
+  if (!read.success) return `${read.error.issues[0].path.join('.') || 'metric'}: not valid`;
+  const { table: tableName, column, aggregation, ...shown } = read.data;
+  const table = tables?.find(known => known.name === tableName);
+  if (tables && !table) return 'table: one of the tables that vm_describe_source lists is needed';
+  const measures: NamedColumn[] = (table?.columns ?? columns).filter(isMeasure);
+  const field = measures.find(known => known.name === column);
+  if (aggregation !== 'COUNT' && !field) return 'column: a number column of this source is needed';
+  return {
+    sourceId,
+    ...(table && { schemaName: table.schemaName, tableName: table.tableName }),
+    ...(shown as Pick<MetricProposal, 'label' | 'unit' | 'decimalPlaces'>),
+    aggregation,
+    ...(aggregation !== 'COUNT' && { column, columnLabel: givenLabel(field).label }),
+  };
+}
+
+/** Read by metricProposal.ts of the web app. All of it is behind the #, so it is in no access log. */
+export function proposalPath({ sourceId, decimalPlaces, ...texts }: MetricProposal): string {
+  const fields = new URLSearchParams({ sourceId: String(sourceId), ...texts });
+  fields.set('decimalPlaces', String(decimalPlaces));
+  // The app reads it from the source where the link opens, so that a link cannot call a column something else.
+  fields.delete('columnLabel');
+  return `/data/metric#${fields}`;
+}

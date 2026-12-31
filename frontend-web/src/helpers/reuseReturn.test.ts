@@ -35,6 +35,14 @@ it('rejects a consent path with a final newline', () => {
   );
 });
 
+it('brings a proposed metric back after login, and no other address keeps what is behind the #', () => {
+  const hash = '#sourceId=3&label=a';
+  expect(reuseReturn('?returnTo=%2Fdata%2Fmetric', hash)).toBe('/data/metric' + hash);
+  const artifact = '/ai-artifacts/11111111-1111-4111-8111-111111111111';
+  expect(reuseReturn('?returnTo=' + encodeURIComponent(artifact), hash)).toBe(artifact);
+  expect(reuseReturn('?returnTo=%2Fdata%2Fmetric%2F..', hash)).toBe('/dashboard');
+});
+
 it('preserves an artifact link after login', () => {
   const path = '/ai-artifacts/11111111-1111-4111-8111-111111111111';
   expect(reuseReturn('?returnTo=' + encodeURIComponent(path))).toBe(path);

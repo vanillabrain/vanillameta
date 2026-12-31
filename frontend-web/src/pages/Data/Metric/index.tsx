@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import PageTitleBox from '@/components/PageTitleBox';
@@ -10,13 +11,16 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
+import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TextField } from '@/components/ui/text-field';
 import DeleteButton from '@/components/button/DeleteButton';
 import type { ListedMetric } from '@/api/companyMetricService';
+import { proposalIn } from '@/api/metricProposal';
 import MetricService, { MetricDefinition } from '@/api/metricService';
 import CompanyMetricForm from './CompanyMetricForm';
 import CompanyMetricValues, { companyTable } from './CompanyMetricValues';
+import ProposedMetric from './ProposedMetric';
 import MetricDeleteDialog, { MetricDeleteTarget } from './MetricDeleteDialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
@@ -77,6 +81,14 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [companyOpen, setCompanyOpen] = useState(false);
   const [company, setCompany] = useState<ListedMetric | null>(null);
+  const { hash, pathname } = useLocation();
+  const navigate = useNavigate();
+  const proposal = useMemo(() => proposalIn(hash), [hash]);
+  const closeCompany = () => {
+    setCompanyOpen(false);
+    // Or a reload would open the same proposal again, and make the metric twice.
+    if (hash) navigate(pathname, { replace: true });
+  };
   const mounted = useRef(true);
   const evaluation = useRef(0);
   useEffect(() => {
@@ -167,6 +179,21 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const set = (key: TextFieldKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
+  const proposed = !!proposal && proposal !== 'broken';
+  const companyForm = {
+    scope,
+    onClose: closeCompany,
+    onMade: (made: ListedMetric) => {
+      if (!isCurrent()) return;
+      void queryClient.invalidateQueries({ queryKey: ['metrics'] });
+      snackbar.success(t('metric.form.created'));
+      closeCompany();
+      evaluation.current += 1;
+      setEvalResult(null);
+      setCompany(made);
+    },
+  };
+
   return (
     <PageTitleBox
       upperTitle={t('nav.data')}
@@ -188,6 +215,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
       <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
         <span className="text-sm text-muted-foreground">{t('metric.description')}</span>
 
+        {proposal === 'broken' && <Notice severity="warning">{t('metric.proposal.broken')}</Notice>}
         {metricQuery.isError && (
           <p role="alert">
             지표 목록을 읽지 못했습니다.{' '}
@@ -270,22 +298,14 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
           void queryClient.invalidateQueries({ queryKey: ['metrics'] });
         }}
       />
-      <Dialog open={companyOpen} onOpenChange={setCompanyOpen}>
-        <DialogContent showCloseButton={false} className="sm:max-w-[600px]">
-          <DialogTitle>{t('metric.company.add')}</DialogTitle>
-          <CompanyMetricForm
-            scope={scope}
-            onClose={() => setCompanyOpen(false)}
-            onMade={made => {
-              if (!isCurrent()) return;
-              void queryClient.invalidateQueries({ queryKey: ['metrics'] });
-              snackbar.success(t('metric.form.created'));
-              setCompanyOpen(false);
-              evaluation.current += 1;
-              setEvalResult(null);
-              setCompany(made);
-            }}
-          />
+      <Dialog open={companyOpen || proposed} onOpenChange={next => !next && closeCompany()}>
+        <DialogContent showCloseButton={false} className="max-h-[90vh] overflow-y-auto sm:max-w-[600px]">
+          <DialogTitle>{t(proposed ? 'metric.proposal.title' : 'metric.company.add')}</DialogTitle>
+          {proposed ? (
+            <ProposedMetric key={hash} proposal={proposal} {...companyForm} />
+          ) : (
+            <CompanyMetricForm {...companyForm} />
+          )}
         </DialogContent>
       </Dialog>
       <Dialog

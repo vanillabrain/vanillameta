@@ -254,6 +254,26 @@ function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAn
   return { kind, title, content: content as Record<string, unknown> };
 }
 
+const PROPOSAL = /^[ \t]*metric:\s*(\{[\s\S]*?\})[ \t]*(?:\n|$)/m;
+
+/** Takes the `metric:` line out of the words before the body, so that the rest reads as an answer without one. */
+export function takeProposal(raw: string): { text: string; proposal: unknown } {
+  const text = raw.replace(/\r\n?/g, '\n');
+  const body = /^[ \t]*---[ \t]*$/m.exec(text)?.index ?? text.length;
+  const found = PROPOSAL.exec(text.slice(0, body));
+  if (!found) return { text: raw, proposal: null };
+  let proposal: unknown = null;
+  try {
+    proposal = JSON.parse(found[1]);
+  } catch {
+    // The reply still says what is missing.
+  }
+  return {
+    text: text.slice(0, found.index) + text.slice(found.index + found[0].length),
+    proposal,
+  };
+}
+
 /** What the model says to the person is cut here, long before it could be an artifact of its own. */
 const LONGEST_REPLY = 4000;
 

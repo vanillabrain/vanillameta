@@ -47,7 +47,7 @@ VM 로그인 JWT를 외부 AI 설정에 붙여넣지 않는다. (로컬 stdio MC
 
 | 권한 | 도구와 전달 내용 |
 |---|---|
-| `sources:read` | `vm_list_sources`, `vm_describe_source`. 승인 조직의 현재 읽기 허용 소스 이름과 열 이름·타입. 원본 행·접속정보는 제외한다. 미지원 소스는 명시 표시한다. |
+| `sources:read` | `vm_list_sources`, `vm_describe_source`, `vm_propose_metric`. 승인 조직의 현재 읽기 허용 소스 이름과 열 이름·업무 이름·타입, 날짜 열과 숫자 열의 목록. 원본 행·접속정보는 제외한다. 미지원 소스는 명시 표시한다. `vm_propose_metric`은 없는 지표를 제안하는 링크만 만들고 아무것도 저장하지 않는다. 링크의 값은 모두 `#` 뒤에 있다. 이 연결의 사람이 만들 수 있는지(`canConfirm`)와 데이터 소유자의 로그인 ID(`sourceOwner`)를 함께 준다. |
 | `documents:read` | `vm_list_documents`, `vm_read_document`. 본인의 비공개 보관 문서 목록과 명시한 고정 버전 본문. 본문은12,000 Unicode 문자씩 반환한다. |
 | `reports:read` | `vm_list_reports`, `vm_read_report`. 본인 보고서와 공유받은 보고서 목록, 조회자 버전(소유자=최신 저장본, 수신자=공유 버전)의 제목·문서 텍스트·이미지 블록(ID·대체 텍스트)·고정 KPI/차트 제목. 문서 텍스트는 절대 UTF-16 오프셋으로 20,000 단위씩 반환하며 서로게이트 쌍을 자르지 않는다. 집계 값·SQL·원본 경로·이미지 데이터는 제외한다. |
 | `comments:read` | `vm_list_comments`. 볼 수 있는 댓글 스레드·답글·수정 제안과 조회자 버전 기준 위치. 수신자는 자신이 시작한 스레드만 본다. `dashboards:read`와 함께 있으면 `vm_list_dashboard_comments`(대시보드 댓글 스레드와 차트 위치)도 열린다. |

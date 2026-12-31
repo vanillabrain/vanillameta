@@ -25,6 +25,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
 import { encryptConnectionConfig } from '../utils/crypto.util';
 import { BiService } from './bi.service';
+import { metricProposal } from './metric-proposal';
 import { BOUNDARY_ZONES, WEEK_BOUNDARIES, weeksIn } from './week-boundary.fixture';
 
 // Opt-in against a throwaway PostgreSQL, same switches as artifacts.postgres.spec.ts.
@@ -656,12 +657,23 @@ suite('saved metrics of a company PostgreSQL', () => {
 
   it('names the tables and columns to an AI, no value, and is not offered where it cannot be used', async () => {
     await make({ label: '이름만' });
-    const [block] = await metricsBlock(bi, source, OWNER);
+    const {
+      block: [block],
+      places,
+    } = await metricsBlock(bi, source, OWNER);
     expect(block).toContain(
       `"label":"이름만","unit":"원","aggregation":"SUM","table":"${shop}.sales"`,
     );
     expect(block).toContain('{"name":"paid_at","type":"date"}');
     expect(block).not.toMatch(/서울|1000000/);
+    // A proposal is only for the tables that it was shown, and is made as it stands.
+    const proposed = (table: string) =>
+      metricProposal({ label: '평균', aggregation: 'AVG', column: 'amount', table }, places);
+    expect(proposed(`${shop}.salaries`)).toMatch(/^table: /);
+    expect(await rows(await make(proposed(`${shop}.sales`) as object))).toEqual([
+      { value: 250001.7375 },
+    ]);
+    expect(await bi.metricMaking(source, OWNER)).toMatchObject({ canMake: true, columns: null });
     const { id } = await db.getRepository(Metric).findOneByOrFail({ description: '이름만' });
     expect(await StudioCreationService.prototype.specCatalog.call({ bi }, source, OWNER)).toEqual(
       [],
@@ -678,7 +690,7 @@ suite('saved metrics of a company PostgreSQL', () => {
     await admin.query(`GRANT SELECT ON "${shop}".leaving TO "${reader}"`);
     const sum = await make({ tableName: 'leaving' });
     const problems = async () =>
-      (await metricsBlock(bi, source, OWNER))[0].match(/"table":"[^"]*","problem"/g);
+      (await metricsBlock(bi, source, OWNER)).block[0].match(/"table":"[^"]*","problem"/g);
     expect(await problems()).toBeNull();
     await admin.query(`ALTER TABLE "${shop}".leaving ALTER amount TYPE text`);
     expect(await wrongly(rows(sum))).toEqual({ status: 409, code: 'DATABASE_CHANGED' });

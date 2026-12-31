@@ -35,6 +35,11 @@ export default {
       selectedRemove: '선택한 부분 빼기',
       selectedOf: '선택한 부분: {{text}}',
       selectedOutdated: '그사이 내용이 바뀌었습니다. 다시 선택하거나 빼 주세요.',
+      metric: {
+        title: '없는 지표 제안: {{label}}',
+        hint: '사람이 확인하고 만들어야 지표가 생깁니다. 만든 뒤 이 데이터를 골라 AI에게 다시 요청하세요.',
+        open: '확인하고 만들기',
+      },
       file: {
         attach: '파일 첨부',
         reading: '파일 읽는 중…',
@@ -1032,6 +1037,30 @@ export default {
       zone: '시간대가 있는 시각은 {{zone}} 날짜로 셉니다.',
       zoneUnset: '시간대가 있는 시각은 세계 표준시(UTC) 날짜로 셉니다. 관리자가 회사 시간대를 아직 정하지 않았습니다.',
       use: '시트에서는 {{formula}}로 읽습니다.',
+    },
+    proposal: {
+      title: '제안한 지표',
+      hint: 'AI가 제안한 지표입니다. 계산이 맞는지 확인하고, 필요하면 고친 뒤 만드세요.',
+      file: '올린 파일',
+      SUM: '«{{column}}» 열의 합계',
+      COUNT: '행의 개수',
+      AVG: '«{{column}}» 열의 평균',
+      inTable: '{{table}} 표에서 {{words}}',
+      willMake: '만들 지표: {{source}} · {{calculation}}',
+      missing: '제안한 표나 숫자 열이 이 데이터에 없습니다. 다른 것을 고르거나 제안을 보낸 사람에게 알려 주세요.',
+      saving: '지표를 만드는 중입니다.',
+      checking: '이 데이터의 권한을 확인하는 중입니다.',
+      denied: '이 데이터를 볼 권한이 없거나 데이터가 없습니다. 링크를 보낸 사람에게 알려 주세요.',
+      failed: '데이터를 확인하지 못했습니다. 다시 시도해 주세요.',
+      askOwner:
+        '나에게는 이 데이터의 지표를 만들 권한이 없습니다. 데이터의 소유자는 {{owner}}입니다. 아래 링크를 보내 확인해 달라고 하세요.',
+      noOwner: '나에게는 이 데이터의 지표를 만들 권한이 없습니다. 관리자에게 아래 링크를 보내세요.',
+      unsupported:
+        '{{name}}에는 지표를 저장할 수 없습니다. 올린 파일과 PostgreSQL, MySQL, MariaDB 연결에서만 만들 수 있습니다.',
+      link: '제안 링크',
+      copy: '링크 복사',
+      copied: '복사했습니다.',
+      broken: '지표 제안 링크가 올바르지 않습니다. 링크를 보낸 사람에게 다시 받아 주세요.',
     },
   },
   signup: {

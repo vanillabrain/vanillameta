@@ -27,7 +27,10 @@ import { MCP_SCOPE_POLICY } from './scope-policy';
 
 export type McpServerDeps = {
   auth: Pick<McpOAuthService, 'revalidate' | 'runAuthorized'>;
-  read: Pick<McpReadService, 'sources' | 'describe' | 'documentList' | 'document'>;
+  read: Pick<
+    McpReadService,
+    'sources' | 'describe' | 'proposeMetric' | 'documentList' | 'document'
+  >;
   reports: Pick<
     McpReportService,
     'list' | 'read' | 'threads' | 'addComment' | 'reply' | 'propose' | 'shares' | 'share'
@@ -398,11 +401,47 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_describe_source',
       {
         description:
-          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation). For a company database the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. An html artifact shows the live value of a metric by its id, see vm_create_artifact. Does not query raw rows.',
+          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation). For a company database the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. A column can have a label, the name that people gave it: use the label when you write about the column, and its name everywhere a column is asked for. An html artifact shows the live value of a metric by its id, see vm_create_artifact. When none of them gives a number that is needed, see vm_propose_metric. Does not query raw rows.',
         inputSchema: z.object({ sourceId: z.number().int().positive() }).strict(),
         annotations: readAnnotations,
       },
       async ({ sourceId }) => safe(() => read.describe(principal, sourceId)),
+    );
+    server.registerTool(
+      'vm_propose_metric',
+      {
+        description:
+          'Propose a saved metric that is missing: use it when a page or a sheet needs a number that no metric from vm_describe_source gives. A period or a group is not a new metric (the sales of a week are the metric of the sales with per week), nor is a share or a difference of two metrics. This makes and stores nothing. It checks the fields and returns url, a form in the app that is filled in with them. Give the user that link: the metric exists only after a person has checked it there and pressed the button, and only then does vm_describe_source list its id. canConfirm says whether this user may do that; when it is false, tell them to send the link to sourceOwner, who owns the data. Never write that the metric exists before it is listed.',
+        inputSchema: z
+          .object({
+            sourceId: z.number().int().positive(),
+            label: z.string().min(1).max(100).describe('A short name in the language of the user.'),
+            aggregation: z.enum(['SUM', 'AVG', 'COUNT']).describe('COUNT counts rows.'),
+            column: z
+              .string()
+              .max(255)
+              .optional()
+              .describe(
+                'The name, not the label, of one of numberColumns in vm_describe_source. None for COUNT. When neither name nor label tells what a column holds, such as ___, ask the user which one it is.',
+              ),
+            table: z
+              .string()
+              .max(255)
+              .optional()
+              .describe(
+                'Only for a company database: a table exactly as vm_describe_source names it in tables.',
+              ),
+            unit: z.string().max(12).optional().describe('Such as 원 or %.'),
+            decimalPlaces: z.number().int().min(0).max(6).optional(),
+          })
+          .strict(),
+        annotations: readAnnotations,
+      },
+      async input =>
+        structured(async () => {
+          const { path, ...rest } = await read.proposeMetric(principal, input);
+          return { url: webBase + path, ...rest };
+        }, false),
     );
   }
   if (has('documents:read')) {

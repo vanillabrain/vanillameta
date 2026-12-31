@@ -64,6 +64,10 @@ import {
   tableLabel,
 } from './database-metric';
 import { sharedRead } from '../connection/database-read';
+import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { isManagedMode } from '../enterprise/organization-mode';
+import { roleAllows } from '../enterprise/role-capabilities';
+import { User } from '../user/entities/user.entity';
 import { companyTimeZone, periodOf } from '../enterprise/company-time';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
@@ -146,7 +150,10 @@ const connectionChanged = () =>
 
 @Injectable()
 export class BiService {
-  private profiles = new Map<number, { version: string; data: any }>();
+  private profiles = new Map<
+    number,
+    { version: string; data: any; headers: Map<string, string> }
+  >();
   constructor(
     private readonly db: DataSource,
     private readonly access: SourceAccessService,
@@ -340,6 +347,12 @@ export class BiService {
     const cached = this.profiles.get(source.id);
     if (cached?.version === version) return cached.data;
     const schema = (await this.connection.queryDuckDB(source.id, 'DESCRIBE uploaded_data')).datas;
+    const headers = (
+      await this.connection.queryDuckDB(
+        source.id,
+        "SELECT column_name, comment FROM duckdb_columns() WHERE table_name = 'uploaded_data' AND comment IS NOT NULL",
+      )
+    ).datas.map(row => [row.column_name, row.comment] as const);
     const model =
       source.connectionConfig &&
       JSON.parse(decryptConnectionConfig(source.connectionConfig)).fileModel;
@@ -400,7 +413,7 @@ export class BiService {
         : {}),
     };
     if (this.profiles.size >= 50) this.profiles.delete(this.profiles.keys().next().value);
-    this.profiles.set(source.id, { version, data });
+    this.profiles.set(source.id, { version, data, headers: new Map(headers) });
     return data;
   }
   private text(value: unknown, max: number) {
@@ -722,8 +735,9 @@ export class BiService {
     const found = await this.connection.readDatabase(id, async query => {
       const read: DatabaseTableColumns[] = [];
       for (const [name, table] of tables) {
+        const { schemaName, tableName } = table;
         const columns = await readColumns(query, table);
-        if (columns) read.push({ name, columns });
+        if (columns) read.push({ name, schemaName, tableName, columns });
       }
       return read;
     });
@@ -971,7 +985,7 @@ export class BiService {
       this.previewSnapshot(body, actor, authVersion),
     );
   }
-  /** Sources this person may read that have a saved metric. */
+  /** Sources this person may read whose metrics an AI can use. For a file it can also propose the first one. */
   async metricSources(actor: number): Promise<{ id: number; name: string }[]> {
     const sources = (await this.sources(actor)).filter(
       source =>
@@ -984,7 +998,9 @@ export class BiService {
       select: { id: true, databaseId: true },
     });
     const having = new Set(saved.map(({ databaseId }) => databaseId));
-    return sources.filter(({ id }) => having.has(id)).map(({ id, name }) => ({ id, name }));
+    return sources
+      .filter(({ id, engine }) => engine === 'duckdb' || having.has(id))
+      .map(({ id, name }) => ({ id, name }));
   }
   /**
    * The value of a saved metric now, for a page that knows only its id. Whoever looks is `actor`: the source
@@ -1139,19 +1155,56 @@ export class BiService {
       throw error;
     }
   }
-  /** The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. */
+  /**
+   * The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. One
+   * that nobody has named there goes by its header in the uploaded file.
+   */
   async metricColumns(sourceId: unknown, actor: number) {
     const profile = await this.profile(sourceId, actor);
     const basis = await captureBusinessBasis(this.db.manager, profile.sourceId, profile);
+    const headers = this.profiles.get(profile.sourceId)?.headers;
+    const labelled = businessProfile(profile, basis).columns.map(column => {
+      const { name, label = name } = column;
+      const header = headers?.get(name);
+      return label === name && header ? { ...column, label: header } : column;
+    });
     return {
       name: profile.name as string,
-      columns: businessProfile(profile, basis).columns as {
+      columns: labelled as {
         name: string;
+        label?: string;
         type: string;
         numeric?: boolean;
         temporal?: boolean;
+        nonAdditive?: boolean;
         businessType?: string;
       }[],
+    };
+  }
+  /**
+   * Whether this person may make a metric on a source, as createMetric and its route check it, and whom to ask
+   * otherwise. `columns` are those of a file; null for a company database, which has tables. Not `supported`
+   * is a source that no metric can be saved on.
+   */
+  async metricMaking(sourceId: unknown, actor: number) {
+    const id = this.access.id(sourceId);
+    const { edit } = await this.access.sourceCapabilities(id, actor);
+    const { name, columns } = await this.metricColumns(id, actor);
+    const { manager } = this.db;
+    const source = await manager.findOneBy(Database, { id });
+    const [owner, member] = await Promise.all([
+      manager.findOneBy(User, { id: source.ownerId }),
+      manager.findOneBy(EnterpriseMembership, { userId: actor }),
+    ]);
+    const mayWrite = member ? roleAllows(member.role, 'write') : !isManagedMode();
+    const ofDatabase = hasDatabaseMetrics(source);
+    const supported = ofDatabase || source.engine === 'duckdb';
+    return {
+      name,
+      owner: owner?.userId ?? null,
+      supported,
+      canMake: supported && edit && mayWrite,
+      columns: ofDatabase ? null : columns,
     };
   }
   private async previewSnapshot(

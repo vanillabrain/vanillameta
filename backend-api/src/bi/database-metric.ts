@@ -9,7 +9,7 @@ import { METRIC_ROWS, MetricPeriod } from './structured-widget';
 
 export type DatabaseTable = { schemaName: string; tableName: string };
 export type DatabaseColumn = { name: string; type: string; numeric: boolean; temporal: boolean };
-export type DatabaseTableColumns = { name: string; columns: DatabaseColumn[] };
+export type DatabaseTableColumns = DatabaseTable & { name: string; columns: DatabaseColumn[] };
 export type DatabaseMetric = DatabaseTable & {
   sourceId: number;
   aggregation: 'SUM' | 'COUNT' | 'AVG';

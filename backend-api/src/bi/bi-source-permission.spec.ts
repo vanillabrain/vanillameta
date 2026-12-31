@@ -33,6 +33,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
 import { BiExploreService } from './bi-explore.service';
 import { BiService } from './bi.service';
+import { metricProposal } from './metric-proposal';
 import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { SourceCatalogService } from './source-catalog.service';
 import { BOUNDARY_ZONES, WEEK_BOUNDARIES, weeksIn } from './week-boundary.fixture';
@@ -308,12 +309,87 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     });
   });
 
+  it('says who may make a metric that is missing, and whom to ask, and takes the proposal as it is', async () => {
+    const making = (actor: number) => bi.metricMaking('1', actor);
+    await expect(making(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
+    await grant();
+    const reader = await making(GRANTEE);
+    expect(reader).toMatchObject({ name: 'Owner source', owner: 'account-10', canMake: false });
+    expect(reader.columns.map(({ name }) => name)).toContain('amount');
+    const proposal = metricProposal(
+      { label: '주문 수', aggregation: 'COUNT', unit: '건' },
+      { sourceId: 1, columns: reader.columns, tables: null },
+    );
+    const make = () =>
+      bi.createMetric({ ...(proposal as object), numberNotation: 'plain' }, GRANTEE, 0);
+    await expect(make()).rejects.toBeInstanceOf(ForbiddenException);
+
+    await db
+      .getRepository(EnterpriseResourceGrant)
+      .update({ recipientId: GRANTEE }, { edit: true });
+    expect(await making(GRANTEE)).toMatchObject({ supported: true, canMake: true });
+    expect(await bi.metricValues((await make()).id, {}, GRANTEE, 0)).toMatchObject({
+      label: '주문 수',
+      unit: '건',
+      rows: [{ value: 9 }],
+    });
+
+    // The route that makes a metric refuses this grade, whoever owns the source.
+    await db.getRepository(EnterpriseMembership).update({ userId: OWNER }, { role: 'viewer' });
+    expect(await making(OWNER)).toMatchObject({ canMake: false });
+  });
+
+  it('names the columns of a file as people do: as in the catalog, or else as in the file', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from("금액 & 세금,할인's 율,plain\n1.5,0.1,2\n"),
+    });
+    await db.getRepository(Database).update(
+      { id: 1 },
+      {
+        connectionConfig: JSON.stringify({ client: 'duckdb', connection: { filename } }),
+      },
+    );
+    const names = async () =>
+      (await bi.metricMaking(1, OWNER)).columns.map(({ name, label = name }) => [name, label]);
+    expect(await names()).toEqual([
+      ['_______', '금액 & 세금'],
+      ['___s__', "할인's 율"],
+      ['plain', 'plain'],
+    ]);
+    const { sourceRevision, version, columns } = await catalog.read({ sourceId: 1 }, OWNER);
+    const draft = { sourceId: 1, sourceRevision, version, label: 'Orders', description: '' };
+    const named = columns.map(({ column }: any) => ({
+      column,
+      label: column === '___s__' ? '할인율' : column,
+      description: '',
+      unit: '',
+    }));
+    await catalog.save({ ...draft, columns: named }, OWNER);
+    expect(await names()).toEqual([
+      ['_______', '금액 & 세금'],
+      ['___s__', '할인율'],
+      ['plain', 'plain'],
+    ]);
+  });
+
+  it('lets nobody make a metric on a source that no metric can be saved on', async () => {
+    await db.getRepository(Database).update({ id: 1 }, { engine: 'oracledb', type: 'oracle' });
+    expect(await bi.metricMaking(1, OWNER)).toMatchObject({ supported: false, canMake: false });
+  });
+
+  it('offers a file to an AI before it has a metric, so that the first one can be proposed', async () => {
+    await db.getRepository(Metric).clear();
+    expect(await bi.metricSources(OWNER)).toContainEqual({ id: 1, name: 'Owner source' });
+  });
+
   it('gives the value of a metric to whoever may read its source, computed as a dashboard block is', async () => {
     const ask = (actor: number, by = {}) => bi.metricValues('1', by, actor, 0);
     await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(await bi.metricSources(GRANTEE)).toEqual([]);
+    const own = { id: 2, name: 'Grantee source' };
+    expect(await bi.metricSources(GRANTEE)).toEqual([own]);
     await grant();
-    expect(await bi.metricSources(GRANTEE)).toEqual([{ id: 1, name: 'Owner source' }]);
+    expect(await bi.metricSources(GRANTEE)).toEqual([{ id: 1, name: 'Owner source' }, own]);
     expect(await ask(GRANTEE)).toEqual({
       label: 'Revenue',
       unit: null,
