@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import FileRefreshJob from './FileRefreshJob';
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), postForm: vi.fn(), done: vi.fn(), locked: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post, postForm: api.postForm }));
@@ -253,4 +254,32 @@ it('locks an operation mismatch instead of accepting a replacement receipt for t
   expect(api.postForm).toHaveBeenCalledTimes(1);
   expect(JSON.parse(sessionStorage.getItem('scope:1:file-refresh')).correction).toEqual(correction);
   expect((screen.getByRole('button', { name: '파일 선택' }) as HTMLButtonElement).disabled).toBe(true);
+});
+const dropVersion = { id: '33333333-3333-4333-8333-333333333333', preview: '「old.csv」 버전이 지워집니다.' };
+it.each([false, true])('sends nothing until the version to delete is confirmed (correction: %s)', async correcting => {
+  await i18n.changeLanguage('ko');
+  render(<FileRefreshJob {...props} columns={correctionColumns} allowCorrection dropVersion={dropVersion} />);
+  await enabled();
+  select();
+  if (correcting) {
+    fireEvent.click(screen.getByText('지연·정정 데이터 반영 설정'));
+    fireEvent.click(screen.getByRole('checkbox', { name: '업무 키와 수정 시점으로 정정' }));
+    fireEvent.change(screen.getByLabelText('업무 키'), { target: { value: 'order_id' } });
+    fireEvent.change(screen.getByLabelText('수정 시점'), { target: { value: 'updated_at' } });
+  }
+  const submit = () =>
+    fireEvent.click(screen.getByRole('button', { name: correcting ? '검증 후 정정 반영' : '검증 후 파일 교체' }));
+  submit();
+  expect(screen.getByText(dropVersion.preview)).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '취소' }));
+  expect(screen.queryByText(dropVersion.preview)).toBeNull();
+  expect(api.postForm).not.toHaveBeenCalled();
+  submit();
+  api.postForm.mockImplementation(async (_url, form) =>
+    wrap({ ...job(form.get('requestId')), ...(correcting ? { correction } : {}) }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '지우고 교체' }));
+  await screen.findByText(/new.csv · 대기 중/);
+  expect(api.postForm.mock.calls[0][1].get('dropVersionId')).toBe(dropVersion.id);
+  expect(screen.queryByText(dropVersion.preview)).toBeNull();
 });

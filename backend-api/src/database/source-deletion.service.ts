@@ -20,6 +20,7 @@ import {
 } from 'typeorm';
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { existsSync } from 'fs';
 import { metadataTransaction, serializeMetadataWork } from '../common/metadata-work';
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -188,8 +189,12 @@ export class SourceDeletionService {
       ),
     ];
     if (files.length > 5) throw new ConflictException('관리 파일 버전을 확인할 수 없습니다.');
+    // Dropped versions whose files could not be removed at the time go with the source.
+    const dropped = (config.droppedFiles ?? [])
+      .map(f => path.resolve(f))
+      .filter(f => existsSync(path.dirname(f)));
     // External local database files are never removed by source deletion.
-    return files
+    return [...files, ...dropped]
       .filter(f => /^[0-9a-f-]{36}[\\/]data\.duckdb$/.test(path.relative(root, f)))
       .map(filename => ({ kind: 'duckdb', filename }));
   }
@@ -493,7 +498,6 @@ export class SourceDeletionService {
         typeof value.connectionClosed !== 'boolean' ||
         !Array.isArray(value.files) ||
         value.files.length !== row.managedFiles ||
-        value.files.length > 5 ||
         value.files.some(
           f =>
             !['duckdb', 'sqlite'].includes(f?.kind) ||
@@ -520,6 +524,7 @@ export class SourceDeletionService {
           ? await this.duckdb.validateDeletionImport(target.filename, row.id, {
               allowUnregistered: true,
               allowMissing: true,
+              allowEmpty: true,
             })
           : await this.duckdb.validateDeletionSqlite(target.filename, row.id);
       files.push({ ...target, proof, done: false });

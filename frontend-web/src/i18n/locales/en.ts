@@ -985,8 +985,9 @@ export default {
     titleModify: 'Edit dataset',
   },
   fileVersions: {
+    dropTitle: 'Confirm the version to delete',
     dropPreview:
-      'Five versions are kept. Replacing deletes the version "{{name}}", and a deleted version cannot be restored.',
+      'Only five versions are kept. Replacing deletes "{{name}}", uploaded {{uploaded}}. You cannot restore a deleted version.',
     dropConfirm: 'Delete and replace',
   },
   dataSource: {

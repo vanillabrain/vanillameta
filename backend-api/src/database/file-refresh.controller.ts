@@ -77,6 +77,7 @@ export class FileRefreshController {
     @Body('expectedRevision') revision: string,
     @Body('requestId') requestId: string,
     @Body('correction') correction: unknown,
+    @Body('dropVersionId') dropVersionId: unknown,
     @Req() req,
   ) {
     return {
@@ -89,6 +90,7 @@ export class FileRefreshController {
         this.actor(req),
         correction,
         req.user.accessKeyData.authVersion ?? 0,
+        dropVersionId,
       ),
     };
   }

@@ -965,7 +965,9 @@ export default {
     titleModify: '데이터셋 수정',
   },
   fileVersions: {
-    dropPreview: '보관 한도 5개를 넘습니다. 교체하면 「{{name}}」 버전이 지워지며, 지운 버전은 되돌릴 수 없습니다.',
+    dropTitle: '지워질 버전 확인',
+    dropPreview:
+      '최근 버전 5개만 보관합니다. 교체하면 {{uploaded}}에 올린 「{{name}}」 버전이 지워집니다. 지운 버전은 되돌릴 수 없습니다.',
     dropConfirm: '지우고 교체',
   },
   dataSource: {

@@ -1,3 +1,4 @@
+import DropVersionConfirm from './DropVersionConfirm';
 import FileRefreshJob from './FileRefreshJob';
 import FileSchemaChange from './FileSchemaChange';
 import React, { useEffect, useRef, useState } from 'react';
@@ -122,6 +123,12 @@ export default function FileVersions({
   const confirmVersion = current?.versions.find(version => version.id === confirmId && !version.current);
   const locked = disabled || !!busy || refreshLocked;
   const dropVersion = current?.dropVersionId ? current.versions.find(v => v.id === current.dropVersionId) : undefined;
+  const dropPreview =
+    dropVersion &&
+    t('fileVersions.dropPreview', {
+      name: dropVersion.originalname,
+      uploaded: Object.values(timestamp(dropVersion.uploadedAt)).join(' '),
+    });
   const change = async (versionId?: string) => {
     if (pending.current || disabled || !current || (!versionId && !file)) return;
     if (versionId && (confirmId !== versionId || !current.versions.some(v => v.id === versionId && !v.current))) return;
@@ -169,10 +176,7 @@ export default function FileVersions({
       if (token === generation.current && !abort.signal.aborted) {
         setError(serverError(e, '파일 변경에 실패했습니다. 파일과 최신 버전을 확인한 뒤 다시 시도해 주세요.'));
         setSchemaChanges((e as any)?.response?.data);
-        if ((e as any)?.response?.status === 409) {
-          setDropConfirm(false);
-          setReload(value => value + 1);
-        }
+        setDropConfirm(false);
       }
     } finally {
       if (token === generation.current && !abort.signal.aborted) {
@@ -203,6 +207,7 @@ export default function FileVersions({
           columns={columns}
           allowCorrection={current.supportsCorrection === true}
           revision={current.revision}
+          dropVersion={dropVersion && { id: dropVersion.id, preview: dropPreview }}
           disabled={disabled || !!busy}
           onLockedChange={setRefreshLocked}
           onCompleted={result => {
@@ -245,22 +250,12 @@ export default function FileVersions({
         </div>
       ) : null}
       {dropConfirm && dropVersion && file && (
-        <section
-          role="region"
-          aria-label="파일 버전 삭제 확인"
-          aria-live="polite"
-          className="mt-4 box-border w-full rounded-lg border p-4"
-        >
-          <p className="mb-4 break-words">{t('fileVersions.dropPreview', { name: dropVersion.originalname })}</p>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button disabled={locked} onClick={() => void change()}>
-              {t('fileVersions.dropConfirm')}
-            </Button>
-            <Button variant="ghost" disabled={locked} onClick={() => setDropConfirm(false)}>
-              취소
-            </Button>
-          </div>
-        </section>
+        <DropVersionConfirm
+          preview={dropPreview}
+          disabled={locked}
+          onConfirm={() => void change()}
+          onCancel={() => setDropConfirm(false)}
+        />
       )}
       <p role="status" aria-live="polite" className="my-2">
         {busy || notice}

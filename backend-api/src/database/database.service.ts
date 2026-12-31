@@ -74,7 +74,10 @@ export class DatabaseService {
     return Object.fromEntries(
       Object.entries(value)
         .filter(
-          ([key]) => !['password', 'connectionstring', 'fileversions'].includes(key.toLowerCase()),
+          ([key]) =>
+            !['password', 'connectionstring', 'fileversions', 'droppedfiles'].includes(
+              key.toLowerCase(),
+            ),
         )
         .map(([key, item]) => [key, this.publicConnectionConfig(item)]),
     );
@@ -254,6 +257,16 @@ export class DatabaseService {
     return state.versions.find(v => v.filename !== state.config.connection.filename);
   }
 
+  private expectDropConfirmed(state: any, confirmed: unknown) {
+    if ((this.versionToDrop(state)?.id ?? null) === (confirmed ?? null)) return;
+    throw new ConflictException({
+      code: 'FILE_VERSION_DROP_UNCONFIRMED',
+      message: confirmed
+        ? '지워질 버전이 확인한 버전과 달라 교체하지 않았습니다. 버전 목록을 새로 불러와 다시 확인해 주세요.'
+        : '보관 한도 5개를 넘어 교체하지 않았습니다. 교체하면 지워질 버전을 먼저 확인해 주세요.',
+    });
+  }
+
   private publicVersions(state: any) {
     return {
       status: ResponseStatus.SUCCESS,
@@ -395,6 +408,8 @@ export class DatabaseService {
         throw new BadRequestException(
           '연결 모델은 고정 스냅샷입니다. 원본 품질을 다시 확인해 새 연결 소스로 만들어 주세요.',
         );
+      // Before the revision, which changes with every version, so the answer names the real reason.
+      if (dropVersionId) this.expectDropConfirmed(state, dropVersionId);
       this.expectFileRevision(state, expectedRevision);
       const sha256 = await this.duckdbService.uploadDigest(file);
       const current = state.versions.find(v => v.filename === state.config.connection.filename);
@@ -406,11 +421,9 @@ export class DatabaseService {
       ) {
         return this.confirmFileUnchanged(state, expectedRevision, ownerId, expectedEpoch, commit);
       }
+      this.expectDropConfirmed(state, dropVersionId);
       const dropped = this.versionToDrop(state);
-      if ((dropped?.id ?? null) !== (dropVersionId ?? null))
-        throw new ConflictException(
-          '보관 한도 때문에 지워질 버전이 바뀌었습니다. 최신 버전을 다시 불러와 주세요.',
-        );
+      const leftovers = await this.removeDroppedFiles(id, state.config);
       // A refresh passes a commit callback and was checked when its input was staged; counting it
       // again here would count the staged copy and the new version as two files. Checked after the
       // cheap rejections above so a stale revision or an unchanged file keeps its own answer.
@@ -477,8 +490,13 @@ export class DatabaseService {
                 return { ...result, data: { ...result.data, correctionStats } };
               })
           : commit;
+      // Listed in the same commit that drops the version, so a failed removal is tried again.
+      const config = {
+        ...state.config,
+        droppedFiles: [...leftovers, ...(dropped ? [dropped.filename] : [])],
+      };
       const result = await this.switchFile(
-        state,
+        { ...state, config },
         version,
         [...state.versions.filter(v => v !== dropped), version],
         ownerId,
@@ -491,8 +509,7 @@ export class DatabaseService {
       } catch {
         this.logger.warn(`analysis manifest registration failed for database ${id}`);
       }
-      // The metadata no longer lists the dropped version, so its files go only after that commit.
-      if (dropped) await this.removeDroppedVersion(id, dropped);
+      await this.removeDroppedFiles(id, config);
       return correctionStats ? { ...result, data: { ...result.data, correctionStats } } : result;
     } finally {
       // Only discard this request's unregistered candidate, never an active or historical file.
@@ -519,18 +536,27 @@ export class DatabaseService {
     }
   }
 
-  /** A leftover directory after a failed removal is unlisted and can be cleaned later. */
-  private async removeDroppedVersion(id: number, version: any) {
-    try {
-      const proof = await this.duckdbService.validateDeletionImport(version.filename, id, {
-        allowUnregistered: true,
-        allowMissing: true,
-        allowEmpty: true,
-      });
-      await this.duckdbService.removeOwnedImport(version.filename, id, proof);
-    } catch {
-      this.logger.warn(`dropped file version cleanup deferred for database ${id}`);
+  /**
+   * Removes files of versions that a committed replacement dropped, and returns those still on disk.
+   * They stay in the config, where the next replacement, the source deletion and the storage limit
+   * find them. A replacement in progress is never listed there.
+   */
+  async removeDroppedFiles(id: number, config: any): Promise<string[]> {
+    const left: string[] = [];
+    for (const filename of config.droppedFiles ?? []) {
+      try {
+        const proof = await this.duckdbService.validateDeletionImport(filename, id, {
+          allowUnregistered: true,
+          allowMissing: true,
+          allowEmpty: true,
+        });
+        await this.duckdbService.removeOwnedImport(filename, id, proof);
+      } catch {
+        left.push(filename);
+        this.logger.warn(`dropped file version cleanup deferred for database ${id}`);
+      }
     }
+    return left;
   }
 
   async restoreFile(id: number, body: any, ownerId: number, expectedEpoch?: number) {
