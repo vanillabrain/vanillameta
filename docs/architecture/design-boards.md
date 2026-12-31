@@ -27,7 +27,7 @@
 | `outside` | 시안 밖의 글, `<style>`, `<meta>`, `<title>`, 다른 요소. 주석과 빈 html·head·body는 된다 |
 | `nested` | 시안 안의 `<section>` |
 | `unclosed` | 자기를 둘러싼 요소가 끝나기 전에 닫히지 않은 요소, 따옴표, 주석. HTML이 끝 태그를 빼도 된다고 하는 것(`li`, `p`, `td`, `option` 등)은 된다 |
-| `tag` | `DESIGN_TAGS`에 없는 태그, `<svg>` 안의 HTML 태그, `<select>` 안의 `option`·`optgroup`·`hr`이 아닌 태그, 한 시안에서 요소를 5,000개 넘게 다시 그리는 `<use>`, `#` 뒤가 200자를 넘거나 `%`·빈칸·제어 문자가 든 `<use>` 주소, `data:` svg 안의 `<use>`·`<!ENTITY>`·다른 svg, 여러 문단에서 되풀이해 만들어지는 서식 태그 |
+| `tag` | `DESIGN_TAGS`에 없는 태그, `<svg>` 안의 HTML 태그, `<select>` 안의 `option`·`optgroup`·`hr`이 아닌 태그, 한 시안에서 요소를 5,000개 넘게 다시 그리는 `<use>`, `#` 뒤가 200자를 넘거나 `%`·빈칸·제어 문자가 든 `<use>` 주소, `data:` svg 안의 `<use>`·`<feImage>`·`<foreignObject>`·`<!ENTITY>`·다른 svg, 여러 문단에서 되풀이해 만들어지는 서식 태그 |
 | `script` | `<script>`, `on*` 속성, `javascript:` |
 | `address` | `vm-image:`나 `data:image/`가 아닌 그림, `srcset`, `srcdoc`, `background`, 바깥을 가리키는 css `url()`·`src()`·`image()`·`image-set()`·`cross-fade()`, `@import`, `@font-face`, 비었거나 `#…`이 아닌 링크와 `action` |
 | `attribute` | `@click`, `:class`처럼 XML이 담지 못하는 이름, 비어 있지 않은 시안의 `data-remove`, 한 태그에 200개가 넘는 속성(`<html>`, `<head>`, `<body>`는 모두 합쳐서) |

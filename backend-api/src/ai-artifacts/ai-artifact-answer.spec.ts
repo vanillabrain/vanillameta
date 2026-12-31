@@ -194,6 +194,14 @@ describe('parseArtifactEdit', () => {
     expect(parseArtifactEdit(answer, { title: '설문', body: PAGE }, true)).toBeNull();
   });
 
+  it('reads an answer with very many empty lines in a moment', () => {
+    const lines = '\n'.repeat(120_000);
+    const started = performance.now();
+    expect(edit(`a${lines}b`)).toBeNull();
+    expect(parseReplyOnly(`reply: a${lines}b`)).not.toBeNull();
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
   it('can still rewrite a text that has such marks itself, once the whole was asked for', () => {
     const whole = `<pre>\n${change('a', 'b')}\n</pre>`;
     const current = { title: '설문', body: `<p>x</p>\n${whole}` };
