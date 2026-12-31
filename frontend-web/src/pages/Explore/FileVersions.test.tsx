@@ -429,7 +429,10 @@ it('shows bounded schema changes while preserving the active version and selecte
         code: 'FILE_SCHEMA_CHANGED',
         message: '기존 데이터는 유지됩니다.',
         changes: {
-          added: [{ name: 'new_field', type: 'VARCHAR' }],
+          added: [
+            { name: 'new_field', type: 'VARCHAR' },
+            { name: '___', header: '이익', type: 'BIGINT' },
+          ],
           removed: [{ name: 'amount', type: 'DECIMAL(18,2)' }],
           typeChanged: [{ name: 'ordered_at', from: 'TIMESTAMP', to: 'VARCHAR' }],
           truncated: false,
@@ -440,6 +443,7 @@ it('shows bounded schema changes while preserving the active version and selecte
   fireEvent.click(button('검증 후 파일 교체'));
   await screen.findByRole('region', { name: '열 구성 변경 내역' });
   expect(screen.getByText('추가: new_field (VARCHAR)')).toBeTruthy();
+  expect(screen.getByText('추가: 이익 (BIGINT)')).toBeTruthy();
   expect(screen.getByText('삭제: amount (DECIMAL(18,2))')).toBeTruthy();
   expect(screen.getByText('타입 변경: ordered_at (TIMESTAMP → VARCHAR)')).toBeTruthy();
   expect(screen.getByText('선택한 파일: schema-change.csv')).toBeTruthy();
@@ -447,6 +451,16 @@ it('shows bounded schema changes while preserving the active version and selecte
   expect(api.changed).not.toHaveBeenCalled();
   selectFile('next.csv');
   expect(screen.queryByRole('region', { name: '열 구성 변경 내역' })).toBeNull();
+});
+
+it('says what cannot be checked only when the original headers are not kept', async () => {
+  await i18n.changeLanguage('ko');
+  api.get.mockResolvedValueOnce(success({ ...snapshot(), headersUnknown: true }));
+  await mount();
+  expect(screen.getAllByText(/원래 머리글이 남아 있지 않아/)).toHaveLength(1);
+  cleanup();
+  await mount();
+  expect(screen.queryByText(/원래 머리글이 남아 있지 않아/)).toBeNull();
 });
 
 const full = (dropVersionId: string | null) => ({

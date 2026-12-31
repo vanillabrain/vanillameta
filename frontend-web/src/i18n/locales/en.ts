@@ -1145,6 +1145,8 @@ export default {
     titleModify: 'Edit dataset',
   },
   fileVersions: {
+    headersUnknown:
+      'The original headers of the current version are not kept, so not every change in the name or order of the columns of a new file can be found.',
     dropTitle: 'Confirm the version to delete',
     dropPreview:
       'Only five versions are kept. Replacing deletes "{{name}}", uploaded {{uploaded}}. You cannot restore a deleted version.',

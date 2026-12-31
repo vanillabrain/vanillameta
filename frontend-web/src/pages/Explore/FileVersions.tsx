@@ -19,6 +19,7 @@ type Versions = {
   unchanged?: boolean;
   supportsCorrection?: boolean;
   supportsRefresh?: boolean;
+  headersUnknown?: boolean;
 };
 type Props = {
   sourceId: number;
@@ -201,6 +202,11 @@ export default function FileVersions({
         소스·지표·차트는 유지되며, 현재 데이터가 바뀌면 연결된 대시보드에도 반영됩니다. 현재 버전을 포함해 최대 5개 버전을
         보관합니다.
       </p>
+      {current?.headersUnknown && (
+        <Notice severity="warning" className="mb-4">
+          {t('fileVersions.headersUnknown')}
+        </Notice>
+      )}
       {durableRefresh && current ? (
         <FileRefreshJob
           sourceId={sourceId}

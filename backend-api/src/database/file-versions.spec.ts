@@ -10,8 +10,9 @@ import {
 } from '@nestjs/common';
 import { Database } from './entities/database.entity';
 import { DatabaseService } from './database.service';
-import { DuckDBService } from '../analysis/duckdb.service';
+import { AnalysisUpload, DuckDBService } from '../analysis/duckdb.service';
 import { decryptConnectionConfig } from '../utils/crypto.util';
+import { DuckDBInstance } from '@duckdb/node-api';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -157,6 +158,154 @@ describe('file version replacement', () => {
       expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-20 15:30:00'] });
       await replace(orders('2026-12-28T00:30:00+09:00'));
       expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-27 15:30:00'] });
+    });
+  });
+  describe('original headers', () => {
+    type Rows = Record<string, unknown>[];
+    // 매출 becomes __ and 할인 ___, by their order alone.
+    const week = (매출: number, 할인: number) => [{ 매출, 할인, 점: 'a' }];
+    const swappedWeek = (매출: number, 할인: number) => [{ 할인, 점: 'a', 매출 }];
+    const csv = (rows: Rows) => ({
+      originalname: 'sales.csv',
+      buffer: Buffer.from(
+        [Object.keys(rows[0]), ...rows.map(row => Object.values(row))].join('\n') + '\n',
+      ),
+    });
+    const json = (rows: Rows) => ({
+      originalname: 'sales.json',
+      buffer: Buffer.from(JSON.stringify(rows)),
+    });
+    const parquet = async (rows: Rows) => {
+      const [from, to] = ['rows.json', 'rows.parquet'].map(name => path.join(root, name));
+      fs.writeFileSync(from, JSON.stringify(rows));
+      const connection = await (await DuckDBInstance.create(':memory:')).connect();
+      await connection.run(`COPY (FROM read_json_auto('${from}')) TO '${to}' (FORMAT parquet)`);
+      connection.closeSync();
+      return { originalname: 'sales.parquet', buffer: fs.readFileSync(to) };
+    };
+    const upload = async (next: AnalysisUpload) => {
+      id = (await service.uploadFile(next, 7, 0)).data.id;
+    };
+    const versions = async () => (await service.fileVersions(id, 7)).data as any;
+    const replace = async (next: AnalysisUpload, correction?: any) =>
+      service.replaceFile(id, next, (await versions()).revision, 7, 0, correction);
+    const query = async (sql: string) =>
+      (await worker.query((await config()).connection.filename, sql)).datas;
+    // What saved metrics on 매출 and 할인 show: they keep the names of the first upload.
+    const totals = async () =>
+      Object.values((await query('SELECT SUM(__) AS a, SUM(___) AS b FROM uploaded_data'))[0]);
+    /** A file from before the import stored the headers. */
+    const withoutComments = async () => {
+      const connection = await (
+        await DuckDBInstance.create((await config()).connection.filename)
+      ).connect();
+      for (const column of ['_', '__', '___'])
+        await connection.run(`COMMENT ON COLUMN uploaded_data.${column} IS NULL`);
+      await connection.run('COMMENT ON TABLE uploaded_data IS NULL');
+      connection.closeSync();
+    };
+
+    it.each([
+      ['CSV', csv],
+      ['JSON', json],
+      ['Parquet', parquet],
+    ])('%s: keep each column under its name when the order changes', async (_, make) => {
+      await upload(await make(week(100, 1)));
+      expect(await totals()).toEqual([100, 1]);
+      const first = (await versions()).currentVersionId;
+      await replace(await make(swappedWeek(200, 2)));
+      expect(await totals()).toEqual([200, 2]);
+      await replace(await make(week(300, 3)));
+      expect(await totals()).toEqual([300, 3]);
+      await replace(await make(swappedWeek(400, 4)));
+      expect(await totals()).toEqual([400, 4]);
+      const { revision } = await versions();
+      await service.restoreFile(id, { expectedRevision: revision, versionId: first }, 7, 0);
+      expect(await totals()).toEqual([100, 1]);
+      await replace(await make(swappedWeek(500, 5)));
+      expect(await totals()).toEqual([500, 5]);
+      expect(await versions()).not.toHaveProperty('headersUnknown');
+    });
+
+    it.each([
+      ['JSON', json],
+      ['Parquet', parquet],
+    ])('%s: a blank at either end is no change', async (_, make) => {
+      await upload(await make([{ '매출 ': 100, 할인: 1, 점: 'a' }]));
+      await replace(await make([{ 할인: 2, ' 점': 'a', 매출: 200 }]));
+      expect(await totals()).toEqual([200, 2]);
+      await replace(await make([{ '할인 ': 3, 점: 'a', '매출 ': 300 }]));
+      expect(await totals()).toEqual([300, 3]);
+    });
+
+    it('that only a blank tells apart stay two columns', async () => {
+      await upload(json([{ 매출: 100, '매출 ': 1, 점: 'a' }]));
+      await replace(json([{ '매출 ': 2, 점: 'a', 매출: 200 }]));
+      expect(await totals()).toEqual([200, 2]);
+      await expect(replace(json([{ ' 매출': 3, 점: 'a', 매출: 300 }]))).rejects.toMatchObject({
+        response: { code: 'FILE_SCHEMA_CHANGED' },
+      });
+    });
+
+    it('refuse another header in the same place, and name both as people wrote them', async () => {
+      await upload(csv(week(100, 1)));
+      const error = await replace(csv([{ 이익: 100, 할인: 1, 점: 'a' }])).catch(e => e);
+      expect(error.getResponse()).toMatchObject({
+        code: 'FILE_SCHEMA_CHANGED',
+        changes: {
+          removed: [{ name: '__', header: '매출', type: 'BIGINT' }],
+          added: [{ header: '이익', type: 'BIGINT' }],
+          typeChanged: [],
+        },
+      });
+      expect(await totals()).toEqual([100, 1]);
+    });
+
+    it('name a column that changed its type', async () => {
+      await upload(csv(week(100, 1)));
+      const error = await replace(csv([{ 할인: 1, 매출: '백', 점: 'a' }])).catch(e => e);
+      expect(error.getResponse().changes).toMatchObject({
+        removed: [],
+        added: [],
+        typeChanged: [{ name: '__', header: '매출', from: 'BIGINT', to: 'VARCHAR' }],
+      });
+    });
+
+    it('match a correction by header', async () => {
+      const day = (매출: number, 할인: number, at: string) => ({ id: 1, 매출, 할인, at });
+      await upload(csv([day(100, 1, '2026-01-01')]));
+      const { 매출, 할인, ...rest } = day(200, 2, '2026-01-02');
+      const correction = { keyColumn: 'id', updatedAtColumn: 'at' };
+      await replace(csv([{ 할인, 매출, ...rest }]), correction);
+      expect(await totals()).toEqual([200, 2]);
+      await replace(csv([day(300, 3, '2026-01-03')]), correction);
+      expect(await totals()).toEqual([300, 3]);
+    });
+
+    it('are read from the kept upload of a source that was made before they were stored', async () => {
+      await upload(csv(week(100, 1)));
+      await withoutComments();
+      expect(await versions()).not.toHaveProperty('headersUnknown');
+      await replace(csv(swappedWeek(200, 2)));
+      expect(await totals()).toEqual([200, 2]);
+    });
+
+    it('are read from the data when the upload is gone', async () => {
+      await upload(csv(week(100, 1)));
+      fs.rmSync(path.join(path.dirname((await config()).connection.filename), 'source.csv'));
+      expect(await versions()).not.toHaveProperty('headersUnknown');
+      await replace(csv(swappedWeek(200, 2)));
+      expect(await totals()).toEqual([200, 2]);
+    });
+
+    it('still take the weekly file when nothing can tell them, and say so until then', async () => {
+      await upload(csv(week(100, 1)));
+      await withoutComments();
+      fs.rmSync(path.join(path.dirname((await config()).connection.filename), 'source.csv'));
+      expect(await versions()).toHaveProperty('headersUnknown', true);
+      const replaced = await replace(csv(week(200, 2)));
+      expect(replaced.data).not.toHaveProperty('headersUnknown');
+      expect(await totals()).toEqual([200, 2]);
     });
   });
   it('same raw file is a no-op even when renamed', async () => {
@@ -547,12 +696,12 @@ describe('file version replacement', () => {
   });
   it('discards an unregistered candidate when its schema query is rejected as saturated', async () => {
     const before = (await service.fileVersions(id, 7)).data;
-    const original = worker.query.bind(worker);
+    const original = worker.fileColumns.bind(worker);
     let describes = 0;
-    const querySpy = jest.spyOn(worker, 'query').mockImplementation((filename, sql, bindings) => {
-      if (sql === 'DESCRIBE uploaded_data' && ++describes === 3)
+    const columnsSpy = jest.spyOn(worker, 'fileColumns').mockImplementation(filename => {
+      if (++describes === 2)
         return Promise.reject(new ServiceUnavailableException('analysis worker busy; retry later'));
-      return original(filename, sql, bindings);
+      return original(filename);
     });
     const currentFilename = (await config()).connection.filename;
     const removeSpy = jest.spyOn(worker, 'removeImport');
@@ -562,7 +711,7 @@ describe('file version replacement', () => {
     expect(removeSpy).toHaveBeenCalledTimes(1);
     expect(removeSpy.mock.calls[0][0]).not.toBe(currentFilename);
     expect(fs.existsSync(removeSpy.mock.calls[0][0])).toBe(false);
-    querySpy.mockRestore();
+    columnsSpy.mockRestore();
     removeSpy.mockRestore();
     expect((await service.fileVersions(id, 7)).data).toEqual(before);
     expect(directories()).toHaveLength(1);
@@ -588,15 +737,14 @@ describe('file version replacement', () => {
     expect(stored.fileVersions).toHaveLength(2);
   });
   it('refuses replacement after Source deletion during schema SQL and removes only the unregistered candidate', async () => {
-    const original = worker.query.bind(worker);
+    const original = worker.fileColumns.bind(worker);
     let describes = 0;
     const retained = directories();
     const before = (await service.fileVersions(id, 7)).data;
-    const spy = jest.spyOn(worker, 'query').mockImplementation(async (filename, sql, bindings) => {
+    const spy = jest.spyOn(worker, 'fileColumns').mockImplementation(async filename => {
       expect(db.createQueryRunner().isTransactionActive).toBe(false);
-      const result = await original(filename, sql, bindings);
-      if (sql === 'DESCRIBE uploaded_data' && ++describes === 3)
-        await db.manager.delete(Database, id);
+      const result = await original(filename);
+      if (++describes === 2) await db.manager.delete(Database, id);
       return result;
     });
     try {
@@ -621,10 +769,10 @@ describe('file version replacement', () => {
     );
     const before = (await service.fileVersions(id, 7)).data;
     const retained = directories();
-    const original = worker.query.bind(worker);
-    const spy = jest.spyOn(worker, 'query').mockImplementation(async (filename, sql, bindings) => {
+    const original = worker.fileColumns.bind(worker);
+    const spy = jest.spyOn(worker, 'fileColumns').mockImplementation(async filename => {
       expect(db.createQueryRunner().isTransactionActive).toBe(false);
-      const result = await original(filename, sql, bindings);
+      const result = await original(filename);
       await db.manager.delete(Database, id);
       return result;
     });

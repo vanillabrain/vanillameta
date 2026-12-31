@@ -227,7 +227,7 @@ export class DatabaseService {
     const config = JSON.parse(decryptConnectionConfig(row.connectionConfig));
     const filename = config.connection?.filename;
     // A commerce bundle has several tables and a separate publishing contract.
-    await this.duckdbService.query(filename, 'DESCRIBE uploaded_data');
+    const columns = await this.duckdbService.fileColumns(filename);
     const versions = config.fileVersions || [
       {
         id: path.basename(path.dirname(filename)),
@@ -246,6 +246,7 @@ export class DatabaseService {
     return {
       row,
       config,
+      columns,
       versions,
       revision: createHash('sha256').update(row.connectionConfig).digest('hex'),
     };
@@ -274,6 +275,7 @@ export class DatabaseService {
         sourceId: state.row.id,
         supportsCorrection: !state.config.fileModel,
         ...(state.config.fileModel ? { supportsRefresh: false } : {}),
+        ...(state.columns.every(c => c.header !== undefined) ? {} : { headersUnknown: true }),
         revision: state.revision,
         limit: 5,
         currentVersionId: path.basename(path.dirname(state.config.connection.filename)),
@@ -428,15 +430,10 @@ export class DatabaseService {
       // again here would count the staged copy and the new version as two files. Checked after the
       // cheap rejections above so a stale revision or an unchanged file keeps its own answer.
       if (!commit) await this.assertUploadWithinLimits(ownerId, await this.incomingBytes(file));
-      const columns = async (filename: string) =>
-        (await this.duckdbService.query(filename, 'DESCRIBE uploaded_data')).datas.map(c => ({
-          name: c.column_name,
-          type: c.column_type,
-        }));
-      const currentColumns = await columns(state.config.connection.filename);
       imported = await this.duckdbService.importFile(
         file,
-        currentColumns.filter(({ type }) => type === 'TIMESTAMP').map(({ name }) => name),
+        state.columns.filter(({ type }) => type === 'TIMESTAMP').map(({ name }) => name),
+        state.columns,
       );
       // The converted import (source file plus DuckDB file) is what the version really costs. This
       // check is not under the actor lock: concurrent replacements by one user can overshoot by one.
@@ -445,7 +442,8 @@ export class DatabaseService {
           ownerId,
           await this.duckdbService.directoryBytes(path.dirname(imported.filename)),
         );
-      const schemaDiff = diffFileSchema(currentColumns, await columns(imported.filename));
+      const columns = await this.duckdbService.fileColumns(imported.filename);
+      const schemaDiff = diffFileSchema(state.columns, columns);
       if (schemaDiff.changed)
         throw new BadRequestException({
           code: 'FILE_SCHEMA_CHANGED',
@@ -497,7 +495,7 @@ export class DatabaseService {
         droppedFiles: [...leftovers, ...(dropped ? [dropped.filename] : [])],
       };
       const result = await this.switchFile(
-        { ...state, config },
+        { ...state, config, columns },
         version,
         [...state.versions.filter(v => v !== dropped), version],
         ownerId,
@@ -571,8 +569,8 @@ export class DatabaseService {
     const version = state.versions.find(v => v.id === body?.versionId);
     if (!version) throw new BadRequestException('보관된 파일 버전을 선택해 주세요.');
     if (version.filename === state.config.connection.filename) return this.publicVersions(state);
-    await this.duckdbService.query(version.filename, 'DESCRIBE uploaded_data');
-    return this.switchFile(state, version, state.versions, ownerId, expectedEpoch);
+    const columns = await this.duckdbService.fileColumns(version.filename);
+    return this.switchFile({ ...state, columns }, version, state.versions, ownerId, expectedEpoch);
   }
 
   /**
