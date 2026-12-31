@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
@@ -38,6 +39,16 @@ export class EnterpriseController {
   @Post('organizations')
   create(@Req() request: any, @Body() body: unknown) {
     return this.service.create(request.user.accessKeyData.id, body);
+  }
+
+  @Get('settings')
+  settings(@Req() request: any) {
+    return this.service.settings(request.user.accessKeyData.id);
+  }
+
+  @Put('settings')
+  saveSettings(@Req() request: any, @Body() body: unknown) {
+    return this.service.saveSettings(request.user.accessKeyData.id, body);
   }
 
   @Get('members')

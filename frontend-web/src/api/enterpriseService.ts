@@ -1,6 +1,6 @@
 // UC051 organization/member boundary. The /enterprise endpoints answer with the raw payload,
 // not the legacy SUCCESS envelope, so nothing here unwraps `status`/`data`.
-import { del, get, patch, post } from '@/helpers/apiHelper';
+import { del, get, patch, post, put } from '@/helpers/apiHelper';
 
 /**
  * Organization grades. `member` is the legacy value written before grades existed; the server reads
@@ -228,6 +228,22 @@ export const createEnrollment = (organizationId: number): Promise<EnterpriseEnro
 /** Rejecting consent removes the pending code; a failed revoke keeps it visible for a retry. */
 export const revokeEnrollment = (): Promise<{ revoked: boolean }> =>
   del('/enterprise/enrollment').then(response => rawPayload(response, revokedShape));
+
+/** `timeZone` is null until an admin sets one; UTC stands in for it. */
+export type CompanySettingsView = { timeZone: string | null; mcpReportedNumbers: boolean; version: number };
+const companySettingsShape = (input: any): input is CompanySettingsView =>
+  !!input &&
+  (input.timeZone === null || typeof input.timeZone === 'string') &&
+  typeof input.mcpReportedNumbers === 'boolean' &&
+  positiveInteger(input.version);
+
+export const fetchCompanySettings = (): Promise<CompanySettingsView> =>
+  get('/enterprise/settings').then(response => rawPayload(response, companySettingsShape));
+
+export const saveCompanySettings = (
+  input: Omit<CompanySettingsView, 'version'> & { expectedVersion: number },
+): Promise<CompanySettingsView> =>
+  put('/enterprise/settings', input).then(response => rawPayload(response, companySettingsShape));
 
 export const updateMember = (id: number, input: EnterpriseRoleInput): Promise<EnterpriseMemberWrite> =>
   patch(`/enterprise/members/${id}`, input).then(response => rawPayload(response, writeShape));
