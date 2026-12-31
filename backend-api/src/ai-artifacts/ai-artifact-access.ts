@@ -81,6 +81,23 @@ export async function holdPublished(manager: EntityManager, replaced: AiArtifact
   );
 }
 
+/** When the actor's open edit share of this artifact began; null without one. */
+export async function editShareStart(
+  manager: EntityManager,
+  actorId: number,
+  artifactId: string,
+): Promise<string | null> {
+  const row = await openShares(manager)
+    .andWhere('s.artifactId = :artifactId AND s.recipientId = :actorId AND s.permission = :edit', {
+      artifactId,
+      actorId,
+      edit: 'edit',
+    })
+    .select('s.createdAt', 'since')
+    .getRawOne<{ since: string }>();
+  return row?.since ?? null;
+}
+
 export function openLinks(manager: EntityManager) {
   return manager
     .createQueryBuilder(AiArtifactLink, 'l')

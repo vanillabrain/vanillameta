@@ -133,11 +133,13 @@ describe('MCP canonical configuration', () => {
     const client = JSON.parse(env.MCP_OAUTH_CLIENTS_JSON)[0];
     const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts):/.test(scope));
     // A fixed value, taken from the code as it was with seven scopes known: a new scope that is not in
-    // a client's list leaves every existing connection valid.
+    // a client's list leaves every existing connection valid. comments:resolve came later, so it is
+    // left out of this list too.
+    const known = seven.filter(scope => scope !== 'comments:resolve');
     expect(
       readMcpConfig({
         ...env,
-        MCP_OAUTH_CLIENTS_JSON: JSON.stringify([{ ...client, scopes: [...seven] }]),
+        MCP_OAUTH_CLIENTS_JSON: JSON.stringify([{ ...client, scopes: [...known] }]),
       }).fingerprint,
     ).toBe('1df350c0020100e362480778961d6c7a824bd238752e1196fbaeae12177ccb85');
   });

@@ -11,11 +11,11 @@ const savedAt = '2026-12-25T00:00:00.000Z';
 it('reads who saved each version from the list, and opens a version, which names nobody', async () => {
   const listed = { revision: 1, title: 'Plan', savedAt, writer: { name: 'mate' } };
   vi.mocked(get).mockResolvedValueOnce({ data: { items: [listed], limit: 100 } } as never);
-  expect((await aiArtifactService.versions(id)).items).toEqual([listed]);
+  expect((await aiArtifactService.versions(id, true)).items).toEqual([listed]);
 
   const opened = { revision: 1, kind: 'document', title: 'Plan', content: { markdown: '# Plan' }, images: {}, savedAt };
   vi.mocked(get).mockResolvedValueOnce({ data: opened } as never);
-  expect(await aiArtifactService.version(id, 1)).toEqual(opened);
+  expect(await aiArtifactService.version(id, 1, true)).toEqual(opened);
 });
 
 it('asks to change an open share only, so a closed one is not shared again', async () => {

@@ -15,7 +15,7 @@ import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
-import { editableArtifact, holdPublished } from './ai-artifact-access';
+import { editableArtifact, editShareStart, holdPublished } from './ai-artifact-access';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
@@ -385,10 +385,11 @@ export class AiArtifactsService {
     actor: AiArtifactActor,
     input: { id: unknown; revision: unknown; expectedRevision: unknown },
     manager?: EntityManager,
+    scope: AiArtifactWriteScope = 'owner',
   ): Promise<AiArtifactSummary> {
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
-        this.restore(actor, input, transaction),
+        this.restore(actor, input, transaction, scope),
       );
     const artifactId = parse(idSchema, input.id, 'id');
     const revision = parse(revisionSchema, input.revision, 'revision');
@@ -396,11 +397,19 @@ export class AiArtifactsService {
     const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
     const earlier = await manager.findOneBy(AiArtifactVersion, { artifactId, revision });
     if (!earlier) throw new NotFoundException();
+    if (scope === 'editor') {
+      // A colleague restores only what they may list: saved after their edit share began. The share is
+      // read under the artifact lock, the same lock the update takes next.
+      await lockArtifact(manager, artifactId);
+      const since = await editShareStart(manager, actor.actorId, artifactId);
+      if (!since || earlier.savedAt <= since) throw new NotFoundException();
+    }
     // `update` checks the owner and the current revision, and keeps what the restore replaces.
     return this.update(
       actor,
       { id: artifactId, expectedRevision, title: earlier.title, content: earlier.content },
       manager,
+      scope,
     );
   }
 

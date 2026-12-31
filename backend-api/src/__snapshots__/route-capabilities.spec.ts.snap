@@ -61,6 +61,7 @@ Array [
   "POST /ai-artifacts/:id/shares -> share",
   "POST /ai-artifacts/:id/versions/:revision/restore -> write",
   "POST /ai-artifacts/ai -> write",
+  "POST /ai-artifacts/shared/:id/versions/:revision/restore -> write",
   "POST /ai-connections/:id/disconnect -> personal",
   "POST /ai-connections/requests/:ticket/decision -> personal",
   "POST /ai/dashboard-assistant -> read",

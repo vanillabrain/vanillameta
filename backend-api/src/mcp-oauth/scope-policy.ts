@@ -28,6 +28,8 @@ export const MCP_SCOPE_POLICY: Readonly<
   'reports:read': { kind: 'read', capability: 'read' },
   'comments:read': { kind: 'read', capability: 'read' },
   'comments:write': { kind: 'write', capability: 'comment' },
+  // Resolving is its own grant, so a connection with comments:write alone gets no resolve tool.
+  'comments:resolve': { kind: 'write', capability: 'comment' },
   'suggestions:write': { kind: 'write', capability: 'comment' },
   'shares:write': { kind: 'write', capability: 'share' },
   'dashboards:read': { kind: 'read', capability: 'read' },

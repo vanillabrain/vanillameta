@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { EntityManager, In, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, MoreThan, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
@@ -18,7 +18,13 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
-import { MEMBER_ROLES, openLinks, openShares, publishedColumns } from './ai-artifact-access';
+import {
+  editShareStart,
+  MEMBER_ROLES,
+  openLinks,
+  openShares,
+  publishedColumns,
+} from './ai-artifact-access';
 import { mayCopy } from './ai-artifact-copy';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { imagesFor } from './ai-artifact-images';
@@ -306,6 +312,31 @@ export class AiArtifactSharingService {
       select: { revision: true, title: true, savedAt: true, savedBy: true },
       order: { revision: 'DESC' },
     });
+    return { items: await this.versionItems(manager, rows, artifact.ownerId), limit: MAX_VERSIONS };
+  }
+
+  /**
+   * Earlier versions a colleague with edit rights may list: those saved after their edit share began.
+   * Anyone else gets the same 404 as a missing artifact; the owner uses `versions`.
+   */
+  async sharedVersions(actorId: number, rawId: string) {
+    const manager = this.manager;
+    const artifact = await this.live(manager, rawId);
+    const since = await editShareStart(manager, actorId, artifact.id);
+    if (!since) throw new NotFoundException();
+    const rows = await manager.find(AiArtifactVersion, {
+      where: { artifactId: artifact.id, savedAt: MoreThan(since) },
+      select: { revision: true, title: true, savedAt: true, savedBy: true },
+      order: { revision: 'DESC' },
+    });
+    return { items: await this.versionItems(manager, rows, artifact.ownerId), limit: MAX_VERSIONS };
+  }
+
+  private async versionItems(
+    manager: EntityManager,
+    rows: Array<Pick<AiArtifactVersion, 'revision' | 'title' | 'savedAt' | 'savedBy'>>,
+    ownerId: number,
+  ) {
     const writers = new Map<number, string | null>();
     const ids = [
       ...new Set(rows.map(row => row.savedBy).filter((id): id is number => id !== null)),
@@ -316,14 +347,11 @@ export class AiArtifactSharingService {
         select: { id: true, userId: true },
       }))
         writers.set(user.id, user.userId);
-    const items = rows.map(({ savedBy, ...row }) => ({
+    return rows.map(({ savedBy, ...row }) => ({
       ...row,
       writer:
-        savedBy === null || savedBy === artifact.ownerId
-          ? null
-          : { name: writers.get(savedBy) ?? null },
+        savedBy === null || savedBy === ownerId ? null : { name: writers.get(savedBy) ?? null },
     }));
-    return { items, limit: MAX_VERSIONS };
   }
 
   async version(actorId: number, rawId: string, rawRevision: string) {
@@ -333,6 +361,29 @@ export class AiArtifactSharingService {
       artifactId: artifact.id,
       revision: parse(revisionSchema, rawRevision),
     });
+    if (!row) throw new NotFoundException();
+    return {
+      revision: row.revision,
+      kind: artifact.kind,
+      title: row.title,
+      content: row.content,
+      images: await imagesFor(manager, artifact.id, row.content),
+      savedAt: row.savedAt,
+    };
+  }
+
+  /** The same as `version`, for a colleague with edit rights, and only for versions in their list. */
+  async sharedVersion(actorId: number, rawId: string, rawRevision: string) {
+    const manager = this.manager;
+    const artifact = await this.live(manager, rawId);
+    const since = await editShareStart(manager, actorId, artifact.id);
+    const row = since
+      ? await manager.findOneBy(AiArtifactVersion, {
+          artifactId: artifact.id,
+          revision: parse(revisionSchema, rawRevision),
+          savedAt: MoreThan(since),
+        })
+      : null;
     if (!row) throw new NotFoundException();
     return {
       revision: row.revision,

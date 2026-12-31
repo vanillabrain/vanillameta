@@ -119,6 +119,9 @@ export type AiArtifactPublic = z.infer<typeof publicArtifactSchema>;
 
 const root = '/ai-artifacts';
 const artifactPath = (id: string) => `${root}/${z.string().uuid().parse(id)}`;
+/** A colleague who may edit reads and restores under `shared`, where the server shows less. */
+const versionsPath = (id: string, owned: boolean) =>
+  `${root}/${owned ? '' : 'shared/'}${z.string().uuid().parse(id)}/versions`;
 // A write is not replayed after a token refresh; the screen reads again instead.
 const once = { _retry: true };
 // An expired sign-in is refused before the model is asked, so these two may be sent again after a refresh.
@@ -269,19 +272,19 @@ export const aiArtifactService = {
   async clearEntries(id: string): Promise<void> {
     await del(`${artifactPath(id)}/entries`);
   },
-  async versions(id: string, signal?: AbortSignal) {
-    const response = await get(`${artifactPath(id)}/versions`, undefined, { signal });
+  async versions(id: string, owned: boolean, signal?: AbortSignal) {
+    const response = await get(versionsPath(id, owned), undefined, { signal });
     return z.object({ items: z.array(versionItemSchema), limit: z.number().int().positive() }).parse(response.data);
   },
-  async version(id: string, revision: number, signal?: AbortSignal): Promise<AiArtifactVersion> {
-    const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}`;
+  async version(id: string, revision: number, owned: boolean, signal?: AbortSignal): Promise<AiArtifactVersion> {
+    const path = `${versionsPath(id, owned)}/${z.number().int().positive().parse(revision)}`;
     const found = versionSchema.parse((await get(path, undefined, { signal })).data);
     if (found.revision !== revision) throw new Error('Version mismatch');
     return found;
   },
   /** Makes an earlier revision the newest one, unless the artifact moved past `expectedRevision`. */
-  async restore(id: string, revision: number, expectedRevision: number): Promise<void> {
-    const path = `${artifactPath(id)}/versions/${z.number().int().positive().parse(revision)}/restore`;
+  async restore(id: string, revision: number, expectedRevision: number, owned: boolean): Promise<void> {
+    const path = `${versionsPath(id, owned)}/${z.number().int().positive().parse(revision)}/restore`;
     await post(path, { expectedRevision }, once);
   },
   /** A copy that belongs to this person. Not sent twice: each request makes another one. */

@@ -343,6 +343,13 @@ export class AiArtifactWriterService {
     );
   }
 
+  /** A colleague with edit rights restores a version they may list. */
+  restoreShared(actor: AiArtifactWriteActor, input: Parameters<AiArtifactsService['restore']>[1]) {
+    return this.commit(actor, undefined, manager =>
+      this.artifacts.restore({ actorId: actor.actorId }, input, manager, 'editor'),
+    );
+  }
+
   delete(actor: AiArtifactWriteActor, input: Parameters<AiArtifactsService['delete']>[1]) {
     return this.commit(actor, undefined, manager =>
       this.artifacts.delete({ actorId: actor.actorId }, input, manager),

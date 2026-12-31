@@ -1,0 +1,8 @@
+@media screen {
+  ::highlight(artifact-comment) {
+    background-color: color-mix(in oklab, #facc15 32%, transparent);
+  }
+  ::highlight(artifact-comment-active) {
+    background-color: color-mix(in oklab, #facc15 70%, transparent);
+  }
+}

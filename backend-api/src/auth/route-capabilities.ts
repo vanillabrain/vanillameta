@@ -42,6 +42,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'AiArtifactsController.remove': 'write',
   'AiArtifactsController.reportFailure': 'read',
   'AiArtifactsController.restore': 'write',
+  'AiArtifactsController.restoreShared': 'write',
   'AiArtifactsController.revokeLink': 'service',
   'AiArtifactsController.revokeShare': 'service',
   'AiArtifactsController.setCopyable': 'service',

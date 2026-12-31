@@ -29,12 +29,15 @@ import {
 } from '../reports/comment-notification';
 import {
   AiProvenance,
+  AnchorLocation,
   commentReplyRequest,
   isCommentConflict,
+  ReportTextAnchor,
   RequestReusedException,
   ThreadStatus,
   threadStatusRequest,
 } from '../reports/report-comment-contract';
+import { locate, textAnchorAt } from '../reports/report-anchor';
 import {
   ArtifactComment,
   ArtifactCommentReceipt,
@@ -43,6 +46,7 @@ import {
 import { canonicalReport, reportHash, reportId, ReportActor } from '../reports/report-contract';
 import { ArtifactParticipant, artifactParticipations } from './ai-artifact-access';
 import {
+  ArtifactAnchorRequest,
   ArtifactCommentList,
   ArtifactCommentWrite,
   artifactThreadRequest,
@@ -67,6 +71,102 @@ export type ArtifactCommentOptions = {
   beforeAccess?: (manager: EntityManager) => Promise<void>;
   ai?: AiProvenance;
   expectedOrganizationId?: number;
+};
+
+/** A lone surrogate half in a quote or its context means the selection split a character. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const anchorNotLocated = () =>
+  new ConflictException({
+    statusCode: 409,
+    message:
+      '본문에서 선택한 부분을 한 곳으로 찾지 못했습니다. 앞뒤 문맥을 더 넣거나 선택을 다시 해 주세요.',
+    code: 'ARTIFACT_ANCHOR_NOT_LOCATED',
+  });
+
+/** The head's kind and Markdown source; other kinds have no source and read as empty. */
+async function headDocument(manager: EntityManager, id: string) {
+  const row = await manager.findOne(AiArtifact, {
+    select: { kind: true, content: true },
+    where: { id },
+  });
+  return { kind: row?.kind ?? '', markdown: String(row?.content?.markdown ?? '') };
+}
+
+/**
+ * Stores the place where the quote is in the head now, not the author's offsets. The author may have
+ * read an older revision, so the offsets are only a hint; a quote that is not in one place is refused.
+ */
+async function placeAnchor(
+  manager: EntityManager,
+  id: string,
+  anchor: ArtifactAnchorRequest,
+): Promise<ReportTextAnchor> {
+  const head = await headDocument(manager, id);
+  if (head.kind !== 'document')
+    throw new BadRequestException('본문 위치는 문서에만 달 수 있습니다.');
+  const { quote } = anchor;
+  const prefix = anchor.prefix ?? '';
+  const suffix = anchor.suffix ?? '';
+  if ([quote, prefix, suffix].some(text => LONE_SURROGATE.test(text)))
+    throw new BadRequestException('선택한 본문 범위를 확인해 주세요.');
+  if (anchor.kind === 'quote') {
+    const found: number[] = [];
+    for (
+      let at = head.markdown.indexOf(quote);
+      at !== -1;
+      at = head.markdown.indexOf(quote, at + 1)
+    )
+      if (
+        at >= prefix.length &&
+        head.markdown.slice(at - prefix.length, at) === prefix &&
+        head.markdown.slice(at + quote.length, at + quote.length + suffix.length) === suffix
+      )
+        found.push(at);
+    if (found.length !== 1) throw anchorNotLocated();
+    return textAnchorAt(head.markdown, found[0], found[0] + quote.length);
+  }
+  const location = locate(anchor, head.markdown);
+  if (location.status !== 'exact' && location.status !== 'moved') throw anchorNotLocated();
+  return textAnchorAt(head.markdown, location.start as number, location.end as number);
+}
+
+/** Columns for a thread: whole artifact, or the placed text anchor. */
+const storedAnchor = (anchor: ReportTextAnchor | null) =>
+  anchor
+    ? {
+        anchorKind: 'text',
+        anchorStart: anchor.start,
+        anchorEnd: anchor.end,
+        anchorQuote: anchor.quote,
+        anchorPrefix: anchor.prefix,
+        anchorSuffix: anchor.suffix,
+      }
+    : { anchorKind: 'whole' };
+
+/** The stored anchor as the API shows it. */
+const anchorOf = (thread: ArtifactCommentThread): 'whole' | ReportTextAnchor =>
+  thread.anchorKind === 'text'
+    ? {
+        kind: 'text',
+        start: thread.anchorStart as number,
+        end: thread.anchorEnd as number,
+        quote: thread.anchorQuote as string,
+        prefix: thread.anchorPrefix ?? '',
+        suffix: thread.anchorSuffix ?? '',
+      }
+    : 'whole';
+
+/**
+ * For a recipient whose share began after the thread: they see its comments, but of the text it was
+ * written on only what the document still says. The quote and its context may hold removed words.
+ */
+const shownNow = (
+  anchor: ReportTextAnchor,
+  { status, start, end }: AnchorLocation,
+  markdown: string,
+): ReportTextAnchor => {
+  if (start !== undefined && end !== undefined) return textAnchorAt(markdown, start, end);
+  return { ...anchor, quote: status === 'ambiguous' ? anchor.quote : '', prefix: '', suffix: '' };
 };
 
 const missingThread = () => new NotFoundException('댓글 스레드를 찾을 수 없습니다.');
@@ -147,7 +247,10 @@ export class AiArtifactCommentService {
       actor,
       options,
       async ({ manager, artifact, author, now }) => {
-        if (body.revision !== artifact.revision)
+        // A text anchor is placed on the head text, so it may be written while the document saves
+        // itself; a whole-artifact thread still needs the revision the author read.
+        const anchor = body.anchor ? await placeAnchor(manager, id, body.anchor) : null;
+        if (!anchor && body.revision !== artifact.revision)
           throw new ConflictException({
             statusCode: 409,
             message: '아티팩트가 변경됐습니다. 최신 내용을 다시 불러와 주세요.',
@@ -161,7 +264,7 @@ export class AiArtifactCommentService {
           artifactKind: KIND,
           artifactId: id,
           version: artifact.revision,
-          anchorKind: 'whole',
+          ...storedAnchor(anchor),
           visibility: 'participants',
           status: 'open',
           statusVersion: 0,
@@ -208,6 +311,7 @@ export class AiArtifactCommentService {
     rawThreadId: string,
     input: unknown,
     actor: ReportActor,
+    options: ArtifactCommentOptions = {},
   ): Promise<ArtifactCommentWrite> {
     const id = parse(reportId, rawId),
       threadId = parse(reportId, rawThreadId),
@@ -218,7 +322,7 @@ export class AiArtifactCommentService {
       body.requestId,
       { threadId, body },
       actor,
-      {},
+      options,
       async ({ manager, artifact, now }) => {
         const thread = await this.visibleThread(manager, artifact, actor, threadId);
         if (!managesThread(thread, actor.id, artifact.ownerId))
@@ -370,14 +474,27 @@ export class AiArtifactCommentService {
     ).filter(thread => this.sees(thread, artifact, actor));
     if (!threads.length) return [];
     const details = await threadDetails(manager, threads, actor.id);
-    return threads.map(thread => ({
-      id: thread.id,
-      artifactRevision: thread.version,
-      status: thread.status as ThreadStatus,
-      statusVersion: thread.statusVersion,
-      createdAt: thread.createdAt,
-      canManage: managesThread(thread, actor.id, artifact.ownerId),
-      ...details(thread),
-    }));
+    const head = await headDocument(manager, artifact.id);
+    return threads.map(thread => {
+      const anchor = anchorOf(thread);
+      const location: AnchorLocation =
+        anchor === 'whole' ? { status: 'exact' } : locate(anchor, head.markdown);
+      const isFromBefore =
+        artifact.since !== null &&
+        thread.createdBy !== actor.id &&
+        thread.createdAt <= artifact.since;
+      return {
+        id: thread.id,
+        artifactRevision: thread.version,
+        status: thread.status as ThreadStatus,
+        statusVersion: thread.statusVersion,
+        createdAt: thread.createdAt,
+        canManage: managesThread(thread, actor.id, artifact.ownerId),
+        anchor:
+          isFromBefore && anchor !== 'whole' ? shownNow(anchor, location, head.markdown) : anchor,
+        location,
+        ...details(thread),
+      };
+    });
   }
 }

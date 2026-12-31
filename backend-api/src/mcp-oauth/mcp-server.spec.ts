@@ -103,6 +103,7 @@ const ARTIFACT_COMMENT_TOOLS = [
   'vm_add_artifact_comment',
   'vm_list_artifact_comments',
   'vm_reply_artifact_comment',
+  'vm_resolve_artifact_comment',
 ];
 /** Dashboard comment tools need dashboards:read together with comments:read or comments:write. */
 const DASHBOARD_COMMENT_TOOLS = {
@@ -119,6 +120,8 @@ const TOOLS_BY_SCOPE: Record<McpScope, string[]> = {
   'artifacts:images': ['vm_add_artifact_image'],
   // Only together with artifacts:read-shared: see mcp-artifact-team.spec.
   'artifacts:copy': [],
+  // Only together with artifacts:read-shared: see mcp-artifact-team.spec.
+  'comments:resolve': [],
   'documents:read': ['vm_list_documents', 'vm_read_document'],
   'dashboards:read': [
     'vm_list_commentable_dashboards',
@@ -388,7 +391,10 @@ describe('remote MCP tools/list per scope', () => {
     const dashboardTools = Object.entries(TOOLS_BY_SCOPE)
       .filter(([scope]) => scope.startsWith('dashboards:') || scope === 'artifacts:write')
       .flatMap(([, names]) => names);
-    for (const tool of tools.filter(tool => !dashboardTools.includes(tool.name)))
+    // Only a comment thread may be resolved; no suggestion, share or other record is.
+    for (const tool of tools.filter(
+      tool => !dashboardTools.includes(tool.name) && !ARTIFACT_COMMENT_TOOLS.includes(tool.name),
+    ))
       expect(tool.name).not.toMatch(
         /save|publish|apply|delete|revoke|unshare|dismiss|resolve|status/,
       );
