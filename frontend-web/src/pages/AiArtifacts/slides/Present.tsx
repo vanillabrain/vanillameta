@@ -11,12 +11,14 @@ import SlideFrame from './SlideFrame';
 import { usePresenterWindow } from './usePresenterWindow';
 
 const NEXT = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'];
+const LOOK_MS = 15_000;
 const BACK = ['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'];
 
 type Props = {
   deck: Deck;
   images?: ShownImages;
   from: number;
+  onLookForNewer?: () => void;
   /** Told which slide was on the screen last. */
   onClose: (at: number) => void;
 };
@@ -40,7 +42,7 @@ function placeIn(deck: Deck, slide: string, at: number) {
 }
 
 /** The slides alone on the whole screen, and in a second window what the person who speaks needs. */
-function Presentation({ deck, images, from, onClose, presenter }: Props & { presenter: PresenterWindow }) {
+function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }: Props & { presenter: PresenterWindow }) {
   const { t } = useTranslation();
   const [playing, setPlaying] = useState(() => startAt(deck, images, from));
   const { order, step } = playing;
@@ -94,6 +96,15 @@ function Presentation({ deck, images, from, onClose, presenter }: Props & { pres
       before?.focus?.({ preventScroll: true });
     };
   }, []);
+
+  const look = useRef(onLookForNewer);
+  look.current = onLookForNewer;
+  useEffect(() => {
+    // Only the presenter window can tell of a newer version.
+    if (!presenter.page) return undefined;
+    const timer = setInterval(() => look.current?.(), LOOK_MS);
+    return () => clearInterval(timer);
+  }, [presenter.page]);
 
   const control = cn(
     'cursor-pointer focus-visible:opacity-100 pointer-coarse:opacity-60',

@@ -87,6 +87,19 @@ it('shows a version saved during the talk only when the presenter takes it, at t
   expect(presenter().queryByText('aiArtifact.slides.newer')).toBeNull();
 });
 
+it('looks for a newer version during a talk with a presenter window, and not after it', () => {
+  const look = vi.fn();
+  render(<SlidesView html={three} onLookForNewer={look} />);
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(look).not.toHaveBeenCalled();
+  withNotes();
+  act(() => void vi.advanceTimersByTime(31_000));
+  expect(look).toHaveBeenCalledTimes(2);
+  key('Escape');
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(look).toHaveBeenCalledTimes(2);
+});
+
 it('goes on without the presenter window, and closes it at the end', () => {
   render(<SlidesView html={three} />);
   withNotes();

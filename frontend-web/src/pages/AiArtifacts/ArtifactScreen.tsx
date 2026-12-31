@@ -131,6 +131,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     lastRevision.current = revision;
     if (hasLost || isSkipped) void comments.refetch();
   }, [revision]);
+  // The comments come with the number of the newest version, and without its pictures.
+  const lookForNewer = async () => {
+    const { data } = await comments.refetch();
+    if (data && data.revision > revision) await onReload();
+  };
   const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status }) => {
     const anchor = places?.get(thread);
     return anchor && (status === 'open' || thread === activeThread) ? [{ id: thread, anchor }] : [];
@@ -387,6 +392,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       failedForOthers={artifact.failedForOthers}
                       entries={{ id, owned }}
                       slideAt={slideAt}
+                      onLookForNewer={lookForNewer}
                     />
                   </div>
                   {!preview && (commentOffer || (canEdit && marked && !aiBusy)) && (

@@ -18,6 +18,7 @@ export default function SlidesView({
   at: kept,
   follow,
   onSelect,
+  onLookForNewer,
 }: {
   html: string;
   images?: ShownImages;
@@ -26,6 +27,8 @@ export default function SlidesView({
   /** Shows the newest slide, while an answer is written. */
   follow?: boolean;
   onSelect?: (part: SelectedPart | null) => void;
+  /** Called again and again during a talk, to read the version that someone saves meanwhile. */
+  onLookForNewer?: () => void;
 }) {
   const { t } = useTranslation();
   const deck = useMemo(() => readDeck(html), [html]);
@@ -133,7 +136,7 @@ export default function SlidesView({
           {isSkipped(slide) && <span className="text-xs text-muted-foreground">{t('aiArtifact.slides.skipped')}</span>}
           {!follow && (
             <div className="ml-auto flex flex-wrap justify-end gap-1">
-              <Present deck={deck} images={images} from={at} onClose={go} />
+              <Present deck={deck} images={images} from={at} onLookForNewer={onLookForNewer} onClose={go} />
             </div>
           )}
         </div>

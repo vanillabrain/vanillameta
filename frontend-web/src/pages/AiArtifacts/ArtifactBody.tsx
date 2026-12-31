@@ -31,7 +31,7 @@ type OnSelect = (part: SelectedPart | null) => void;
 type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
-type SlidesProps = { slideAt?: React.MutableRefObject<number> };
+type SlidesProps = { slideAt?: React.MutableRefObject<number>; onLookForNewer?: () => void };
 type SheetProps = { onSeen?: (seen: { sheet: () => SeenSheet } | null) => void };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
@@ -285,11 +285,25 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({ artifact, slideAt, onSeen, ...rest }: HtmlProps & SlidesProps & SheetProps & { artifact: Drawn }) {
+function Content({
+  artifact,
+  slideAt,
+  onLookForNewer,
+  onSeen,
+  ...rest
+}: HtmlProps & SlidesProps & SheetProps & { artifact: Drawn }) {
   const { content, images } = artifact;
   if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
   if (artifact.kind === 'slides')
-    return <SlidesView html={htmlSchema.parse(content).html} images={images} at={slideAt} onSelect={rest.onSelect} />;
+    return (
+      <SlidesView
+        html={htmlSchema.parse(content).html}
+        images={images}
+        at={slideAt}
+        onSelect={rest.onSelect}
+        onLookForNewer={onLookForNewer}
+      />
+    );
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet')
     return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} />;
