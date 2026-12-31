@@ -8,6 +8,7 @@ import {
   locateImage,
   textAnchorAt,
   textAnchorProblem,
+  locateInDocument,
 } from './report-anchor';
 import { reportAnchor, suggestionCreateRequest, textAnchor } from './report-comment-contract';
 
@@ -111,5 +112,30 @@ describe('report anchor limits', () => {
       suggestionCreateRequest.safeParse({ ...base, replacement: 'y', anchor: { kind: 'whole' } })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('locateInDocument', () => {
+  const both = 'Seoul: needs review.\n\nBusan plan is late: needs review.\n';
+  const at = both.lastIndexOf('needs review');
+  const anchor = textAnchorAt(both, at, at + 12);
+  it.each([
+    ['does not go to the same words of another sentence', 'Seoul: needs review.\n', 'detached'],
+    [
+      'follows words with the same letters before them',
+      'New. Busan plan is late: needs review!',
+      'moved',
+    ],
+    ['keeps words that did not move', both, 'exact'],
+  ])('%s', (_name, text, status) => {
+    expect(locateInDocument(anchor, text).status).toBe(status);
+  });
+  it('follows a long quote by itself', () => {
+    const long = textAnchorAt(both, at - 20, at + 12);
+    expect(locateInDocument(long, `>${long.quote}<`)).toEqual({
+      status: 'moved',
+      start: 1,
+      end: 33,
+    });
   });
 });

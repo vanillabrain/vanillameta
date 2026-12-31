@@ -99,11 +99,13 @@ const markOf = (piece: Piece, name: string) => piece.marks.find(mark => mark.typ
  * Who reads the document sees a link here, also where nobody made one. Hangul that follows is no part of it.
  * The same words must be a link for the reader: `react@18.2.0` and `가www.a.com` are none.
  */
-const ADDRESS = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+const WEB = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*/gi;
+// Slow on a long word without spaces, so only for a text with that sign.
+const WEB_OR_MAIL = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
 function withLinks(text: string, marks: readonly Mark[]): Piece[] {
   const pieces: Piece[] = [];
   let end = 0;
-  text.replace(ADDRESS, (found, at: number) => {
+  text.replace(text.includes('@') ? WEB_OR_MAIL : WEB, (found, at: number) => {
     const previous = text.charAt(at - 1);
     const isWeb = /^(?:www|http)/i.test(found) && !/^[^/]*@/.test(found);
     if (/\w/.test(previous) || (/^www/i.test(found) && isWeb && /[\u3131-\uD7A3]/.test(previous))) return found;
@@ -375,7 +377,8 @@ export function saveDocument(doc: DocNode, { origins, tail, newline }: Opened): 
     const origin: Origin | undefined = origins[node.attrs.id - 1];
     let asOpened = node.type === schema.nodes.source || (!!origin && node.eq(origin.node));
     const source = node.type === schema.nodes.source ? node.attrs.text : origin?.source ?? '';
-    const follows = !!origin && (before ? before.node.attrs.id === node.attrs.id - 1 : node.attrs.id === 1);
+    // A new block has the number 0, but is not what stood before the first one.
+    const follows = !!origin && (before?.node.attrs.id ?? 0) === node.attrs.id - 1 && (!before || node.attrs.id > 1);
     const isLast = index === blocks.length - 1;
     // Written again, the code gets the end of its fence.
     if (asOpened && node.type === schema.nodes.code && !isLast && !endsAlone(node, source)) asOpened = false;

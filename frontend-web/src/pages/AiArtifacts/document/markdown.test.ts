@@ -173,3 +173,13 @@ it('writes on in a paragraph and in code with Windows line ends', () => {
   const next = tr.insertText('Z', opened.doc.content.size - 1).insertText('Z', 1).doc;
   expect(saveDocument(next, opened)).toBe('Z문단 하나 이어짐\r\n\r\n```\r\n가\r\n나Z\r\n```\r\n');
 });
+
+it.each(['```js\nx\n```', '- 항목', '<!-- 메모 -->', '| 가 |\n| - |'])(
+  'keeps a line written above the first block apart: %s',
+  first => {
+    const opened = openDocument(`${first}\n\n본문\n`);
+    const line = schema.nodes.paragraph.create(null, schema.text('새'));
+    const { doc } = EditorState.create({ doc: opened.doc }).tr.insert(0, line);
+    expect(saveDocument(doc, opened)).toBe(`새\n\n${first}\n\n본문\n`);
+  },
+);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { locate, TextAnchor } from '../Reports/reportAnchor';
+import { locateInDocument, TextAnchor } from '../Reports/reportAnchor';
 import { anchorOf, lettersIn, lettersOfPage, lettersOfSource, rangeOf, sameIn, SourceLetters } from './passages';
 import { readMarkdown } from './readMarkdown';
 import './passages.css';
@@ -88,7 +88,7 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
     if (root && letters && passages.length) {
       const page = lettersOfPage(root);
       passages.forEach(({ id, anchor }) => {
-        const { start, end } = locate(anchor, letters.of);
+        const { start, end } = locateInDocument(anchor, letters.of);
         const range = start === undefined || end === undefined ? null : rangeOf(page, letters.found, start, end);
         if (range) shown.current.push({ id, range });
       });

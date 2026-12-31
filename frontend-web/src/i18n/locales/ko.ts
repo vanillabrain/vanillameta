@@ -439,7 +439,7 @@ export default {
       onMarked: '선택한 부분에 댓글',
       newOnPassage: '선택한 부분에 새 댓글',
       wholeInstead: '선택한 부분 빼고 전체에 댓글 달기',
-      lost: '이 문장은 지금 본문에 없습니다',
+      lost: '이 문장을 지금 본문에서 찾지 못했습니다',
       unclear: '같은 문장이 여러 곳에 있습니다',
       tooLong: '한 번에 2,000자까지 고를 수 있습니다.',
       markAgain: '이 부분의 자리를 찾지 못했습니다. 앞뒤 글까지 넉넉히 골라 주세요.',

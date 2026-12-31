@@ -37,7 +37,7 @@ import {
   ThreadStatus,
   threadStatusRequest,
 } from '../reports/report-comment-contract';
-import { locate, textAnchorAt } from '../reports/report-anchor';
+import { locateInDocument, textAnchorAt } from '../reports/report-anchor';
 import {
   ArtifactComment,
   ArtifactCommentReceipt,
@@ -125,7 +125,7 @@ async function placeAnchor(
     if (found.length !== 1) throw anchorNotLocated();
     return textAnchorAt(head.markdown, found[0], found[0] + quote.length);
   }
-  const location = locate(anchor, head.markdown);
+  const location = locateInDocument(anchor, head.markdown);
   if (location.status !== 'exact' && location.status !== 'moved') throw anchorNotLocated();
   return textAnchorAt(head.markdown, location.start as number, location.end as number);
 }
@@ -478,7 +478,7 @@ export class AiArtifactCommentService {
     return threads.map(thread => {
       const anchor = anchorOf(thread);
       const location: AnchorLocation =
-        anchor === 'whole' ? { status: 'exact' } : locate(anchor, head.markdown);
+        anchor === 'whole' ? { status: 'exact' } : locateInDocument(anchor, head.markdown);
       const isFromBefore =
         artifact.since !== null &&
         thread.createdBy !== actor.id &&

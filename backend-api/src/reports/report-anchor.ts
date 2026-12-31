@@ -84,6 +84,27 @@ export function locate(anchor: ReportTextAnchor, text: string): AnchorLocation {
   return { status: 'moved', start: candidates[0], end: candidates[0] + quote.length };
 }
 
+/** Fewer letters than this may stand in several sentences, so only what is around them tells which one it was. */
+const TELLING = 20;
+const NEAR = 8;
+
+/**
+ * As `locate`, for a document that is written on while people comment. When the sentence was deleted, the same few
+ * words may be left in another one: they are not what the comment is about.
+ */
+export function locateInDocument(anchor: ReportTextAnchor, text: string): AnchorLocation {
+  const location = locate(anchor, text);
+  const { start, end } = location;
+  if (location.status !== 'moved' || start === undefined || end === undefined) return location;
+  const { quote, prefix, suffix } = anchor;
+  const isSame = (side: string, now: string) => side.length === NEAR && side === now;
+  const isThere =
+    quote.length >= TELLING ||
+    isSame(prefix.slice(-NEAR), text.slice(Math.max(0, start - NEAR), start)) ||
+    isSame(suffix.slice(0, NEAR), text.slice(end, end + NEAR));
+  return isThere ? location : { status: 'detached' };
+}
+
 export function locateImage(blockId: string, blocks: readonly Block[] | null | undefined) {
   return (blocks ?? []).some(block => block.kind === 'IMAGE' && block.id === blockId)
     ? ({ status: 'exact' } as AnchorLocation)

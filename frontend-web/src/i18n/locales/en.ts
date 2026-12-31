@@ -446,7 +446,7 @@ export default {
       onMarked: 'Comment on selection',
       newOnPassage: 'New comment on the selection',
       wholeInstead: 'Comment on everything instead',
-      lost: 'These words are no longer in the document',
+      lost: 'This passage was not found in the document as it is now',
       unclear: 'These words are in several places',
       tooLong: 'Up to 2,000 characters can be selected.',
       markAgain: 'Its place was not found. Select some of the words around it, too.',

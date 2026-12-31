@@ -10,6 +10,7 @@ import {
   textAnchorAt,
   textAnchorProblem,
   textOffset,
+  locateInDocument,
 } from './reportAnchor';
 
 const vectors = JSON.parse(readFileSync(resolve(__dirname, '../../../../shared/report-anchor-vectors.json'), 'utf8'));
@@ -117,5 +118,22 @@ describe('selection offsets over highlighted text', () => {
     outside.setEnd(document.body, document.body.childNodes.length);
     expect(selectionOffsets(root, outside, text)).toBeNull();
     root.remove();
+  });
+});
+
+describe('locateInDocument', () => {
+  const both = 'Seoul: needs review.\n\nBusan plan is late: needs review.\n';
+  const at = both.lastIndexOf('needs review');
+  const anchor = textAnchorAt(both, at, at + 12);
+  it.each([
+    ['does not go to the same words of another sentence', 'Seoul: needs review.\n', 'detached'],
+    ['follows words with the same letters before them', 'New. Busan plan is late: needs review!', 'moved'],
+    ['keeps words that did not move', both, 'exact'],
+  ])('%s', (_name, text, status) => {
+    expect(locateInDocument(anchor, text).status).toBe(status);
+  });
+  it('follows a long quote by itself', () => {
+    const long = textAnchorAt(both, at - 20, at + 12);
+    expect(locateInDocument(long, `>${long.quote}<`)).toEqual({ status: 'moved', start: 1, end: 33 });
   });
 });

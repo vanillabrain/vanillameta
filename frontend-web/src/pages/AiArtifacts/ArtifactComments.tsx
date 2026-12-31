@@ -8,7 +8,7 @@ import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/co
 import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
 import { Proposal } from '@/components/useProposal';
 import { Button } from '@/components/ui/button';
-import { locate, TextAnchor } from '../Reports/reportAnchor';
+import { locateInDocument, TextAnchor } from '../Reports/reportAnchor';
 import { plainQuote } from './passages';
 import { ArtifactCommentList, ArtifactCommentWrite, artifactCommentApi } from './artifactCommentApi';
 
@@ -192,7 +192,8 @@ export default function ArtifactComments({
                 const resolved = thread.status === 'resolved';
                 const { anchor } = thread;
                 const quote = anchor ? anchor.quote : null;
-                const place = anchor && markdown !== null ? locate(anchor as TextAnchor, markdown) : thread.location;
+                const place =
+                  anchor && markdown !== null ? locateInDocument(anchor as TextAnchor, markdown) : thread.location;
                 const lost = quote !== null && (!quote || place.status === 'detached');
                 return (
                   <CommentThreadItem

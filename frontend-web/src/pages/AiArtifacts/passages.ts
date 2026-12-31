@@ -9,6 +9,7 @@ import { ANCHOR_LIMITS, TextAnchor, textAnchorAt } from '../Reports/reportAnchor
 export type SourceLetters = { text: string; from: number[]; to: number[] };
 export type PageLetters = { text: string; nodes: Text[]; before: number[] };
 
+const SPACE_ENTITY = /^\s*&(?:nbsp|ensp|emsp|thinsp|#0*(?:32|160|819[2-9]|820[0-3])|#x0*(?:20|a0|200[0-9ab]));/i;
 const isSpace = (unit: string) => /[\s\u200b\ufeff]/.test(unit);
 
 type Nodes = Root | RootContent | ElementContent;
@@ -25,7 +26,10 @@ export function lettersOfSource(tree: MarkdownTree, markdown: string): SourceLet
   const add = (value: string, place: Place) => {
     let at = place?.start ?? -1;
     for (const unit of Array.from({ length: value.length }, (_, index) => value.charAt(index))) {
-      if (isSpace(unit)) continue;
+      if (isSpace(unit)) {
+        if (place) at += SPACE_ENTITY.exec(markdown.slice(at, at + 40))?.[0].length ?? 0;
+        continue;
+      }
       let [start, end] = [-1, -1];
       if (place) {
         // An entity such as &lt; stands for a letter that is not written.
@@ -159,6 +163,7 @@ export const plainQuote = (quote: string) =>
     .replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/(^|[^\\])(?:\*{1,3}|~~|`+)/g, '$1')
     .replace(/\\([^\w\s])/g, '$1')
+    .replace(/&nbsp;/g, ' ')
     .replace(/\s*\|\s*/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
