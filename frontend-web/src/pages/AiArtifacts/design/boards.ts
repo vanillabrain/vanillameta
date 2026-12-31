@@ -1,5 +1,5 @@
 import { priorityOn } from './dress';
-import { cleanSection, finishedSlides, parsed, readSlide } from '../slides/deck';
+import { cleanSection, drawnParts, finishedSlides, parsed, readSlide } from '../slides/deck';
 import {
   attributeProblems,
   cssProblems,
@@ -8,6 +8,8 @@ import {
   DESIGN_TAGS,
   DesignProblem,
   DesignProblemCode,
+  DRAWN_AGAIN,
+  drawsTooMuch,
   FoundProblem,
   openProblems,
 } from './rules';
@@ -23,6 +25,59 @@ export function cleanBoard(section: Element) {
   cleanSection(section, TAGS);
   section.removeAttribute('hidden');
   return section;
+}
+
+/** What a form, or the page itself, hands out under its name or id in the place of its own property. */
+const NAMED = 'form img button fieldset input object output select textarea embed iframe'.split(' ');
+
+/** Gives another name to what the rules of a board call by its name or id. */
+function renameInRules(board: Element, call: string, names: Iterable<string>, renamed: (name: string) => string) {
+  const own = new RegExp(`(${call})(${Array.from(names).join('|')})(?![\\w-])`, 'g');
+  board.querySelectorAll('style').forEach(style => {
+    // Only in a selector: a colour such as #b1b1b1 stands in front of a ; or a }.
+    style.textContent = style.textContent.replace(/[^{};]+\{?/g, part =>
+      part.endsWith('{') ? part.replace(own, (_, mark: string, name: string) => mark + renamed(name)) : part,
+    );
+  });
+}
+
+const apart = (name: string) => `${name}_`;
+
+/**
+ * In a form a field called "attributes" stands in the place of the form's own attributes, and no code can read or
+ * change that form any more; a form or a picture does the same to the page. Such names and ids get a _ at the end, so
+ * that a group of radios stays one. Until then nothing here may ask the page or a form directly.
+ */
+function freeNames(page: Document) {
+  const blank = document.implementation.createHTMLDocument('');
+  const form = blank.createElement('form');
+  const found: { element: Element; key: string; name: string }[] = [];
+  const elements = NAMED.flatMap(tag =>
+    Array.from(Document.prototype.getElementsByTagName.call(page, tag) as HTMLCollectionOf<Element>),
+  );
+  for (const element of elements)
+    for (const key of ['name', 'id']) {
+      const name = Element.prototype.getAttribute.call(element, key);
+      if (!name || !(name in form || name in blank)) continue;
+      Element.prototype.setAttribute.call(element, key, apart(name));
+      found.push({ element, key, name });
+    }
+  const boards = new Map<Element, { name: Set<string>; id: Set<string> }>();
+  found.forEach(({ element, key, name }) => {
+    const board = element.closest('body > section');
+    if (!board) return;
+    if (!boards.has(board)) boards.set(board, { name: new Set(), id: new Set() });
+    boards.get(board)[key as 'name' | 'id'].add(name);
+  });
+  boards.forEach(({ name, id }, board) => {
+    if (name.size) renameInRules(board, `\\[name=["']?`, name, apart);
+    if (!id.size) return;
+    renameInRules(board, '#', id, apart);
+    board.querySelectorAll('label[for]').forEach(label => {
+      const field = label.getAttribute('for');
+      if (id.has(field)) label.setAttribute('for', apart(field));
+    });
+  });
 }
 
 const attributesOf = (element: Element): FoundProblem[] =>
@@ -61,6 +116,7 @@ function contentOf(board: Element): FoundProblem[] {
     for (const child of Array.from(element.children)) open.push({ element: child, depth: depth + 1 });
   }
   if (isDeep) found.push({ code: 'depth', detail: '' });
+  if (drawsTooMuch(drawnParts(board))) found.push(DRAWN_AGAIN);
   return found;
 }
 
@@ -82,6 +138,7 @@ export function readDesign(
   const open = openProblems(html);
   if (open.length) return { boards: [], problems: open };
   const page = parsed(html);
+  freeNames(page);
   const sections = Array.from(page.body?.children ?? []).filter(({ tagName }) => tagName === 'SECTION');
   const problems = new Map<string, DesignProblem>();
   const add = (code: DesignProblemCode, detail?: string, board?: string) =>
@@ -130,11 +187,7 @@ export function withBoard(board: Board, change: Partial<BoardSize & { name: stri
 export function copyOf(board: Board, id: string, name: string): Board {
   const section = readSlide(board.html);
   section.id = id;
-  // Only in a selector: a colour such as #b1b1b1 stands in front of a ; or a }.
-  const own = new RegExp(`#${board.id}(?![\\w-])(?=[^{};]*\\{)`, 'g');
-  section.querySelectorAll('style').forEach(style => {
-    style.textContent = style.textContent.replace(own, `#${id}`);
-  });
+  renameInRules(section, '#', [board.id], () => id);
   return withBoard({ ...board, id, html: section.outerHTML }, { name });
 }
 

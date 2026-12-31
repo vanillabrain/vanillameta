@@ -6,6 +6,7 @@ jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn(
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { DataSource } from 'typeorm';
+import { DESIGN_RULES } from '../ai-artifacts/ai-artifact-design';
 import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
 import { AiArtifactLink } from '../ai-artifacts/ai-artifact-link.entity';
 import { AiArtifactShare } from '../ai-artifacts/ai-artifact-share.entity';
@@ -172,6 +173,7 @@ describe('a design over MCP', () => {
       /b1: <table> is not closed/,
     ],
     ['a board that is not there', { boards: { remove: ['b9'] } }, /no board b9, only b1, b2, b3/],
+    ['two ids in one', { boards: { order: ['b1,b2', 'b3'] } }, /order must name each/],
     ['nothing in boards', { boards: {} }, /put, remove or order is needed/],
     [
       'both ways at once',
@@ -205,6 +207,15 @@ describe('a design over MCP', () => {
   it('lists the boards of a design that was shared', async () => {
     const id = '3f2b8a52-6c1e-4a57-9d3a-1f0c6f6a9b10';
     expect((await call('vm_get_shared_artifact', { id })).boards).toEqual(listOf('b1', 'b2', 'b3'));
+  });
+
+  it('gives the rules for a design with the content, where no client cuts them off', async () => {
+    const { tools } = await client.listTools();
+    const { description, inputSchema } = tools.find(({ name }) => name === 'vm_create_artifact');
+    const content = inputSchema.properties.content as { description: string };
+    for (const rule of DESIGN_RULES) expect(content.description).toContain(rule);
+    expect(description).not.toContain(DESIGN_RULES[0]);
+    expect(description).toContain('The rules for design stand with content.');
   });
 
   it('tells an AI to ask which board is meant', async () => {

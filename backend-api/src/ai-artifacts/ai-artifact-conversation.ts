@@ -83,8 +83,8 @@ export async function conversationFor(manager: EntityManager, whose: Whose): Pro
       `person: ${turn.instruction}`,
       ...(turn.selected ? [`[about this part: ${asData(JSON.stringify(turn.selected))}]`] : []),
       ...(turn.boards ? [`[looking at board ${asData(JSON.stringify(turn.boards.at))}]`] : []),
-      ...(turn.files ? [`[sent with files: ${turn.files.join(', ')}]`] : []),
-      `you: ${turn.reply ?? ''} [${outcomeOf(turn)}]`,
+      ...(turn.files ? [`[sent with files: ${asData(turn.files.join(', '))}]`] : []),
+      `you: ${asData(turn.reply ?? '')} [${outcomeOf(turn)}]`,
     ].join('\n');
     left -= text.length;
     if (left < 0) break;

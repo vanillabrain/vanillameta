@@ -56,27 +56,51 @@ const STYLED = 'style fill stroke filter clip-path mask marker marker-start mark
 const NAME = /^((xlink|xml|xmlns):)?[A-Za-z_\u00c0-\uffff][\w.\u00b7-\uffff-]*$/;
 const shown = (text: string) => text.trim().replace(/\s+/g, ' ').slice(0, 40);
 
+/** A comment, a text, a name with the sign that makes it a rule or a function, or a bracket. */
+const CSS_PART =
+  /\/\*[\s\S]*?(?:\*\/|$)|("|')((?:\\(?:\r\n|[\s\S])|(?!\1)[^\\\n\r\f])*)\1?|(@?)((?:[\w\u0080-\uffff-]|\\(?:[0-9a-f]{1,6}(?:\r\n|[ \t\n\r\f])?|[^0-9a-f\n\r\f]))+)(\(?)|[()]/gi;
+/** The address in url(…) when it has no quotes, up to the bracket. */
+const BARE_ADDRESS = /[ \t\n\r\f]*(?!["' \t\n\r\f])((?:\\[\s\S]|[^\\)])*)\)?/;
+/** What these are given as a text is an address. */
+const LOADING = /^(-\w+-)?(url|src|image|image-set|cross-fade)$/;
+/** "\75rl(" is "url(" too. */
+const unescaped = (css: string) =>
+  css.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\s\S]))/gi, (_, code: string, letter: string) => {
+    if (!code) return letter.replace(/[\r\n\f]/g, '');
+    return String.fromCodePoint(Math.min(parseInt(code, 16) || 0xfffd, 0x10ffff));
+  });
+
 /** What a style sheet, or the text of a style attribute, holds that a board cannot have. */
 export function cssProblems(css: string): FoundProblem[] {
   const found: FoundProblem[] = [];
-  const plain = css
-    .replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ')
-    // "\75rl(" is "url(" too.
-    .replace(/\\0{0,4}([46][1-9a-f]|[57][0-9a])\s?/gi, (_, code) => String.fromCharCode(parseInt(code, 16)))
-    .replace(/\\([g-z])/gi, '$1');
-  for (const [, code, name] of [
-    ['', 'address', 'import'],
-    ['', 'address', 'font-face'],
-    ['', 'motion', '(-webkit-|-moz-|-o-)?keyframes'],
-  ] as [string, DesignProblemCode, string][]) {
-    const rule = new RegExp(`@${name}(?![\\w-])`, 'i').exec(plain);
-    if (rule) found.push({ code, detail: rule[0] });
-  }
-  const addresses = /url\(\s*(?:"((?:[^"\\]|\\[\s\S])*)"|'((?:[^'\\]|\\[\s\S])*)'|([^)]*))/gi;
-  for (const [, double, single, bare] of Array.from(plain.matchAll(addresses))) {
-    const address = (double ?? single ?? bare).trim();
+  /** The functions that are open here; '' is a bracket without a name. */
+  const open: string[] = [];
+  const check = (loader: string, written: string) => {
+    const address = unescaped(written).trim();
     if (!address.startsWith('#') && !PICTURE.test(address))
-      found.push({ code: 'address', detail: `url(${shown(address)})` });
+      found.push({ code: 'address', detail: `${loader}(${shown(address)})` });
+  };
+  const parts = new RegExp(CSS_PART);
+  const bare = sticky(BARE_ADDRESS);
+  for (let part = parts.exec(css); part; part = parts.exec(css)) {
+    const [all, quote, text, at, name, bracket] = part;
+    if (quote) {
+      const around = open[open.length - 1] ?? '';
+      if (LOADING.test(around)) check(around, text);
+      continue;
+    }
+    if (all === ')') open.pop();
+    if (all === '(') open.push('');
+    if (!name) continue;
+    const word = lower(unescaped(name));
+    if (at && /^(import|font-face)$/.test(word)) found.push({ code: 'address', detail: `@${word}` });
+    if (at && /^(-\w+-)?keyframes$/.test(word)) found.push({ code: 'motion', detail: `@${word}` });
+    if (!bracket) continue;
+    const address = word === 'url' ? taken(bare, css, parts.lastIndex) : null;
+    if (address) {
+      check(word, address[1]);
+      parts.lastIndex = bare.lastIndex;
+    } else open.push(word);
   }
   return found;
 }
@@ -99,6 +123,51 @@ export function attributeProblems(tag: string, name: string, value: string): Fou
   if (isRefused) return [{ code: 'address', detail: `${name}="${shown(address)}"` }];
   return STYLED.includes(name) ? cssProblems(value) : [];
 }
+
+/** Far more than a drawing needs. Ten <use> of ten <use> and so on hold a browser up for minutes. */
+const MOST_DRAWN_AGAIN = 5000;
+/** An element in the order of the text. `uses`: the address in a <use>. */
+export type DrawnPart = { depth: number; id: string | null; uses: string | null };
+/** A browser finds the element also when its name is written with % signs or over several lines. */
+const namesIn = (address: string) => {
+  const name = address
+    .trim()
+    .replace(/[\t\n\r]/g, '')
+    .slice(1);
+  const plain = name.replace(/(%[0-9a-f]{2})+/gi, letters => {
+    try {
+      return decodeURIComponent(letters);
+    } catch {
+      return letters;
+    }
+  });
+  return Array.from(new Set([name, plain]));
+};
+/** Whether the <use> elements of one board draw too much again. `parts`: all of its elements. */
+export function drawsTooMuch(parts: DrawnPart[]): boolean {
+  if (!parts.some(({ uses }) => uses)) return false;
+  const places = new Map<string, number>();
+  parts.forEach(({ id }, at) => {
+    if (id && !places.has(id)) places.set(id, at);
+  });
+  // Each element stands here once; the rest is drawn again.
+  let left = MOST_DRAWN_AGAIN + parts.length;
+  const open = [0];
+  while (open.length) {
+    const from = open.pop();
+    for (let at = from; at === from || parts[at]?.depth > parts[from].depth; at += 1) {
+      left -= 1;
+      if (left < 0) return true;
+      for (const name of parts[at].uses ? namesIn(parts[at].uses) : []) if (places.has(name)) open.push(places.get(name));
+    }
+  }
+  return false;
+}
+/** What is said of such a board. */
+export const DRAWN_AGAIN: FoundProblem = {
+  code: 'tag',
+  detail: `a <use> that draws more than ${MOST_DRAWN_AGAIN} elements again`,
+};
 
 const words = (text: string) => new Set(text.toLowerCase().split(' '));
 const ALLOWED = words(DESIGN_TAGS);

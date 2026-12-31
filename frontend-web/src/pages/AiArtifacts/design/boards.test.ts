@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readDeck } from '../slides/deck';
 import cases from '../../../../../shared/design-board-cases.json';
 import { copyOf, designText, finishedBoards, firstDesign, freeBoardId, readDesign, withBoard, withFinished } from './boards';
 
@@ -55,6 +56,57 @@ it('copies a board with the rules that name it by its id', () => {
   // An id can look like a colour.
   const pink = readDesign(section('<style>#fab{color:#fab}p{color:#fab;top:0}</style>', 'fab')).boards[0];
   expect(copyOf(pink, 'b2', 'B').html).toContain('#b2{color:#fab}p{color:#fab;top:0}');
+});
+
+it('copies a board with long rules in a moment', () => {
+  const board = read(`<style>${'#b1 '.repeat(45_000)}</style>`);
+  const from = performance.now();
+  expect(copyOf(board, 'b2', 'B').html).toContain('#b1 #b1');
+  expect(performance.now() - from).toBeLessThan(1000);
+});
+
+describe('a name that every form or page has a property of', () => {
+  const blank = document.implementation.createHTMLDocument('');
+  const names = new Set<string>();
+  for (const owner of [blank.createElement('form'), blank]) for (const name in owner) names.add(name);
+
+  it.each([
+    ['a field', (name: string) => `<form action="#"><input name="${name}"><p>글</p></form>`],
+    ['the id of a field', (name: string) => `<form action="#"><select id="${name}"></select><p>글</p></form>`],
+    ['a form', (name: string) => `<form action="#" name="${name}"><p>글</p></form>`],
+    ['a picture', (name: string) => `<form action="#"><img name="${name}" alt=""><p>글</p></form>`],
+  ])('does no harm on %s', (_of, inner) => {
+    expect(names.size).toBeGreaterThan(200);
+    for (const name of Array.from(names)) {
+      const { boards, problems } = readDesign(section(inner(name)));
+      expect({ name, problems, count: boards.length }).toEqual({ name, problems: [], count: 1 });
+      // Whoever reads the board again gets the form, and not the field in the place of what the form is asked for.
+      const page = new DOMParser().parseFromString(boards[0].html, 'text/html');
+      expect({ name, words: page.querySelector('form').querySelector('p').textContent }).toEqual({ name, words: '글' });
+      expect(page.querySelector('form').hasAttribute('action')).toBe(false);
+      const given = Array.from(page.querySelectorAll('[name], select'), item => item.getAttribute('name') ?? item.id);
+      expect(given).toEqual([`${name}_`]);
+      expect(readDesign(boards[0].html).boards[0].html).toBe(boards[0].html);
+    }
+  });
+
+  it('keeps a group of radios, and the rules and labels of a field', () => {
+    const { html } = read(
+      `<style>#title{color:red}input[name="method"]{top:0}h1{color:#title}</style><form><input type="radio" name="method" checked><input type="radio" name="method"><label for="title">제목</label><input id="title" name="email"></form><h1 id="body">글</h1>`,
+    );
+    expect(html).toContain('#title_{color:red}input[name="method_"]{top:0}h1{color:#title}');
+    expect(html.match(/name="method_"/g)).toHaveLength(3);
+    expect(html).toContain('<label for="title_">제목</label><input id="title_" name="email">');
+    expect(html).toContain('<h1 id="body">');
+  });
+});
+
+it('leaves out shapes that are drawn again without end', () => {
+  const again = '<svg><g id="a"><use href="#a"></use></g></svg>';
+  expect(read(again).html).toBe(section('<svg><g id="a"></g></svg>'));
+  expect(readDeck(`<section>${again}</section>`).slides).toEqual(['<section><svg><g id="a"></g></svg></section>']);
+  const once = '<svg><rect id="a"></rect><use href="#a"></use></svg>';
+  expect(read(once).html).toBe(section(once));
 });
 
 it('finds an id that no board has', () => {

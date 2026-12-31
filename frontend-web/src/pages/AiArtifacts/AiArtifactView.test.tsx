@@ -1305,6 +1305,21 @@ it('shows the draft in place of the artifact, and brings the artifact back when 
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
 });
 
+it('keeps its buttons around a design that cannot be read', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const reading = vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementation(() => {
+    throw new TypeError('unreadable');
+  });
+  const html = '<section id="b1" data-name="B1" data-width="390" data-height="844"><h1>one</h1></section>';
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'design', content: { html } } as never);
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByText('aiArtifact.cannotDraw')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.edit.action' }));
+  expect(screen.getByText('aiArtifact.cannotDraw')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.open' })).toBeInTheDocument();
+  reading.mockRestore();
+});
+
 it('keeps the boards of a design on screen while the AI writes, and puts the finished one in its place', async () => {
   vi.stubGlobal(
     'ResizeObserver',

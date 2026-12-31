@@ -1,7 +1,7 @@
 import { CHANGE_MARKS, artifactBody } from './ai-artifact-answer';
 import { DESIGN_RULES } from './ai-artifact-design';
 import { ENTRY_CALL } from './ai-artifact-entry-call';
-import { AttachedFile, asData, filesBlock } from './ai-artifact-files';
+import { AttachedFile, asCopy, asData, filesBlock } from './ai-artifact-files';
 import {
   AiArtifactKind,
   JSON_KINDS,
@@ -222,7 +222,7 @@ const wholeOf = (kind: AiArtifactKind) =>
 const refusedBlock = (reason?: string) =>
   reason
     ? [
-        `<refused>\n${reason}\n</refused>`,
+        `<refused>\n${asData(reason)}\n</refused>`,
         'Your last answer to this was not saved, for the reason in <refused>. Answer again without that mistake.',
       ]
     : [];
@@ -280,9 +280,9 @@ export function editArtifactPrompt(
     `<request>\n${instruction}\n</request>`,
     '<current_artifact>',
     `kind: ${current.kind}`,
-    `title: ${current.title}`,
+    `title: ${asCopy(current.title)}`,
     '---',
-    artifactBody(current.kind, current.content),
+    asCopy(artifactBody(current.kind, current.content)),
     '</current_artifact>',
     ...(values ? [`<formula_values>\n${asData(JSON.stringify(values))}\n</formula_values>`] : []),
     ...refusedBlock(refused),
