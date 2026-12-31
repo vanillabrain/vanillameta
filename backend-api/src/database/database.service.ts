@@ -258,7 +258,7 @@ export class DatabaseService {
   }
 
   private expectDropConfirmed(state: any, confirmed: unknown) {
-    if ((this.versionToDrop(state)?.id ?? null) === (confirmed ?? null)) return;
+    if ((this.versionToDrop(state)?.id ?? null) === (confirmed || null)) return;
     throw new ConflictException({
       code: 'FILE_VERSION_DROP_UNCONFIRMED',
       message: confirmed

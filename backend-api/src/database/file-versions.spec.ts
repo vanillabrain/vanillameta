@@ -298,6 +298,20 @@ describe('file version replacement', () => {
     expect(await sum()).toBe(10);
     expect(directories()).toHaveLength(5);
   });
+  it('takes an empty confirmation as none, below the limit', async () => {
+    const { revision } = (await service.fileVersions(id, 7)).data;
+    const { data } = await service.replaceFile(
+      id,
+      file(20),
+      revision,
+      7,
+      0,
+      undefined,
+      undefined,
+      '',
+    );
+    expect(data.versions).toHaveLength(2);
+  });
   it('deletes the oldest version only when the person confirms the one they saw', async () => {
     for (const n of [20, 30, 40, 50])
       await service.replaceFile(
