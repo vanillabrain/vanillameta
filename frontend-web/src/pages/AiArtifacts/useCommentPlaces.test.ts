@@ -36,6 +36,18 @@ it('follows a comment through what is written and saved after the server answere
   expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
 });
 
+it('goes through each save, as the server does', () => {
+  const list = listed(1, rows, '서울');
+  const { result, rerender } = show({ list, revision: 1, saved: rows, page: rows });
+  const changed = rows.replace('서울: 지연', '서울: 완료');
+  rerender({ list, revision: 2, saved: changed, page: changed });
+  expect(result.current).toBeNull();
+  rerender({ list, revision: 3, saved: rows, page: rows });
+  expect(result.current).toBeNull();
+  rerender({ list: listed(3, rows, '서울'), revision: 3, saved: rows, page: rows });
+  expect(result.current).toMatchObject({ start: 6 });
+});
+
 it('does not guess in a text that the server knows and this screen does not', () => {
   const list = listed(5, '- 서울: 지연\n- 대구: 완료\n', '서울');
   expect(show({ list, revision: 1, saved: rows, page: rows }).result.current).toBeNull();
