@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import ArtifactToolbar from '../ArtifactToolbar';
-import { Saved, SLIDES, STUCK, useAutosave } from '../autosave';
+import { Saved, SLIDES, useAutosave } from '../autosave';
 import { AttachedImage, IMAGE_TYPES, isImage, pastedImages } from '../files/attachedImage';
 import { MAX_FILE_MB, readAttachedFile } from '../files/attachedFile';
 import { keptDraft } from '../keptDrafts';
@@ -16,6 +16,7 @@ import { hexOf, sectionOf } from './edit';
 import FormatBar from './FormatBar';
 import { Layout, Look, newSlide, PLAIN, Words } from './layouts';
 import Present from './Present';
+import SaveProblem from '../SaveProblem';
 import SlideFrame from './SlideFrame';
 import SlideList from './SlideList';
 import StageOverlay from './StageOverlay';
@@ -224,22 +225,18 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
   const current = useRef(stage);
   current.current = stage;
 
-  const close = async () => {
-    stage.stopTyping();
-    setLeaving(true);
-    if (await save.flush()) {
-      await onReload();
-      onClose();
-    } else setLeaving(false);
-  };
-  const drop = async () => {
-    save.discard();
+  const leave = async () => {
     await onReload();
     onClose();
   };
+  const close = async () => {
+    stage.stopTyping();
+    setLeaving(true);
+    if (await save.flush()) await leave();
+    else setLeaving(false);
+  };
 
   const notes = useMemo(() => notesOf(slide), [now.at, drawnNotes]);
-  const stuck = STUCK.includes(save.state);
   return (
     <section
       ref={place}
@@ -272,24 +269,9 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
         notice={
           <>
             <FormatBar stage={stage} busy={adding} onImage={() => picker.current?.click()} />
-            {(stuck || refused) && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-2 text-destructive"
-              >
-                <p className="min-w-0 flex-1 basis-60">{stuck ? t(`aiArtifact.slides.state.${save.state}Why`) : refused}</p>
-                {save.state === 'conflict' && (
-                  <Button size="sm" onClick={() => void save.overwrite()}>
-                    {t('aiArtifact.edit.overwrite')}
-                  </Button>
-                )}
-                {stuck && (
-                  <Button size="sm" variant="outline" onClick={() => void drop()}>
-                    {t(save.state === 'conflict' ? 'aiArtifact.slides.takeNewer' : 'aiArtifact.slides.leaveUnsaved')}
-                  </Button>
-                )}
-              </div>
-            )}
+            <SaveProblem save={save} kind="slides" onLeave={leave}>
+              {refused}
+            </SaveProblem>
           </>
         }
       >

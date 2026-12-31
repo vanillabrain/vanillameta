@@ -17,7 +17,6 @@ import { slideWords } from './slides/SlidesEditor';
 import { useSessionScope } from './useSessionScope';
 
 const KINDS: [AiArtifactKind, LucideIcon][] = [
-  ['document', FileText],
   ['chart', ChartColumn],
   ['html', AppWindow],
 ];
@@ -43,7 +42,7 @@ function KindCard({ kind, icon: Icon }: { kind: AiArtifactKind; icon: LucideIcon
 const EMPTY_SHEET = { rows: 10, columns: 4 };
 
 /** These are saved as one goes, so there is one from the start. */
-function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet'; icon: LucideIcon }) {
+function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet' | 'document'; icon: LucideIcon }) {
   const { t } = useTranslation();
   const { link } = artifactListNavigation(useLocation());
   const navigate = useNavigate();
@@ -62,6 +61,8 @@ function NewSaved({ kind, icon }: { kind: 'slides' | 'sheet'; icon: LucideIcon }
       const content =
         kind === 'slides'
           ? { html: deckText(firstDeck(slideWords(t))) }
+          : kind === 'document'
+          ? { markdown: '' }
           : {
               columns: Array.from({ length: EMPTY_SHEET.columns }, (_, index) =>
                 t('aiArtifact.edit.defaultColumn', { column: index + 1 }),
@@ -133,6 +134,9 @@ export default function NewArtifact() {
             <ul className="grid gap-3 sm:grid-cols-2">
               <li>
                 <NewSaved kind="slides" icon={Presentation} />
+              </li>
+              <li>
+                <NewSaved kind="document" icon={FileText} />
               </li>
               <li>
                 <NewSaved kind="sheet" icon={Table2} />

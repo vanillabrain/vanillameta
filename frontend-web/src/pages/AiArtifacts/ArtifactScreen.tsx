@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -24,6 +24,9 @@ import type { SeenSheet } from './sheet/seenSheet';
 import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
+
+// Only who writes needs it, and it is as large as the rest of the page.
+const DocumentEditor = lazy(() => import('./document/DocumentEditor'));
 
 type Panel = 'versions' | 'comments' | 'share' | 'ai';
 type Props = {
@@ -176,6 +179,17 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             onSaved={onSaved}
             onClose={() => setEditing(false)}
           />
+        ) : editing && artifact.kind === 'document' ? (
+          <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
+            <DocumentEditor
+              artifact={artifact}
+              keepAs={keepAs}
+              actions={commentsButton}
+              onReload={onReload}
+              onSaved={onSaved}
+              onClose={() => setEditing(false)}
+            />
+          </Suspense>
         ) : editing ? (
           <EditArtifact
             artifact={artifact}

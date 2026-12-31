@@ -51,7 +51,8 @@ const slidesContent = z
     },
     { message: 'slides need at least one <section>' },
   );
-const documentContent = z.object({ markdown: z.string().min(1).max(200_000) }).strict();
+// A document is saved while it is written, and it starts empty.
+const documentContent = z.object({ markdown: z.string().max(200_000) }).strict();
 const cell = z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()]);
 const sheetContent = z
   .object({

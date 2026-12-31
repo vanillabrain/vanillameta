@@ -64,7 +64,7 @@ function show(path: string, client = new QueryClient({ defaultOptions: { queries
         <MemoryRouter initialEntries={[path]}>
           <Back />
           <Link to="/elsewhere">go elsewhere</Link>
-          <Link to="/ai-artifacts/new?kind=document">go back to the new one</Link>
+          <Link to="/ai-artifacts/new?kind=html">go back to the new one</Link>
           <Link to={'/ai-artifacts/' + otherId}>go to the other one</Link>
           <Link to={'/ai-artifacts/' + id}>go back to the first one</Link>
           <Link to={'/ai-artifacts/' + id + '?thread=' + linkedThread}>go to the linked thread</Link>
@@ -90,7 +90,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  [id, 'new:document', 'new:chart'].forEach(what => dropDraft(draftKey('session-a', what)));
+  [id, 'new:html', 'new:chart'].forEach(what => dropDraft(draftKey('session-a', what)));
 });
 
 it('returns from the viewer to the same filtered hub', async () => {
@@ -841,25 +841,14 @@ const leaveAndReturn = async (link = 'go back to the first one') => {
 };
 const refusal = (status: number) => Object.assign(new Error(String(status)), { response: { status } });
 
-it('makes a document on the screen and opens it', async () => {
+it('makes an empty document and opens it to write in', async () => {
   vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, revision: 1 });
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 1, content: { markdown: '' } });
   show('/ai-artifacts/new');
+  fireEvent.click(screen.getByRole('button', { name: /aiArtifact.new.document/ }));
 
-  fireEvent.click(screen.getByRole('link', { name: /aiArtifact.new.document/ }));
-  click('aiArtifact.edit.save');
-  expect(screen.getByRole('alert').textContent).toBe('aiArtifact.edit.noTitle');
-  type('aiArtifact.edit.title', ' Plan ');
-  click('aiArtifact.edit.save');
-  expect(screen.getByRole('alert').textContent).toBe('aiArtifact.edit.emptyText');
-  expect(aiArtifactService.create).not.toHaveBeenCalled();
-
-  type('aiArtifact.edit.markdown', '# Goal');
-  expect(await screen.findByRole('heading', { name: 'Goal' })).toBeTruthy();
-  click('aiArtifact.edit.save');
-
-  await screen.findByRole('heading', { name: 'Alpha briefing' });
-  expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'Plan', { markdown: '# Goal' }, []);
+  expect(await screen.findByRole('textbox', { name: 'aiArtifact.document.body' })).toBeTruthy();
+  expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'aiArtifact.document.untitled', { markdown: '' });
 });
 
 it('makes a chart from typed numbers and shows it while typing', async () => {
@@ -898,42 +887,43 @@ it('makes a chart from typed numbers and shows it while typing', async () => {
   );
 });
 
+const typedPage = { ...briefing, kind: 'html' as const, content: { html: '<p>Readable body</p>' } };
 const startEditing = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.edit.action' }));
 };
 
 it('saves an edit over the revision on screen and shows the new content', async () => {
   vi.mocked(aiArtifactService.detail)
-    .mockResolvedValueOnce(briefing)
-    .mockResolvedValue({ ...briefing, revision: 3, content: { markdown: 'Better body' } });
+    .mockResolvedValueOnce(typedPage)
+    .mockResolvedValue({ ...typedPage, revision: 3, content: { html: 'Better body' } });
   show('/ai-artifacts/' + id);
   await startEditing();
 
-  type('aiArtifact.edit.markdown', 'Better body');
+  type('aiArtifact.edit.html', 'Better body');
   click('aiArtifact.edit.save');
 
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
-  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Better body' }, []);
-  expect(await screen.findByText('Better body')).toBeTruthy();
+  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { html: 'Better body' }, []);
+  await waitFor(() => expect(givenToFrame()).toContain('Better body'));
 });
 
 it('keeps the text when someone else saved first, and saves over it only when asked again', async () => {
   vi.mocked(aiArtifactService.detail)
-    .mockResolvedValueOnce(briefing)
-    .mockResolvedValue({ ...briefing, revision: 5, content: { markdown: 'Theirs' } });
+    .mockResolvedValueOnce(typedPage)
+    .mockResolvedValue({ ...typedPage, revision: 5, content: { html: 'Theirs' } });
   vi.mocked(aiArtifactService.update).mockRejectedValueOnce(refusal(409)).mockResolvedValue(undefined);
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Mine');
+  type('aiArtifact.edit.html', 'Mine');
   click('aiArtifact.edit.save');
 
   await screen.findByText('aiArtifact.edit.conflict');
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('Mine');
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).value).toBe('Mine');
   expect(aiArtifactService.update).toHaveBeenCalledTimes(1);
   click('aiArtifact.edit.overwrite');
 
   await waitFor(() =>
-    expect(aiArtifactService.update).toHaveBeenLastCalledWith(id, 5, 'Alpha briefing', { markdown: 'Mine' }, []),
+    expect(aiArtifactService.update).toHaveBeenLastCalledWith(id, 5, 'Alpha briefing', { html: 'Mine' }, []),
   );
 });
 
@@ -943,31 +933,32 @@ it.each([
   ['unconfirmed', refusal(502)],
   ['unconfirmed', new Error('timeout')],
 ])('says %s and keeps the text when a save fails', async (message, error) => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(typedPage);
   vi.mocked(aiArtifactService.update).mockRejectedValue(error);
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Mine');
+  type('aiArtifact.edit.html', 'Mine');
   click('aiArtifact.edit.save');
 
   await screen.findByText('aiArtifact.edit.' + message);
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('Mine');
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).value).toBe('Mine');
 });
 
 it('asks before it drops unsaved text, and not when nothing changed', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(typedPage);
   show('/ai-artifacts/' + id);
   await startEditing();
   click('aiArtifact.edit.cancel');
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Mine');
+  type('aiArtifact.edit.html', 'Mine');
   click('aiArtifact.edit.cancel');
   click('aiArtifact.edit.keep');
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('Mine');
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).value).toBe('Mine');
   click('aiArtifact.edit.cancel');
   click('aiArtifact.edit.discard');
 
-  expect(await screen.findByText('Readable body')).toBeTruthy();
+  await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
+  expect(givenToFrame()).toContain('Readable body');
   expect(aiArtifactService.update).not.toHaveBeenCalled();
 });
 
@@ -1004,7 +995,7 @@ it('shows a pasted page at once, and says when later typing is not in the previe
 });
 
 it('asks for a refresh, not for content, while a new page has text but has not run yet', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(typedPage);
   show('/ai-artifacts/new?kind=html');
   type('aiArtifact.edit.html', '<p>draft</p>');
   expect(screen.getByText('aiArtifact.edit.previewWaiting')).toBeTruthy();
@@ -1013,14 +1004,14 @@ it('asks for a refresh, not for content, while a new page has text but has not r
 
 it('keeps unsaved text, and the revision it was written over, when the person looks elsewhere', async () => {
   vi.mocked(aiArtifactService.detail)
-    .mockResolvedValueOnce(briefing)
-    .mockResolvedValue({ ...briefing, revision: 7 });
+    .mockResolvedValueOnce(typedPage)
+    .mockResolvedValue({ ...typedPage, revision: 7 });
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Half written');
+  type('aiArtifact.edit.html', 'Half written');
   await leaveAndReturn();
 
-  const box = (await screen.findByLabelText('aiArtifact.edit.markdown')) as HTMLTextAreaElement;
+  const box = (await screen.findByLabelText('aiArtifact.edit.html')) as HTMLTextAreaElement;
   expect(box.value).toBe('Half written');
   expect(screen.getByText('aiArtifact.edit.restored')).toBeTruthy();
   const unload = new Event('beforeunload', { cancelable: true });
@@ -1029,41 +1020,41 @@ it('keeps unsaved text, and the revision it was written over, when the person lo
   click('aiArtifact.edit.save');
 
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
-  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { markdown: 'Half written' }, []);
+  expect(aiArtifactService.update).toHaveBeenCalledWith(id, 2, 'Alpha briefing', { html: 'Half written' }, []);
   await leaveAndReturn();
   expect(await screen.findByRole('button', { name: 'aiArtifact.edit.action' })).toBeTruthy();
 });
 
 it('takes no typing while a save is running', async () => {
   let finish: (revision: number) => void = () => undefined;
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(typedPage);
   vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<number>(resolve => (finish = resolve)));
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Mine');
+  type('aiArtifact.edit.html', 'Mine');
   click('aiArtifact.edit.save');
 
-  expect(screen.getByLabelText('aiArtifact.edit.markdown').matches(':disabled')).toBe(true);
+  expect(screen.getByLabelText('aiArtifact.edit.html').matches(':disabled')).toBe(true);
   expect(screen.getByLabelText('aiArtifact.edit.title').matches(':disabled')).toBe(true);
   await act(async () => finish(3));
   await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
 });
 
 it('does not save one account text into the account that signed in meanwhile, and does not show it to them', async () => {
-  show('/ai-artifacts/new?kind=document');
+  show('/ai-artifacts/new?kind=html');
   type('aiArtifact.edit.title', 'Private');
-  type('aiArtifact.edit.markdown', 'A wrote this');
+  type('aiArtifact.edit.html', 'A wrote this');
   session.scope = 'session-b';
   click('aiArtifact.edit.save');
 
   await screen.findByText('aiArtifact.edit.refused');
   expect(aiArtifactService.create).not.toHaveBeenCalled();
   act(() => void window.dispatchEvent(new Event('focus')));
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('');
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).value).toBe('');
 
   session.scope = 'session-a';
   act(() => void window.dispatchEvent(new Event('focus')));
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement).value).toBe('A wrote this');
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement).value).toBe('A wrote this');
   await screen.findByText('aiArtifact.edit.refused');
   click('aiArtifact.edit.cancel');
   click('aiArtifact.edit.discard');
@@ -1078,25 +1069,27 @@ it('shows the text of a document it cannot draw and keeps the page working', asy
   await screen.findByText('aiArtifact.cannotDraw');
   expect(screen.getByText(deep)).toBeTruthy();
   await startEditing();
+  await screen.findByText('aiArtifact.document.tooHeavy');
   type('aiArtifact.edit.markdown', 'Drawn again');
-  expect(await screen.findByText('Drawn again', { selector: 'p' })).toBeTruthy();
-  click('aiArtifact.edit.cancel');
-  click('aiArtifact.edit.discard');
+  click('aiArtifact.document.asPage');
+  expect((await screen.findByRole('textbox', { name: 'aiArtifact.document.body' })).textContent).toBe('Drawn again');
+  click('aiArtifact.slides.done');
+  await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
 });
 
 it('takes over a save that is still running after coming back, instead of making a second artifact', async () => {
   let finish: (made: unknown) => void = () => undefined;
   vi.mocked(aiArtifactService.create).mockReturnValue(new Promise(resolve => (finish = resolve)) as never);
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
-  show('/ai-artifacts/new?kind=document');
+  show('/ai-artifacts/new?kind=html');
   type('aiArtifact.edit.title', 'Plan');
-  type('aiArtifact.edit.markdown', 'First');
+  type('aiArtifact.edit.html', 'First');
   click('aiArtifact.edit.save');
   await leaveAndReturn('go back to the new one');
 
   const save = (await screen.findByRole('button', { name: 'aiArtifact.edit.saving' })) as HTMLButtonElement;
   expect(save.disabled).toBe(true);
-  expect((screen.getByLabelText('aiArtifact.edit.markdown') as HTMLElement).closest('fieldset')?.disabled).toBe(true);
+  expect((screen.getByLabelText('aiArtifact.edit.html') as HTMLElement).closest('fieldset')?.disabled).toBe(true);
   await act(async () => finish({ ...briefing, revision: 1 }));
 
   await screen.findByRole('heading', { name: 'Alpha briefing' });
@@ -1105,18 +1098,18 @@ it('takes over a save that is still running after coming back, instead of making
 
 it('gives the text back when the save it took over fails', async () => {
   let fail: (error: unknown) => void = () => undefined;
-  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(typedPage);
   vi.mocked(aiArtifactService.update).mockReturnValue(new Promise<never>((_, reject) => (fail = reject)));
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'First');
+  type('aiArtifact.edit.html', 'First');
   click('aiArtifact.edit.save');
   await leaveAndReturn();
   await screen.findByRole('button', { name: 'aiArtifact.edit.saving' });
   await act(async () => fail(refusal(500)));
 
   expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.edit.unconfirmed');
-  const box = screen.getByLabelText('aiArtifact.edit.markdown') as HTMLTextAreaElement;
+  const box = screen.getByLabelText('aiArtifact.edit.html') as HTMLTextAreaElement;
   expect(box.value).toBe('First');
   expect(box.closest('fieldset')?.disabled).toBe(false);
 });
@@ -1135,11 +1128,11 @@ it('moves to the next page of rows with Enter', async () => {
 });
 
 it('tells a recipient that the owner keeps what they are about to save over', async () => {
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, ownership: 'received', ownerName: 'owner' });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...typedPage, ownership: 'received', ownerName: 'owner' });
   vi.mocked(aiArtifactService.update).mockRejectedValueOnce(refusal(409));
   show('/ai-artifacts/' + id);
   await startEditing();
-  type('aiArtifact.edit.markdown', 'Mine');
+  type('aiArtifact.edit.html', 'Mine');
   click('aiArtifact.edit.save');
 
   await screen.findByText('aiArtifact.edit.conflictShared');
@@ -1541,15 +1534,15 @@ it('offers no publishing on a link that does not open, or without the grade for 
 it('opens unsaved text after the edit right was taken away, and says so when saving', async () => {
   keepDraft(draftKey('session-a', id), {
     title: 'Alpha briefing',
-    draft: { kind: 'document', text: 'Half written' },
-    start: { title: 'Alpha briefing', draft: { kind: 'document', text: 'Readable body' } },
+    draft: { kind: 'html', text: 'Half written' },
+    start: { title: 'Alpha briefing', draft: { kind: 'html', text: 'Readable body' } },
     base: 2,
   });
-  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, canDelete: false, canEdit: false });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...typedPage, canDelete: false, canEdit: false });
   vi.mocked(aiArtifactService.update).mockRejectedValue({ response: { status: 404, data: {} } });
   show('/ai-artifacts/' + id);
 
-  const box = (await screen.findByLabelText('aiArtifact.edit.markdown')) as HTMLTextAreaElement;
+  const box = (await screen.findByLabelText('aiArtifact.edit.html')) as HTMLTextAreaElement;
   expect(box.value).toBe('Half written');
   click('aiArtifact.edit.save');
   expect(await screen.findByText('aiArtifact.edit.refused')).toBeTruthy();

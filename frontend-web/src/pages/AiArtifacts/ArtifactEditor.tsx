@@ -206,24 +206,22 @@ export default function ArtifactEditor({
     const marks = read
       .map(({ id, name }) => {
         const alt = name.replace(/\.[^.]+$/, '').replace(/[[\]<>"&\\]/g, ' ');
-        return kind === 'html'
-          ? `<img src="vm-image:${id}" alt="${alt}" style="max-width: 100%; height: auto">`
-          : `![${alt}](vm-image:${id})`;
+        return `<img src="vm-image:${id}" alt="${alt}" style="max-width: 100%; height: auto">`;
       })
       .join('\n\n');
     const now = written.current;
-    if (now.kind !== 'document' && now.kind !== 'html') return;
+    if (now.kind !== 'html') return;
     const next: Draft = { kind: now.kind, text: now.text.slice(0, from) + marks + now.text.slice(to) };
     caret.current = Math.min(from, now.text.length) + marks.length;
     setDraft(next);
-    if (next.kind === 'html') setRan(next);
+    setRan(next);
   };
 
   const save = () => {
     const outcome = contentOf(draft);
     if (!title.trim()) return setProblem({ key: 'noTitle' });
     if (outcome.problem) return setProblem(outcome.problem);
-    const named = draft.kind === 'document' || draft.kind === 'html' ? draft.text : '';
+    const named = draft.kind === 'html' ? draft.text : '';
     const sent = added.filter(({ id }) => named.includes(`vm-image:${id}`));
     if (sent.reduce((total, image) => total + imageBytes(image), 0) > MAX_SENT_BYTES)
       return setProblem({ key: 'imagesTooLarge' });
@@ -275,7 +273,7 @@ export default function ArtifactEditor({
         className="@container mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-4 p-3 sm:p-6"
       >
         {kept && <p role="status">{t('aiArtifact.edit.restored')}</p>}
-        {(draft.kind === 'document' || draft.kind === 'html') && (
+        {draft.kind === 'html' && (
           <div className="grid min-w-0 gap-5 @4xl:grid-cols-2">
             <div className="relative flex min-w-0 flex-col gap-3">
               {/* Beside the label: under the field it would be out of sight. */}
@@ -293,8 +291,8 @@ export default function ArtifactEditor({
               <TextField
                 multiline
                 rows={20}
-                label={t(draft.kind === 'document' ? 'aiArtifact.edit.markdown' : 'aiArtifact.edit.html')}
-                helperText={t(draft.kind === 'document' ? 'aiArtifact.edit.markdownHint' : 'aiArtifact.edit.htmlHint')}
+                label={t('aiArtifact.edit.html')}
+                helperText={t('aiArtifact.edit.htmlHint')}
                 value={draft.text}
                 spellCheck={false}
                 // The picture goes where the caret was, so the text waits for it.
@@ -315,7 +313,7 @@ export default function ArtifactEditor({
                 onChange={event => {
                   const next: Draft = { kind: draft.kind, text: event.target.value };
                   setDraft(next);
-                  if (pasted.current && next.kind === 'html') setRan(next);
+                  if (pasted.current) setRan(next);
                   pasted.current = false;
                 }}
               />
@@ -341,18 +339,16 @@ export default function ArtifactEditor({
             <div className="flex min-w-0 flex-col gap-3">
               <div className="flex min-h-5 items-center justify-between gap-3">
                 <h2 className="text-sm font-medium">{t('aiArtifact.edit.preview')}</h2>
-                {draft.kind === 'html' && (
-                  <div className="flex min-w-0 items-center gap-3">
-                    {stale && (
-                      <span role="status" className="text-xs text-muted-foreground">
-                        {t('aiArtifact.edit.previewStale')}
-                      </span>
-                    )}
-                    <Button variant="outline" size="sm" onClick={() => setRan(draft)}>
-                      {t('aiArtifact.edit.runPreview')}
-                    </Button>
-                  </div>
-                )}
+                <div className="flex min-w-0 items-center gap-3">
+                  {stale && (
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {t('aiArtifact.edit.previewStale')}
+                    </span>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => setRan(draft)}>
+                    {t('aiArtifact.edit.runPreview')}
+                  </Button>
+                </div>
               </div>
               {preview}
             </div>
