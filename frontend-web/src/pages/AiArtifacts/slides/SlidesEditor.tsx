@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Redo2, Undo2 } from 'lucide-react';
+import { Redo2, Undo2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
@@ -97,7 +97,6 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
     ...Object.fromEntries((earlier?.images ?? []).map(({ id, url }) => [id, url])),
   }));
   const known = useRef(images);
-  const [presenting, setPresenting] = useState(false);
   const [adding, setAdding] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -299,16 +298,14 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
           <Redo2 />
         </Button>
         {actions}
-        <Button
-          variant="outline"
-          onClick={() => {
-            stage.stopTyping();
-            setPresenting(true);
-          }}
-        >
-          <Play />
-          <span className="max-sm:hidden">{t('aiArtifact.slides.present')}</span>
-        </Button>
+        <Present
+          short
+          deck={{ style, slides: now.slides }}
+          images={images}
+          from={now.at}
+          onStart={stage.stopTyping}
+          onClose={go}
+        />
         <Button disabled={leaving} onClick={() => void close()}>
           {t('aiArtifact.slides.done')}
         </Button>
@@ -396,17 +393,6 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
           </label>
         </div>
       </div>
-      {presenting && (
-        <Present
-          deck={{ style, slides: now.slides }}
-          images={images}
-          from={now.at}
-          onClose={to => {
-            setPresenting(false);
-            go(to);
-          }}
-        />
-      )}
     </section>
   );
 }

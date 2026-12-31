@@ -1,0 +1,140 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { lasted } from './PresenterView';
+import SlidesView from './SlidesView';
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${Object.values(values).join('/')}` : key),
+  }),
+}));
+
+const slide = (id: string, words: string, notes = '', rest = '') =>
+  `<section id="${id}"${rest}><h1>${words}</h1>${notes && `<aside>${notes}</aside>`}</section>`;
+const three = [slide('s1', '하나', '메모 하나'), slide('s2', '둘', '메모 둘'), slide('s3', '셋')].join('\n');
+
+let frame: HTMLIFrameElement;
+let second: Window & { closed: boolean };
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  frame = document.createElement('iframe');
+  document.body.append(frame);
+  second = frame.contentWindow as unknown as typeof second;
+  Object.assign(second, { ResizeObserver: globalThis.ResizeObserver, focus: vi.fn() });
+  let closed = false;
+  Object.defineProperty(second, 'closed', { configurable: true, get: () => closed });
+  second.close = vi.fn(() => {
+    closed = true;
+  });
+  vi.spyOn(window, 'open').mockReturnValue(second);
+});
+afterEach(() => {
+  cleanup();
+  frame.remove();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const withNotes = () => fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.slides.presentWithNotes' }));
+const presenter = () => within(second.document.body);
+const audience = () => screen.getByRole('dialog');
+const place = () => within(audience()).getByRole('status').textContent;
+const key = (name: string) =>
+  act(() => void second.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })));
+
+it('moves both windows together, from either one', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  expect(presenter().getByText('메모 하나')).toBeTruthy();
+  key('ArrowRight');
+  expect(place()).toBe('aiArtifact.slides.position 2/3');
+  expect(presenter().getByText('메모 둘')).toBeTruthy();
+  fireEvent.click(audience());
+  expect(presenter().getByText('aiArtifact.slides.noNotes')).toBeTruthy();
+  expect(presenter().getByText('aiArtifact.slides.lastSlide')).toBeTruthy();
+  fireEvent.click(presenter().getByRole('button', { name: 'aiArtifact.slides.previous' }));
+  expect(place()).toBe('aiArtifact.slides.position 2/3');
+});
+
+it('never shows the audience the notes', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  expect(audience().textContent).not.toContain('메모');
+});
+
+it('shows a version saved during the talk only when the presenter takes it, at the same slide', () => {
+  const { rerender } = render(<SlidesView html={three} />);
+  withNotes();
+  key('ArrowRight');
+  expect(presenter().queryByText('aiArtifact.slides.newer')).toBeNull();
+  const newer = [slide('s0', '영'), slide('s1', '하나'), slide('s2', '둘', '새 메모 둘')].join('\n');
+  rerender(<SlidesView html={newer} />);
+  expect(presenter().getByText('메모 둘')).toBeTruthy();
+  expect(presenter().getByText('aiArtifact.slides.newer')).toBeTruthy();
+  expect(audience().textContent).not.toContain('newer');
+  fireEvent.click(presenter().getByRole('button', { name: 'aiArtifact.slides.takeNewerNow' }));
+  expect(presenter().getByText('새 메모 둘')).toBeTruthy();
+  expect(place()).toBe('aiArtifact.slides.position 3/3');
+  expect(presenter().queryByText('aiArtifact.slides.newer')).toBeNull();
+});
+
+it('goes on without the presenter window, and closes it at the end', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  second.close();
+  act(() => void vi.advanceTimersByTime(600));
+  expect(audience()).toBeTruthy();
+  expect(within(audience()).getByRole('button', { name: 'aiArtifact.slides.openPresenter' })).toBeTruthy();
+  cleanup();
+
+  Object.defineProperty(second, 'closed', { configurable: true, value: false });
+  vi.mocked(second.close).mockClear();
+  render(<SlidesView html={three} />);
+  withNotes();
+  key('Escape');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(second.close).toHaveBeenCalled();
+});
+
+it('closes the presenter window with the page', () => {
+  const { unmount } = render(<SlidesView html={three} />);
+  withNotes();
+  unmount();
+  expect(second.close).toHaveBeenCalled();
+});
+
+it('says that the browser blocked the window, and starts no talk', () => {
+  vi.mocked(window.open).mockReturnValue(null);
+  render(<SlidesView html={three} />);
+  withNotes();
+  expect(screen.getByRole('alert').textContent).toBe('aiArtifact.slides.blocked');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('counts the time from the clock, and stops and starts again', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  const time = () => presenter().getByRole('timer').textContent;
+  const press = (name: string) => fireEvent.click(presenter().getByRole('button', { name: `aiArtifact.slides.${name}` }));
+  act(() => void vi.advanceTimersByTime(65_000));
+  expect(time()).toBe('01:05');
+  press('pauseTimer');
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(time()).toBe('01:05');
+  press('runTimer');
+  act(() => void vi.advanceTimersByTime(5_000));
+  expect(time()).toBe('01:10');
+  press('resetTimer');
+  act(() => void vi.advanceTimersByTime(1_000));
+  expect(time()).toBe('00:01');
+  expect(lasted(3_725_000)).toBe('1:02:05');
+});

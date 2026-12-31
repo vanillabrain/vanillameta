@@ -37,7 +37,8 @@ export default function SlideFrame({ style, slide, images, title, open, classNam
   useLayoutEffect(() => {
     const measure = () => setScale((place.current?.clientWidth ?? 0) / SLIDE.width);
     measure();
-    const watcher = new ResizeObserver(measure);
+    // The one of the window that it stands in, which may be the second one.
+    const watcher = new (place.current.ownerDocument.defaultView as typeof globalThis).ResizeObserver(measure);
     watcher.observe(place.current);
     return () => watcher.disconnect();
   }, []);

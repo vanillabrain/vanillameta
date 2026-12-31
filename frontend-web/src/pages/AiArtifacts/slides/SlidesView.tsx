@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -30,7 +30,6 @@ export default function SlidesView({
   const { t } = useTranslation();
   const deck = useMemo(() => readDeck(html), [html]);
   const [chosen, setChosen] = useState(kept?.current ?? 0);
-  const [presenting, setPresenting] = useState(false);
   const last = deck.slides.length - 1;
   const at = follow ? last : Math.min(chosen, last);
   const slide = deck.slides[at];
@@ -133,10 +132,9 @@ export default function SlidesView({
           </Button>
           {isSkipped(slide) && <span className="text-xs text-muted-foreground">{t('aiArtifact.slides.skipped')}</span>}
           {!follow && (
-            <Button variant="outline" className="ml-auto" onClick={() => setPresenting(true)}>
-              <Play />
-              {t('aiArtifact.slides.present')}
-            </Button>
+            <div className="ml-auto flex flex-wrap justify-end gap-1">
+              <Present deck={deck} images={images} from={at} onClose={go} />
+            </div>
           )}
         </div>
         {notes && (
@@ -146,17 +144,6 @@ export default function SlidesView({
           </div>
         )}
       </div>
-      {presenting && (
-        <Present
-          deck={deck}
-          images={images}
-          from={at}
-          onClose={to => {
-            setPresenting(false);
-            go(to);
-          }}
-        />
-      )}
     </section>
   );
 }
