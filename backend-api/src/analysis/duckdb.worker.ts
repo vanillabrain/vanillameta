@@ -45,16 +45,23 @@ async function columnsWithZone(connection: DuckDBConnection, source: string, nam
   return new Set(names.filter((_, index) => row[index] === true));
 }
 
-/** The columns of the data and, when the kept upload or the stored comments can tell, their headers in the file. */
+/** The columns of the data and, when the data or the kept upload can tell, their headers in the file. */
 async function fileColumns(connection: DuckDBConnection, sourcePath?: string) {
   const rows = async (sql: string) => (await connection.runAndReadAll(sql)).getRowObjects();
   const columns = (await rows('DESCRIBE uploaded_data')).map(column => ({
     name: String(column.column_name),
     type: String(column.column_type),
   }));
+  const [stored] = await rows(
+    "SELECT comment FROM duckdb_tables() WHERE table_name = 'uploaded_data' AND comment IS NOT NULL",
+  );
+  if (stored) {
+    const headers: string[] = JSON.parse(String(stored.comment));
+    return columns.map((column, i) => ({ ...column, header: headers[i] }));
+  }
   if (sourcePath) {
     const reader = fileReader(path.extname(sourcePath), literal(sourcePath));
-    // The import keeps the order of the file, so the columns of both match by position.
+    // Data without stored headers is in the order of its file, so the columns of both match by position.
     const read = await rows(`DESCRIBE SELECT * FROM ${reader}`).catch(() => []);
     if (read.length === columns.length)
       return columns.map((column, i) => ({ ...column, header: String(read[i].column_name) }));
@@ -193,10 +200,17 @@ parentPort.on('message', async task => {
       }
       await connection.run(`CREATE VIEW imported AS SELECT * FROM ${reader}`);
       const schema = await connection.runAndReadAll('DESCRIBE imported');
-      const replaced: { name: string; header: string }[] = task.replaced ?? [];
-      const kept = new Map(replaced.map(({ name, header }) => [header, name]));
-      const seen = new Set(replaced.map(({ name }) => name.toLowerCase()));
       const columns = schema.getRowObjects();
+      const replaced: { name: string; header?: string }[] = task.replaced ?? [];
+      const known = replaced.filter(({ header }) => header !== undefined);
+      // A blank at either end of a header is no change, unless only that tells two columns apart.
+      const trims = [
+        known.map(({ header }) => header),
+        columns.map(column => String(column.column_name)),
+      ].every(list => new Set(list.map(header => header.trim())).size === list.length);
+      const key = (header: string) => (trims ? header.trim() : header);
+      const kept = new Map(known.map(({ name, header }) => [key(header), name]));
+      const seen = new Set(known.map(({ name }) => name.toLowerCase()));
       const times = columns.filter(column => column.column_type === 'TIMESTAMP');
       const zoned = await columnsWithZone(
         connection,
@@ -206,7 +220,7 @@ parentPort.on('message', async task => {
       const headers = new Map<string, string>();
       const projection = columns.map((column: any, index) => {
         const name = String(column.column_name);
-        let safe = kept.get(name);
+        let safe = kept.get(key(name));
         if (!safe) {
           safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
           if (/^[0-9]/.test(safe)) safe = `_${safe}`;
@@ -220,10 +234,22 @@ parentPort.on('message', async task => {
           : zoned.has(name) && !task.withoutZone.includes(safe)
           ? `CAST(${identifier(name)} AS TIMESTAMP WITH TIME ZONE)`
           : identifier(name);
-        return `${expression} AS ${identifier(safe)}`;
+        return { name, safe, sql: `${expression} AS ${identifier(safe)}` };
       });
+      // Business names and metrics hold on to the order of the columns, so the replaced data sets it.
+      const places = new Map(replaced.map(({ name }, index) => [name, index]));
+      const place = ({ safe }: { safe: string }) => places.get(safe) ?? places.size;
+      projection.sort((a, b) => place(a) - place(b));
       await connection.run(
-        `CREATE TABLE uploaded_data AS SELECT ${projection.join(', ')} FROM imported`,
+        `CREATE TABLE uploaded_data AS SELECT ${projection
+          .map(({ sql }) => sql)
+          .join(', ')} FROM imported`,
+      );
+      // Every header, in the order of the table, for the file that replaces this one.
+      await connection.run(
+        `COMMENT ON TABLE uploaded_data IS ${literal(
+          JSON.stringify(projection.map(({ name }) => name)),
+        )}`,
       );
       // What the column was called in the file, for people and an AI: 금액 is __ here.
       for (const [column, header] of headers)

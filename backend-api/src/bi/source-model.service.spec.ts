@@ -19,6 +19,7 @@ import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { BiService } from './bi.service';
+import { SourceCatalogService } from './source-catalog.service';
 import { SourceModelReceipt } from './source-model-receipt.entity';
 import { SourceModelService } from './source-model.service';
 
@@ -121,6 +122,54 @@ describe('owned source lookup preview and atomic snapshot receipts', () => {
     else process.env.FILE_UPLOAD_DIR = previousRoot;
     jest.restoreAllMocks();
   });
+  it.each([
+    ['매출', '할인'],
+    ['sales', 'discount'],
+  ])(
+    'keeps the business names and values of %s and %s when weekly files change the order',
+    async (sales, discount) => {
+      const id = await upload('week.csv', `${sales},${discount}\n100,1\n`);
+      const catalog = new SourceCatalogService(db, new SourceAccessService(db), bi);
+      const save = async () => {
+        const { version, sourceRevision, label, columns } = await catalog.read({ sourceId: id }, 1);
+        const names = ['순매출', '할인액'];
+        await catalog.save(
+          {
+            sourceId: id,
+            sourceRevision,
+            version,
+            label,
+            description: '',
+            columns: columns.map(({ column }, i) => ({
+              column,
+              label: names[i],
+              description: '',
+              unit: '',
+            })),
+          },
+          1,
+        );
+      };
+      await save();
+      for (const [week, body] of [
+        [2, `${discount},${sales}\n2,200\n`],
+        [3, `${discount},${sales}\n3,300\n`],
+        [4, `${sales},${discount}\n400,4\n`],
+      ] as const) {
+        const { revision } = (await files.fileVersions(id, 1)).data;
+        const next = { originalname: 'week.csv', buffer: Buffer.from(body) };
+        await files.replaceFile(id, next, revision, 1, 3);
+        const { schemaChanged, columns } = await catalog.read({ sourceId: id }, 1);
+        expect(schemaChanged).toBe(false);
+        const [row] = (await bi.profile(id, 1)).preview;
+        expect(columns.map(({ column, label }) => [label, row[column]])).toEqual([
+          ['순매출', week * 100],
+          ['할인액', week],
+        ]);
+        await save();
+      }
+    },
+  );
   it('previews quality read-only and removes its disposable candidate', async () => {
     const directories = (await fs.readdir(root)).sort(),
       before = await counts();

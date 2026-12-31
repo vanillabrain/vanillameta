@@ -433,7 +433,7 @@ export class DatabaseService {
       imported = await this.duckdbService.importFile(
         file,
         state.columns.filter(({ type }) => type === 'TIMESTAMP').map(({ name }) => name),
-        state.columns.filter(({ header }) => header !== undefined),
+        state.columns,
       );
       // The converted import (source file plus DuckDB file) is what the version really costs. This
       // check is not under the actor lock: concurrent replacements by one user can overshoot by one.

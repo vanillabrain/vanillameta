@@ -118,7 +118,7 @@ export class DuckDBService implements OnModuleDestroy {
   /**
    * `withoutZone`: date and time columns of the data that this file replaces. They stay TIMESTAMP, in UTC, so that a
    * source from before JSON times kept their zone still takes its next file and its metrics keep their days.
-   * `replaced`: the columns of that data by their header in its file. A column with the same header keeps its name.
+   * `replaced`: the columns of that data. A column with the same header in its file keeps its name and its place.
    */
   async importFile(
     file: AnalysisUpload,

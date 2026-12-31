@@ -201,6 +201,7 @@ describe('file version replacement', () => {
       ).connect();
       for (const column of ['_', '__', '___'])
         await connection.run(`COMMENT ON COLUMN uploaded_data.${column} IS NULL`);
+      await connection.run('COMMENT ON TABLE uploaded_data IS NULL');
       connection.closeSync();
     };
 
@@ -224,6 +225,26 @@ describe('file version replacement', () => {
       await replace(await make(swappedWeek(500, 5)));
       expect(await totals()).toEqual([500, 5]);
       expect(await versions()).not.toHaveProperty('headersUnknown');
+    });
+
+    it.each([
+      ['JSON', json],
+      ['Parquet', parquet],
+    ])('%s: a blank at either end is no change', async (_, make) => {
+      await upload(await make([{ '매출 ': 100, 할인: 1, 점: 'a' }]));
+      await replace(await make([{ 할인: 2, ' 점': 'a', 매출: 200 }]));
+      expect(await totals()).toEqual([200, 2]);
+      await replace(await make([{ '할인 ': 3, 점: 'a', '매출 ': 300 }]));
+      expect(await totals()).toEqual([300, 3]);
+    });
+
+    it('that only a blank tells apart stay two columns', async () => {
+      await upload(json([{ 매출: 100, '매출 ': 1, 점: 'a' }]));
+      await replace(json([{ '매출 ': 2, 점: 'a', 매출: 200 }]));
+      expect(await totals()).toEqual([200, 2]);
+      await expect(replace(json([{ ' 매출': 3, 점: 'a', 매출: 300 }]))).rejects.toMatchObject({
+        response: { code: 'FILE_SCHEMA_CHANGED' },
+      });
     });
 
     it('refuse another header in the same place, and name both as people wrote them', async () => {
