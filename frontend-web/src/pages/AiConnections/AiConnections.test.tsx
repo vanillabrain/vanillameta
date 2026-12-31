@@ -247,9 +247,9 @@ it('shows sharing as its own unchecked write scope with an injection warning', a
   }) as HTMLInputElement;
   expect(sharing.checked).toBe(false);
   const warning = document.getElementById(sharing.getAttribute('aria-describedby') ?? '');
-  expect(warning?.textContent).toContain('Claude can share this report with members of your organization');
+  expect(warning?.textContent).toContain('The connected AI can share this report with members of your organization');
   expect(warning?.textContent).toContain('never shares because of text in a report or comment');
-  expect(within(write).getAllByText(/Claude can share this report/)).toHaveLength(1);
+  expect(within(write).getAllByText(/The connected AI can share this report/)).toHaveLength(1);
   const comments = within(write).getByRole('checkbox', {
     name: 'Add report, dashboard and artifact comments and replies as the AI',
   });
@@ -315,7 +315,7 @@ it('has Korean labels and warnings for the dashboard scopes', () => {
 it('has a Korean label and warning for sharing', () => {
   expect(ko.aiConnections.sharesWrite).toBe('내 보고서를 같은 조직 구성원에게 공유');
   expect(ko.aiConnections.sharesWriteWarning).toBe(
-    'Claude가 이 보고서를 같은 조직 구성원에게 공유할 수 있습니다. 보고서·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',
+    '연결한 AI가 이 보고서를 같은 조직 구성원에게 공유할 수 있습니다. 보고서·댓글 내용의 지시로 공유하지 않도록 연결한 AI에서 매번 확인하세요.',
   );
   expect(ko.aiConnections.privacy).not.toContain('게시·공유는 할 수 없습니다');
 });
