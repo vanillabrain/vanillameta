@@ -348,5 +348,25 @@
     "name": "a column with the same value added",
     "was": "| 서울 | «지연» |\n",
     "now": "| 서울 | 지연 | 지연 |\n"
+  },
+  {
+    "name": "a plan by month moves on",
+    "was": "| 월 | 상태 |\n|---|---|\n| 3월 | «진행 중» |\n| 4월 | 예정 |\n",
+    "now": "| 월 | 상태 |\n|---|---|\n| 3월 | 완료 |\n| 4월 | 진행 중 |\n"
+  },
+  {
+    "name": "a plan by year moves on",
+    "was": "| 2025 | «달성» |\n| 2026 | 미달 |\n",
+    "now": "| 2025 | 미달 |\n| 2026 | 달성 |\n"
+  },
+  {
+    "name": "a plan by round moves on",
+    "was": "| 1차 | 김철수 | «진행 중» |\n| 2차 | 김철수 | 예정 |\n",
+    "now": "| 1차 | 김철수 | 완료 |\n| 2차 | 김철수 | 진행 중 |\n"
+  },
+  {
+    "name": "values move on under long names",
+    "was": "Marketing team status:\n\n- State: «Late»\n- Owner: Kim\n\nEngineering team status:\n\n- State: Planned\n- Owner: Lee\n",
+    "now": "Marketing team status:\n\n- State: Done\n- Owner: Kim\n\nEngineering team status:\n\n- State: Late\n- Owner: Lee\n"
   }
 ]

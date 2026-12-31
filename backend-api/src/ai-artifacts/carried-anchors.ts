@@ -11,8 +11,8 @@ type Line = {
   /** Lower for what stands above: a heading, then a paragraph, then a list or table and what is further in. */
   level: number;
   isPlain: boolean;
-  /** Whether it says what comes under it: a sentence above a list does not. */
-  isName: boolean;
+  /** The key without the number of a row, which changes when a row is added above it. */
+  unnumbered: string;
 };
 
 const MARKS = /[\s*_~`]/;
@@ -39,9 +39,6 @@ const keyOf = (line: string) =>
     .replace(/[\s*_~`]+/g, '');
 
 const wordsIn = (text: string) => text.replace(/[|>#.:;,()[\]+-]/g, '').length;
-/** A line of text with more letters than this is not the name of the list below it. */
-const LONGEST_NAME = 15;
-
 /** 1 to 6 for a heading, 7 for a line that is all bold, which people write as one, and 0 for any other line. */
 function headingLevel(line: string, below = ''): number {
   const marks = /^ {0,3}(#{1,6})\s/.exec(line);
@@ -53,7 +50,7 @@ function headingLevel(line: string, below = ''): number {
 
 function linesOf(text: string): Line[] {
   const lines: Line[] = [];
-  let start = 0;
+  let [start, rows] = [0, 0];
   text.split('\n').forEach((line, index, all) => {
     const key = keyOf(line);
     if (key) {
@@ -61,8 +58,11 @@ function linesOf(text: string): Line[] {
       const isPlain = !heading && !/^[\s>]*(?:[-*+]\s|\d+[.)]\s|\|)/.test(line);
       const indent = (/^\s*/.exec(line) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
       const level = heading || 10 + 2 * indent + (isPlain ? 0 : 1);
-      const isName = !isPlain || (wordsIn(key) <= LONGEST_NAME && !/[.!?。]$/.test(key));
-      lines.push({ start, end: start + line.length, key, level, isPlain, isName });
+      // `3월` or `2026` says which row it is, and so may a number that does not count the rows from the top.
+      const number = /^\|(\d+)\|/.exec(key);
+      rows = key.charAt(0) !== '|' ? 0 : number && +number[1] === rows + 1 ? rows + 1 : rows;
+      const unnumbered = number && +number[1] === rows ? key.slice(number[0].length - 1) : key;
+      lines.push({ start, end: start + line.length, key, level, isPlain, unnumbered });
     }
     start += line.length + 1;
   });
@@ -72,16 +72,19 @@ function linesOf(text: string): Line[] {
 /** For each line the one it stands under, or -1. */
 function parentsOf(lines: Line[]): number[] {
   const above: number[] = [];
-  return lines.map(({ level, isName }, index) => {
+  return lines.map(({ level }, index) => {
     while (above.length && lines[above[above.length - 1]].level >= level) above.pop();
     const parent = above.length ? above[above.length - 1] : -1;
-    if (isName) above.push(index);
+    above.push(index);
     return parent;
   });
 }
 
-/** A row without the number at its start: the others are numbered anew when a row is added. */
-const unnumbered = (key: string) => key.replace(/^\|\d+[^|\d]?\|/, '|');
+/** What a paragraph stands under: the one right above it, or else what they both stand under. */
+const above = (lines: Line[], under: number[], index: number) =>
+  index > 0 && lines[index - 1].isPlain && lines[index - 1].level === lines[index].level
+    ? index - 1
+    : under[index];
 
 /** Where each text stands, and -1 when it stands in more than one line. */
 function placesOf(texts: string[]) {
@@ -114,9 +117,10 @@ function sameLines(old: Line[], now: Line[]): SameLines {
   const isUnderTheSame = (from: number, there: number) => {
     let [parent, nowParent] = [under[from], nowUnder[there]];
     // A paragraph that was written or taken away above a list is not what the list is about.
-    while (parent >= 0 && to[parent] < 0 && old[parent].isPlain) parent = under[parent];
+    while (parent >= 0 && to[parent] < 0 && old[parent].isPlain)
+      parent = above(old, under, parent);
     while (nowParent >= 0 && !taken[nowParent] && now[nowParent].isPlain)
-      nowParent = nowUnder[nowParent];
+      nowParent = above(now, nowUnder, nowParent);
     if (parent >= 0 && to[parent] >= 0) return to[parent] === nowParent;
     return nowParent < 0 || !taken[nowParent];
   };
@@ -140,8 +144,8 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     });
     return { to, taken, isUnderTheSame };
   }
-  [(key: string) => key, unnumbered].forEach(textOf => {
-    const [before, after] = [old, now].map(lines => placesOf(lines.map(({ key }) => textOf(key))));
+  [({ key }: Line) => key, ({ unnumbered }: Line) => unnumbered].forEach(textOf => {
+    const [before, after] = [old, now].map(lines => placesOf(lines.map(textOf)));
     before.forEach((from, text) => {
       const there = after.get(text) ?? -1;
       if (from >= 0 && there >= 0 && to[from] < 0 && !taken[there]) match(from, there);
