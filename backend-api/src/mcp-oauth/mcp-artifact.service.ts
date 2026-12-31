@@ -111,7 +111,7 @@ export class McpArtifactService {
   ) {
     if (new Set(input.recipientUserIds).size !== input.recipientUserIds.length)
       throw new BadRequestException('recipientUserIds must not repeat a login ID.');
-    return this.write(principal, 'artifacts:share', manager =>
+    const { artifact, recipients } = await this.write(principal, 'artifacts:share', manager =>
       this.sharing.shareByLogin(
         manager,
         { id: principal.actorId, kind: 'ai', clientName: principal.clientName },
@@ -119,6 +119,20 @@ export class McpArtifactService {
         input,
       ),
     );
+    const reach = await this.sharing.metricReach(
+      artifact,
+      recipients.map(({ recipientId }) => recipientId),
+    );
+    return {
+      id: artifact.id,
+      title: artifact.title,
+      revision: artifact.revision,
+      recipients: recipients.map(({ recipientId, userId, outcome }) => ({
+        userId,
+        outcome,
+        ...(reach ? { metrics: reach.get(recipientId) } : {}),
+      })),
+    };
   }
 
   /** The copy belongs to the account of the connection. `organizationId` limits which shared ones it reaches. */

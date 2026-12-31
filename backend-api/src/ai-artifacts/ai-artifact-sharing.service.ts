@@ -121,27 +121,41 @@ export class AiArtifactSharingService {
   }
 
   /**
-   * What a recipient may see of the metrics the artifact reads, with their rights now. A metric the owner cannot
-   * read, or an id the text does not show, gives 'unchecked': nothing about the rights on such a metric reaches
-   * the owner.
+   * What each recipient may see of the metrics the artifact reads, with their rights now; null when it reads none.
+   * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
+   * such a metric reaches the owner. Many reads, so call it after the transaction that locks the artifact.
    */
-  private async metricReach(
-    manager: EntityManager,
+  async metricReach(
     artifact: AiArtifact,
-    named: { ids: number[]; unknown: boolean },
-    recipientId: number,
-  ): Promise<MetricReach> {
-    const ownerReads = named.unknown
-      ? 0
-      : await this.countReadable(manager, artifact.ownerId, named.ids);
-    if (named.unknown || ownerReads < named.ids.length) return 'unchecked';
-    const reads = await this.countReadable(manager, recipientId, named.ids);
-    return reads === named.ids.length ? 'all' : reads === 0 ? 'none' : 'partly';
+    recipientIds: number[],
+  ): Promise<Map<number, MetricReach> | null> {
+    const named = metricsNamedBy(artifact.kind, artifact.content);
+    if (!named) return null;
+    const { ids, unknown } = named;
+    const reach = new Map<number, MetricReach>();
+    const checkable =
+      recipientIds.length > 0 &&
+      !unknown &&
+      (await this.countReadable(artifact.ownerId, ids)) === ids.length;
+    for (const recipientId of recipientIds) {
+      const reads = checkable ? await this.countReadable(recipientId, ids) : null;
+      reach.set(
+        recipientId,
+        reads === null
+          ? 'unchecked'
+          : reads === ids.length
+          ? 'all'
+          : reads === 0
+          ? 'none'
+          : 'partly',
+      );
+    }
+    return reach;
   }
 
-  private async countReadable(manager: EntityManager, actorId: number, ids: number[]) {
+  private async countReadable(actorId: number, ids: number[]) {
     let count = 0;
-    for (const id of ids) if (await this.bi.canReadMetric(id, actorId, manager)) count += 1;
+    for (const id of ids) if (await this.bi.canReadMetric(id, actorId)) count += 1;
     return count;
   }
 
@@ -526,17 +540,13 @@ export class AiArtifactSharingService {
       .addSelect(publishedColumns.revision, 'revision')
       .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
-    const named = metricsNamedBy(artifact.kind, artifact.content);
-    const reach = new Map<number, MetricReach>();
-    if (named)
-      for (const row of rows)
-        reach.set(
-          row.recipientId,
-          await this.metricReach(manager, artifact, named, row.recipientId),
-        );
+    const reach = await this.metricReach(
+      artifact,
+      rows.map(row => row.recipientId),
+    );
     return {
       copyable: artifact.copyable,
-      readsMetrics: named !== null,
+      readsMetrics: reach !== null,
       items: rows.map(row => ({
         recipientId: row.recipientId,
         userId: row.userId ?? '',
@@ -545,7 +555,7 @@ export class AiArtifactSharingService {
         status: (open.has(`${artifact.id}:${row.recipientId}`)
           ? 'active'
           : 'suspended') as ShareStatus,
-        ...(named ? { metrics: reach.get(row.recipientId) } : {}),
+        ...(reach ? { metrics: reach.get(row.recipientId) } : {}),
       })),
       link: link
         ? {
@@ -721,7 +731,7 @@ export class AiArtifactSharingService {
    */
   async share(actorId: number, rawId: string, body: unknown) {
     const { recipientId, permission, onlyIfOpen } = parse(shareSchema, body);
-    return metadataTransaction(this.manager, async manager => {
+    const { artifact, shared } = await metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
       const shared = await this.addRecipient(
@@ -735,19 +745,17 @@ export class AiArtifactSharingService {
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
       if (onlyIfOpen && shared.outcome !== 'already')
         throw new ConflictException('이미 회수되었거나 중지된 공유입니다.');
-      const { userId, team, permission: granted } = shared;
-      const named = metricsNamedBy(artifact.kind, artifact.content);
-      return {
-        recipientId,
-        userId,
-        team,
-        permission: granted,
-        status: 'active' as ShareStatus,
-        ...(named
-          ? { metrics: await this.metricReach(manager, artifact, named, recipientId) }
-          : {}),
-      };
+      return { artifact, shared };
     });
+    const reach = await this.metricReach(artifact, [recipientId]);
+    return {
+      recipientId,
+      userId: shared.userId,
+      team: shared.team,
+      permission: shared.permission,
+      status: 'active' as ShareStatus,
+      ...(reach ? { metrics: reach.get(recipientId) } : {}),
+    };
   }
 
   /**
@@ -767,12 +775,7 @@ export class AiArtifactSharingService {
       throw new ConflictException(
         `The artifact is now at revision ${artifact.revision}. Show the user the current content before sharing it.`,
       );
-    const recipients: Array<{
-      userId: string;
-      outcome: ShareOutcome;
-      metrics?: MetricReach;
-    }> = [];
-    const named = metricsNamedBy(artifact.kind, artifact.content);
+    const recipients: Array<{ recipientId: number; userId: string; outcome: ShareOutcome }> = [];
     for (const loginId of input.recipientUserIds) {
       const user = await manager.findOneBy(User, { userId: loginId });
       const shared = user && (await this.addRecipient(manager, artifact, user.id, actor));
@@ -783,13 +786,9 @@ export class AiArtifactSharingService {
             64,
           )}" is not another active member of this organization. Nobody was shared. Use a login ID from vm_list_artifact_shares candidates.`,
         );
-      recipients.push({
-        userId: shared.userId,
-        outcome: shared.outcome,
-        ...(named ? { metrics: await this.metricReach(manager, artifact, named, user.id) } : {}),
-      });
+      recipients.push({ recipientId: user.id, userId: shared.userId, outcome: shared.outcome });
     }
-    return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
+    return { artifact, recipients };
   }
 
   /**

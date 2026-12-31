@@ -16,20 +16,39 @@ export const METRIC_CALL = [
   'Never write a number of such a metric into the page or the sheet as text or as a fallback, and never make one up.',
 ].join(' ');
 
+/** In step with MAX_ASKED in the web app's artifactMetrics.ts: a page gets no more than this. */
+const MAX_ASKED = 30;
+const METRIC_READ =
+  /vanillameta\s*(?:\??\.\s*metric|(?:\?\.\s*)?\[\s*(['"`])metric\1\s*\])\s*(?:\?\.\s*)?\(([^,)]*)/g;
+/** vanillameta.save and the like. */
+const OTHER_USE =
+  /vanillameta\s*(?:\??\.\s*(?!metric\b)\w+|(?:\?\.\s*)?\[\s*(['"`])(?!metric\1)\w+\1\s*\])/g;
+
+/** What each metric read of a page passes as the id. A read that the text does not show gives ''. */
+function idsAskedBy(html: string): string[] {
+  const asked: string[] = [];
+  const rest = html
+    .replace(METRIC_READ, (_call, _quote, id) => {
+      asked.push(id);
+      return ' ';
+    })
+    .replace(OTHER_USE, ' ');
+  // An alias or a destructured metric still has to name it, and vanillameta[name] can be any of them.
+  const hidden =
+    /vanillameta\s*(?:\?\.\s*)?\[/.test(rest) ||
+    (rest.includes('vanillameta') && /\bmetric\b/.test(rest));
+  return hidden ? [...asked, ''] : asked;
+}
+
 /**
- * The saved metrics a page or a sheet reads, by id. `unknown` is set when a call names its metric in a way the
- * text does not show, such as an id held in a variable or a cell. null when it reads none.
+ * The saved metrics a page or a sheet reads, by id. `unknown` is set when the text does not show which ones, such as
+ * for an id held in a variable or a cell, and when it names more than a page can ask for. null when it reads none.
  */
 export function metricsNamedBy(
   kind: string,
   content: Record<string, unknown>,
 ): { ids: number[]; unknown: boolean } | null {
-  const args: string[] = [];
-  if (kind === 'html')
-    for (const [, arg] of String(content.html ?? '').matchAll(
-      /vanillameta\s*\.\s*metric\s*\(([^,)]*)/g,
-    ))
-      args.push(arg);
+  const args = kind === 'html' ? idsAskedBy(String(content.html ?? '')) : [];
   if (kind === 'sheet')
     for (const row of (content as SheetContent).rows)
       for (const cell of row)
@@ -43,7 +62,7 @@ export function metricsNamedBy(
     if (/^\d+$/.test(value)) ids.add(Number(value));
     else unknown = true;
   }
-  return { ids: [...ids], unknown };
+  return { ids: [...ids], unknown: unknown || ids.size > MAX_ASKED };
 }
 
 const MAX_METRICS = 100;

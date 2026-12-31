@@ -42,6 +42,7 @@ describe('AI artifact sharing', () => {
   let owner: number, mate: number, admin: number, peer: number, outsider: number, loner: number;
   /** Who may read which saved metric now, as "metric:person". */
   let rights: Set<string>;
+  let checks: { actor: number; inTransaction: boolean }[];
   let otherAdmin: number;
   let artifactId: string;
 
@@ -81,8 +82,13 @@ describe('AI artifact sharing', () => {
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     rights = new Set();
+    checks = [];
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
-      canReadMetric: async (metricId, actor) => rights.has(`${metricId}:${actor}`),
+      canReadMetric: async (metricId, actor) => {
+        // All of SQLite shares one connection, so this sees the transaction of the share.
+        checks.push({ actor, inTransaction: db.createQueryRunner().isTransactionActive });
+        return rights.has(`${metricId}:${actor}`);
+      },
     });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');
@@ -176,18 +182,65 @@ describe('AI artifact sharing', () => {
       expect(shares.items[0]).not.toHaveProperty('metrics');
     });
 
-    it('gives the MCP share the same answer as the screen', async () => {
-      const id = (await page('<script>vanillameta.metric(7)</script>')).id;
+    it.each([
+      ['vanillameta?.metric(7)', 'all'],
+      ["vanillameta['metric'](7)", 'all'],
+      ['window.vanillameta?.metric?.(7)', 'all'],
+      ['if (window.vanillameta) vanillameta.metric(7)', 'all'],
+      ["const { save } = vanillameta; vanillameta.metric(7, { by: 'branch' })", 'all'],
+      ['const v = vanillameta; v.metric(7)', 'unchecked'],
+      ['vanillameta.metric(7); const v = vanillameta; v.metric(8)', 'unchecked'],
+      ['const { metric } = vanillameta; metric(7)', 'unchecked'],
+      ['const read = vanillameta.metric; read(7)', 'unchecked'],
+      ['vanillameta.metric.call(null, 7)', 'unchecked'],
+      ["window['vanillameta'].metric(7)", 'unchecked'],
+      ["vanillameta['met' + 'ric'](7)", 'unchecked'],
+    ])('answers for a page that reads with %s: %s', async (script, metrics) => {
+      const { id } = await page(`<script>${script}</script>`);
       rights = new Set([`7:${owner}`, `7:${mate}`]);
 
-      const shared = await db.transaction(manager =>
-        sharing.shareByLogin(manager, { id: owner, kind: 'ai', clientName: 'test' }, ORG, {
-          id,
-          recipientUserIds: ['mate'],
-          expectedRevision: 1,
-        }),
-      );
-      expect(shared.recipients).toEqual([{ userId: 'mate', outcome: 'shared', metrics: 'all' }]);
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({ metrics });
+    });
+
+    it.each([
+      "vanillameta.save('metric', 1)",
+      "vanillameta?.entries('votes')",
+      "vanillameta['save']('votes', 1)",
+      "const { save, entries } = vanillameta; save('votes', 1)",
+      "const metric = 'metric'; draw(metric)",
+    ])('says nothing for a page that reads no metric: %s', async script => {
+      const { id } = await page(`<p>vanillameta.example</p><script>${script}</script>`);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).not.toHaveProperty('metrics');
+      expect(await sharing.shares(owner, id)).toMatchObject({ readsMetrics: false });
+    });
+
+    it('checks up to the 30 metrics a page can ask for, and none of a page that names more', async () => {
+      const reading = async (count: number) => {
+        const ids = Array.from({ length: count }, (_, index) => index + 1);
+        rights = new Set(ids.flatMap(id => [`${id}:${owner}`, `${id}:${mate}`]));
+        const calls = ids.map(id => `vanillameta.metric(${id})`).join(';');
+        const { id } = await page(`<script>${calls}</script>`);
+        checks = [];
+        return sharing.share(owner, id, { recipientId: mate });
+      };
+
+      expect(await reading(30)).toMatchObject({ metrics: 'all' });
+      expect(await reading(31)).toMatchObject({ metrics: 'unchecked' });
+      expect(checks).toEqual([]);
+    });
+
+    it('asks for the rights of the owner once, and only when the share no longer holds the artifact', async () => {
+      const { id } = await page('<script>vanillameta.metric(7)</script>');
+      rights = new Set([`7:${owner}`]);
+      await sharing.share(owner, id, { recipientId: mate });
+      await sharing.share(owner, id, { recipientId: peer });
+      expect(checks.length).toBeGreaterThan(0);
+      expect(checks.some(check => check.inTransaction)).toBe(false);
+
+      checks = [];
+      await sharing.shares(owner, id);
+      expect(checks.map(check => check.actor)).toEqual([owner, mate, peer]);
     });
   });
 

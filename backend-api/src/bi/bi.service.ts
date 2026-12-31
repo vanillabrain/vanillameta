@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
+import { DataSource, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
@@ -845,12 +845,12 @@ export class BiService {
     };
   }
   /** Whether `actor` may read a saved metric's values now: the two checks a read of them makes. */
-  async canReadMetric(metricId: number, actor: number, manager: EntityManager = this.db.manager) {
-    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+  async canReadMetric(metricId: number, actor: number) {
+    const metric = await this.db.manager.findOne(Metric, { where: { id: metricId } });
     if (!metric) return false;
     try {
-      await this.access.assert('database', metric.databaseId, actor, 'read', manager);
-      await this.access.assert('metric', metricId, actor, 'read', manager);
+      await this.access.assert('database', metric.databaseId, actor, 'read');
+      await this.access.assert('metric', metricId, actor, 'read');
       return true;
     } catch (error) {
       if (error instanceof ForbiddenException) return false;

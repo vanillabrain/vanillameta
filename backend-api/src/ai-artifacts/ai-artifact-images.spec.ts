@@ -1,3 +1,4 @@
+jest.mock('../bi/bi.service', () => ({ BiService: class {} }));
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';

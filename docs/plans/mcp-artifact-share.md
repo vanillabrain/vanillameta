@@ -40,6 +40,7 @@
 - 받는 사람은 로그인 ID다. 후보는 `vm_list_artifact_shares {id, query}`가 준다.
 - 한 트랜잭션에서 모두 공유하거나 하나도 공유하지 않는다. 이미 공유된 사람은 그대로다. 그래서 `requestId`가 필요 없다.
 - 공유는 늘 최신 내용을 보여 준다. 사용자가 확인한 버전이 최신인지 `expectedRevision`으로 확인하고, 이후 수정도 받는 사람에게 보인다고 설명에 적는다.
+- 사내 지표를 읽는 아티팩트면 받는 사람마다 숫자를 볼 수 있는지 `metrics`(`all`, `partly`, `none`, `unchecked`)로 답한다. `vm_list_artifact_shares`도 같다.
 
 쓰기는 `auth.runAuthorized` 안에서 등급을 확인하고 같은 manager로 실행한다(지금 아티팩트 쓰기와 같은 길). 서비스는 `manager`를 받으면 새 트랜잭션을 열지 않는다.
 

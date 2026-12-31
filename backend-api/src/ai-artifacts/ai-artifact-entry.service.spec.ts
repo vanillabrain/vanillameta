@@ -1,3 +1,4 @@
+jest.mock('../bi/bi.service', () => ({ BiService: class {} }));
 import { DataSource } from 'typeorm';
 import { AiUsageLedger } from '../usage/entities/ai-usage-ledger.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
