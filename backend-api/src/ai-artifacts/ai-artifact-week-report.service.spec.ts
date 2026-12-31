@@ -102,6 +102,7 @@ describe('numbers reported for a week in an artifact', () => {
       { name: week, value },
     ],
     complete,
+    calculationChangedAt: null,
   });
   const report = (actor = maker, patch: { metricId?: number; week?: string } = {}) =>
     reports.report(

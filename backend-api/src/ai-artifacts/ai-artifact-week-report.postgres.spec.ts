@@ -109,6 +109,7 @@ suite('numbers reported for a week, on PostgreSQL', () => {
     decimalPlaces: 0,
     rows: [{ name: week, value }],
     complete: true,
+    calculationChangedAt: null,
   });
   const report = (actor = mate, artifactId = id) =>
     reports.report(artifactId, week, { metricId, dateColumn: 'ordered_on' }, as(actor));
