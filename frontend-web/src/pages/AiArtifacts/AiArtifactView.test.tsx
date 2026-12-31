@@ -182,6 +182,7 @@ const mate = {
   permission: 'view' as const,
   status: 'active' as const,
   missing: [],
+  choices: [],
 };
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const openPanel = async (name: string) => {

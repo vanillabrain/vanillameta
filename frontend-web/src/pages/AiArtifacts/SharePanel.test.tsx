@@ -22,6 +22,8 @@ const item = (recipientId: number, userId: string, metrics?: string) => ({
   permission: 'view',
   status: 'active',
   missing: [],
+  choices: [],
+  deleted: false,
   ...(metrics ? { metrics } : {}),
 });
 const show = (data: Record<string, unknown>, canShare = false) => {
@@ -43,6 +45,13 @@ it('tells the sharer, for each recipient, whether they can see the metric number
 
   expect(await screen.findByText('aiArtifact.share.metrics.none')).toBeTruthy();
   expect(screen.getByText('aiArtifact.share.metrics.unchecked')).toBeTruthy();
+});
+
+it('says beside the numbers that a metric was deleted', async () => {
+  show({ readsMetrics: true, items: [{ ...item(2, 'mate', 'partly'), deleted: true }, item(3, 'peer', 'partly')] });
+
+  expect(await screen.findByText('aiArtifact.share.metrics.partly aiArtifact.share.metrics.deleted')).toBeTruthy();
+  expect(screen.getByText('aiArtifact.share.metrics.partly')).toBeTruthy();
 });
 
 it('says that a public link shows no metric numbers only for a page that reads metrics', async () => {
@@ -86,6 +95,34 @@ it('gives the data the sharer owns only after saying which and to whom, and then
   expect(screen.queryByRole('button', { name: `mate ${give}` })).toBeNull();
 });
 
+it('lets the sharer choose the data where nobody can tell which is read, and gives only that', async () => {
+  const unclear = (choices: unknown[]) => ({ ...item(2, 'mate', 'unchecked'), choices });
+  show({ readsMetrics: true, items: [unclear([orders, visits])] }, true);
+  fireEvent.click(await screen.findByRole('button', { name: `mate ${give}` }));
+
+  const asked = within(screen.getByRole('group'));
+  expect(asked.getByText('aiArtifact.share.data.choose')).toBeTruthy();
+  expect((asked.getByRole('button', { name: confirm }) as HTMLButtonElement).disabled).toBe(true);
+  expect(asked.queryByText(/share\.data\.ask/)).toBeNull();
+
+  fireEvent.change(asked.getByRole('combobox', { name: 'aiArtifact.share.data.mine' }), { target: { value: '12' } });
+  expect(asked.getByText(/share\.data\.ask .*"user":"mate".*Visits/).textContent).not.toContain('Orders');
+  service.shares.mockResolvedValue({ copyable: true, link: null, readsMetrics: true, items: [unclear([])] });
+  fireEvent.click(asked.getByRole('button', { name: confirm }));
+
+  expect(await screen.findByText(/share\.data\.given .*"user":"mate".*Visits/)).toBeTruthy();
+  expect(rights.give.mock.calls).toEqual([[12, 2, 0]]);
+  expect(screen.queryByRole('button', { name: `mate ${give}` })).toBeNull();
+});
+
+it('offers no choice of data to a grade that may not share', async () => {
+  show({ readsMetrics: true, items: [{ ...item(2, 'mate', 'unchecked'), choices: [orders] }] });
+
+  await screen.findByText('aiArtifact.share.metrics.unchecked');
+  expect(screen.queryByRole('button', { name: `mate ${give}` })).toBeNull();
+  expect(screen.queryByText(/share\.data\.notAllowed/)).toBeNull();
+});
+
 it('gives nothing when the sharer cancels', async () => {
   show({ readsMetrics: true, items: [mate([orders])] }, true);
   fireEvent.click(await screen.findByRole('button', { name: `mate ${give}` }));
@@ -120,8 +157,9 @@ it('offers no button to a grade that may not share, nor for a colleague who is s
 });
 
 it.each([
-  ['partly', true],
-  ['none', false],
+  ['partly', ['aiArtifact.share.data.kept {"user":"mate"}']],
+  ['unchecked', ['aiArtifact.share.data.mayKeep {"user":"mate"}']],
+  ['none', []],
 ])('says after revoking whether the right to the data is left, for %s', async (metrics, left) => {
   show({ readsMetrics: true, items: [item(2, 'mate', metrics)] });
   const revoke = await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
@@ -130,5 +168,5 @@ it.each([
 
   await screen.findByText('aiArtifact.share.none');
   expect(service.revoke).toHaveBeenCalledWith(id, 2);
-  expect(!!screen.queryByText('aiArtifact.share.data.kept {"user":"mate"}')).toBe(left);
+  expect(screen.queryAllByRole('status').map(({ textContent }) => textContent)).toEqual(left);
 });

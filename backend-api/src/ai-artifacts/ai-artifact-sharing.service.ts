@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { EntityManager, In, IsNull, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { BiService } from '../bi/bi.service';
@@ -90,7 +90,14 @@ export type MissingData = { sourceId: number; name: string } & (
     }
   | { mine: false; ownerName: string }
 );
-export type MetricReading = { metrics: MetricReach; missing: MissingData[] };
+export type MetricReading = {
+  metrics: MetricReach;
+  missing: MissingData[];
+  /** Where the text does not show which metrics are read: all data of the owner that the recipient cannot read. */
+  choices: MissingData[];
+  /** A metric that is read was deleted: nobody sees its numbers. */
+  deleted: boolean;
+};
 type ShareOutcome = 'shared' | 'already' | 'renewed';
 
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -149,7 +156,12 @@ export class AiArtifactSharingService {
       return await this.checkMetricReach(artifact, recipientIds);
     } catch (error) {
       this.logger.warn(`metric rights of ${artifact.id} not checked: ${error.message}`);
-      return new Map(recipientIds.map(id => [id, { metrics: 'unchecked', missing: [] }]));
+      return new Map(
+        recipientIds.map(id => [
+          id,
+          { metrics: 'unchecked', missing: [], choices: [], deleted: false },
+        ]),
+      );
     }
   }
 
@@ -161,14 +173,19 @@ export class AiArtifactSharingService {
     if (!named) return null;
     const { ids, unknown } = named;
     // Without the deleted ones: no right to a source brings their numbers back.
-    const seen = recipientIds.length && !unknown ? await this.readable(artifact.ownerId, ids) : [];
+    const seen = !recipientIds.length
+      ? []
+      : unknown
+      ? await this.oneOfEachOwn(artifact.ownerId)
+      : await this.readable(artifact.ownerId, ids);
     const rest = ids.filter(metric => !seen.includes(metric));
     const checkable =
       recipientIds.length > 0 && !unknown && (await this.isKnownTo(artifact.ownerId, rest));
     const reads = new Map<number, number[]>();
     for (const recipientId of recipientIds)
       reads.set(recipientId, seen.length ? await this.readable(recipientId, seen) : []);
-    const missing = await this.missingData(artifact, seen, reads);
+    const unread = await this.missingData(artifact, seen, reads);
+    const deleted = checkable && rest.length > 0;
     return new Map(
       recipientIds.map(id => {
         const count = reads.get(id).length;
@@ -179,9 +196,26 @@ export class AiArtifactSharingService {
           : count === 0
           ? 'none'
           : 'partly';
-        return [id, { metrics, missing: missing.get(id) }];
+        const data = unread.get(id);
+        return [
+          id,
+          { metrics, missing: unknown ? [] : data, choices: unknown ? data : [], deleted },
+        ];
       }),
     );
+  }
+
+  /** One saved metric of each source of the owner. */
+  private async oneOfEachOwn(ownerId: number) {
+    const sources = await this.manager.find(Database, {
+      where: { ownerId, catalogActive: true },
+      select: { id: true },
+    });
+    const metrics = await this.manager.find(Metric, {
+      where: { databaseId: In(sources.map(({ id }) => id)), useYn: 'Y', definition: Not(IsNull()) },
+      select: { id: true, databaseId: true },
+    });
+    return [...new Map(metrics.map(({ id, databaseId }) => [databaseId, id])).values()];
   }
 
   /** `seen` are metrics that the owner of the artifact can read, so the names of their data are no news to them. */

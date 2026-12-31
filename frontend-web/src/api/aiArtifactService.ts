@@ -67,14 +67,15 @@ const turnSchema = z.object({
 const answeredSchema = summarySchema.extend({ turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
 /** Data behind the metric numbers that a recipient has no right to read. */
+const ownDataSchema = z.object({
+  mine: z.literal(true),
+  sourceId: z.number().int().positive(),
+  name: z.string(),
+  /** Of the right that the recipient holds now; goes back when it is given. */
+  version: z.number().int().nonnegative(),
+});
 const missingDataSchema = z.discriminatedUnion('mine', [
-  z.object({
-    mine: z.literal(true),
-    sourceId: z.number().int().positive(),
-    name: z.string(),
-    /** Of the right that the recipient holds now; goes back when it is given. */
-    version: z.number().int().nonnegative(),
-  }),
+  ownDataSchema,
   z.object({
     mine: z.literal(false),
     sourceId: z.number().int().positive(),
@@ -90,6 +91,10 @@ const shareSchema = z.object({
   status: statusSchema,
   metrics: z.enum(['all', 'partly', 'none', 'unchecked']).optional(),
   missing: z.array(missingDataSchema).default([]),
+  /** The sharer's own data to choose from, where the server cannot tell which data is read. */
+  choices: z.array(ownDataSchema).default([]),
+  /** A metric that is read was deleted. */
+  deleted: z.boolean().default(false),
 });
 const peerSchema = z.object({ id: accountId, userId: z.string(), team: z.string() });
 const adminShareSchema = z.object({
@@ -164,6 +169,7 @@ export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
 export type AiArtifactVersion = z.infer<typeof versionSchema>;
 export type AiArtifactMissingData = z.infer<typeof missingDataSchema>;
+export type AiArtifactOwnData = z.infer<typeof ownDataSchema>;
 export type AiArtifactShare = z.infer<typeof shareSchema>;
 export type AiArtifactPermission = z.infer<typeof permissionSchema>;
 export type AiArtifactWriter = z.infer<typeof writerSchema>;
