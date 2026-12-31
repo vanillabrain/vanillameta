@@ -305,7 +305,7 @@ export function parseReplyOnly(raw: string, askedAgain = false): string | null {
   const text = raw.replace(/\r\n?/g, '\n');
   const meant = /^[ \t]*(kind|title):|<!doctype|<html/im.test(text);
   if (!/^\s*(`{3,}.*\n\s*)?reply:/i.test(text) || meant) return null;
-  if (!askedAgain && /^[ \t]*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
+  if (!askedAgain && /^[ \t]*(\{|<[a-z]|---[^\S\n]*\n\s*\S)/im.test(text)) return null;
   return hasMarks(text) || hasOtherMarks(text) ? null : replyOf(text);
 }
 
