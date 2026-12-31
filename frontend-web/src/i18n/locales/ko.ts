@@ -200,6 +200,7 @@ export default {
     export: {
       title: '내려받기',
       excel: '엑셀 (XLSX)',
+      word: '워드 (DOCX)',
       pptx: 'PowerPoint (PPTX)',
       pdf: 'PDF로 저장 또는 인쇄',
       failed: '파일을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
