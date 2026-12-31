@@ -99,6 +99,16 @@ it('reloads a saved request read-only and requires an explicit retry for an inte
   expect(api.post.mock.calls[0][0]).toBe('/database/1/file-refreshes/' + requestId + '/retry');
   expect(api.postForm).not.toHaveBeenCalled();
 });
+it('sends the person to cancel and choose again when the version to delete was not confirmed', async () => {
+  await i18n.changeLanguage('ko');
+  const error = { code: 'FILE_VERSION_DROP_UNCONFIRMED', message: '서버 문구' };
+  api.get.mockResolvedValueOnce(wrap({ ...job(requestId, 'failed'), error }));
+  render(<FileRefreshJob {...props} />);
+  await screen.findByText(/「활성화 취소」를 누른 뒤 파일을 다시 선택/);
+  expect(screen.queryByRole('button', { name: '보관한 입력으로 다시 실행' })).toBeNull();
+  expect(screen.queryByText(/같은 입력으로 다시 실행하거나/)).toBeNull();
+  expect(screen.getByRole('button', { name: '활성화 취소' })).toBeTruthy();
+});
 it('distinguishes confirmed cancellation from pending cleanup and confirms with GET only', async () => {
   api.get.mockResolvedValueOnce(wrap(job(requestId, 'running')));
   api.post.mockResolvedValueOnce(wrap({ ...job(requestId, 'cancelled'), cleanupPending: true }));
