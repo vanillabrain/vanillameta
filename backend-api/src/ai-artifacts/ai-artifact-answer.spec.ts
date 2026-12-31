@@ -199,6 +199,7 @@ describe('parseArtifactEdit', () => {
     const started = performance.now();
     expect(edit(`a${lines}b`)).toBeNull();
     expect(parseReplyOnly(`reply: a${lines}b`)).not.toBeNull();
+    expect(parseReplyOnly(`reply: a\n---${lines}`)).not.toBeNull();
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
