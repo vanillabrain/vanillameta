@@ -854,7 +854,37 @@ it('makes an empty document and opens it to write in', async () => {
 it('comments on the marked words of a document, and shows the comment there again', async () => {
   const markdown = '# Plan\n\nSales were **above** the goal.';
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, content: { markdown } });
-  vi.mocked(artifactCommentApi.createThread).mockResolvedValue({} as never);
+  const at = markdown.indexOf('above');
+  const author = { kind: 'user' as const, userId: 'owner', clientName: null };
+  vi.mocked(artifactCommentApi.list).mockResolvedValue({ revision: 2, threads: [] });
+  vi.mocked(artifactCommentApi.createThread).mockResolvedValue({
+    revision: 2,
+    replayed: false,
+    operation: 'artifact.thread.create',
+    resultId: otherId,
+    thread: {
+      id: linkedThread,
+      artifactRevision: 2,
+      anchor: {
+        kind: 'text',
+        start: at,
+        end: at + 5,
+        quote: 'above',
+        prefix: '# Plan\n\nSales were **',
+        suffix: '** the goal.',
+      },
+      location: { status: 'exact', start: at, end: at + 5 },
+      status: 'open',
+      statusVersion: 0,
+      createdAt: '2026-11-22T00:00:00.000Z',
+      author,
+      mine: true,
+      canManage: true,
+      resolvedAt: null,
+      resolvedBy: null,
+      comments: [{ id: otherId, body: 'By how much?', createdAt: '2026-11-22T00:00:00.000Z', author, mine: true }],
+    },
+  });
   show('/ai-artifacts/' + id);
   const word = await screen.findByText('above');
   const range = document.createRange();
@@ -883,6 +913,9 @@ it('comments on the marked words of a document, and shows the comment there agai
       }),
     ),
   );
+  expect(await screen.findByText('By how much?', { selector: '.report-comment-body' })).toBeTruthy();
+  expect(screen.queryByLabelText('aiArtifact.comments.wholeInstead')).toBeNull();
+  expect(screen.getByRole('textbox', { name: 'aiArtifact.comments.new' })).toBeTruthy();
 });
 
 it('makes a chart from typed numbers and shows it while typing', async () => {

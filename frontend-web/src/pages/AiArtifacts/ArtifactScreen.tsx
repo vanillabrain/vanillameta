@@ -140,7 +140,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     () => marking && markdown !== null && carryAnchors([marking.anchor], marking.of, markdown)[0],
     [marking, markdown],
   );
-  const passage = markedNow || marking?.anchor || null;
+  // The words are gone from the page: the comment keeps its text, but has no place until another is chosen.
+  const detached = !!marking && markdown !== null && !markedNow;
+  const passage = detached ? null : markedNow || marking?.anchor || null;
   if (markedNow) passages.push({ id: 'new', anchor: markedNow });
   const pick = useCallback((thread: string) => {
     if (thread === 'new') return;
@@ -483,7 +485,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             scope={scope}
             proposal={report}
             passage={passage}
-            onPassage={() => setMarking(null)}
+            choice={marking}
+            detached={detached}
+            onPassage={chosen => setMarking(current => (current === chosen ? null : current))}
             places={places}
             picked={pickedThread}
             onActive={setActiveThread}

@@ -388,5 +388,10 @@
     "name": "paragraph deleted between a table and a list",
     "was": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n자세한 내용은 부록에 있다.\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n",
     "now": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n"
+  },
+  {
+    "name": "two sections trade a value inside the same sentence",
+    "was": "## Seoul\n\nThe current delivery status of this project is: «Late» and the assigned team will review it next week.\n\n## Busan\n\nThe current delivery status of this project is: Done and the assigned team will review it next week.\n",
+    "now": "## Seoul\n\nThe current delivery status of this project is: Done and the assigned team will review it next week.\n\n## Busan\n\nThe current delivery status of this project is: Late and the assigned team will review it next week.\n"
   }
 ]

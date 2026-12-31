@@ -249,3 +249,115 @@ it('shows the words a comment is about, and says when they are gone', async () =
   expect(screen.getAllByText('aiArtifact.comments.lost')).toHaveLength(2);
   expect(screen.queryByText('aiArtifact.comments.older')).toBeNull();
 });
+
+const passageAt = (quote: string, words: { prefix?: string; suffix?: string } = {}) => ({
+  kind: 'text' as const,
+  start: 0,
+  end: quote.length,
+  quote,
+  prefix: words.prefix ?? '',
+  suffix: words.suffix ?? '',
+});
+const mountWith = (client: QueryClient, props: Partial<React.ComponentProps<typeof ArtifactComments>>) => (
+  <QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={['/ai-artifacts/' + id]}>
+      <ArtifactComments id={id} revision={3} scope="session-a" onStale={changed} {...props} />
+    </MemoryRouter>
+  </QueryClientProvider>
+);
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+it('moves the focus to the composer when a passage is chosen, not when the passage is written on', async () => {
+  const client = newClient();
+  const view = render(mountWith(client, { onPassage: vi.fn() }));
+  await screen.findByText('본문 1');
+  const chosen = {};
+  view.rerender(mountWith(client, { passage: passageAt('abcd'), choice: chosen, onPassage: vi.fn() }));
+  const box = screen.getByLabelText(/aiArtifact\.comments\.new/) as HTMLTextAreaElement;
+  await waitFor(() => expect(document.activeElement).toBe(box));
+
+  box.blur();
+  const page = document.createElement('button');
+  document.body.append(page);
+  page.focus();
+  view.rerender(mountWith(client, { passage: passageAt('abcd', { prefix: 'x' }), choice: chosen, onPassage: vi.fn() }));
+  expect(document.activeElement).toBe(page);
+  page.remove();
+});
+
+it('clears only the passage that was sent, when another one was chosen while it was sending', async () => {
+  const client = newClient();
+  const onPassage = vi.fn();
+  const view = render(mountWith(client, { onPassage }));
+  await screen.findByText('본문 1');
+  const sent = {};
+  view.rerender(mountWith(client, { passage: passageAt('abcd'), choice: sent, onPassage }));
+  let answer: (value: unknown) => void = () => undefined;
+  api.post.mockReturnValue(new Promise(resolve => (answer = resolve)));
+  write('첫 댓글');
+  await waitFor(() => expect(api.post).toHaveBeenCalled());
+
+  view.rerender(mountWith(client, { passage: passageAt('efgh'), choice: {}, onPassage }));
+  answer({
+    data: { revision: 3, replayed: false, operation: 'artifact.thread.create', resultId: uuid(102), thread: thread(2) },
+  });
+  await waitFor(() => expect(onPassage).toHaveBeenCalled());
+  expect(onPassage).toHaveBeenCalledWith(sent);
+});
+
+it('sends a passage comment again with the place it was first sent with', async () => {
+  const client = newClient();
+  const choice = {};
+  const view = render(mountWith(client, { passage: passageAt('abcd'), choice, onPassage: vi.fn() }));
+  await screen.findByText('본문 1');
+  api.post.mockRejectedValueOnce(new Error('network'));
+  write('한 번만 저장');
+  await screen.findByRole('alert');
+
+  view.rerender(
+    mountWith(client, {
+      revision: 4,
+      passage: { ...passageAt('abcd', { prefix: '새 ', suffix: ' 뒤' }), start: 2, end: 6 },
+      choice,
+      onPassage: vi.fn(),
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.calls[1][1]).toEqual(api.post.mock.calls[0][1]);
+});
+
+it('sends with the new place after the first place was not found', async () => {
+  const client = newClient();
+  const choice = {};
+  const view = render(mountWith(client, { passage: passageAt('abcd'), choice, onPassage: vi.fn() }));
+  await screen.findByText('본문 1');
+  api.post.mockRejectedValueOnce(failure(409, { message: 'x', code: 'ARTIFACT_ANCHOR_NOT_LOCATED' }));
+  write('다시 보낼 글');
+  await screen.findByRole('alert');
+
+  view.rerender(mountWith(client, { passage: passageAt('abcd', { prefix: '새 ' }), choice, onPassage: vi.fn() }));
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.calls[1][1]).toMatchObject({ anchor: { prefix: '새 ' } });
+});
+
+it('keeps the words of a passage that is gone, and sends them nowhere until another place is chosen', async () => {
+  const client = newClient();
+  const choice = {};
+  const onPassage = vi.fn();
+  const view = render(mountWith(client, { choice, detached: true, onPassage }));
+  await screen.findByText('본문 1');
+  expect(screen.getByText('aiArtifact.comments.passageDeleted')).toBeTruthy();
+
+  const box = write('남겨 둘 글');
+  expect(api.post).not.toHaveBeenCalled();
+  expect(box.value).toBe('남겨 둘 글');
+
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.wholeInstead' }));
+  expect(onPassage).toHaveBeenCalledWith(choice);
+  view.rerender(mountWith(client, { choice: null, detached: false, onPassage }));
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.comments.send' }));
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+  expect(api.post.mock.calls[0][1]).toEqual({ requestId: expect.any(String), revision: 3, body: '남겨 둘 글' });
+});

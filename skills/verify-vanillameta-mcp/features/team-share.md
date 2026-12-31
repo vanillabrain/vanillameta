@@ -13,7 +13,7 @@ Each person connects their own AI host and ticks the new permissions on the cons
 ```sh
 skills/verify-vanillameta-mcp/add-member.sh
 vars=$(skills/verify-vanillameta-mcp/env.sh) && eval "$vars"
-S="artifacts:read artifacts:write artifacts:read-shared artifacts:share comments:read comments:write"
+S="artifacts:read artifacts:write artifacts:read-shared artifacts:share comments:read comments:write comments:resolve"
 OWNER=$(skills/verify-vanillameta-mcp/grant-token.sh "$S") \
 MATE=$(VM_USER=retshare VM_PASSWORD='Verify!@12abc' skills/verify-vanillameta-mcp/grant-token.sh "$S") \
 NARROW=$(skills/verify-vanillameta-mcp/grant-token.sh) \

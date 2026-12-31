@@ -108,12 +108,20 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
   }, [letters, isRead, list, active, root, drawn]);
   useEffect(() => () => Object.values(NAMES).forEach(name => highlights()?.delete(name)), []);
 
+  // The passage may be drawn after it was made active, so the scroll waits until it is shown.
+  const scrollPending = useRef<string | null>(null);
   useEffect(() => {
-    const place = shown.current.find(({ id }) => id === active)?.range;
-    const box = place?.getBoundingClientRect?.();
+    scrollPending.current = active;
+  }, [active]);
+  useEffect(() => {
+    const id = scrollPending.current;
+    const place = id === null ? undefined : shown.current.find(item => item.id === id)?.range;
+    if (!place) return;
+    scrollPending.current = null;
+    const box = place.getBoundingClientRect?.();
     if (box && (box.top < 140 || box.bottom > window.innerHeight - 40))
-      place?.startContainer.parentElement?.scrollIntoView({ block: 'center' });
-  }, [active, !letters]);
+      place.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+  }, [active, letters, isRead, list, root, drawn]);
 
   useEffect(() => {
     if (!root || !enabled) return undefined;

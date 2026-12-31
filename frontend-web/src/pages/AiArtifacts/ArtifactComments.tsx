@@ -52,6 +52,8 @@ export default function ArtifactComments({
   proposal,
   pausedOnEarlier = false,
   passage = null,
+  choice = null,
+  detached = false,
   onPassage,
   places = null,
   picked: pickedOnPage = null,
@@ -68,7 +70,11 @@ export default function ArtifactComments({
   pausedOnEarlier?: boolean;
   /** The words that the next comment is about. Without them it is about all of the artifact. */
   passage?: TextAnchor | null;
-  onPassage?: (passage: null) => void;
+  /** The passage choice on the page. A new choice is a new object, and only the comment sent for it clears it. */
+  choice?: object | null;
+  /** The words of the chosen passage are gone from the page. Nothing is sent until another place is chosen. */
+  detached?: boolean;
+  onPassage?: (chosen: object | null) => void;
   /** Where the comments stand in the document on the screen. Without it, as the server says. */
   places?: CommentPlaces | null;
   /** A thread that was pressed on the page. */
@@ -93,9 +99,15 @@ export default function ArtifactComments({
   useEffect(() => onActive?.(active), [active]);
   const list = useRef<HTMLOListElement | null>(null);
   const composer = useRef<HTMLDivElement>(null);
+  // Only a new choice takes the focus: the passage is also written on while the person types in the document.
   useEffect(() => {
-    if (passage) composer.current?.querySelector('textarea')?.focus();
-  }, [passage]);
+    if (choice) composer.current?.querySelector('textarea')?.focus();
+  }, [choice]);
+  // A new choice is a new request. Its words moving along while someone types is not.
+  const choices = useRef({ last: choice, count: 0 });
+  if (choices.current.last !== choice) choices.current = { last: choice, count: choices.current.count + 1 };
+  // The first send of a request fixes its place, so a retry after no answer sends the same thing.
+  const firstSend = useRef<{ requestId: string; revision: number; anchor?: TextAnchor } | null>(null);
   useEffect(() => {
     if (pickedOnPage && list.current)
       Array.from(list.current.children)
@@ -146,6 +158,8 @@ export default function ArtifactComments({
       return true;
     } catch (cause) {
       const { status, code } = commentFailure(cause);
+      // The server kept nothing of a request it refused for its place, so the next send may use a new one.
+      if (code === 'ARTIFACT_ANCHOR_NOT_LOCATED' || code === 'REVISION_CONFLICT') firstSend.current = null;
       if (code === 'ARTIFACT_ANCHOR_NOT_LOCATED') setError(t('aiArtifact.comments.passageGone'));
       else if (code === 'REVISION_CONFLICT')
         setError(t((await onStale()) ? 'aiArtifact.comments.stale' : 'aiArtifact.comments.staleNotLoaded'));
@@ -239,35 +253,51 @@ export default function ArtifactComments({
           )}
           {query.data && (
             <div ref={composer} hidden={pausedOnEarlier}>
-              {passage && (
+              {(passage || detached) && (
                 <div className="mb-2 flex items-start gap-2 text-sm">
-                  <blockquote className="line-clamp-3 border-l-2 border-amber-400 pl-2 text-sm break-words text-muted-foreground min-w-0 flex-1">
-                    {plainQuote(passage.quote)}
-                  </blockquote>
+                  {passage ? (
+                    <blockquote className="line-clamp-3 border-l-2 border-amber-400 pl-2 text-sm break-words text-muted-foreground min-w-0 flex-1">
+                      {plainQuote(passage.quote)}
+                    </blockquote>
+                  ) : (
+                    <p className="min-w-0 flex-1 text-destructive">{t('aiArtifact.comments.passageDeleted')}</p>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-sm"
                     aria-label={t('aiArtifact.comments.wholeInstead')}
                     title={t('aiArtifact.comments.wholeInstead')}
-                    onClick={() => onPassage?.(null)}
+                    onClick={() => onPassage?.(choice)}
                   >
                     <X />
                   </Button>
                 </div>
               )}
               <CommentComposer
-                label={passage ? t('aiArtifact.comments.newOnPassage') : t('aiArtifact.comments.new', { revision })}
+                label={
+                  passage || detached ? t('aiArtifact.comments.newOnPassage') : t('aiArtifact.comments.new', { revision })
+                }
                 submit={t('aiArtifact.comments.send')}
                 disabled={busy || pausedOnEarlier}
-                scope={passage ? `${passage.start}:${passage.quote}` : String(revision)}
+                scope={`${choices.current.count}:${choice ? '' : revision}`}
                 proposal={proposal}
                 send={async (body, requestId) => {
-                  const anchor = passage ?? undefined;
+                  // The words of a gone passage are not sent to any other place.
+                  if (detached) return false;
+                  if (firstSend.current?.requestId !== requestId)
+                    firstSend.current = { requestId, revision, anchor: passage ?? undefined };
+                  const sent = firstSend.current;
+                  const sentChoice = choice;
                   const done = await run(() =>
-                    artifactCommentApi.createThread(id, { requestId, revision, body, ...(anchor && { anchor }) }),
+                    artifactCommentApi.createThread(id, {
+                      requestId,
+                      revision: sent.revision,
+                      body,
+                      ...(sent.anchor && { anchor: sent.anchor }),
+                    }),
                   );
-                  if (done && anchor) onPassage?.(null);
+                  if (done && passage) onPassage?.(sentChoice);
                   return done;
                 }}
               />

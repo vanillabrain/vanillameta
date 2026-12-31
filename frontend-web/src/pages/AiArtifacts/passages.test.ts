@@ -119,3 +119,17 @@ it.each([
   const root = read(markdown);
   expect(quoteOf(root, mark(root, word), markdown)).toBe(word);
 });
+
+it('finds a sign that is written as an entity after a space in the Markdown', () => {
+  const markdown = 'A &lt; B';
+  const root = read(markdown);
+  expect(quoteOf(root, mark(root, '<'), markdown)).toBe('&lt;');
+  expect(quoteOf(root, mark(root, 'A < B'), markdown)).toBe('A &lt; B');
+});
+
+it('keeps the exact source of a code block, where entities are written out', () => {
+  const markdown = '```\n&lt; bcd\n```';
+  const root = read(markdown);
+  expect(quoteOf(root, mark(root, '&'), markdown)).toBe('&');
+  expect(quoteOf(root, mark(root, 'bcd'), markdown)).toBe('bcd');
+});

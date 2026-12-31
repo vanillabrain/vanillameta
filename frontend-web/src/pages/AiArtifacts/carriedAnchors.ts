@@ -452,16 +452,12 @@ export function carryAnchors(anchors: readonly TextAnchor[], oldText: string, no
     if (!at.length) return null;
     const [first, last] = [at[0], at[at.length - 1]];
     const found = map(first, last);
-    if (found) {
-      let [start, end] = [found[0], found[1] + 1];
-      if (start >= end || wordsOf(nowText.slice(start, end)) !== wordsOf(oldText.slice(first, last + 1))) return null;
-      const [lead, trail] = [oldText.slice(anchor.start, first), oldText.slice(last + 1, anchor.end)];
-      if (nowText.slice(Math.max(0, start - lead.length), start) === lead) start -= lead.length;
-      if (nowText.slice(end, end + trail.length) === trail) end += trail.length;
-      return textAnchorAt(nowText, start, end);
-    }
-    // Nothing near it changed, and there is no second place like it.
-    const isTold = wordsIn(anchor.prefix) >= AROUND && wordsIn(anchor.suffix) >= AROUND;
-    return isTold && placeAsWritten(anchor, oldText) ? placeAsWritten(anchor, nowText) : null;
+    if (!found) return null;
+    let [start, end] = [found[0], found[1] + 1];
+    if (start >= end || wordsOf(nowText.slice(start, end)) !== wordsOf(oldText.slice(first, last + 1))) return null;
+    const [lead, trail] = [oldText.slice(anchor.start, first), oldText.slice(last + 1, anchor.end)];
+    if (nowText.slice(Math.max(0, start - lead.length), start) === lead) start -= lead.length;
+    if (nowText.slice(end, end + trail.length) === trail) end += trail.length;
+    return textAnchorAt(nowText, start, end);
   });
 }

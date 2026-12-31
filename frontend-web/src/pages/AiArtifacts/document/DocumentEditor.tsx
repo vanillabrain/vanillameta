@@ -95,19 +95,26 @@ export default function DocumentEditor({ artifact, keepAs, actions, onReload, on
     save.write(written.current, added);
   };
   const justAdded = useRef<AttachedImage[]>([]);
+  // Pastes and drops may overlap, and the page stays busy until the last read ends.
+  const reading = useRef(0);
   const readImages = async (files: File[]) => {
+    reading.current += 1;
     setAdding(true);
     setRefused(null);
     const read: AttachedImage[] = [];
-    for (const file of files) {
-      const result = await readAttachedFile(file); // eslint-disable-line no-await-in-loop
-      if (typeof result !== 'string' && result.image) read.push(result.image);
-      else {
-        const reason = typeof result === 'string' ? result : 'image';
-        setRefused(t(`aiArtifact.ai.file.${reason}`, { name: file.name, size: MAX_FILE_MB }));
+    try {
+      for (const file of files) {
+        const result = await readAttachedFile(file); // eslint-disable-line no-await-in-loop
+        if (typeof result !== 'string' && result.image) read.push(result.image);
+        else {
+          const reason = typeof result === 'string' ? result : 'image';
+          setRefused(t(`aiArtifact.ai.file.${reason}`, { name: file.name, size: MAX_FILE_MB }));
+        }
       }
+    } finally {
+      reading.current -= 1;
+      setAdding(reading.current > 0);
     }
-    setAdding(false);
     images.current = { ...images.current, ...Object.fromEntries(read.map(({ id, url }) => [id, url])) };
     justAdded.current = read;
     return read.map(({ id, name }) => ({ url: `vm-image:${id}`, alt: name.replace(/\.[^.]+$/, '') }));

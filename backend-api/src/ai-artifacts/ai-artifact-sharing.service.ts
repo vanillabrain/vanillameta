@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { EntityManager, In, IsNull, MoreThan, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
 import { metadataTransaction } from '../common/metadata-work';
@@ -20,6 +20,7 @@ import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
 import {
   editShareStart,
+  versionsSinceShare,
   MEMBER_ROLES,
   openLinks,
   openShares,
@@ -324,11 +325,10 @@ export class AiArtifactSharingService {
     const artifact = await this.live(manager, rawId);
     const since = await editShareStart(manager, actorId, artifact.id);
     if (!since) throw new NotFoundException();
-    const rows = await manager.find(AiArtifactVersion, {
-      where: { artifactId: artifact.id, savedAt: MoreThan(since) },
-      select: { revision: true, title: true, savedAt: true, savedBy: true },
-      order: { revision: 'DESC' },
-    });
+    const rows = await versionsSinceShare(manager, actorId, artifact.id)
+      .select(['v.artifactId', 'v.revision', 'v.title', 'v.savedAt', 'v.savedBy'])
+      .orderBy('v.revision', 'DESC')
+      .getMany();
     return { items: await this.versionItems(manager, rows, artifact.ownerId), limit: MAX_VERSIONS };
   }
 
@@ -347,8 +347,10 @@ export class AiArtifactSharingService {
         select: { id: true, userId: true },
       }))
         writers.set(user.id, user.userId);
-    return rows.map(({ savedBy, ...row }) => ({
-      ...row,
+    return rows.map(({ revision, title, savedAt, savedBy }) => ({
+      revision,
+      title,
+      savedAt,
       writer:
         savedBy === null || savedBy === ownerId ? null : { name: writers.get(savedBy) ?? null },
     }));
@@ -376,14 +378,9 @@ export class AiArtifactSharingService {
   async sharedVersion(actorId: number, rawId: string, rawRevision: string) {
     const manager = this.manager;
     const artifact = await this.live(manager, rawId);
-    const since = await editShareStart(manager, actorId, artifact.id);
-    const row = since
-      ? await manager.findOneBy(AiArtifactVersion, {
-          artifactId: artifact.id,
-          revision: parse(revisionSchema, rawRevision),
-          savedAt: MoreThan(since),
-        })
-      : null;
+    const row = await versionsSinceShare(manager, actorId, artifact.id)
+      .andWhere('v.revision = :revision', { revision: parse(revisionSchema, rawRevision) })
+      .getOne();
     if (!row) throw new NotFoundException();
     return {
       revision: row.revision,
