@@ -42,7 +42,7 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
     queryFn: () => valuesOf(question),
   });
   const failed = [values, columns].find(({ isError }) => isError);
-  const { rows, unit, decimalPlaces, complete } = values.data ?? { rows: [], complete: true };
+  const { rows, unit, decimalPlaces, complete, timeZone, timeZoneSet } = values.data ?? { rows: [], complete: true };
   const shown = (value: number | string | null) => {
     if (value === null) return t('metric.company.none');
     if (isNotNumber(value)) return t('metric.company.notNumber', { value });
@@ -126,7 +126,9 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
       )}
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         {!complete && <p>{t('metric.company.cut')}</p>}
-        {dated && <p>{t('metric.company.zone', { zone: columns.data?.timeZone })}</p>}
+        {timeZone && !values.isError && (
+          <p>{t(timeZoneSet ? 'metric.company.zone' : 'metric.company.zoneUnset', { zone: timeZone })}</p>
+        )}
         <p>{t('metric.company.use', { formula: `=METRIC(${metric.id})` })}</p>
       </div>
     </section>

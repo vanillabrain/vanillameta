@@ -25,7 +25,7 @@ export function metricTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
 const busy = () =>
   new ServiceUnavailableException({
     code: 'DATABASE_BUSY',
-    message: '이 회사 DB에서 다른 계산을 하고 있어 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
+    message: '회사 DB가 지금 바빠서 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.',
   });
 
 type Waiting = { start: () => void; fail: (failure: HttpException) => void };
@@ -69,15 +69,22 @@ export async function databaseTurn(id: number): Promise<(unreachable?: HttpExcep
   };
 }
 
+/** Too many connections, of PostgreSQL and of MySQL and MariaDB. The pool tries again until one is free. */
+const isFull = (error: any) => error?.code === '53300' || [1040, 1203, 1226].includes(error?.errno);
+
 /** Takes a connection of the pool, which by itself tries for 30 s and then does not say why it has none. */
 export function databaseConnection(knex: Knex): Promise<any> {
   const { pool } = knex.client;
   const asked = pool.acquire();
-  const refused = (_event: number, error: Error) => asked.reject(error);
+  let full = false;
+  const refused = (_event: number, error: any) => {
+    if (isFull(error)) full = true;
+    else asked.reject(error);
+  };
   pool.on('createFail', refused);
   const timer = setTimeout(
     // Without a connection on its way, all of the pool are in use.
-    () => asked.reject(pool.numPendingCreates() ? new Error('connect timeout') : busy()),
+    () => asked.reject(full || !pool.numPendingCreates() ? busy() : new Error('connect timeout')),
     CONNECT_MS,
   );
   return asked.promise.finally(() => {

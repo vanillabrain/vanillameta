@@ -24,6 +24,9 @@ const valuesSchema = z.object({
   /** A value is text where a number in JavaScript could not hold its digits, and where it is none, like NaN. */
   rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
+  /** By date in a company database only. */
+  timeZone: z.string().optional(),
+  timeZoneSet: z.boolean().optional(),
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
 

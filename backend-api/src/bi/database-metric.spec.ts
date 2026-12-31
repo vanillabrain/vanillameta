@@ -1,3 +1,5 @@
+import { AddressInfo, createServer } from 'net';
+import { ConnectionService } from '../connection/connection.service';
 import { databaseFailure } from '../connection/database-read';
 import { exactValue, hasDatabaseMetrics } from './database-metric';
 
@@ -40,6 +42,41 @@ it('says what went wrong without the words of the driver', () => {
   for (const stopped of [{ code: '57014' }, { errno: 3024 }, { errno: 1969 }])
     expect(databaseFailure({ ...stopped, message: secret }, true).message).toContain('10초');
 });
+
+it('says busy, and not off, when MySQL or MariaDB has too many connections', async () => {
+  const answerOf = async (errno: number) => {
+    // The first packet of a server that refuses: its length, its number, 0xff and the error.
+    const server = createServer(socket => {
+      socket.on('error', () => undefined);
+      socket.end(Buffer.from([4, 0, 0, 0, 0xff, errno & 0xff, errno >> 8, 0x78]));
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const source = {
+      engine: 'mysql2',
+      connectionConfig: JSON.stringify({
+        client: 'mysql2',
+        connection: { host: '127.0.0.1', port },
+      }),
+    };
+    const connections = new ConnectionService({ findOne: async () => source } as any, {} as any);
+    try {
+      const failure = await connections
+        .readDatabase(errno, query => query('SELECT 1'))
+        .catch(reason => reason);
+      return failure.getResponse().code;
+    } finally {
+      await connections.removeKnex(errno);
+      server.close();
+    }
+  };
+  expect(await Promise.all([1040, 1203, 1226, 1045].map(answerOf))).toEqual([
+    'DATABASE_BUSY',
+    'DATABASE_BUSY',
+    'DATABASE_BUSY',
+    'DATABASE_UNREACHABLE',
+  ]);
+}, 15000);
 
 it('does not take Redshift or a file for a database whose tables it can read', () => {
   expect(hasDatabaseMetrics({ engine: 'pg', type: 'postgres' })).toBe(true);

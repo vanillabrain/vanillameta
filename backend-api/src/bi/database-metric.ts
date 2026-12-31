@@ -36,7 +36,8 @@ export function metricTable(metric: DatabaseMetric, tables: DatabaseTableColumns
   const table = tableLabel(metric);
   const columns = tables.find(({ name }) => name === table)?.columns;
   const readable =
-    columns && (metric.aggregation === 'COUNT' || columns.some(c => c.name === metric.column));
+    columns &&
+    (metric.aggregation === 'COUNT' || columns.some(c => c.name === metric.column && c.numeric));
   return {
     table,
     ...(readable
