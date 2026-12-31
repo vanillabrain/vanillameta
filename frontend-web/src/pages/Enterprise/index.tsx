@@ -5,6 +5,7 @@ import StaffTransfer from './StaffTransfer';
 import Classifications from './Classifications';
 import Groups from './Groups';
 import AiArtifactShares from './AiArtifactShares';
+import CompanySettings from './CompanySettings';
 import ReceivedDashboards from './ReceivedDashboards';
 import Notifications from './Notifications';
 import { Link } from 'react-router-dom';
@@ -702,6 +703,7 @@ export default function Enterprise() {
               </Button>
             </div>
           )}
+          {isAdmin && managed && <CompanySettings />}
           {!isAdmin && (
             <Notice severity="info" role="status">
               직원 관리에서는 본인 소속만 확인할 수 있습니다. 직원 목록과 팀·역할·활성 변경은 조직 admin만 할 수 있습니다.

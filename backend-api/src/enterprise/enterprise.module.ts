@@ -45,6 +45,7 @@ import { EnterpriseService } from './enterprise.service';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
+import { CompanySettings } from './entities/company-settings.entity';
 
 @Module({
   imports: [
@@ -62,6 +63,7 @@ import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
       EnterpriseOrganization,
       EnterpriseMembership,
       EnterpriseAuditEvent,
+      CompanySettings,
     ]),
   ],
   controllers: [
