@@ -10,7 +10,7 @@ export type CommentAuthor = z.infer<typeof authorSchema>;
 export type CommentEntry = z.infer<typeof commentSchema>;
 
 export function authorLabel(author: CommentAuthor): string {
-  if (author.kind === 'ai') return `Claude · ${author.clientName ?? '연결된 클라이언트'}`;
+  if (author.kind === 'ai') return `AI · ${author.clientName ?? '연결된 클라이언트'}`;
   return author.userId ?? '탈퇴한 사용자';
 }
 

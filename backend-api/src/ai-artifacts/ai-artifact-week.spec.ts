@@ -65,6 +65,7 @@ describe('weekly record of what happened to artifacts', () => {
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
       canReadMetric: async () => false,
+      canReadKeptNumber: async () => false,
     });
     ann = await person('ann', 'editor');
     ben = await person('ben', 'editor');

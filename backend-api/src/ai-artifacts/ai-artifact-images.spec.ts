@@ -96,6 +96,7 @@ describe('pictures of an artifact', () => {
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
       canReadMetric: async () => false,
+      canReadKeptNumber: async () => false,
     });
     const person = async (userId: string) => {
       const { id } = await db

@@ -37,8 +37,24 @@ function number(model: Model, row: number, column: number): number {
   return Number(model.getFormattedCellValue(0, row, column));
 }
 
+/** The place of a cell, with the sheet from 0. */
+export type At = readonly [sheet: number, row: number, column: number];
+/**
+ * What is calculated with the rows, but on a sheet of its own. Every formula goes through `asRows`, which moves its
+ * dates when those of the rows are moved. Gives back where it put formulas, and what to do once they are calculated.
+ */
+export type Beside = (
+  model: Model,
+  asRows: (formula: string) => string,
+) => { formulas: At[]; calculated: () => void };
+
 /** What every formula comes to, with a date as the number of its day. */
-function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
+function run(
+  { columns, rows }: SheetContent,
+  timezone: string,
+  beside?: Beside,
+  asRows = (formula: string) => formula,
+): Value[][] {
   const model = new Model('sheet', 'en', timezone, 'en');
   try {
     model.pauseEvaluation();
@@ -48,25 +64,29 @@ function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
         if (cell !== null) model.setUserInput(0, FIRST_ROW + index, column + 1, input(cell));
       }),
     );
+    const added = beside?.(model, asRows);
+    const formulas: At[] = [...(added?.formulas ?? [])];
+    rows.forEach((row, index) =>
+      row.forEach((cell, column) => {
+        if (isFormula(cell)) formulas.push([0, FIRST_ROW + index, column + 1]);
+      }),
+    );
     model.resumeEvaluation();
     model.evaluate();
     // Only its first value would show, while a total counts them all. As an error it counts nowhere.
     for (let spilled = true; spilled; ) {
       spilled = false;
-      rows.forEach((row, index) =>
-        row.forEach((cell, column) => {
-          if (!isFormula(cell)) return;
-          const at = [FIRST_ROW + index, column + 1] as const;
-          const { DynamicAnchor: [width, height] = [1, 1] } = Object(
-            model.getCellArrayStructure(0, ...at),
-          );
-          if (width * height <= 1) return;
-          model.setUserInput(0, ...at, '=#SPILL!');
-          spilled = true;
-        }),
-      );
+      formulas.forEach(at => {
+        const { DynamicAnchor: [width, height] = [1, 1] } = Object(
+          model.getCellArrayStructure(...at),
+        );
+        if (width * height <= 1) return;
+        model.setUserInput(...at, '=#SPILL!');
+        spilled = true;
+      });
       if (spilled) model.evaluate();
     }
+    added?.calculated();
     // A changed look needs no new calculation.
     model.pauseEvaluation();
     return rows.map((row, index) =>
@@ -132,13 +152,15 @@ const dayText = (day: number) => {
  * say which numbers are dates. So the sheet is calculated again with every date moved on: a date moves along, and the
  * days between two dates stay.
  */
-export function calculate(content: SheetContent, timezone: string): Value[][] {
+export function calculate(content: SheetContent, timezone: string, beside?: Beside): Value[][] {
   if (!hasFormula(content)) return content.rows;
-  const values = run(content, timezone);
+  const values = run(content, timezone, beside);
   const rows = content.rows.map(row => row.map(later));
   if (rows.every((row, index) => row.every((cell, column) => cell === content.rows[index][column])))
     return values;
-  const moved = run({ columns: content.columns, rows }, timezone);
+  const moved = run({ columns: content.columns, rows }, timezone, beside, formula =>
+    String(later(formula)),
+  );
   return values.map((row, index) =>
     row.map((value, column) => {
       const other = moved[index][column];

@@ -44,6 +44,10 @@ export function mapReferences(formula: string, change: (reference: Reference) =>
   });
 }
 
+/** The formula as it has to be written on another sheet. */
+export const seenFrom = (formula: string, sheet: string) =>
+  formula.replace(TOKENS, (token, at) => (/^["']/.test(token) || formula[at - 1] === '!' ? token : `${sheet}!${token}`));
+
 export function referencesIn(formula: string): Reference[] {
   const found: Reference[] = [];
   mapReferences(formula, reference => {

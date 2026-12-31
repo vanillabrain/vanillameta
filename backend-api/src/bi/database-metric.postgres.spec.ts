@@ -298,6 +298,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       rows: [{ value: cents() }],
       complete: true,
       calculationChangedAt: null,
+      companyTimeZone: 'UTC',
     });
     expect(await rows(sum, { by: 'branch' })).toEqual([
       { name: null, value: cents(null) },
