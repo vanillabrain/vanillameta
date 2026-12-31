@@ -2870,6 +2870,7 @@ export class AiDashboardService {
           },
           {
             definition: metricMutation.definition,
+            calculationChangedAt: new Date().toISOString(),
             aggregation: metricMutation.aggregation,
             expression: metricMutation.column,
           },

@@ -24,7 +24,10 @@ const valuesSchema = z.object({
   /** A value is text where a number in JavaScript could not hold its digits, and where it is none, like NaN. */
   rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
-  /** By date in a company database only. */
+  /** With `per`: the name of the period that is running, by the clock of the server. */
+  current: z.string().optional(),
+  calculationChangedAt: z.string().nullable().optional(),
+  /** Only for days and periods of points in time. */
   timeZone: z.string().optional(),
   timeZoneSet: z.boolean().optional(),
 });
@@ -35,6 +38,10 @@ export type Values = z.infer<typeof valuesSchema>;
 type Answer = { ask?: number; data?: Values; error?: string };
 /** NaN, Infinity or -Infinity, which a company database gives for some data. */
 export const isNotNumber = (value: number | string | null) => typeof value === 'string' && !/\d/.test(value);
+/** The day a metric got another calculation, if that was after the artifact was made. */
+export function changedOn({ calculationChangedAt: at }: Values, madeAt?: string): string | null {
+  return at && madeAt && Date.parse(at) > Date.parse(madeAt) ? new Date(at).toLocaleDateString() : null;
+}
 export type MetricSource = z.infer<typeof sourceSchema>;
 
 /** Sources with a saved metric that this person may read. */
@@ -114,9 +121,10 @@ export function metricReader() {
  * sending it on (`sealed` from the frame, and `allowlisted` from the header). The server checks the person's
  * rights for every read, and the screen names what was read.
  */
-export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise<boolean>) {
+export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise<boolean>, madeAt?: string) {
   const { t } = useTranslation();
   const [read, setRead] = useState<string[]>([]);
+  const [changes, setChanges] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const header = useRef<Promise<boolean>>();
   const reader = useRef<ReturnType<typeof metricReader>>();
@@ -151,8 +159,10 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     if ('reason' in found) return refuse(found.reason);
     const { label, rows } = found.data;
     setRead(add(label));
+    const date = changedOn(found.data, madeAt);
+    if (date) setChanges(add(t('aiArtifact.metrics.calculationChanged', { label, date })));
     if (rows.some(({ value }) => isNotNumber(value))) setProblems(add(t('aiArtifact.metrics.notNumberIn', { label })));
     return { ask, data: found.data };
   };
-  return { answer, read, problems };
+  return { answer, read, changes, problems };
 }

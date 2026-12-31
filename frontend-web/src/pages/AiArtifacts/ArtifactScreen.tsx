@@ -393,6 +393,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       onFailed={owned ? undefined : recordFailure}
                       failedForOthers={artifact.failedForOthers}
                       entries={{ id, owned }}
+                      madeAt={artifact.createdAt}
                       slideAt={slideAt}
                       onLookForNewer={lookForNewer}
                     />
@@ -421,7 +422,13 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               ) : (
                 <EarlierVersion history={history} canRestore={canRestore && !aiBusy}>
                   {version => (
-                    <ArtifactBody key={version.revision} artifact={version} reader="member" title={version.title} />
+                    <ArtifactBody
+                      key={version.revision}
+                      artifact={version}
+                      reader="member"
+                      title={version.title}
+                      madeAt={artifact.createdAt}
+                    />
                   )}
                 </EarlierVersion>
               )}

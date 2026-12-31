@@ -90,6 +90,7 @@ export default {
       clearFailed: 'Clearing could not be confirmed. Refresh the page to check.',
     },
     metrics: {
+      calculationChanged: 'The calculation of the metric "{{label}}" changed on {{date}}. The values here use the new one.',
       readAt: 'Company metrics read with your access at {{at}}: {{names}}.',
       noValue: 'The metric "{{label}}" has no value for "{{name}}".',
       notAmong: 'The metric "{{label}}" has too many entries to find "{{name}}".',
