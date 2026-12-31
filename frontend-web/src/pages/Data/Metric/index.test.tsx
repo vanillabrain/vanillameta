@@ -44,6 +44,7 @@ const impact = {
   revision: 'a'.repeat(64),
   canDelete: true,
   dependencies: Object.keys(metricDeletionDependencyLabels).map(kind => ({ kind, count: 0 })),
+  weekReports: 0,
 };
 const deferred = () => {
   let resolve!: (value: any) => void;
