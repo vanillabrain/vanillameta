@@ -123,6 +123,7 @@
     "nest-winston": "^1.7.0",
     "nestjs-i18n": "^10.8.5",
     "parquetjs-lite": "^0.8.7",
+    "parse5": "7.3.0",
     "passport": "^0.6.0",
     "passport-jwt": "^4.0.0",
     "passport-local": "^1.0.0",

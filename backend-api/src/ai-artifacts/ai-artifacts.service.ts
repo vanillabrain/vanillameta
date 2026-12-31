@@ -34,6 +34,7 @@ import {
   NAMED_KINDS,
 } from './ai-artifact-kinds';
 import { AiArtifact } from './ai-artifact.entity';
+import { problemsText, readDesign } from './design/design-boards';
 
 export type AiArtifactActor = { actorId: number };
 /**
@@ -60,6 +61,15 @@ const slidesContent = z
     },
     { message: 'slides need at least one <section>' },
   );
+/** Boards side by side, each a <section> of its own size. The reasons go back to the AI that wrote it. */
+const designContent = z
+  .object({ html: z.string() })
+  .strict()
+  .superRefine(({ html }, context) => {
+    const { problems } = readDesign(html);
+    if (problems.length)
+      context.addIssue({ code: z.ZodIssueCode.custom, message: problemsText(problems) });
+  });
 // A document is saved while it is written, and it starts empty.
 const documentContent = z.object({ markdown: z.string().max(200_000) }).strict();
 const cell = z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()]);
@@ -103,6 +113,7 @@ export const aiArtifactContentSchemas: Record<AiArtifactKind, z.ZodTypeAny> = {
   sheet: sheetContent,
   chart: chartContent,
   slides: slidesContent,
+  design: designContent,
 };
 
 const kindSchema = z.enum(AI_ARTIFACT_KINDS);

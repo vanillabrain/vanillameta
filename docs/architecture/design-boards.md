@@ -1,0 +1,88 @@
+# 디자인(`design`)의 계약
+
+시안을 저장하고, 보이고, 고치고, 받는 코드가 함께 지키는 약속이다. 제품의 결정은 [goals.md](../goals.md)의 «디자인», 까닭이 된 시험은 [연구 기록](../research/2026-12-31-design-boards.md)에 있다.
+
+경로: `BE` = `backend-api/src/ai-artifacts`, `FE` = `frontend-web/src/pages/AiArtifacts`, `D` = `FE/design`, `S` = `FE/slides`.
+
+## 저장 모양
+
+```html
+<section id="b1" data-name="A안" data-width="1080" data-height="1350"><style>…</style>…</section>
+```
+
+- 내용은 `{ html }`뿐이다. 맨 위에는 시안만 있고, HTML의 순서가 나란히 놓이는 순서다.
+- 시안의 `<style>`은 그 `section` 안에 있고 그 시안에만 미친다.
+- 한도: 전체 200,000자, 시안 1~20개, 변은 40~8000의 정수 px, `data-name`은 1~80자, 시안 안의 깊이 64.
+- `id`는 `/^[A-Za-z][\w-]{0,39}$/`이고 시안끼리 겹치지 않는다.
+
+한도, 태그, 글꼴과 속성·css의 검사는 `BE/design/design-rules.ts`와 `D/rules.ts`에 똑같이 있다. 둘은 아무것도 import하지 않고, 웹의 시험이 둘을 견준다.
+
+## 거절하는 것
+
+서버의 `readDesign`(`BE/design/design-boards.ts`)이 저장 전에 검사하고, 웹의 `readDesign`(`D/boards.ts`)이 같은 답을 낸다. 두 쪽이 `shared/design-board-cases.json`을 함께 시험한다.
+
+| 코드 | 언제 |
+|---|---|
+| `too-long`, `no-board`, `too-many`, `id`, `same-id`, `name`, `size`, `depth` | 위의 한도를 어김 |
+| `outside` | 시안 밖의 글, `<style>`, `<meta>`, `<title>`, 다른 요소. 주석과 빈 html·head·body는 된다 |
+| `nested` | 시안 안의 `<section>` |
+| `unclosed` | 주석, 스타일, textarea를 뺀 뒤 `<section`과 `</section>`의 수가 다름 |
+| `tag` | `DESIGN_TAGS`에 없는 태그 |
+| `script` | `<script>`, `on*` 속성, `javascript:` |
+| `address` | `vm-image:`나 `data:image/`가 아닌 그림, `srcset`, `srcdoc`, `background`, 바깥을 가리키는 css `url()`, `@import`, `@font-face`, 비었거나 `#…`이 아닌 링크와 `action` |
+| `attribute` | `@click`, `:class`처럼 XML이 담지 못하는 이름 |
+| `motion` | `@keyframes`. 움직임을 끄므로 서서히 나타나는 글은 끝내 보이지 않는다 |
+
+그리는 데 쓰이지 않는 속성(`tabindex`, `target`, `href="#"`)은 받고, 웹이 다시 저장할 때 뺀다. AI가 읽는 까닭은 `problemsText`가 영어 280자 안으로 적는다.
+
+`editBoards`는 자리로 잘라 붙이므로 건드리지 않은 시안은 글자까지 같다. 무엇이 바뀌었는지는 `boardChanges`가 앞뒤를 견주어 말하고, AI의 말은 쓰지 않는다.
+
+## 격리
+
+검사는 까닭을 알리는 것이고 벽이 아니다. 벽은 셋이다.
+
+1. 시안마다 iframe 하나, `sandbox="allow-same-origin"`. **`allow-scripts`를 절대 넣지 않는다.**
+2. 틀의 CSP: `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src <앱 글꼴의 origin>; form-action 'none'`.
+3. 그리기 전의 `cleanBoard`.
+
+시안의 HTML을 앱의 문서에 넣지 않는다. 읽는 화면에서는 입력칸을 누르거나 채울 수 없다.
+
+## 틀
+
+- `boardPage(size, { reader })`가 틀의 문서를 만든다. `<html data-surface="board">`가 시안이라는 표시다. 함께 쓰는 편집 코드는 이것으로만 시안인지 안다. `data-width`로 짐작하지 않는다.
+- `slidePage()`의 결과와 `drawn()`은 디자인 때문에 바뀌지 않는다. 시안에 더 필요한 것은 `boardDrawn`에 둔다.
+- `SlideFrame`에 `board`를 주면 크기와 문서가 시안의 것이 된다.
+
+## 글꼴
+
+- Pretendard와 `DESIGN_FONTS`의 다섯: 검은고딕, 도현, 주아, 고운바탕, 개구. npm `@fontsource/*`이고 라이선스는 모두 OFL-1.1이다. 전문은 앱의 `/licenses/fonts.txt`에 함께 나간다.
+- 이름이 예약된 글꼴은 넣지 않는다. 나눔손글씨 펜이 그래서 빠졌다. 여기 파일은 글자 범위로 자른 것이다.
+- `putFaces(page, html)`이 시안에 적힌 글꼴만 넣고, 브라우저는 쓰인 글자 범위의 파일만 받는다. `boardDrawn(page)`은 불러오지 못한 글꼴의 이름을 돌려준다.
+- 글꼴 파일은 서비스 워커가 미리 받지 않고, `data:` 주소로 묶지도 않는다. 앞은 모든 방문자가 600개 넘는 파일을 받게 하고, 뒤는 CSP가 막는다.
+
+## AI와 MCP
+
+- 개수를 말하지 않으면 시안 하나를 만들고 더 만들 수 있다고 말한다.
+- 시안을 가리키지 않은 요청은 보고 있는 시안만 고친다. 날짜 같은 사실도 그렇다. 화면은 바뀐 시안과 그대로인 시안을 서버가 견준 대로 알린다.
+- 모르는 날짜, 장소, 값은 `[장소]`처럼 빈자리로 남긴다.
+- AI의 답은 바꾼 시안만 담는다. 답에 없는 시안은 그대로 있다. 규칙을 어긴 답은 같은 모델에 한 번만 다시 묻는다.
+- 외부 AI는 보고 있는 시안을 알 수 없으므로 여럿이면 묻는다. `vm_update_artifact`의 `boards`로 바꾼 시안만 보내고, 버전이 다르면 거절된다.
+- 화면을 위한 규칙은 `BE/ai-artifact-design.ts`의 `DESIGN_RULES` 하나이고, 앱의 AI와 MCP가 함께 쓴다.
+
+## 화면과 편집
+
+- 시안은 위를 맞춘 한 줄로 서고, 읽는 화면·공개 페이지·편집기가 `D/DesignCanvas.tsx`를 함께 쓴다.
+- 보고 있는 시안은 `ArtifactScreen`이 하나로 갖고 본문, 편집기, AI 패널, 받기에 준다. 그 시안이 사라지면 첫 시안이다.
+- 되돌리기는 모든 시안에 한 줄이다. 크기, 이름, 배경, 순서, 추가, 복제, 삭제도 한 걸음이고 제목은 아니다.
+- 크기를 바꿔도 원래 자리를 남겨 이웃이 밀리지 않는다. 시안의 크기를 바꿔도 내용은 늘거나 줄지 않는다.
+- 표의 칸을 누르면 글과 색은 그 칸에, 옮기기와 크기는 표 전체에 적용한다.
+- 고칠 수 없는 글은 두 번 눌렀을 때 까닭을 말한다.
+- 복제한 시안은 새 `id`를 받으므로 `copyOf`가 그 시안의 스타일 속 `#옛id`도 바꾼다.
+
+## 받기
+
+- 아티팩트를 열 수 있는 사람은 받을 수 있다. 공개 페이지에는 받기가 없다.
+- PNG는 시안마다 하나이고 2배와 1배가 있다. PDF는 누르면 바로 파일이고 시안마다 한 쪽, 쪽의 크기는 px × 0.75pt다. 글은 그림이라고 화면이 말한다.
+- 가장자리에서 잘리는 내용은 받기 전에 알리고 막지는 않는다.
+- 글꼴을 불러오지 못하면 파일을 만들지 않는다.
+- Firefox가 그리지 못하는 입력칸이 있는 시안은 까닭을 말하고 만들지 않는다.

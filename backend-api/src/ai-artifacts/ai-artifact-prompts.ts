@@ -1,4 +1,5 @@
 import { CHANGE_MARKS, artifactBody } from './ai-artifact-answer';
+import { DESIGN_RULES } from './ai-artifact-design';
 import { ENTRY_CALL } from './ai-artifact-entry-call';
 import { AttachedFile, asData, filesBlock } from './ai-artifact-files';
 import {
@@ -70,6 +71,8 @@ const RULES = [
   ...SANDBOX_RULES.map(rule => `- ${rule}`),
   'Keep to the slide rules for slides:',
   ...SLIDES_RULES.map(rule => `- ${rule}`),
+  'Keep to the design rules for design:',
+  ...DESIGN_RULES.map(rule => `- ${rule}`),
 ];
 
 const FILES = [
