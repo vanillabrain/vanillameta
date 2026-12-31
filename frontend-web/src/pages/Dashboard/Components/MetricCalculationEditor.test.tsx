@@ -71,6 +71,27 @@ it('UC-003 previews calculation and trend without saving; saves both with optimi
   await waitFor(() => expect(view.onApplied).toHaveBeenCalledWith({ ...draft, revision: 'b'.repeat(64) }));
   expect(api.post.mock.calls[1][0]).toBe('/ai/metric-change/save');
 });
+it('calls columns what people call them, in the choice and in the previewed calculation', async () => {
+  const columns = [
+    { name: '____', label: '문의수', numeric: true },
+    { name: 'amount', numeric: true },
+  ];
+  api.get.mockImplementation(async (path: string) =>
+    success(
+      path === '/bi/sources/7/metric-making'
+        ? { name: 'Shop', owner: 'kim', supported: true, canMake: true, columns }
+        : { columns: columns.map(({ name, numeric }) => ({ name, numeric })) },
+    ),
+  );
+  const expressions = { previousExpression: 'SUM("amount")', expression: 'SUM("____")' };
+  api.post.mockResolvedValue(success({ ...preview, metric: { ...preview.metric, ...expressions } }));
+  mount();
+  await showPreview();
+  expect(screen.getByText(/변경: SUM\(문의수\)/)).toBeTruthy();
+  expect(document.body.textContent).toContain('기존: SUM("amount")');
+  expect(document.body.textContent).not.toContain('____');
+  await selectRadixOption(screen.getByRole('combobox', { name: '계산 컬럼' }), '문의수');
+});
 it('invalidates a preview after a calculation change', async () => {
   api.post.mockResolvedValue(success(preview));
   mount();
@@ -93,6 +114,10 @@ it('does not apply a conflicting save and clears its preview', async () => {
 });
 
 const impact = {
+  artifacts: {
+    reading: { count: 2, open: [{ id: 'abc', title: 'Weekly page' }] },
+    unclear: { count: 0, open: [] },
+  },
   analyses: [
     { dashboardId: 9, title: 'Analysis', revision: draft.revision, widgetIndices: [0] },
     { dashboardId: 10, title: 'Other analysis', revision: 'b'.repeat(64), widgetIndices: [0] },
@@ -122,6 +147,7 @@ it('UC-004 reveals linked analysis scope, previews selected targets and saves th
   const view = mount();
   fireEvent.click(screen.getByRole('button', { name: '같은 지표를 쓰는 분석 확인' }));
   await screen.findByText('영향받는 분석 · 2개');
+  expect(screen.getByRole('link', { name: 'Weekly page' }).getAttribute('href')).toBe('/ai-artifacts/abc');
   expect(screen.getByRole('checkbox', { name: /현재 분석/ }).hasAttribute('disabled')).toBe(true);
   expect(screen.getByText('선택 2개 · 미연결 분석 2개 제외')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '계산식 미리보기' }));

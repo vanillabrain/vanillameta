@@ -103,9 +103,13 @@ export class EnterpriseService {
       return {
         organization,
         membership: { userId: membership.userId, role: membership.role, team: membership.team },
-        ...(isManagedMode() ? { mode: 'managed' as const, canCreateOrganization: false } : {}),
+        ...this.memberMode(),
       };
     });
+  }
+  /** What a member is told about the managed mode. */
+  private memberMode() {
+    return isManagedMode() ? { mode: 'managed' as const, canCreateOrganization: false } : {};
   }
   async enrollment(actor: number, body: unknown) {
     const input = this.fields(body, ['organizationId']);
@@ -206,6 +210,7 @@ export class EnterpriseService {
       return {
         organization,
         membership: { userId: actor, role: membership.role, team: membership.team },
+        ...this.memberMode(),
       };
     });
   }

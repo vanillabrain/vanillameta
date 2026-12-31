@@ -59,8 +59,9 @@ export async function valuesOf(question: Question): Promise<Values> {
 }
 
 const REASONS: Record<number, Reason> = { 400: 'invalid', 403: 'denied', 404: 'denied' };
-/** What a company database could not do now, by the code of the server. */
-const DATABASE_REASONS: Record<string, Reason> = {
+/** Why a value could not be read, by the code of the server. */
+const CODE_REASONS: Record<string, Reason> = {
+  SOURCE_DELETED: 'gone',
   DATABASE_BUSY: 'busy',
   DATABASE_SLOW: 'slow',
   DATABASE_CHANGED: 'changed',
@@ -72,6 +73,7 @@ const DATABASE_REASONS: Record<string, Reason> = {
 type Reason =
   | 'invalid'
   | 'denied'
+  | 'gone'
   | 'failed'
   | 'tooMany'
   | 'busy'
@@ -84,7 +86,7 @@ export type MetricAnswer = { data: Values } | { reason: Reason };
 
 export function reasonOf(cause: unknown): Reason {
   const { status, code } = commentFailure(cause);
-  return REASONS[status ?? 0] ?? DATABASE_REASONS[code ?? ''] ?? 'failed';
+  return REASONS[status ?? 0] ?? CODE_REASONS[code ?? ''] ?? 'failed';
 }
 
 /**

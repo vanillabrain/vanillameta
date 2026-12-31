@@ -38,6 +38,31 @@ it('keeps what people call the column for the chat, and leaves it out of the lin
   expect(proposed('할인율')).toMatch(/^column: /);
 });
 
+it('shows the stored name of a column only where it says something or tells two apart', () => {
+  const labels = (columns: { name: string; label?: string }[]) =>
+    columns.map(({ name }) => {
+      const all = columns.map(column => ({ ...column, numeric: true }));
+      const proposal = metricProposal({ ...sum, column: name }, { ...file, columns: all });
+      return typeof proposal === 'string' ? proposal : proposal.columnLabel;
+    });
+  expect(
+    labels([
+      { name: '____', label: '문의수' },
+      { name: 'amt_2', label: '금액' },
+    ]),
+  ).toEqual(['문의수', '금액 · amt_2']);
+  expect(
+    labels([
+      { name: '__', label: '금액' },
+      { name: '__2', label: '금액' },
+    ]),
+  ).toEqual(['금액 · __', '금액 · __2']);
+  expect(labels([{ name: '__', label: 'amount' }, { name: 'amount' }])).toEqual([
+    'amount · __',
+    undefined,
+  ]);
+});
+
 it.each([
   ['column', { ...sum, column: '' }],
   ['column', { ...sum, column: 'secret' }],

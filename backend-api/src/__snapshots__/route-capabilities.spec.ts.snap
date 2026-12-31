@@ -295,6 +295,7 @@ Array [
   "PUT /ai-artifacts/:id/entries -> comment",
   "PUT /ai-artifacts/:id/week-reports/:week -> write",
   "PUT /ai/settings -> manage",
+  "PUT /bi/metrics/:id -> write",
   "PUT /commerce/:id/presentation -> write",
   "PUT /dashboard/:id -> write",
   "PUT /dashboard/:id/library -> personal",

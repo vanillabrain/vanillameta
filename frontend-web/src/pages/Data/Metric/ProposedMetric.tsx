@@ -16,10 +16,11 @@ type Props = {
   scope: string | null;
   onClose: () => void;
   onMade: (metric: ListedMetric) => void;
+  onShow: (metric: ListedMetric) => void;
 };
 
 /** A metric from a link: the filled-in form for who may make it, and whom to ask for everyone else. */
-const ProposedMetric = ({ proposal, scope, onClose, onMade }: Props) => {
+const ProposedMetric = ({ proposal, scope, onClose, onMade, onShow }: Props) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const making = useQuery({
@@ -39,6 +40,7 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade }: Props) => {
         given={{ proposal, name: making.data.name, columns: making.data.columns }}
         onClose={onClose}
         onMade={onMade}
+        onShow={onShow}
       />
     );
   const denied = [400, 403, 404].includes(commentFailure(making.error).status ?? 0);

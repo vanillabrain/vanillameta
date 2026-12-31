@@ -18,6 +18,7 @@ const impact = (over: Record<string, unknown> = {}) => ({
   canDelete: true,
   dependencies: deps(),
   weekReports: 0,
+  artifacts: { reading: { count: 0, open: [] }, unclear: { count: 0, open: [] } },
   ...over,
 });
 const response = (data: unknown) => ({ data: { status: 'SUCCESS', data } });
@@ -88,6 +89,25 @@ it('says how many reported numbers stay, without keeping the metric for them', a
   render(<Harness />);
   expect(await screen.findByText('아티팩트에 보고한 숫자 3개는 지표를 삭제해도 남습니다.')).toBeTruthy();
   expect(button('지표 삭제').disabled).toBe(false);
+});
+it('names the artifacts that read the metric where they can be opened, and never says it is used nowhere', async () => {
+  await i18n.changeLanguage('ko');
+  const reading = { count: 3, open: [{ id: 'abc', title: '주간 현황' }] };
+  api.get.mockResolvedValueOnce(response(impact({ artifacts: { reading, unclear: { count: 0, open: [] } } })));
+  render(<Harness />);
+  expect(await screen.findByText(/이 지표를 읽는 아티팩트: 3개/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '주간 현황' }).getAttribute('href')).toBe('/ai-artifacts/abc');
+  expect(screen.getByText(/이름을 보여 주지 않는 것: 2개/)).toBeTruthy();
+  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
+  expect(button('지표 삭제').disabled).toBe(false);
+});
+it('says so when an artifact does not show which metrics it reads', async () => {
+  await i18n.changeLanguage('ko');
+  const unclear = { count: 1, open: [] };
+  api.get.mockResolvedValueOnce(response(impact({ artifacts: { reading: { count: 0, open: [] }, unclear } })));
+  render(<Harness />);
+  expect(await screen.findByText(/알 수 없는 아티팩트: 1개/)).toBeTruthy();
+  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
 });
 it.each(Object.keys(metricDeletionDependencyLabels))('blocks %s without auto-stopping any reference', async kind => {
   api.get.mockResolvedValueOnce(
