@@ -225,7 +225,7 @@ const entrySchema = z.object({
 });
 type EntryPlace = { list: unknown; key: unknown };
 
-/** `unknown`: how many are left out, because their kind came after this page was opened. */
+/** `unknown`: how many are left out, because their kind is newer than this page. */
 export type AiArtifactList = { items: AiArtifactSummary[]; unknown: number };
 async function listOf(path: string, schema: typeof summarySchema, signal?: AbortSignal): Promise<AiArtifactList> {
   const { items } = z

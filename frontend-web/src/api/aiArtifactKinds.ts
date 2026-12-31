@@ -4,7 +4,7 @@
  */
 export const AI_ARTIFACT_KINDS = ['html', 'document', 'sheet', 'chart', 'slides'] as const;
 
-/** The artifact is of a kind that came after this page was opened. */
+/** The artifact is of a kind newer than this page. */
 export class UnknownKindError extends Error {}
 
 export const isUnknownKind = (kind: unknown) => typeof kind === 'string' && !AI_ARTIFACT_KINDS.some(known => known === kind);
