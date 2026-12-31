@@ -477,11 +477,15 @@ describe('AI artifact comments', () => {
     });
 
     it('refuses with a code of its own when the quote is missing or in more than one place', async () => {
-      await expect(threadWith({ ...anchorFor('section 2'), quote: 'section 9' })).rejects.toMatchObject({
+      await expect(
+        threadWith({ ...anchorFor('section 2'), quote: 'section 9' }),
+      ).rejects.toMatchObject({
         status: 409,
         response: { code: 'ARTIFACT_ANCHOR_NOT_LOCATED' },
       });
-      await expect(threadWith({ ...anchorFor('check'), start: 0, end: 5, prefix: '', suffix: '' })).rejects.toMatchObject({
+      await expect(
+        threadWith({ ...anchorFor('check'), start: 0, end: 5, prefix: '', suffix: '' }),
+      ).rejects.toMatchObject({
         status: 409,
         response: { code: 'ARTIFACT_ANCHOR_NOT_LOCATED' },
       });

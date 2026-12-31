@@ -901,4 +901,74 @@ describe('AI artifact sharing', () => {
       });
     });
   });
+
+  describe('versions for an edit recipient', () => {
+    const later = () => new Promise(resolve => setTimeout(resolve, 5));
+    const write = (actorId: number, expectedRevision: number, markdown: string) =>
+      artifacts.update({ actorId }, { id: artifactId, expectedRevision, content: { markdown } });
+
+    it('lists, reads and restores only the versions saved after the edit share began', async () => {
+      await write(owner, 1, 'Written before the share: ZQX-SECRET');
+      await later();
+      await sharing.share(owner, artifactId, { recipientId: peer, permission: 'edit' });
+      await later();
+      await write(owner, 2, 'Written after the share');
+      await later();
+      await write(owner, 3, 'Written later still');
+
+      const listed = await sharing.sharedVersions(peer, artifactId);
+      expect(listed.items.map(item => item.revision)).toEqual([3]);
+      expect(JSON.stringify(listed)).not.toContain('ZQX-SECRET');
+      await expect(sharing.sharedVersion(peer, artifactId, '2')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(sharing.sharedVersion(peer, artifactId, '1')).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      await expect(sharing.sharedVersion(peer, artifactId, '3')).resolves.toMatchObject({
+        revision: 3,
+        content: { markdown: 'Written after the share' },
+      });
+
+      await sharing.share(owner, artifactId, { recipientId: mate, permission: 'view' });
+      for (const actor of [mate, outsider, owner])
+        await expect(sharing.sharedVersions(actor, artifactId)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+      await expect(
+        artifacts.restore(
+          { actorId: mate },
+          { id: artifactId, revision: 3, expectedRevision: 4 },
+          undefined,
+          'editor',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      await expect(
+        artifacts.restore(
+          { actorId: peer },
+          { id: artifactId, revision: 2, expectedRevision: 4 },
+          undefined,
+          'editor',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await artifacts.restore(
+        { actorId: peer },
+        { id: artifactId, revision: 3, expectedRevision: 4 },
+        undefined,
+        'editor',
+      );
+      const head = await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId });
+      expect(head).toMatchObject({ revision: 5, updatedBy: peer });
+      expect(JSON.stringify(await sharing.sharedVersions(peer, artifactId))).not.toContain(
+        'ZQX-SECRET',
+      );
+      expect(JSON.stringify(await sharing.version(owner, artifactId, '2'))).toContain('ZQX-SECRET');
+
+      await sharing.revoke(owner, artifactId, String(peer));
+      await expect(sharing.sharedVersions(peer, artifactId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
 });
