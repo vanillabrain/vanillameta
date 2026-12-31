@@ -112,6 +112,8 @@ export type MetricValues = {
   decimalPlaces: number;
   rows: { name?: string | null; value: number | string | null }[];
   complete: boolean;
+  /** With `by`: whether that column is a date, which can also be counted by period. */
+  byDate?: boolean;
   /** With `per`: the name of the period that is running now where the company is. It may have no row yet. */
   current?: string;
   /** When its calculation last changed, as an ISO time. */
@@ -120,7 +122,10 @@ export type MetricValues = {
   timeZone?: string;
   timeZoneSet?: boolean;
 };
-type ValuesRead = Pick<MetricValues, 'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete'>;
+type ValuesRead = Pick<
+  MetricValues,
+  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate'
+>;
 
 /** The same details are encrypted to another text at each save. */
 const detailsOf = (stored?: string) => {
@@ -1036,9 +1041,11 @@ export class BiService {
           { per: group.per, timeZone },
         ),
     );
-    const values = this.valuesOf(metric, rows, dated, by !== undefined, value =>
-      value === null ? null : Number(value),
-    );
+    const values = this.valuesOf(metric, rows, dated, by !== undefined, value => {
+      if (value === null) return null;
+      // JSON would turn NaN and Infinity into null, which is a group without data.
+      return Number.isFinite(Number(value)) ? Number(value) : String(value);
+    });
     return answer(values, dated && countsInZone(column, group.per));
   }
   private valuesOf(
@@ -1065,6 +1072,7 @@ export class BiService {
         value: valueOf(value),
       })),
       complete: rows.length <= METRIC_ROWS,
+      ...(named ? { byDate: dated } : {}),
     };
   }
   /** As previewSnapshot does for a file, the rights are checked again before a value or an error leaves. */

@@ -50,6 +50,7 @@ const weekly = (metric: number, value: unknown, more: object = {}) => ({
   decimalPlaces: 0,
   rows: [{ name: LAST, value }],
   complete: true,
+  byDate: true,
   ...more,
 });
 const refused = (code: number, body: object = {}) => ({ response: { status: code, data: body } });
@@ -62,7 +63,9 @@ beforeEach(() => {
   now = { 7: 1200, 8: 30 };
   server = status();
   api.get.mockReset().mockImplementation(async () => ({ data: server }));
-  api.post.mockReset().mockImplementation(async (_, { id: metric }) => ({ data: { data: weekly(metric, now[metric]) } }));
+  api.post.mockReset().mockImplementation(async (_, { id: metric, by }) => ({
+    data: { data: weekly(metric, now[metric], { byDate: by && by !== 'branch' }) },
+  }));
   api.put.mockReset().mockImplementation(async (url: string, { metricId, dateColumn }) => {
     const saved = report({
       metricId,
@@ -188,7 +191,7 @@ it('opens a reader on the newest reported week without a button, and says what i
   expect(region).toHaveTextContent('관리자가 회사 시간대를 아직 정하지 않았습니다');
   expect(region).toHaveTextContent('진행 중에 보고했습니다');
   expect(region).toHaveTextContent('보고한 뒤 계산법이 바뀌었습니다');
-  expect(region).toHaveTextContent('2개 있습니다');
+  expect(region).toHaveTextContent('지표 중 2개는 볼 권한이 없어 어느 주에도 보이지 않습니다');
   expect(region).not.toHaveTextContent('기준이었습니다');
   expect(screen.queryByRole('button', { name: /보고하기/ })).toBeNull();
   fireEvent.change(within(region).getByRole('combobox'), { target: { value: OLDER } });
@@ -281,6 +284,7 @@ it('ends a report that is running when the page gets a new version, and tells ho
   await confirm(2);
   await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
   show({ kind: 'html', content: { html: '<p>new</p>' } });
+  await ask(byDay(7), byDay(8));
   await act(async () => finish());
   await waitFor(async () => expect(await strip()).toHaveTextContent('2개를 모두 보고했습니다.'));
   expect(api.put).toHaveBeenCalledTimes(2);
@@ -317,6 +321,134 @@ it('has at most two reads at a time, of the page and of the strip together', asy
   await waitFor(() => expect(api.post).toHaveBeenCalledTimes(7));
   await waitFor(() => expect(running).toBe(0));
   expect(most).toBe(2);
+});
+
+it.each([[[byDay(7)]], [[byDay(7), byDay(8)]]])(
+  'calls no metric unreported that this person may not read, and offers no report of it alone',
+  async questions => {
+    api.post.mockImplementation(async (_, { id: metric }) => {
+      if (metric === 7) throw refused(403);
+      return { data: { data: weekly(metric, 1) } };
+    });
+    server = status({ hidden: 1 });
+    await open().ask(...questions);
+    expect(await strip()).toHaveTextContent('지표 중 1개는 볼 권한이 없어');
+    await waitFor(() => expect(screen.queryAllByRole('button', { name: '보고하기' })).toHaveLength(questions.length - 1));
+    if (questions.length > 1) expect(await strip()).toHaveTextContent('보고하지 않은 지표: 주문 (day)');
+    else expect(await strip()).not.toHaveTextContent('보고하지 않은');
+    expect(await strip()).not.toHaveTextContent('지표 7');
+  },
+);
+
+it.each([[200], [403], [500]])(
+  'asks itself where the browser keeps numbers from the page, and lists what may be read (%s)',
+  async code => {
+    const mayRead = code === 200;
+    vi.stubGlobal('fetch', async () => new Response(null));
+    if (!mayRead) api.post.mockRejectedValue(refused(code));
+    await open().ask(byDay(7));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    if (mayRead) expect(await strip()).toHaveTextContent('보고하지 않은 지표: 매출 (day)');
+    await act(async () => undefined);
+    expect(screen.queryAllByRole('region')).toHaveLength(mayRead ? 1 : 0);
+  },
+);
+
+it('tells a date column from a text column by the word of the server, not by how the names look', async () => {
+  const names = (name: string, byDate: boolean) => ({ byDate, rows: [{ name, value: 1 }] });
+  api.post.mockImplementation(async (_, { id: metric }) => ({
+    data: { data: weekly(metric, 1, metric === 7 ? names('infinity', true) : names('2026-12-21', false)) },
+  }));
+  await open().ask({ id: 7, by: 'day' }, { id: 8, by: 'code' });
+  await waitFor(async () => expect(await strip()).toHaveTextContent('보고하지 않은 지표: 매출 (day)'));
+  expect(await strip()).toHaveTextContent('날짜로 읽지 않아 보고하지 않는 지표: 주문');
+});
+
+it('stops calling a metric unreported once this person may not read it any more', async () => {
+  const { ask } = open();
+  await ask(byDay(7));
+  expect(await strip()).toHaveTextContent('보고하지 않은 지표: 매출 (day)');
+  api.post.mockRejectedValue(refused(403));
+  await ask({ id: 7, by: 'day', per: 'month' });
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
+});
+
+it('leaves a value that is not a number out of the list and out of the report', async () => {
+  now[7] = 'NaN';
+  await open().ask(byDay(7), byDay(8));
+  await strip();
+  press('보고하기');
+  await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent(/매출 \(day\)보고하지 않습니다.*NaN/));
+  await confirm(1);
+  await waitFor(async () => expect(await strip()).toHaveTextContent('1개를 모두 보고했습니다.'));
+  expect(api.put.mock.calls.map(([, body]) => body.metricId)).toEqual([8]);
+});
+
+it('keeps the value that was read last when an older answer comes after it', async () => {
+  server = status({ reports: [report()] });
+  const { ask } = open();
+  api.post.mockResolvedValueOnce({ data: { data: weekly(7, 1200) } });
+  let answerLate: (answer: object) => void = () => undefined;
+  api.post.mockImplementationOnce(() => new Promise(resolve => (answerLate = resolve)));
+  await ask({ id: 7, by: 'day', per: 'month' });
+  await strip();
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  now[7] = 1500;
+  press('다시 보고하기');
+  await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('1,500원'));
+  await act(async () => answerLate({ data: { data: weekly(7, 1300) } }));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('1,500원');
+  expect(screen.getByRole('alertdialog')).not.toHaveTextContent('1,300원');
+});
+
+it('says that the week changed while the list was open, and reports it only after another look', async () => {
+  await open().ask(byDay(7));
+  fireEvent.change(within(await strip()).getByRole('combobox'), { target: { value: THIS } });
+  press('보고하기');
+  await waitFor(() => expect(screen.getByRole('button', { name: '1개 보고하기' })).toBeEnabled());
+  server = status({ currentWeek: '2027-01-04' });
+  await confirm(1);
+  await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('그사이 이번 주가 바뀌었습니다.'));
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('지난주 12/28–1/3 보고');
+  expect(api.put).not.toHaveBeenCalled();
+  await confirm(1);
+  await waitFor(async () => expect(await strip()).toHaveTextContent('1개를 모두 보고했습니다.'));
+});
+
+it('does not report a week that closed while the list was open', async () => {
+  await open().ask(byDay(7));
+  await strip();
+  press('보고하기');
+  await waitFor(() => expect(screen.getByRole('button', { name: '1개 보고하기' })).toBeEnabled());
+  server = status({ currentWeek: '2027-01-04' });
+  await confirm(1);
+  await waitFor(() => expect(screen.getByRole('alertdialog')).toHaveTextContent('이 주는 이제 보고할 수 없습니다.'));
+  expect(screen.getByRole('button', { name: '1개 보고하기' })).toBeDisabled();
+  expect(api.put).not.toHaveBeenCalled();
+});
+
+it('shows what became of a report whose week closed on the way', async () => {
+  await open().ask(byDay(7));
+  await strip();
+  press('보고하기');
+  api.put.mockImplementationOnce(async () => {
+    server = status({ currentWeek: '2027-01-04' });
+    throw refused(400, { code: 'WEEK_CLOSED' });
+  });
+  await confirm(1);
+  await waitFor(async () => expect(await strip()).toHaveTextContent('이번 주가 바뀌어 이 주는 이제 보고할 수 없습니다.'));
+  await waitFor(async () => expect(within(await strip()).getByRole('combobox')).toHaveValue(LAST));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /다시 시도/ })).toBeNull());
+  expect(await strip()).toHaveTextContent('이번 주가 바뀌어');
+});
+
+it('goes away with a new version of the page that reads no metric', async () => {
+  server = status({ reports: [report()] });
+  const { ask, show } = open();
+  await ask(byDay(7));
+  await strip();
+  show({ kind: 'html', content: { html: '<p>new</p>' } });
+  await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
 });
 
 it('lists the metrics that the cells of a sheet read by date', async () => {

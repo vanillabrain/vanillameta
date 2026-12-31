@@ -44,8 +44,18 @@ function valueOfWeek(answer: MetricAnswer | null | undefined, week: string): Wee
   return answer.data.complete ? null : undefined;
 }
 
+/** Why the value of a week cannot be reported, or null when it can. */
+function whyLeftOut(answer: MetricAnswer, week: string) {
+  if ('reason' in answer) return `metrics.${answer.reason}`;
+  const value = valueOfWeek(answer, week);
+  if (value === undefined) return 'week.incomplete';
+  return isNotNumber(value) ? 'metrics.notNumber' : null;
+}
+
 function problemOf(cause: unknown) {
-  if (commentFailure(cause).status === null) return 'week.unknown';
+  const { status, code } = commentFailure(cause);
+  if (status === null) return 'week.unknown';
+  if (code === 'WEEK_CLOSED') return 'week.closed';
   const reason = reasonOf(cause);
   return ['failed', 'denied', 'invalid'].includes(reason) ? `week.${reason}` : `metrics.${reason}`;
 }
@@ -55,13 +65,17 @@ function useValuesNow(reader: MetricReader, wanted: Line[], stampOf: (line: Line
   const [known, setKnown] = useState<Record<string, { stamp: string; answer: MetricAnswer | null }>>({});
   const current = useRef(reader);
   current.current = reader;
+  const latest = useRef<Record<string, number>>({});
   const read = async (line: Line, fresh: boolean) => {
     const [key, stamp] = [keyOf(line), stampOf(line)];
+    const turn = (latest.current[key] ?? 0) + 1;
+    latest.current[key] = turn;
     setKnown(values => ({ ...values, [key]: { stamp, answer: null } }));
     const question = { id: line.metricId, by: line.dateColumn, per: 'week' };
     const answer = await reader.read(question, { own: true, fresh });
-    // The reader of a page that was replaced is closed.
-    if (current.current === reader) setKnown(values => ({ ...values, [key]: { stamp, answer } }));
+    // The reader of a page that was replaced is closed, and a slow answer can come after a newer one.
+    if (current.current === reader && latest.current[key] === turn)
+      setKnown(values => ({ ...values, [key]: { stamp, answer } }));
   };
   useEffect(() => setKnown({}), [reader]);
   useEffect(() => {
@@ -98,7 +112,7 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   });
   const { data } = query;
   const [chosen, setChosen] = useState<string | null>(null);
-  const [asking, setAsking] = useState<{ week: string; lines: Line[] } | null>(null);
+  const [asking, setAsking] = useState<{ week: string; currentWeek: string; lines: Line[] } | null>(null);
   const [notice, setNotice] = useState<'meanwhile' | 'notChecked' | null>(null);
   const [checking, setChecking] = useState(false);
   const [run, setRun] = useState<Run | null>(null);
@@ -113,7 +127,7 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
 
   const reports = data?.reports ?? [];
   const lastWeek = data ? shiftDays(data.currentWeek, -7) : '';
-  const reported = reports.map(({ week }) => week);
+  const reported = [...reports.map(({ week }) => week), ...(run ? [run.week] : [])];
   const weeks = Array.from(new Set(data?.canReport ? [data.currentWeek, lastWeek, ...reported] : reported))
     .sort()
     .reverse();
@@ -121,20 +135,21 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   const reportOf = (line: Line, of: string, among = reports) =>
     among.find(report => report.week === of && keyOf(report) === keyOf(line));
   const isDeleted = (metricId: number) => reports.some(one => one.metricId === metricId && one.metricDeleted);
-  const dated = asked
-    .flatMap(({ id: metricId, by, dated, label }) =>
-      dated && by !== undefined && !isDeleted(metricId) ? [{ metricId, dateColumn: by, label }] : [],
-    )
-    .sort(byName);
   const { lines: ran, results } = run && run.week === week ? run : { lines: [], results: {} as Run['results'] };
   const unreported = ran.filter(line => !reportOf(line, week) && results[keyOf(line)]);
   const shown: (Line & { report?: AiArtifactWeekReport })[] = [
     ...reports.filter(report => report.week === week).map(report => ({ ...report, report })),
     ...unreported,
   ].sort(byName);
-  const missing = dated.filter(line => !shown.some(one => keyOf(one) === keyOf(line)));
-  const mayReport = !!data?.canReport && [data.currentWeek, lastWeek].includes(week);
+  const isOpen = (of: string) => [data?.currentWeek, lastWeek].includes(of);
+  const mayReport = !!data?.canReport && isOpen(week);
   const busy = !!run && Object.values(run.results).some(result => result === 'waiting' || result === 'saving');
+
+  const byDate: Line[] = asked.flatMap(({ id: metricId, by, dated, label }) =>
+    dated && by !== undefined && !isDeleted(metricId) ? [{ metricId, dateColumn: by, label }] : [],
+  );
+  // The page got no answer for these, so it is not known whether this person may see them.
+  const unknown = byDate.filter(line => !line.label && !shown.some(one => keyOf(one) === keyOf(line)));
 
   // What was just reported is the value of now, until someone reports again.
   const isCompared = ({ report: kept, ...line }: (typeof shown)[number]) => {
@@ -142,9 +157,21 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     if (!kept || kept.metricDeleted || result === 'saving') return false;
     return !(typeof result === 'object' && 'kept' in result && result.at === kept.reportedAt);
   };
-  const { answerOf, read } = useValuesNow(reader, asking ? asking.lines : shown.filter(isCompared), line =>
-    reports.reduce((latest, one) => (keyOf(one) === keyOf(line) && one.reportedAt > latest ? one.reportedAt : latest), ''),
+  const { answerOf, read } = useValuesNow(
+    reader,
+    asking ? asking.lines : [...shown.filter(isCompared), ...(data?.canReport ? unknown : [])],
+    line =>
+      reports.reduce((latest, one) => (keyOf(one) === keyOf(line) && one.reportedAt > latest ? one.reportedAt : latest), ''),
   );
+  const dated = byDate
+    .flatMap(line => {
+      const answer = answerOf(line);
+      if (answer && 'data' in answer) return [{ ...line, label: answer.data.label }];
+      const isRefused = answer && 'reason' in answer && ['denied', 'invalid'].includes(answer.reason);
+      return line.label && !isRefused ? [line] : [];
+    })
+    .sort(byName);
+  const missing = dated.filter(line => !shown.some(one => keyOf(one) === keyOf(line)));
 
   const text = (
     value: Exclude<WeekValue, undefined>,
@@ -168,16 +195,18 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   });
 
   const ask = () => {
-    if (busy) return;
+    if (busy || !data) return;
     setNotice(null);
     // What this lists is what is saved, also when the page asks for more meanwhile.
-    setAsking({ week, lines: dated });
+    setAsking({ week, currentWeek: data.currentWeek, lines: dated });
     dated.forEach(line => void read(line, true));
     void query.refetch();
   };
   const report = async (of: string, lines: Line[], before?: Run) => {
     const settle = (line: Line, result: Result) =>
       setRun(known => known && { ...known, results: { ...known.results, [keyOf(line)]: result } });
+    // The week that was reported stays in sight, also when a new one starts meanwhile.
+    setChosen(of);
     setRun({
       week: of,
       lines: before?.lines ?? lines,
@@ -208,8 +237,15 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     }
     void queryClient.invalidateQueries({ queryKey, exact: true });
   };
-  const ready = asking?.lines.filter(line => valueOfWeek(answerOf(line), asking.week) !== undefined) ?? [];
+  const ready =
+    asking?.lines.filter(line => {
+      const answer = answerOf(line);
+      return !!answer && !whyLeftOut(answer, asking.week);
+    }) ?? [];
   const reading = !!asking?.lines.some(line => !answerOf(line));
+  const isClosed = !!asking && !isOpen(asking.week);
+  const hasMoved = !!asking && asking.currentWeek !== data?.currentWeek;
+  const told = isClosed ? 'weekClosed' : notice ?? (hasMoved ? 'weekMoved' : null);
   const confirm = async () => {
     if (!asking) return;
     const replaced = (among?: AiArtifactWeekReport[]) =>
@@ -219,6 +255,7 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     const found = await query.refetch();
     setChecking(false);
     if (found.isError || !found.data) return setNotice('notChecked');
+    if (found.data.currentWeek !== data?.currentWeek) return setNotice(null);
     if (replaced(found.data.reports) !== listed) return setNotice('meanwhile');
     setAsking(null);
     void report(asking.week, ready);
@@ -237,7 +274,12 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     ? say('someFailed', { total, failed: lost })
     : say('finished', { total });
 
-  const seesStrip = !!data && (data.canReport || reports.length > 0 || !!run);
+  const isUsed = busy || !!asking;
+  // Someone who may report but may read none of the metrics here has nothing to see.
+  const hasToReport = !!data?.canReport && dated.length + undated.length + data.hidden > 0;
+  const seesStrip = !!data && (hasToReport || reports.length > 0 || !!run || isUsed);
+  // A new version of the page may read no metric any more.
+  if (!asked.length && !isUsed) return null;
   if (!seesStrip && !query.isError) return null;
   return (
     <section
@@ -322,21 +364,23 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
                       {typeof result === 'object' && 'problem' in result && (
                         <>
                           <span className="min-w-0 break-words text-destructive">{t(`aiArtifact.${result.problem}`)}</span>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            aria-label={`${say('retry')}: ${nameOf(line)}`}
-                            aria-disabled={busy}
-                            className="aria-disabled:opacity-50"
-                            onClick={() => {
-                              if (busy) return;
-                              // The button goes away with the problem.
-                              section.current?.focus();
-                              void report(week, [line], run ?? undefined);
-                            }}
-                          >
-                            {say('retry')}
-                          </Button>
+                          {mayReport && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              aria-label={`${say('retry')}: ${nameOf(line)}`}
+                              aria-disabled={busy}
+                              className="aria-disabled:opacity-50"
+                              onClick={() => {
+                                if (busy) return;
+                                // The button goes away with the problem.
+                                section.current?.focus();
+                                void report(week, [line], run ?? undefined);
+                              }}
+                            >
+                              {say('retry')}
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>
@@ -381,22 +425,22 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
                 const answer = answerOf(line);
                 const now = valueOfWeek(answer, asking.week);
                 const old = reportOf(line, asking.week);
-                const reason = answer && 'reason' in answer ? `metrics.${answer.reason}` : 'week.incomplete';
+                const why = answer && whyLeftOut(answer, asking.week);
                 return (
                   <li key={keyOf(line)} className="flex min-w-0 flex-col gap-0.5 py-2">
                     <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
                       <span className="min-w-0 break-words">{nameOf(line)}</span>
                       {!answer && <span className="text-muted-foreground">{say('reading')}</span>}
-                      {answer && 'data' in answer && now !== undefined && (
+                      {answer && 'data' in answer && !why && now !== undefined && (
                         <span className="font-semibold break-all tabular-nums">{text(now, answer.data)}</span>
                       )}
                     </div>
-                    {answer && now === undefined && (
+                    {why && (
                       <p className="break-words text-destructive">
-                        {say('leftOut')} {t(`aiArtifact.${reason}`)}
+                        {say('leftOut')} {t(`aiArtifact.${why}`)}
                       </p>
                     )}
-                    {old && now !== undefined && (
+                    {old && answer && !why && (
                       <p className="break-words text-muted-foreground">
                         {say('replaces', { ...who(old), value: text(old.value, old) })}
                       </p>
@@ -407,10 +451,10 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
             </ul>
             <AlertDialogFooter className="flex-wrap">
               <p role="status" className="w-full text-sm text-destructive empty:sr-only">
-                {notice && say(notice)}
+                {told && say(told)}
               </p>
               <AlertDialogCancel>{say('cancel')}</AlertDialogCancel>
-              <Button disabled={reading || checking || !ready.length} onClick={() => void confirm()}>
+              <Button disabled={reading || checking || isClosed || !ready.length} onClick={() => void confirm()}>
                 {say('confirm', { count: ready.length })}
               </Button>
             </AlertDialogFooter>

@@ -322,7 +322,9 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       complete: true,
       calculationChangedAt: null,
     });
-    const byRegion = (await ask(GRANTEE, { by: 'region' })).rows;
+    const { rows: byRegion, byDate } = await ask(GRANTEE, { by: 'region' });
+    expect(byDate).toBe(false);
+    expect((await ask(GRANTEE, { by: 'day' })).byDate).toBe(true);
     expect(byRegion).toHaveLength(5);
     expect(byRegion[0]).toEqual({ name: 'A', value: 120 });
     expect(byRegion).toContainEqual({ name: null, value: 36 });
@@ -358,6 +360,22 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     },
   );
 
+  it('tells a value that is not a number from a group without one, in a file too', async () => {
+    const file = await writeSource(
+      `CREATE TABLE uploaded_data AS SELECT CAST(n AS DOUBLE) AS amount, region
+       FROM (VALUES ('nan', 'A'), ('1', 'B'), (NULL, 'C'), ('inf', 'D')) t(n, region)`,
+    );
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename: file } });
+    await db.getRepository(Database).update(1, { connectionConfig });
+    const { rows } = await bi.metricValues(1, { by: 'region' }, OWNER, 0);
+    expect(Object.fromEntries(rows.map(({ name, value }) => [name, value]))).toEqual({
+      A: 'NaN',
+      B: 1,
+      C: null,
+      D: 'Infinity',
+    });
+  });
+
   it('groups by what the catalog declares: a date that is a category there comes largest first', async () => {
     const read = await catalog.read({ sourceId: 1 }, OWNER);
     await catalog.save(
@@ -377,8 +395,10 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       },
       OWNER,
     );
-    const { rows } = await bi.metricValues(1, { by: 'day' }, OWNER, 0);
+    const { rows, byDate } = await bi.metricValues(1, { by: 'day' }, OWNER, 0);
     expect(rows.map(({ value }) => value)).toEqual([110, 75, 66, 60]);
+    // It cannot be counted by week then, and the answer says so.
+    expect(byDate).toBe(false);
     await expect(bi.metricValues(1, { by: 'day', per: 'month' }, OWNER, 0)).rejects.toBeInstanceOf(
       BadRequestException,
     );

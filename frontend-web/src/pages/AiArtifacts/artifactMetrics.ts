@@ -24,6 +24,8 @@ const valuesSchema = z.object({
   /** A value is text where a number in JavaScript could not hold its digits, and where it is none, like NaN. */
   rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
+  /** With `by`: whether that column is a date. */
+  byDate: z.boolean().optional(),
   /** With `per`: the name of the period that is running, by the clock of the server. */
   current: z.string().optional(),
   calculationChangedAt: z.string().nullable().optional(),
@@ -83,7 +85,10 @@ export function reasonOf(cause: unknown): Reason {
   return REASONS[status ?? 0] ?? DATABASE_REASONS[code ?? ''] ?? 'failed';
 }
 
-/** One thing that a page or a sheet asked. `dated`: `by` is a date column; null when the answer does not show it. */
+/**
+ * One thing that a page or a sheet asked. `dated`: `by` is a date column; null when the answer does not show it, and
+ * for someone who may not see the metric.
+ */
 export type AskedMetric = {
   id: number;
   by?: string;
@@ -93,14 +98,12 @@ export type AskedMetric = {
 /** What a page or a sheet has asked so far, and the reader it asks through. */
 export type MetricReads = { asked: AskedMetric[]; reader: MetricReader };
 
-const DATE = /^\d{4}-\d{2}-\d{2}(?:[ T]|$)/;
-function datedBy({ by, per }: Question, answer: MetricAnswer): boolean | null {
-  if ('reason' in answer && ['invalid', 'tooMany'].includes(answer.reason)) return null;
-  const data = 'data' in answer ? answer.data : undefined;
+function datedBy({ by, per }: Question, answer: MetricAnswer, before?: boolean | null): boolean | null {
   if (by === undefined) return false;
-  if (per !== undefined || data?.timeZone !== undefined) return true;
-  const names = (data?.rows ?? []).flatMap(({ name }) => name ?? []);
-  return names.length ? names.some(name => DATE.test(name)) : null;
+  if ('data' in answer) return answer.data.byDate ?? null;
+  if (answer.reason === 'denied') return null;
+  // What was only not read now may still be reported.
+  return per !== undefined && !['invalid', 'tooMany'].includes(answer.reason) ? true : before ?? null;
 }
 
 /** `known` with one more question. The same metric by the same column is there once. */
@@ -113,7 +116,7 @@ export function withAsked(known: AskedMetric[], question: Question, answer: Metr
   const now: AskedMetric = {
     id,
     by,
-    dated: datedBy(question, answer) ?? before?.dated ?? null,
+    dated: datedBy(question, answer, before?.dated),
     label: data?.label ?? before?.label,
   };
   if (JSON.stringify(now) === JSON.stringify(before)) return known;
