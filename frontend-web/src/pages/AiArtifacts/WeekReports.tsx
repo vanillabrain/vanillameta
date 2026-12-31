@@ -20,7 +20,7 @@ import { isNotNumber, MetricAnswer, MetricReader, MetricReads, reasonOf } from '
 import { useSessionScope } from './useSessionScope';
 
 /** A metric by a date column: what one report is about. */
-type Line = Pick<AiArtifactWeekReport, 'metricId' | 'dateColumn'> & { label?: string };
+type Line = Pick<AiArtifactWeekReport, 'metricId' | 'dateColumn' | 'dateColumnLabel'> & { label?: string };
 /** `at`: which report was kept. */
 type Result = 'waiting' | 'saving' | { kept: 'saved' | 'newer'; at: string } | { problem: string };
 type Run = { week: string; lines: Line[]; results: Record<string, Result> };
@@ -121,7 +121,12 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   const lane = useRef(reader);
   lane.current = reader;
 
-  const nameOf = (line: Line) => `${line.label ?? say('unnamed', { id: line.metricId })} (${line.dateColumn})`;
+  const nameOf = (line: Line) => {
+    const { metricId, dateColumn, label = say('unnamed', { id: metricId }) } = line;
+    // A report can come without the name while the server is busy with a file.
+    const read = asked.find(one => one.id === metricId && one.by === dateColumn);
+    return `${label} (${line.dateColumnLabel ?? read?.byLabel ?? dateColumn})`;
+  };
   // Answers come in any order, and a line keeps its place.
   const byName = (one: Line, other: Line) => nameOf(one).localeCompare(nameOf(other));
 
@@ -145,8 +150,8 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   const mayReport = !!data?.canReport && isOpen(week);
   const busy = !!run && Object.values(run.results).some(result => result === 'waiting' || result === 'saving');
 
-  const byDate: Line[] = asked.flatMap(({ id: metricId, by, dated, label }) =>
-    dated && by !== undefined && !isDeleted(metricId) ? [{ metricId, dateColumn: by, label }] : [],
+  const byDate: Line[] = asked.flatMap(({ id: metricId, by, byLabel, dated, label }) =>
+    dated && by !== undefined && !isDeleted(metricId) ? [{ metricId, dateColumn: by, dateColumnLabel: byLabel, label }] : [],
   );
   // The page got no answer for these, so it is not known whether this person may see them.
   const unknown = byDate.filter(line => !line.label && !shown.some(one => keyOf(one) === keyOf(line)));
@@ -166,7 +171,7 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
   const dated = byDate
     .flatMap(line => {
       const answer = answerOf(line);
-      if (answer && 'data' in answer) return [{ ...line, label: answer.data.label }];
+      if (answer && 'data' in answer) return [{ ...line, label: answer.data.label, dateColumnLabel: answer.data.byLabel }];
       const isRefused = answer && 'reason' in answer && ['denied', 'invalid'].includes(answer.reason);
       return line.label && !isRefused ? [line] : [];
     })

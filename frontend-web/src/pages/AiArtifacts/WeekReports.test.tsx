@@ -143,6 +143,35 @@ it('says which metrics are not read by date, without those that are read by date
   expect(await strip()).toHaveTextContent('매출 (day)1,200원');
 });
 
+it('names a date column as people do, on every line and in the list to confirm', async () => {
+  const kept = { metricId: 9, label: '환불', dateColumn: '____', dateColumnLabel: '환불일', metricDeleted: true };
+  // The server was busy with a file and sent this one without the name.
+  server = status({ reports: [report(kept), report({ dateColumn: '___' })] });
+  api.post.mockImplementation(async (_, { id: metric }) => ({
+    data: { data: weekly(metric, now[metric], { byLabel: '주문일' }) },
+  }));
+  await open().ask({ id: 7, by: '___', per: 'week' }, { id: 8, by: '___', per: 'week' });
+  await waitFor(async () => expect(await strip()).toHaveTextContent('아직 보고하지 않은 지표: 주문 (주문일)'));
+  expect(await strip()).toHaveTextContent('매출 (주문일)1,200원');
+  expect(await strip()).toHaveTextContent('환불 (환불일)1,200원');
+  press('다시 보고하기');
+  const items = within(await screen.findByRole('alertdialog')).getAllByRole('listitem');
+  expect(items.map(item => item.textContent)).toEqual([
+    expect.stringMatching(/^매출 \(주문일\)/),
+    expect.stringMatching(/^주문 \(주문일\)/),
+  ]);
+  await confirm(2);
+  await waitFor(async () => expect(await strip()).toHaveTextContent('2개를 모두 보고했습니다.'));
+  expect(await strip()).not.toHaveTextContent('___');
+});
+
+it('keeps the stored name of a date column that has no other', async () => {
+  server = status({ reports: [report({ dateColumn: '___', metricDeleted: true })] });
+  api.post.mockRejectedValue(refused(400));
+  await open().ask({ id: 7, by: '___', per: 'week' });
+  expect(await strip()).toHaveTextContent('매출 (___)1,200원');
+});
+
 it('gives the focus back to the button when the list is closed', async () => {
   await open().ask(byDay(7));
   await strip();

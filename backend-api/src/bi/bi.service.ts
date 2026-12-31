@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
+import { setTimeout as wait } from 'timers/promises';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
   BusinessBasis,
@@ -118,6 +119,8 @@ export type MetricValues = {
   complete: boolean;
   /** With `by`: whether that column is a date, which can also be counted by period. */
   byDate?: boolean;
+  /** With `by`: what people call that column, when it has such a name. */
+  byLabel?: string;
   /** With `per`: the name of the period that is running now where the company is. It may have no row yet. */
   current?: string;
   /** When its calculation last changed, as an ISO time. */
@@ -128,8 +131,20 @@ export type MetricValues = {
 };
 type ValuesRead = Pick<
   MetricValues,
-  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate'
+  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate' | 'byLabel'
 >;
+
+type LabelledColumn = {
+  name: string;
+  label?: string;
+  type: string;
+  numeric?: boolean;
+  temporal?: boolean;
+  nonAdditive?: boolean;
+  businessType?: string;
+};
+/** A list with column names is not held up for longer than this. */
+const LABELS_WAIT_MS = 1000;
 
 /** The same details are encrypted to another text at each save. */
 const detailsOf = (stored?: string) => {
@@ -154,6 +169,8 @@ export class BiService {
     number,
     { version: string; data: any; headers: Map<string, string> }
   >();
+  /** Running reads of column names, so that a list that is loaded again adds none behind a busy file worker. */
+  private labelReads = new Map<string, Promise<LabelledColumn[]>>();
   constructor(
     private readonly db: DataSource,
     private readonly access: SourceAccessService,
@@ -1072,7 +1089,8 @@ export class BiService {
       // JSON would turn NaN and Infinity into null, which is a group without data.
       return Number.isFinite(Number(value)) ? Number(value) : String(value);
     });
-    return { values: answer(values, dated && countsInZone(column, group.per)), readAt };
+    const isInstant = dated && countsInZone(column, group.per);
+    return { values: answer({ ...values, byLabel: column?.label }, isInstant), readAt };
   }
   private valuesOf(
     metric: { label: string; unit: string; decimalPlaces: number },
@@ -1170,36 +1188,51 @@ export class BiService {
     });
     return {
       name: profile.name as string,
-      columns: labelled as {
-        name: string;
-        label?: string;
-        type: string;
-        numeric?: boolean;
-        temporal?: boolean;
-        nonAdditive?: boolean;
-        businessType?: string;
-      }[],
+      columns: labelled as LabelledColumn[],
     };
   }
-  /** Saved metrics with what people call their column. One whose source cannot be read now goes without. */
-  async withColumnLabels<T extends { databaseId: number; expression: string }>(
+  /** What people call the columns of these sources. A source that cannot be read now, or not soon, goes without. */
+  async columnLabels(sourceIds: number[], actor: number) {
+    const known = new Map<number, LabelledColumn[]>();
+    let isLate = false;
+    const late = wait(LABELS_WAIT_MS, [], { ref: false }).finally(() => (isLate = true));
+    // Those that need no file worker first. The rest one by one, so that at most one is left running.
+    const ids = [...new Set(sourceIds)].sort(
+      (one, other) => Number(this.profiles.has(other)) - Number(this.profiles.has(one)),
+    );
+    for (const id of ids) {
+      if (isLate) break;
+      known.set(id, await Promise.race([this.labelledColumns(id, actor), late]));
+    }
+    return (sourceId: number, column: string) =>
+      known.get(sourceId)?.find(({ name }) => name === column)?.label;
+  }
+  private labelledColumns(sourceId: number, actor: number) {
+    const key = `${sourceId}:${actor}`;
+    const running = this.labelReads.get(key);
+    if (running) return running;
+    const started = this.metricColumns(sourceId, actor)
+      .then(
+        ({ columns }) => columns,
+        () => [],
+      )
+      .finally(() => this.labelReads.delete(key));
+    this.labelReads.set(key, started);
+    return started;
+  }
+  /** Saved metrics with what people call their columns. */
+  async withColumnLabels<T extends { databaseId: number; expression: string; groupBy?: string }>(
     metrics: T[],
     actor: number,
-  ): Promise<(T & { columnLabel?: string })[]> {
-    const known = new Map<number, { name: string; label?: string }[]>();
-    for (const { databaseId } of metrics)
-      if (!known.has(databaseId))
-        known.set(
-          databaseId,
-          await this.metricColumns(databaseId, actor).then(
-            ({ columns }) => columns,
-            () => [],
-          ),
-        );
+  ): Promise<(T & { columnLabel?: string; groupByLabel?: string })[]> {
+    const labelOf = await this.columnLabels(
+      metrics.map(({ databaseId }) => databaseId),
+      actor,
+    );
     return metrics.map(metric => ({
       ...metric,
-      columnLabel: known.get(metric.databaseId).find(({ name }) => name === metric.expression)
-        ?.label,
+      columnLabel: labelOf(metric.databaseId, metric.expression),
+      groupByLabel: labelOf(metric.databaseId, metric.groupBy),
     }));
   }
   /**
