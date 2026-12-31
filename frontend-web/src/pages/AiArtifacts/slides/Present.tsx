@@ -34,11 +34,20 @@ function startAt(deck: Deck, images: ShownImages | undefined, from: number) {
 const isSame = (one: Deck, other: Deck) =>
   one === other || (one.style === other.style && one.slides.join('\n') === other.slides.join('\n'));
 
-/** Where a slide stands after others were added or removed: the nearest with its id, or else the same place. */
-function placeIn(deck: Deck, slide: string, at: number) {
+/**
+ * Where a slide of an earlier version stands now: the same text, or else the same id, or else the same place. Of
+ * several alike it is the one with as many before it.
+ */
+function placeIn(deck: Deck, earlier: Deck, at: number) {
+  const slide = earlier.slides[at];
   const { id } = readSlide(slide);
-  const same = deck.slides.map((_, index) => index).filter(index => id && readSlide(deck.slides[index]).id === id);
-  return same.reduce((best, index) => (Math.abs(index - at) < Math.abs(best - at) ? index : best), same[0] ?? at);
+  const alike = [(item: string) => item === slide, (item: string) => !!id && readSlide(item).id === id];
+  for (const same of alike) {
+    const places = (of: Deck) => of.slides.map((_, index) => index).filter(index => same(of.slides[index]));
+    const now = places(deck);
+    if (now.length) return now[Math.min(places(earlier).indexOf(at), now.length - 1)];
+  }
+  return at;
 }
 
 /** The slides alone on the whole screen, and in a second window what the person who speaks needs. */
@@ -56,8 +65,7 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
   at.current = order[step];
   const leave = useRef(() => undefined);
   // Its place in the slides as they are now, when a newer version was not taken.
-  leave.current = () =>
-    void onClose(isSame(deck, playing.deck) ? at.current : placeIn(deck, playing.deck.slides[at.current], at.current));
+  leave.current = () => void onClose(isSame(deck, playing.deck) ? at.current : placeIn(deck, playing.deck, at.current));
   const hasPresenter = useRef(false);
   hasPresenter.current = !!presenter.page;
 
@@ -208,7 +216,7 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
                   : () =>
                       setPlaying(now => {
                         const place = now.order[now.step];
-                        return startAt(deck, images, placeIn(deck, now.deck.slides[place], place));
+                        return startAt(deck, images, placeIn(deck, now.deck, place));
                       })
               }
             />

@@ -33,10 +33,10 @@ export default function SlidesView({
   const { t } = useTranslation();
   const newest = useMemo(() => readDeck(html), [html]);
   const [talking, setTalking] = useState(false);
-  const readable = useRef(newest);
-  if (newest.slides.length) readable.current = newest;
+  const readable = useRef({ deck: newest, images });
+  if (newest.slides.length) readable.current = { deck: newest, images };
   // A version without a slide, saved by someone meanwhile, does not end a talk. After it, the reader hears of it.
-  const deck = talking ? readable.current : newest;
+  const { deck, images: pictures } = talking ? readable.current : { deck: newest, images };
   const [chosen, setChosen] = useState(kept?.current ?? 0);
   const last = deck.slides.length - 1;
   const at = follow ? last : Math.min(chosen, last);
@@ -143,7 +143,7 @@ export default function SlidesView({
             <div className="ml-auto flex flex-wrap justify-end gap-1">
               <Present
                 deck={deck}
-                images={images}
+                images={pictures}
                 from={at}
                 onLookForNewer={onLookForNewer}
                 onStart={() => setTalking(true)}

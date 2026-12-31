@@ -191,14 +191,24 @@ it('comes back to the last slide also when two slides have one id', () => {
   expect(screen.getByRole('button', { name: 'aiArtifact.slides.slide 3' }).getAttribute('aria-current')).toBe('true');
 });
 
-it('stays near the same slide in a newer version when two slides have one id', () => {
-  const deck = (last: string) => [slide('s1', '하나'), slide('s2', '둘'), slide('s1', last)].join('\n');
-  const { rerender } = render(<SlidesView html={deck('셋')} />);
+it.each([
+  ['the slide was changed', 's1:하나 s2:둘 s1:셋', 3, 's1:하나 s2:둘 s1:새셋', 3],
+  ['one was put before it', 's1:하나 s2:둘 s1:셋', 3, 's0:영 s1:하나 s2:둘 s1:셋', 4],
+  ['two were put before it', 's1:하나 s2:둘 s1:셋', 3, 's0:영 s9:구 s1:하나 s2:둘 s1:셋', 5],
+  ['one before it was removed', 's0:영 s1:하나 s1:셋', 2, 's1:하나 s1:셋', 1],
+  ['it was changed and one was put before it', 's1:하나 s2:둘 s1:셋', 3, 's0:영 s1:하나 s2:둘 s1:새셋', 4],
+])('stays at the slide when two slides have one id and %s', (_, before, from, after, to) => {
+  const deck = (text: string) =>
+    text
+      .split(' ')
+      .map(item => slide(item.split(':')[0], item.split(':')[1]))
+      .join('\n');
+  const { rerender } = render(<SlidesView html={deck(before)} />);
   withNotes();
-  key('End');
-  rerender(<SlidesView html={deck('새 셋')} />);
+  for (let at = 1; at < from; at += 1) key('ArrowRight');
+  rerender(<SlidesView html={deck(after)} />);
   fireEvent.click(presenter().getByRole('button', { name: 'aiArtifact.slides.takeNewerNow' }));
-  expect(place()).toBe('aiArtifact.slides.position 3/3');
+  expect(place()).toBe(`aiArtifact.slides.position ${to}/${after.split(' ').length}`);
 });
 
 it('goes on when a version without any slide is saved during the talk', () => {
@@ -255,4 +265,17 @@ it('counts the time from the clock, and stops and starts again', () => {
   act(() => void vi.advanceTimersByTime(1_000));
   expect(time()).toBe('00:01');
   expect(lasted(3_725_000)).toBe('1:02:05');
+});
+
+it('draws a taken version with its own pictures when one without a slide was saved after it', () => {
+  const name = 'aaaaaaaaaaaaaaaa';
+  const { rerender } = render(<SlidesView html={three} />);
+  withNotes();
+  const withPicture = `<section id="s1"><h1>그림</h1><img src="vm-image:${name}"></section>`;
+  rerender(<SlidesView html={withPicture} images={{ [name]: 'data:image/png;base64,AA==' }} />);
+  rerender(<SlidesView html="<p>없음</p>" images={{}} />);
+  fireEvent.click(presenter().getByRole('button', { name: 'aiArtifact.slides.takeNewerNow' }));
+  const shown = audience().querySelector('iframe');
+  fireEvent.load(shown);
+  expect(shown.contentDocument.querySelector('img').getAttribute('src')).toBe('data:image/png;base64,AA==');
 });
