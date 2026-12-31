@@ -33,6 +33,8 @@ export default function ArtifactAiPanel({
   aboutOutdated = false,
   onAboutRemove,
   proposal,
+  board = null,
+  onBoard,
 }: {
   id: string;
   /** The revision on screen; an edit is made on top of it. */
@@ -65,6 +67,10 @@ export default function ArtifactAiPanel({
   const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [asking, setAsking] = useState(false);
+  // A marked part stands on the board that was looked at when it was marked.
+  const [aboutBoard, setAboutBoard] = useState<typeof board>(null);
+  useEffect(() => setAboutBoard(about && board), [about]);
+  const target = aboutBoard ?? board;
   const query = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
@@ -109,11 +115,17 @@ export default function ArtifactAiPanel({
         modelId: ai?.id,
         ...extras,
         selected: about ?? undefined,
+        board: target?.id,
         onDraft,
       });
       onAboutRemove();
       await change(list => [...list.filter(item => item.id !== turn.id), turn]);
       if (turn.revision !== null) await onReload();
+      if (turn.boards) {
+        const { at, changed, added } = turn.boards;
+        const [first] = [...changed, ...added];
+        if (first && !changed.some(({ id: made }) => made === at.id)) onBoard?.(first.id);
+      }
       return true;
     } catch (cause) {
       const reason = askFailure(cause, signal.aborted);
@@ -157,6 +169,22 @@ export default function ArtifactAiPanel({
   const outcomeOf = ({ revision: saved, undone }: AiArtifactTurn) => {
     if (saved === null) return t('aiArtifact.ai.answered');
     return undone ? t('aiArtifact.ai.undone', { revision: saved - 1 }) : t('aiArtifact.ai.saved', { revision: saved });
+  };
+
+  const boardsOf = ({ at, changed, added, removed, kept, reordered }: NonNullable<AiArtifactTurn['boards']>) => {
+    const say = (key: string, boards: { name?: string }[]) =>
+      boards.length ? [t(`aiArtifact.design.ai.${key}`, { names: boards.map(({ name }) => name).join(', ') })] : [];
+    const order = reordered ? [t('aiArtifact.design.ai.reordered')] : [];
+    if (!changed.length && !added.length && !removed.length) return [...order, t('aiArtifact.design.ai.none')].join(' ');
+    if (!reordered && changed.length === 1 && changed[0].id === at.id && !added.length && !removed.length)
+      return t('aiArtifact.design.ai.only', { name: changed[0].name, count: kept });
+    return [
+      ...say('changed', changed),
+      ...say('added', added),
+      ...say('removed', removed),
+      ...(kept ? [t('aiArtifact.design.ai.kept', { count: kept })] : []),
+      ...order,
+    ].join(' ');
   };
 
   return (
@@ -204,6 +232,7 @@ export default function ArtifactAiPanel({
                   </Button>
                 </div>
               )}
+              {turn.boards && <p className="font-medium break-words">{boardsOf(turn.boards)}</p>}
               <p className="text-xs break-words text-muted-foreground">
                 {turn.ai && `${turn.ai} · `}
                 <span>{outcomeOf(turn)}</span>
@@ -232,24 +261,30 @@ export default function ArtifactAiPanel({
           <p className={cn('break-words', trouble.kind !== 'stopped' && 'text-destructive')}>{trouble.message}</p>
         </div>
       )}
-      <AskArtifact
-        label={t('aiArtifact.ai.editLabel')}
-        placeholder={t('aiArtifact.ai.editPlaceholder')}
-        submit={t('aiArtifact.ai.editSubmit')}
-        run={send}
-        writing={writing}
-        about={about?.text}
-        aboutOutdated={aboutOutdated}
-        onAboutRemove={onAboutRemove}
-        proposal={proposal}
-        hold={undoing}
-        onBusyChange={busy => {
-          setAsking(busy);
-          onBusyChange(busy);
-        }}
-        copy={copy}
-        className="sticky -bottom-5 -mx-5 -mb-5 border-t border-border bg-background px-5 pt-3 pb-5"
-      />
+      <div className="sticky -bottom-5 -mx-5 -mb-5 flex flex-col gap-2 border-t border-border bg-background px-5 pt-3 pb-5">
+        {target && target.others > 0 && (
+          <p className="text-xs break-words text-muted-foreground">
+            {t('aiArtifact.design.ai.lookingAt', { name: target.name })}
+          </p>
+        )}
+        <AskArtifact
+          label={t('aiArtifact.ai.editLabel')}
+          placeholder={t('aiArtifact.ai.editPlaceholder')}
+          submit={t('aiArtifact.ai.editSubmit')}
+          run={send}
+          writing={writing}
+          about={about?.text}
+          aboutOutdated={aboutOutdated}
+          onAboutRemove={onAboutRemove}
+          proposal={proposal}
+          hold={undoing}
+          onBusyChange={busy => {
+            setAsking(busy);
+            onBusyChange(busy);
+          }}
+          copy={copy}
+        />
+      </div>
     </div>
   );
 }

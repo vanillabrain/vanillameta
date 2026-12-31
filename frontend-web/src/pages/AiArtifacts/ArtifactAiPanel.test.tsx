@@ -1,15 +1,15 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ArtifactAiPanel from './ArtifactAiPanel';
 import type { AiArtifactTurn } from '@/api/aiArtifactService';
 import { MetricProposal, proposalIn } from '@/api/metricProposal';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, values?: { revision?: number; names?: string; text?: string; column?: string }) =>
-      [key, values?.revision, values?.names, values?.text, values?.column].filter(Boolean).join(' '),
+    t: (key: string, values: Record<string, string | number> = {}) =>
+      [key, ...['revision', 'names', 'name', 'text', 'column', 'count'].map(name => values[name])].filter(Boolean).join(' '),
   }),
 }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'scope' }));
@@ -37,6 +37,7 @@ const turn = (turnId: number, instruction: string, revision: number | null, repl
   files: null as string[] | null,
   selected: null as string | null,
   metric: null as AiArtifactTurn['metric'],
+  boards: null as AiArtifactTurn['boards'],
 });
 const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) => ({
   id,
@@ -327,4 +328,73 @@ it('lets the person take the marked part out of the request', () => {
   show({ about: { text: '서울 59', before: '', after: '' }, onAboutRemove });
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.selectedRemove' }));
   expect(onAboutRemove).toHaveBeenCalled();
+});
+
+describe('a design with several boards', () => {
+  const [a, b, c] = ['A안', 'B안', 'C안'].map((name, at) => ({ id: `b${at + 1}`, name }));
+  const none = { changed: [], added: [], removed: [], kept: 0, reordered: false };
+  const said = (boards: Partial<NonNullable<AiArtifactTurn['boards']>>) => ({
+    ...turn(1, '제목', 3),
+    boards: { at: b, ...none, ...boards },
+  });
+  const onBoard = vi.fn();
+  const board = { ...b, others: 2 };
+
+  it('says which board a request is about, sends it, and says that only this one changed', async () => {
+    answers(said({ changed: [b], kept: 2 }));
+    show({ board, onBoard });
+    expect(screen.getByText('aiArtifact.design.ai.lookingAt B안')).toBeInTheDocument();
+    send('제목');
+    expect(await screen.findByText('aiArtifact.design.ai.only B안 2')).toBeInTheDocument();
+    expect(service.editByAi.mock.calls[0][4]).toMatchObject({ board: 'b2' });
+    expect(onBoard).not.toHaveBeenCalled();
+  });
+
+  it('names every board that changed, came or went, and shows the first of them when the one looked at stayed', async () => {
+    answers(said({ changed: [a, c], added: [{ id: 'b4', name: 'D안' }], removed: [{ id: 'b5', name: 'E안' }], kept: 1 }));
+    show({ board, onBoard });
+    send('A안과 C안을 바꿔 줘');
+    const text = [
+      'aiArtifact.design.ai.changed A안, C안',
+      'aiArtifact.design.ai.added D안',
+      'aiArtifact.design.ai.removed E안',
+      'aiArtifact.design.ai.kept 1',
+    ].join(' ');
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(onBoard).toHaveBeenCalledWith('b1'));
+    expect(reload.mock.invocationCallOrder[0]).toBeLessThan(onBoard.mock.invocationCallOrder[0]);
+  });
+
+  it('does not say that a board changed when only the title did', async () => {
+    service.turns.mockResolvedValue([said({ kept: 3 })]);
+    show({ board });
+    expect(await screen.findByText('aiArtifact.design.ai.none')).toBeInTheDocument();
+  });
+
+  it('says that the order changed, alone and beside another change', async () => {
+    service.turns.mockResolvedValue([
+      said({ kept: 3, reordered: true }),
+      { ...said({ changed: [b], kept: 2, reordered: true }), id: 2 },
+    ]);
+    show({ board });
+    expect(await screen.findByText('aiArtifact.design.ai.reordered aiArtifact.design.ai.none')).toBeInTheDocument();
+    expect(
+      screen.getByText('aiArtifact.design.ai.changed B안 aiArtifact.design.ai.kept 2 aiArtifact.design.ai.reordered'),
+    ).toBeInTheDocument();
+  });
+
+  it('sends the board that a part was marked on, also after another one is looked at', async () => {
+    answers(said({ changed: [b], kept: 2 }));
+    const about = { text: '제목', before: '', after: '' };
+    const again = show({ board, about });
+    again({ board: { ...a, others: 2 }, about });
+    expect(screen.getByText('aiArtifact.design.ai.lookingAt B안')).toBeInTheDocument();
+    send('여기');
+    await waitFor(() => expect(service.editByAi.mock.calls[0][4]).toMatchObject({ board: 'b2' }));
+  });
+
+  it('says nothing about boards when there is only one', () => {
+    show({ board: { ...a, others: 0 } });
+    expect(screen.queryByText(/lookingAt/)).not.toBeInTheDocument();
+  });
 });

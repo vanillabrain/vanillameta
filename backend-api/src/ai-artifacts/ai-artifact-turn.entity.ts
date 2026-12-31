@@ -1,5 +1,6 @@
 import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 import type { MetricProposal } from '../bi/metric-proposal';
+import type { BoardChanges, BoardName } from './design/design-boards';
 
 /**
  * One request to the AI about an artifact and what came of it. Only the person who wrote it reads it: the
@@ -27,4 +28,8 @@ export class AiArtifactTurn {
   @Column({ type: 'text', nullable: true }) selected: string | null;
   /** The metric the AI proposed because it was missing. A person makes it, or does not. */
   @Column({ type: 'simple-json', nullable: true }) metric: MetricProposal | null;
+  /** What became of the boards of a design, and the one the person looked at. Null where there is only one. */
+  @Column({ type: 'simple-json', nullable: true }) boards:
+    | (BoardChanges & { at: BoardName })
+    | null;
 }

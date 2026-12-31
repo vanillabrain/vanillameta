@@ -50,6 +50,7 @@ const versionSchema = versionSummarySchema.extend({
   images: imagesSchema,
 });
 const accountId = z.number().int().positive();
+const boardNameSchema = z.object({ id: z.string(), name: z.string() });
 /** One of this person's requests to the AI. `revision`: what it saved; null when the AI only answered. */
 const turnSchema = z.object({
   id: z.number().int().positive(),
@@ -64,6 +65,17 @@ const turnSchema = z.object({
   selected: z.string().nullable(),
   /** The metric the AI proposed because it was missing. */
   metric: keptProposalSchema.nullish(),
+  /** Of a design with several boards: what became of them, and the one that was looked at (`at`). */
+  boards: z
+    .object({
+      at: boardNameSchema,
+      changed: z.array(boardNameSchema),
+      added: z.array(boardNameSchema),
+      removed: z.array(boardNameSchema),
+      kept: z.number().int().nonnegative(),
+      reordered: z.boolean(),
+    })
+    .nullish(),
 });
 /** The AI may have made a kind that this page does not know. It is saved, and opening it says so. */
 const answeredSchema = summarySchema.extend({ kind: z.string(), turn: turnSchema });
@@ -212,8 +224,8 @@ type AskOptions = {
   metricSource?: number;
   onDraft?: OnDraft;
 };
-/** `selected`: the part of the artifact the person marked, with the words around it. */
-type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
+/** `selected`: the part of the artifact the person marked, with the words around it. `board`: the one of a design that is looked at. */
+type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string }; board?: string };
 
 /** What someone saved through an html artifact. `by` is null when the account is gone. */
 const entrySchema = z.object({

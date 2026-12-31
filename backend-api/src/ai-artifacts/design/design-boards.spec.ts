@@ -1,3 +1,4 @@
+import { DefaultTreeAdapterTypes, parse, serializeOuter } from 'parse5';
 import cases from '../../../../shared/design-board-cases.json';
 import { boardChanges, editBoards, problemsText, readDesign } from './design-boards';
 
@@ -41,16 +42,37 @@ describe('readDesign', () => {
     ['sections left open', '<section>'],
     ['comments left open', '<!--'],
     ['css addresses left open', '<style>url("'],
-    ['paragraphs in formatting', '<i x><p>'],
-    ['tables', '<table><a>'],
+    ['quotes left open', '<p title=">'],
+    ['ends of nothing', '</b></section>'],
     ['attributes', 'a1 '],
-    ['paragraphs after sixty formatting tags', '<p>글'],
-  ])('answers soon on a long text of %s', (name, piece) => {
-    const from = Date.now();
-    let text = name === 'attributes' ? '<p ' : SIXTY.repeat(Number(name.includes('sixty')));
-    for (let at = 0; text.length < 199_000; at += 1) text += piece.replace(/a1|x/, `a${at}`);
-    readDesign(text);
-    expect(Date.now() - from).toBeLessThan(5000);
+    ['paragraphs', '<p>글'],
+    ['formatting tags', '<b a1>글</b>'],
+    ['tables', '<table><tr><td>1</table>'],
+    ['rules', '<style>p{background:url("#a")}</style>'],
+  ])('takes time only in step with the number of %s', (name, piece) => {
+    const textOf = (length: number) => {
+      let text = name === 'attributes' ? '<p ' : '';
+      for (let at = 0; text.length < length; at += 1) text += piece.replace('a1', `a${at}`);
+      return name === 'attributes' ? `${text}></p>` : text;
+    };
+    const texts = [textOf(49_000), textOf(196_000)];
+    const least = [Infinity, Infinity];
+    // Four times the text: 4 when the time is in step, 16 when each part is compared with all the others.
+    const growth = () => least[1] / least[0];
+    // Other work on the machine only adds time, so the least of a few tries counts.
+    for (let turn = 0; turn < 12 && (turn < 2 || growth() > 8); turn += 1)
+      texts.forEach((text, at) => {
+        const from = performance.now();
+        readDesign(text);
+        least[at] = Math.min(least[at], performance.now() - from);
+      });
+    expect(growth()).toBeLessThan(8);
+  });
+
+  it('stops at formatting that would be made again in every paragraph', () => {
+    const [open, close] = [SIXTY, '</i>'.repeat(60)];
+    const text = `<p>${open}<div>${'<p>글'.repeat(40_000)}</div>${close}</p>`;
+    expect(problemsText(readDesign(board('b1', text)).problems)).toMatch(/around many other <p>/);
   });
 });
 
@@ -66,6 +88,26 @@ it('tells an AI the first three reasons in a text that MCP does not cut', () => 
 
 describe('editBoards', () => {
   const changed = board('b2', '<h1>바뀜</h1>');
+
+  it('keeps the tabs, line ends and spaces of the boards and gaps that nobody named', () => {
+    const one = board('b1', '\r\n\t<p class = a >하나  </P>\r\n<br/>&nbsp;\u00a0\t');
+    const last = board('b3', '\t<svg  viewBox="0 0 1 1" />\r\n');
+    const html = `\r\n${one}\r\n\t<!--\t다음 -->\r\n${board('b2')} \t\r\n${last}\t\r\n`;
+    expect(editBoards(html, { put: changed })).toBe(html.replace(board('b2'), changed));
+  });
+
+  it('refuses a board that would swallow or change the boards after it, and names it', () => {
+    const bad = {
+      '<p>신청</p><select><option>서울': 'b2: <select> is not closed',
+      '<table><tr><td>1': 'b2: <table> is not closed',
+      '<h1><b>봄</h1>': 'b2: <b> is not closed',
+      '<form><p>x</p>': 'b2: <form> is not closed',
+    };
+    for (const [inner, reason] of Object.entries(bad)) {
+      expect(() => editBoards(three, { put: board('b2', inner) })).toThrow(reason);
+      expect(problemsText(readDesign(board('b2', inner)).problems)).toContain(reason);
+    }
+  });
 
   it('puts a changed board in its place and leaves the rest to the letter', () => {
     expect(editBoards(three, { put: changed })).toBe(three.replace(board('b2'), changed));
@@ -110,5 +152,62 @@ it('tells which boards changed from the texts', () => {
     added: [{ id: 'b4', name: 'b4 안' }],
     removed: [{ id: 'b3', name: 'b3 안' }],
     kept: 1,
+    reordered: false,
   });
+  const turned = editBoards(three, { order: ['b1', 'b3', 'b2'] });
+  expect(boardChanges(three, turned)).toMatchObject({ changed: [], kept: 3, reordered: true });
+});
+
+/** Always the same numbers, so that a failure can be repeated. */
+function numbers(seed: number) {
+  let state = seed;
+  return (below: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+}
+
+it('never changes or loses a good board beside a broken one without refusing it', () => {
+  const tags =
+    'b a i p p div li ul table tr td caption select option form button svg title style textarea h1 ruby rt'.split(
+      ' ',
+    );
+  const odd =
+    '글 < " \' <!-- --> <a/> <br> </p> </br> <![CDATA[ ]]> <p/title="> </section> <frameset>'.split(
+      ' ',
+    );
+  const good = (id: string) =>
+    board(
+      id,
+      '<form style="color:red"><p>it\'s "x" --><a>y</a></form><style>p{top:0}</style><!-- z -->',
+    );
+  const drawn = (html: string) => {
+    const body = (parse(html).childNodes[0] as DefaultTreeAdapterTypes.Element).childNodes[1];
+    return (body as DefaultTreeAdapterTypes.Element).childNodes
+      .filter(node => node.nodeName === 'section')
+      .map(node => serializeOuter(node as DefaultTreeAdapterTypes.Element));
+  };
+  const alone = drawn(good('b3'))[0];
+  let accepted = 0;
+  for (let seed = 1; seed <= 4000; seed += 1) {
+    const next = numbers(seed * 7919);
+    const grow = (depth: number): string => {
+      if (!depth || !next(4)) return next(8) ? '글' : odd[next(odd.length)];
+      const tag = tags[next(tags.length)];
+      const inner = Array.from({ length: 1 + next(2) }, () => grow(depth - 1)).join('');
+      return `<${tag}>${inner}${next(12) ? `</${tag}>` : ''}`;
+    };
+    const broken = grow(1 + next(6));
+    const html = [good('b1'), board('b2', broken), good('b3')].join('\n');
+    const { boards, problems } = readDesign(html);
+    if (problems.length) continue;
+    accepted += 1;
+    const ids = boards.map(({ id }) => id);
+    expect({ broken, ids, last: drawn(html)[2] }).toEqual({
+      broken,
+      ids: ['b1', 'b2', 'b3'],
+      last: alone,
+    });
+  }
+  expect(accepted).toBeGreaterThan(500);
 });

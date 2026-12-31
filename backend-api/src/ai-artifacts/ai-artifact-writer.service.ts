@@ -47,6 +47,13 @@ import {
   AiArtifactsService,
   aiArtifactContentSchemas,
 } from './ai-artifacts.service';
+import {
+  BoardChanges,
+  BoardPlace,
+  DesignEditError,
+  problemsText,
+  readDesign,
+} from './design/design-boards';
 import { sheetValues } from './sheet-values';
 
 /** The artifact as it is after a request to the AI, and the turn that was kept of it. */
@@ -107,6 +114,25 @@ function validAnswer(answer: ParsedArtifactAnswer | null): ParsedArtifactAnswer 
   return answer;
 }
 
+/** Why the boards of an answer cannot be saved, or '' when they can. */
+const refusalOf = (answer: ParsedArtifactAnswer | null): string =>
+  answer?.kind === 'design' ? problemsText(readDesign(String(answer.content.html)).problems) : '';
+
+const hasSeveral = (before: BoardPlace[] | null, after?: BoardChanges) =>
+  !!before &&
+  !!after &&
+  Math.max(before.length, after.changed.length + after.added.length + after.kept) > 1;
+
+/** The board a request is about. Without a choice there is nothing to name. */
+function lookedAtOf(boards: BoardPlace[], id: unknown): BoardPlace {
+  const board = boards.length === 1 ? boards[0] : boards.find(each => each.id === id);
+  if (!board)
+    throw new BadRequestException(
+      `board: the id of the board looked at is needed: ${boards.map(each => each.id).join(', ')}`,
+    );
+  return board;
+}
+
 const namesOf = (sent: { name: string }[]) => (sent.length ? sent.map(({ name }) => name) : null);
 
 /** Left out when it does not fit what the model was told of the source: the reply still says what is missing. */
@@ -151,17 +177,23 @@ export class AiArtifactWriterService {
     await assertMayWrite(this.db.manager, actor.actorId);
     const { block: metrics, places } = await metricsBlock(this.bi, metricSource, actor.actorId);
     const ai = aiNameOf(modelId);
-    const said = await this.ask(
-      actor,
-      'artifact-create',
-      CREATE_ARTIFACT_SYSTEM,
-      createArtifactPrompt(text, files, metrics),
-      run,
-      modelId,
-      images,
-    );
-    const { text: raw, proposal } = takeProposal(said);
-    const answer = validAnswer(parseArtifactAnswer(raw));
+    const askFor = async (refused?: string) => {
+      const said = await this.ask(
+        actor,
+        'artifact-create',
+        CREATE_ARTIFACT_SYSTEM,
+        createArtifactPrompt(text, files, metrics, refused),
+        run,
+        modelId,
+        images,
+      );
+      const { text: raw, proposal } = takeProposal(said);
+      return { raw, proposal, answer: parseArtifactAnswer(raw) };
+    };
+    const first = await askFor();
+    const refused = refusalOf(first.answer);
+    const { raw, proposal, answer: read } = refused ? await askFor(refused) : first;
+    const answer = validAnswer(read);
     return this.commit(actor, run.signal, async manager => {
       const made = await this.artifacts.createOwn(
         { actorId: actor.actorId },
@@ -176,6 +208,7 @@ export class AiArtifactWriterService {
         files: namesOf([...files, ...images]),
         selected: null,
         metric: proposalOf(proposal, places),
+        boards: null,
       };
       return { ...made, turn: await addTurn(manager, whose(actor, made.id), turn) };
     });
@@ -192,6 +225,7 @@ export class AiArtifactWriterService {
     marked?: unknown,
     metricSource?: unknown,
     pictures?: unknown,
+    board?: unknown,
   ): Promise<AiArtifactAnswered> {
     const text = instructionOf(instruction);
     const selected = selectionOf(marked);
@@ -205,9 +239,14 @@ export class AiArtifactWriterService {
     const current = await this.artifacts.editable({ actorId: actor.actorId }, id);
     await assertMayWrite(this.db.manager, actor.actorId);
     if (current.revision !== revision) throw new ConflictException('revision mismatch');
-    // The answer may repeat the whole artifact, so one that cannot fit the output is refused before the call.
     const body = artifactBody(current.kind, current.content);
-    if (estimateTokens(body) > ARTIFACT_OUTPUT_TOKENS)
+    const boards = current.kind === 'design' ? readDesign(body).boards : null;
+    const lookedAt = boards && lookedAtOf(boards, board);
+    const at = lookedAt && { id: lookedAt.id, name: lookedAt.name };
+    // The answer may repeat the whole artifact, or the whole board, so one that cannot fit the output is
+    // refused before the call.
+    const longest = lookedAt ? body.slice(lookedAt.start, lookedAt.end) : body;
+    if (estimateTokens(longest) > ARTIFACT_OUTPUT_TOKENS)
       throw new BadRequestException({
         error: 'AI_INPUT_TOO_LARGE',
         message: 'AI에 보낼 내용이 너무 큽니다. 범위를 줄여 다시 시도해 주세요.',
@@ -216,7 +255,7 @@ export class AiArtifactWriterService {
     const conversation = await conversationFor(this.db.manager, whose(actor, current.id));
     const values = await sheetValues(current);
     const ai = aiNameOf(modelId);
-    const askFor = async (whole: boolean) => {
+    const askFor = async (whole: boolean, reason = '') => {
       const answered = await this.ask(
         actor,
         'artifact-edit',
@@ -228,20 +267,30 @@ export class AiArtifactWriterService {
           metrics,
           selected,
           values: values && 'values' in values ? values.values : null,
+          lookingAt: at ?? undefined,
+          refused: reason,
         }),
         run,
         modelId,
         images,
       );
       const { text: raw, proposal } = takeProposal(answered);
-      const only = parseReplyOnly(raw, whole);
-      if (only) return { reply: only, answer: null, proposal };
-      const answer = parseArtifactEdit(raw, { title: current.title, body }, whole);
-      return answer && { reply: replyOf(raw), answer, proposal };
+      const again = whole || !!reason;
+      const only = parseReplyOnly(raw, again);
+      if (only) return { reply: only, answer: null, proposal, refused: '' };
+      try {
+        const answer = parseArtifactEdit(raw, { title: current.title, body }, again);
+        return answer && { reply: replyOf(raw), answer, proposal, refused: refusalOf(answer) };
+      } catch (error) {
+        if (!(error instanceof DesignEditError)) throw error;
+        return { reply: null, answer: null, proposal, refused: error.message };
+      }
     };
-    // Changes that do not fit are never made in part: the same model is asked once more, for the whole.
-    const said = (await askFor(false)) ?? (await askFor(true));
-    if (!said) throw invalidAnswer();
+    // Changes that do not fit are never made in part: the same model is asked once more, for the whole or
+    // with the reason why its boards were refused.
+    const first = await askFor(false);
+    const said = first && !first.refused ? first : await askFor(!first, first?.refused);
+    if (!said || said.refused) throw invalidAnswer();
     const answer = said.answer && validAnswer(said.answer);
     if (answer && answer.kind !== current.kind) throw invalidAnswer();
     return this.commit(actor, run.signal, async manager => {
@@ -269,6 +318,7 @@ export class AiArtifactWriterService {
         files: namesOf([...files, ...images]),
         selected: selected ? keptPart(selected) : null,
         metric: proposalOf(said.proposal, places),
+        boards: hasSeveral(boards, saved.boards) ? { ...saved.boards, at } : null,
       };
       return { ...saved, turn: await addTurn(manager, whose(actor, current.id), turn) };
     });

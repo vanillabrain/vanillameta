@@ -26,16 +26,18 @@
 | `too-long`, `no-board`, `too-many`, `id`, `same-id`, `name`, `size`, `depth` | 위의 한도를 어김 |
 | `outside` | 시안 밖의 글, `<style>`, `<meta>`, `<title>`, 다른 요소. 주석과 빈 html·head·body는 된다 |
 | `nested` | 시안 안의 `<section>` |
-| `unclosed` | 주석, 스타일, textarea를 뺀 뒤 `<section`과 `</section>`의 수가 다름 |
-| `tag` | `DESIGN_TAGS`에 없는 태그 |
+| `unclosed` | 자기를 둘러싼 요소가 끝나기 전에 닫히지 않은 요소, 따옴표, 주석. HTML이 끝 태그를 빼도 된다고 하는 것(`li`, `p`, `td`, `option` 등)은 된다 |
+| `tag` | `DESIGN_TAGS`에 없는 태그, `<svg>` 안의 HTML 태그, `<select>` 안의 `option`·`optgroup`·`hr`이 아닌 태그 |
 | `script` | `<script>`, `on*` 속성, `javascript:` |
 | `address` | `vm-image:`나 `data:image/`가 아닌 그림, `srcset`, `srcdoc`, `background`, 바깥을 가리키는 css `url()`, `@import`, `@font-face`, 비었거나 `#…`이 아닌 링크와 `action` |
-| `attribute` | `@click`, `:class`처럼 XML이 담지 못하는 이름 |
+| `attribute` | `@click`, `:class`처럼 XML이 담지 못하는 이름, 비어 있지 않은 시안의 `data-remove`, 한 태그에 200개가 넘는 속성 |
 | `motion` | `@keyframes`. 움직임을 끄므로 서서히 나타나는 글은 끝내 보이지 않는다 |
+
+열린 채 끝난 요소 하나가 뒤의 시안을 삼키거나 모습을 바꿀 수 있다. 그래서 `openProblems`(`design-rules.ts`와 `rules.ts`)가 파서보다 먼저 글을 읽고, 걸리면 시안을 읽지 않고 그 까닭만 돌려준다. 이 검사를 통과한 시안은 어느 시안 옆에 놓아도 이웃을 바꾸지 않는다.
 
 그리는 데 쓰이지 않는 속성(`tabindex`, `target`, `href="#"`)은 받고, 웹이 다시 저장할 때 뺀다. AI가 읽는 까닭은 `problemsText`가 영어 280자 안으로 적는다.
 
-`editBoards`는 자리로 잘라 붙이므로 건드리지 않은 시안은 글자까지 같다. 무엇이 바뀌었는지는 `boardChanges`가 앞뒤를 견주어 말하고, AI의 말은 쓰지 않는다.
+`editBoards`는 자리로 잘라 붙이므로 건드리지 않은 시안은 글자까지 같다. 무엇이 바뀌었는지와 순서가 바뀌었는지는 `boardChanges`가 앞뒤를 견주어 말하고, AI의 말은 쓰지 않는다.
 
 ## 격리
 
@@ -66,6 +68,7 @@
 - 시안을 가리키지 않은 요청은 보고 있는 시안만 고친다. 날짜 같은 사실도 그렇다. 화면은 바뀐 시안과 그대로인 시안을 서버가 견준 대로 알린다.
 - 모르는 날짜, 장소, 값은 `[장소]`처럼 빈자리로 남긴다.
 - AI의 답은 바꾼 시안만 담는다. 답에 없는 시안은 그대로 있다. 규칙을 어긴 답은 같은 모델에 한 번만 다시 묻는다.
+- AI가 쓰는 동안 지금 시안은 화면에 그대로 있고, 다 쓴 시안만 제자리에 들어간다(`withFinished`).
 - 외부 AI는 보고 있는 시안을 알 수 없으므로 여럿이면 묻는다. `vm_update_artifact`의 `boards`로 바꾼 시안만 보내고, 버전이 다르면 거절된다.
 - 화면을 위한 규칙은 `BE/ai-artifact-design.ts`의 `DESIGN_RULES` 하나이고, 앱의 AI와 MCP가 함께 쓴다.
 

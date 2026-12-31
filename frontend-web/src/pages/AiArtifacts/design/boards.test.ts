@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cases from '../../../../../shared/design-board-cases.json';
-import { copyOf, designText, finishedBoards, firstDesign, freeBoardId, readDesign, withBoard } from './boards';
+import { copyOf, designText, finishedBoards, firstDesign, freeBoardId, readDesign, withBoard, withFinished } from './boards';
 
 type Case = {
   name: string;
@@ -72,4 +72,13 @@ it('starts a design by hand with a board that can be saved', () => {
 it('shows an answer up to its last finished board', () => {
   expect(finishedBoards('<section id="b1">')).toBeNull();
   expect(finishedBoards(`${section('글')}<section id="b2">`)).toBe(section('글'));
+});
+
+it('puts the finished boards of an answer into the design, and keeps the others', () => {
+  const [a, b, c] = ['b1', 'b2', 'b3'].map(id => section(id, id));
+  const now = [a, b].join('\n\n');
+  expect(withFinished(now, '<section id="b2">')).toBe(now);
+  const changed = section('<h1>새</h1>', 'b2');
+  expect(withFinished(now, `${changed}\n<section id="b1" data-na`)).toBe([a, changed].join('\n\n'));
+  expect(withFinished(now, `${changed}\n${c}`)).toBe([a, changed, c].join('\n\n'));
 });

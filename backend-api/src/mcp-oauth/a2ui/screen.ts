@@ -20,7 +20,7 @@ type Artifact = {
   title: string;
   revision: number;
   updatedAt: string;
-  /** A document's markdown, a sheet's table, or null for kinds only opened in VanillaMeta. */
+  /** A document's markdown, the list of a design's boards, a sheet's table, or null for kinds only opened in VanillaMeta. */
   body: { markdown: string } | { table: Table; chart?: Chart } | null;
 };
 
@@ -89,9 +89,22 @@ function artifactOf(value: Record<string, unknown> | null): Artifact | null {
     const table = chart && tableOf(chartTable(chart));
     return chart && table ? { ...base, body: { table, chart } } : null;
   }
+  if (summary.kind === 'design' && Array.isArray(value.boards))
+    return { ...base, body: { markdown: boardList(value.boards) } };
   if (summary.kind !== 'document') return { ...base, body: null };
   const markdown = (value.content as { markdown?: unknown } | undefined)?.markdown;
   return typeof markdown === 'string' ? { ...base, body: { markdown } } : null;
+}
+
+/** The names and sizes of the boards of a design. They are drawn only in VanillaMeta. */
+function boardList(boards: unknown[]): string {
+  const lines = boards.map(board => {
+    const { name, width, height } = (board ?? {}) as Record<string, unknown>;
+    return `- ${literal(cutText(String(name).replace(/\s+/g, ' '), CELL_CHARACTERS))} ${Number(
+      width,
+    )} × ${Number(height)}`;
+  });
+  return [...lines, '', OPEN_IN_PRODUCT].join('\n');
 }
 
 const isChartType = (value: unknown): value is Chart['chartType'] =>
