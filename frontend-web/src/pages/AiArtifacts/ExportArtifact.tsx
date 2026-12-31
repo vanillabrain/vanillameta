@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Download, FileSpreadsheet, Presentation, Printer } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText, Presentation, Printer } from 'lucide-react';
 import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EXCEL_MIME, excelFile, excelTable } from './artifactExcel';
 import { artifactSlides, PPTX_MIME, pptxFile } from './artifactPptx';
+import { DOCX_MIME, wordFile } from './artifactWord';
 import { exportFileName, saveFile } from './exportFile';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
@@ -61,6 +62,7 @@ export default function ExportArtifact({
     if (!table) throw new Error('No table');
     return blobOf(excelFile(title, table), EXCEL_MIME);
   };
+  const word = async () => blobOf(wordFile(await treeOf(String(content.markdown)), { title, images }), DOCX_MIME);
   const pptx = async () => {
     if (kind === 'slides') return blobOf(pptxFile(await drawnDeck(readDeck(String(content.html)), images)), PPTX_MIME);
     const tree = kind === 'document' ? await treeOf(String(content.markdown)) : undefined;
@@ -91,6 +93,12 @@ export default function ExportArtifact({
             <DropdownMenuItem disabled={disabled || (kind === 'sheet' && !seen)} onSelect={() => void save(excel, 'xlsx')}>
               <FileSpreadsheet />
               {t('aiArtifact.export.excel')}
+            </DropdownMenuItem>
+          )}
+          {kind === 'document' && (
+            <DropdownMenuItem disabled={disabled} onSelect={() => void save(word, 'docx')}>
+              <FileText />
+              {t('aiArtifact.export.word')}
             </DropdownMenuItem>
           )}
           {kind !== 'sheet' && (

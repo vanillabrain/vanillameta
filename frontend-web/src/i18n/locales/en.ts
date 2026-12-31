@@ -206,6 +206,7 @@ export default {
     export: {
       title: 'Download',
       excel: 'Excel (XLSX)',
+      word: 'Word (DOCX)',
       pptx: 'PowerPoint (PPTX)',
       pdf: 'Save as PDF or print',
       failed: 'The file could not be made. Try again in a moment.',

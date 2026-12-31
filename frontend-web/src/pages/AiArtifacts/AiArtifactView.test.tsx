@@ -1427,12 +1427,36 @@ it('downloads a sheet as an Excel file named after it, also for someone who may 
   [createObjectURL, revokeObjectURL, press].forEach(spy => spy.mockRestore());
 });
 
-it('offers PowerPoint and PDF for a document, and prints it with its title', async () => {
+it('downloads a document as a Word file named after it', async () => {
+  const saved: { name: string; type: string }[] = [];
+  let blob: Blob | undefined;
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation(value => {
+    blob = value as Blob;
+    return 'blob:x';
+  });
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  const press = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push({ name: this.download, type: blob?.type ?? '' });
+  });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
+  show('/ai-artifacts/' + id);
+  await openExports();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'aiArtifact.export.word' }));
+
+  await waitFor(() =>
+    expect(saved).toEqual([
+      { name: 'Alpha briefing.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+    ]),
+  );
+  [createObjectURL, revokeObjectURL, press].forEach(spy => spy.mockRestore());
+});
+
+it('offers Word, PowerPoint and PDF for a document, and prints it with its title', async () => {
   const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
   const { container } = show('/ai-artifacts/' + id);
   await openExports();
-  expect(exportsOffered()).toEqual(['aiArtifact.export.pptx', 'aiArtifact.export.pdf']);
+  expect(exportsOffered()).toEqual(['aiArtifact.export.word', 'aiArtifact.export.pptx', 'aiArtifact.export.pdf']);
   fireEvent.click(screen.getByRole('menuitem', { name: 'aiArtifact.export.pdf' }));
 
   await waitFor(() => expect(print).toHaveBeenCalledTimes(1));

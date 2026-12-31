@@ -80,8 +80,21 @@ const nodes: Record<string, NodeSpec> = {
     code: true,
     defining: true,
     attrs: { lang: { default: null }, meta: { default: null } },
-    parseDOM: [{ tag: 'pre', preserveWhitespace: 'full' }],
-    toDOM: () => ['pre', { class: LOOK.pre, spellcheck: 'false' }, ['code', 0]],
+    parseDOM: [
+      {
+        tag: 'pre',
+        preserveWhitespace: 'full',
+        getAttrs: dom => ({
+          lang: (dom as Element).getAttribute('data-lang'),
+          meta: (dom as Element).getAttribute('data-meta'),
+        }),
+      },
+    ],
+    toDOM: ({ attrs }) => [
+      'pre',
+      { class: LOOK.pre, spellcheck: 'false', 'data-lang': attrs.lang, 'data-meta': attrs.meta },
+      ['code', 0],
+    ],
   }),
   thematicBreak: block({ parseDOM: [{ tag: 'hr' }], toDOM: () => ['hr', { class: LOOK.hr }] }),
   /** What the editor cannot draw, such as a footnote. It stays as it is, and shows its Markdown. */
@@ -102,10 +115,14 @@ const nodes: Record<string, NodeSpec> = {
     parseDOM: [
       {
         tag: 'img[data-url]',
-        getAttrs: dom => ({ url: (dom as Element).getAttribute('data-url'), alt: (dom as Element).getAttribute('alt') }),
+        getAttrs: dom => ({
+          url: (dom as Element).getAttribute('data-url'),
+          alt: (dom as Element).getAttribute('alt'),
+          title: (dom as Element).getAttribute('title'),
+        }),
       },
     ],
-    toDOM: ({ attrs }) => ['img', { 'data-url': attrs.url, alt: attrs.alt ?? '' }],
+    toDOM: ({ attrs }) => ['img', { 'data-url': attrs.url, alt: attrs.alt ?? '', title: attrs.title }],
   },
   break: {
     group: 'inline',
@@ -139,7 +156,7 @@ const marks: Record<string, MarkSpec> = {
         tag: 'a[href]',
         getAttrs: dom => {
           const url = defaultUrlTransform((dom as Element).getAttribute('href') ?? '');
-          return url ? { url } : (false as const);
+          return url ? { url, title: (dom as Element).getAttribute('title') } : (false as const);
         },
       },
     ],
