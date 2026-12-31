@@ -17,7 +17,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { exportFileName, saveFile } from '../exportFile';
 import { pageOf, PdfPage, pdfFile } from './boardPdf';
-import { boardPng, FontMissing, pngProblem, shadowsMayTurn, TooLarge } from './boardPng';
+import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
 import { Board, readDesign } from './boards';
 import { cutOff, Side } from './cutOff';
 import { openBoard } from './hiddenBoard';
@@ -29,7 +29,7 @@ type Props = {
   disabled?: boolean;
 };
 /** What a person should know about a board before taking it. */
-type Check = { cut: Side[]; blocked: boolean; shadows: boolean };
+type Check = { cut: Side[]; blocked: boolean };
 
 const PDF_SCALE = 2;
 const PAGE_PIXELS = 64_000_000;
@@ -38,6 +38,10 @@ const NAME_LENGTH = 100;
 
 const pdfScale = ({ width, height }: Board) => Math.min(PDF_SCALE, Math.sqrt(PAGE_PIXELS / (width * height)));
 
+/** Marks that nobody sees and that show a name in another order than it is written. */
+const ORDER_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const fileName = (name: string, extension: string) => exportFileName(name.replace(ORDER_MARKS, ''), extension);
+
 /** A name for each board that no other has, on a disk that does not tell A from a. */
 function fileNames(title: string, boards: Board[], extension: string, mark = '') {
   const used = new Set<string>();
@@ -45,7 +49,7 @@ function fileNames(title: string, boards: Board[], extension: string, mark = '')
     let file: string;
     for (let count = 1; !file || used.has(file.toLowerCase()); count += 1) {
       const end = ` - ${name}${count > 1 ? ` (${count})` : ''}${mark}`;
-      file = exportFileName(title.slice(0, NAME_LENGTH - end.length) + end, extension);
+      file = fileName(title.slice(0, NAME_LENGTH - end.length) + end, extension);
     }
     used.add(file.toLowerCase());
     return file;
@@ -79,7 +83,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
     setProgress(null);
     const checkAll = async () => {
       for (const board of boards) {
-        let check: Check = { cut: [], blocked: false, shadows: false };
+        let check: Check = { cut: [], blocked: false };
         try {
           // eslint-disable-next-line no-await-in-loop
           const { page, failed, close } = await openBoard(board, images);
@@ -88,7 +92,6 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
             check = {
               cut: failed.length ? [] : cutOff(page),
               blocked: !!pngProblem(page),
-              shadows: shadowsMayTurn(page),
             };
           } finally {
             close();
@@ -140,7 +143,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
         if (work.current !== own) return;
       }
       if (kind === 'pdf') {
-        const name = chosen.length > 1 ? exportFileName(title, 'pdf') : fileNames(title, chosen, 'pdf')[0];
+        const name = chosen.length > 1 ? fileName(title, 'pdf') : fileNames(title, chosen, 'pdf')[0];
         saveFile(pdfFile(pages, title), name);
         if (chosen.some(board => pdfScale(board) < PDF_SCALE)) setTold({ text: say('reduced') });
       } else {
@@ -149,7 +152,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
         else {
           // A PNG is packed already.
           const zip = zipSync(Object.fromEntries(names.map((name, index) => [name, pngs[index]])), { level: 0 });
-          saveFile(new Blob([zip as BlobPart], { type: 'application/zip' }), exportFileName(title, 'zip'));
+          saveFile(new Blob([zip as BlobPart], { type: 'application/zip' }), fileName(title, 'zip'));
         }
       }
     } catch (error) {
@@ -243,7 +246,6 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
           {chosen.length > 1 && `${say('zip')} `}
           {say('pdfWords')}
         </p>
-        {chosen.some(({ id }) => checks[id]?.shadows) && <p className="break-keep text-destructive">{say('shadows')}</p>}
         <p role="status" className="text-muted-foreground empty:hidden">
           {progress ?? (open && !isChecked ? say('checking') : told && !told.failed ? told.text : null)}
         </p>

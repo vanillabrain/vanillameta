@@ -56,15 +56,22 @@ afterEach(() => {
   delete HTMLElement.prototype.setPointerCapture;
 });
 
-it('shows all boards at first, and one across the width on a phone', () => {
+it('shows all boards at first, and one across the width on a phone with the edge of the next', () => {
   show();
   expect(zoom() * 20).toBeLessThan(1200);
   cleanup();
   width = 390;
   show();
-  expect(zoom()).toBe(37);
+  const seenOfNext = 390 - (12 + 10 * zoom() + 24);
+  expect(seenOfNext).toBeGreaterThan(15);
+  expect(seenOfNext).toBeLessThan(40);
   fireEvent.click(button('aiArtifact.design.view.all'));
   expect(zoom() * 20).toBeLessThan(390);
+  cleanup();
+  render(
+    <DesignCanvas {...{ onActive }} boards={[boards[0]]} active="b1" label="canvas" draw={(_, by) => <p>{by * 1000}</p>} />,
+  );
+  expect(screen.getByText('366')).toBeTruthy();
 });
 
 it('zooms by button and by the wheel with Ctrl, and leaves a plain wheel to scrolling', () => {

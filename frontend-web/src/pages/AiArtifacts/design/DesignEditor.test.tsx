@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { aiArtifactService } from '@/api/aiArtifactService';
@@ -182,6 +182,7 @@ it('moves what is let go over another board to that board, in one step', async (
   await dragTitle({ clientX: 450, clientY: 60 });
   expect(titles()).toEqual([[], ['둘', '하나']]);
   expect(onBoard).toHaveBeenLastCalledWith('b2');
+  expect(screen.queryByText('aiArtifact.design.edit.blocked.outside')).toBeNull();
   await undo();
   expect(titles()).toEqual([['하나'], ['둘']]);
   await done();
@@ -192,9 +193,52 @@ it('puts back what is let go where no board is', async () => {
   await open();
   await dragTitle({ clientX: 20, clientY: 2000 });
   expect(titles()).toEqual([['하나'], ['둘']]);
+  expect(screen.getByText('aiArtifact.design.edit.blocked.outside')).toBeTruthy();
   expect(pageOf(0).querySelector('h1').getAttribute('style')).toBeNull();
   await done();
   expect(aiArtifactService.update).not.toHaveBeenCalled();
+});
+
+it('changes the size from one px on, and not by a mere click on a handle', async () => {
+  await open();
+  const title = pageOf(0).querySelector('h1');
+  title.parentElement.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
+  title.getBoundingClientRect = () => new DOMRect(10, 10, parseFloat(title.style.width) || 100, 40);
+  press(title);
+  const handle = document.querySelector('[data-handle="1,0"]');
+  const at = { button: 0, pointerId: 1, clientX: 110, clientY: 30 };
+  const pull = (by: number, pointerType = 'mouse') => {
+    // jsdom has no pointer events of its own, and would drop the type.
+    const event = (type: 'pointerDown' | 'pointerMove' | 'pointerUp', clientX: number) => {
+      const made = createEvent[type](handle, { ...at, clientX });
+      Object.defineProperty(made, 'pointerType', { value: pointerType });
+      fireEvent(handle, made);
+    };
+    event('pointerDown', 110);
+    event('pointerMove', 110 + by);
+    event('pointerUp', 110 + by);
+  };
+  pull(0);
+  pull(-2, 'touch');
+  expect(title.getAttribute('style')).toBeNull();
+  pull(-1);
+  expect(title.style.width).toBe('99px');
+  await done();
+  expect(saved()[0].html).toContain('width: 99px');
+});
+
+it('puts something new in the middle of what the window shows of the board', async () => {
+  await open();
+  const px = (value: string) => parseFloat(value) || 0;
+  (pageOf(0).defaultView as any).HTMLElement.prototype.getBoundingClientRect = function rect(this: HTMLElement) {
+    const { left, top, width, height } = this.style;
+    return new DOMRect(px(left), px(top), px(width), px(height));
+  };
+  // Scrolled: only the lowest 244 px of the 844 are in the window.
+  stage(0).getBoundingClientRect = () => new DOMRect(0, -600, 390, 844);
+  fireEvent.click(button('aiArtifact.slides.addTable'));
+  const { top, bottom } = pageOf(0).querySelector('table').getBoundingClientRect();
+  expect((top + bottom) / 2).toBe(722);
 });
 
 it('opens the menu of a board beside it, so that its background is seen', async () => {
@@ -279,6 +323,11 @@ it('saves words that are typed on a board, and leaves its neighbours to the lett
 it('says why nobody can type into a drawn field, and saves nothing', async () => {
   await open();
   const field = pageOf(1).querySelector('input');
+  // Once is enough: the tools have no colour for its words.
+  press(field);
+  expect(screen.getByText('aiArtifact.design.edit.blocked.field')).toBeTruthy();
+  press(pageOf(1).querySelector('h1'));
+  expect(screen.queryByText('aiArtifact.design.edit.blocked.field')).toBeNull();
   press(field, true);
   expect(screen.getByText('aiArtifact.design.edit.blocked.field')).toBeTruthy();
   expect(pageOf(1).querySelector('[contenteditable]')).toBeNull();

@@ -55,7 +55,8 @@ async function rulesOf(page: Document) {
   return inside.join('') + rules.replace(/@font-face\s*\{[^}]*\}/g, '');
 }
 
-const CSS_BREAK = /(\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\\[\s\S]|[{};])/;
+/** What never ends goes on to the end, or a string to the end of its line, as in CSS. Trying it again at every start is slow. */
+const CSS_BREAK = /(\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?|\\[\s\S]|[{};])/;
 /** A tag or, after a bracket, an attribute. Not a class, an id, a pseudo-class or a value. */
 const CSS_NAME = /(\[\s*|^|[^\w.#:=\\\u0080-\uffff-])([A-Za-z][\w-]*)/g;
 
@@ -88,13 +89,21 @@ function selectorsAsNamed(css: string, board: Element) {
   return parts.join('');
 }
 
-/** WebKit leaves a `content-visibility: auto` block out of a picture. `contain` keeps what it cut off on screen. */
-function drawSkipped(page: Document, board: Element, copy: Element) {
+/** What WebKit would draw in a picture in another way than on the page. */
+function asOnPage(page: Document, board: Element, copy: Element) {
   const copies = copy.querySelectorAll<HTMLElement>('*');
   board.querySelectorAll('*').forEach((element, at) => {
-    if (page.defaultView.getComputedStyle(element).getPropertyValue('content-visibility') !== 'auto') return;
-    copies[at].style.setProperty('content-visibility', 'visible', 'important');
-    copies[at].style.setProperty('contain', 'content');
+    const look = page.defaultView.getComputedStyle(element);
+    const { style } = copies[at];
+    // It leaves such a block out. `contain` keeps what it cut off on screen.
+    if (look.getPropertyValue('content-visibility') === 'auto') {
+      style.setProperty('content-visibility', 'visible', 'important');
+      style.setProperty('contain', 'content');
+    }
+    // It draws a box that stands alone in its opacity so that its shadow shows through. With a line, which nobody
+    // sees, the box is not alone.
+    if (Number(look.opacity) < 1 && look.outlineStyle === 'none')
+      style.setProperty('outline', '1px solid rgb(0 0 0 / 0.004)', 'important');
   });
 }
 
@@ -111,7 +120,7 @@ async function boardSvg(page: Document) {
   copy.body.querySelectorAll('style').forEach(style => {
     style.textContent = selectorsAsNamed(style.textContent, copy.body.firstElementChild);
   });
-  if (isWebKit()) drawSkipped(page, board, copy.body.firstElementChild);
+  if (isWebKit()) asOnPage(page, board, copy.body.firstElementChild);
   // A comment may hold --, which XML does not take.
   const walker = copy.createTreeWalker(copy.body, NodeFilter.SHOW_COMMENT);
   const comments: Node[] = [];
@@ -172,12 +181,19 @@ export async function boardPng(page: Document, scale: number): Promise<Blob> {
   const context = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   try {
     context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const { width: wide, height: high } = canvas;
+    const draw = async () => {
+      // WebKit draws the shadows of a picture on a canvas like those of the canvas itself: upside down, not turned or
+      // scaled with the picture, and some not at all. In a bitmap they are as on the page.
+      const drawn = isWebKit() ? await createImageBitmap(image, { resizeWidth: wide, resizeHeight: high }) : image;
+      context.fillRect(0, 0, wide, high);
+      context.drawImage(drawn, 0, 0, wide, high);
+      if (drawn !== image) (drawn as ImageBitmap).close();
+    };
+    await draw();
     if (isWebKit()) {
       await wait(WEBKIT_WAIT_MS);
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      await draw();
     }
     // Beyond its limit a canvas takes every call and stays empty.
     if (context.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data[3] !== 255) throw new TooLarge();
@@ -208,15 +224,4 @@ export function pngProblem(page: Document): 'fields' | null {
     );
   };
   return Array.from(page.querySelectorAll('input')).some(isLost) ? 'fields' : null;
-}
-
-/** WebKit can turn the shadows of boxes and words the other way up in a picture. */
-export function shadowsMayTurn(page: Document) {
-  if (!isWebKit()) return false;
-  return Array.from(page.querySelectorAll('body>section, body>section *')).some(element =>
-    ['', '::before', '::after'].some(part => {
-      const { boxShadow, textShadow } = page.defaultView.getComputedStyle(element, part);
-      return [boxShadow, textShadow].some(shadow => shadow && shadow !== 'none');
-    }),
-  );
 }

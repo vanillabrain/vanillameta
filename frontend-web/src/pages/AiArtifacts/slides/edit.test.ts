@@ -1,10 +1,12 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { shapeOf } from '../design/shape';
 import { readSlide } from './deck';
 import {
   changeTable,
   insert,
   objectOf,
   objectsOf,
+  resizeShape,
   slideText,
   snapped,
   styleText,
@@ -12,10 +14,13 @@ import {
   textBoxes,
   tidyTyped,
   toLayer,
+  writtenOf,
 } from './edit';
 
 afterEach(() => {
   document.body.innerHTML = '';
+  delete document.documentElement.dataset.surface;
+  vi.restoreAllMocks();
 });
 const draw = (inside: string) => {
   document.body.innerHTML = `<section>${inside}</section>`;
@@ -125,4 +130,57 @@ it('goes through everything on a slide for the keyboard, and not into the notes'
     '<div><h2>가 <b>나</b></h2><p>다</p></div><div id="shape"></div><svg><path/></svg><table><tbody><tr><td>칸</td></tr></tbody></table><aside><p>메모</p></aside>',
   );
   expect(objectsOf(section).map(item => item.tagName)).toEqual(['H2', 'P', 'DIV', 'svg', 'TABLE']);
+});
+
+/** jsdom lays nothing out: a box is where its styles put it, and a fixed table is as wide as its columns at least. */
+const layOut = () =>
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+    const px = (value: string) => parseFloat(value) || 0;
+    const { left, top, width, height } = this.style;
+    const columns = Array.from(this.querySelectorAll('col'), col => px(col.style.width));
+    const wide = Math.max(
+      px(width),
+      columns.reduce((sum, col) => sum + col, 0),
+    );
+    return new DOMRect(px(left), px(top), wide, px(height) || 40);
+  });
+
+it('makes a table with fixed columns narrower, and all of it comes back', () => {
+  document.documentElement.dataset.surface = 'board';
+  layOut();
+  draw(
+    '<table style="position: absolute; table-layout: fixed; width: 300px"><colgroup><col style="width: 100px"><col style="width: 200px"></colgroup><tbody><tr><td>1</td><td>2</td></tr></tbody></table>',
+  );
+  const table = at('table');
+  table.querySelectorAll('col').forEach(col => {
+    Object.defineProperty(col, 'offsetWidth', { get: () => parseFloat(col.style.width) });
+  });
+  const before = table.outerHTML;
+  const restore = writtenOf(table);
+  const from = shapeOf(table);
+  resizeShape(table, from, { width: 150, height: from.height });
+  expect(shapeOf(table).width).toBe(150);
+  expect(Array.from(table.querySelectorAll('col'), col => col.style.width)).toEqual(['50px', '100px']);
+  restore();
+  expect(table.outerHTML).toBe(before);
+});
+
+it('puts new things in the middle of what is seen of a board, and no two onto each other', () => {
+  document.documentElement.dataset.surface = 'board';
+  layOut();
+  const section = draw('<div style="width: 1080px; height: 1350px"></div>');
+  Object.assign(section.dataset, { width: '1080', height: '1350' });
+  const middles = (seen?: { x: number; y: number; width: number; height: number }) =>
+    (['text', 'rect', 'table', 'ellipse', 'rect'] as const).map(kind => {
+      const { left, top, width, height } = insert(section, kind, { seen }).getBoundingClientRect();
+      return [Math.round(left + width / 2), Math.round(top + height / 2)];
+    });
+  const seen = { x: 300, y: 900, width: 400, height: 300 };
+  const inSight = middles(seen);
+  expect(inSight[0]).toEqual([500, 1050]);
+  expect(new Set(inSight.map(String)).size).toBe(5);
+  for (const [x, y] of inSight) expect(Math.max(x - 500, y - 1050)).toBeLessThan(60);
+  const whole = middles();
+  expect(whole[0]).toEqual([540, 675]);
+  expect(new Set(whole.map(String)).size).toBe(5);
 });

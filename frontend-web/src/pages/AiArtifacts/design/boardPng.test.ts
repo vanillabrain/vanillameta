@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { boardPng, FontMissing, pngProblem, shadowsMayTurn, TooLarge } from './boardPng';
+import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
 
 /** jsdom has neither fonts nor a canvas. What a picture looks like was compared in real browsers. */
 const FACE = '@font-face{font-family:Jua;font-weight:400;src:url("https://app.test/jua.woff2");unicode-range:U+0-FF}';
@@ -28,6 +28,8 @@ beforeEach(() => {
   document.head.innerHTML = `<style>${FACE}</style>`;
   document.body.innerHTML = '<section id="b1">글</section>';
   withFont('loaded');
+  // jsdom calls itself WebKit too.
+  vi.stubGlobal('createImageBitmap', async () => ({ close: () => undefined }));
   vi.stubGlobal('fetch', async () => ({ ok: true, blob: async () => new Blob(['font']) }));
 });
 afterEach(() => {
@@ -86,17 +88,28 @@ it('finds the fields that Firefox leaves out of a picture, and only there', () =
   expect(problemOf('<input type="email"><select><option>하나</option></select><textarea></textarea>')).toBeNull();
 });
 
-it('draws a second time in WebKit, which leaves a large photo out of the first, and only there', async () => {
+it('draws a second time in WebKit, which leaves a large photo out of the first, and only there from a bitmap', async () => {
   const drawn = async (userAgent: string) => {
     vi.restoreAllMocks();
     vi.stubGlobal('navigator', { userAgent });
+    const bitmap = { close: vi.fn() };
+    const createBitmap = vi.fn<(image: unknown, size: object) => Promise<object>>(async () => bitmap);
+    vi.stubGlobal('createImageBitmap', createBitmap);
     const drawImage = withCanvas(255, new Blob(['png']));
     const from = performance.now();
-    await boardPng(document, 1);
-    return { times: drawImage.mock.calls.length, waited: performance.now() - from >= 250 };
+    await boardPng(document, 2);
+    return {
+      times: drawImage.mock.calls.length,
+      // Shadows are right only in a bitmap that has the size of the file already.
+      fromBitmap: drawImage.mock.calls.every(([picture]) => picture === bitmap),
+      sizes: createBitmap.mock.calls.map(([, size]) => size),
+      waited: performance.now() - from >= 250,
+    };
   };
-  expect(await drawn(SAFARI)).toEqual({ times: 2, waited: true });
-  expect(await drawn(CHROME)).toEqual({ times: 1, waited: false });
+  Object.defineProperties(document.querySelector('section'), { offsetWidth: { value: 30 }, offsetHeight: { value: 40 } });
+  const size = { resizeWidth: 60, resizeHeight: 80 };
+  expect(await drawn(SAFARI)).toEqual({ times: 2, fromBitmap: true, sizes: [size, size], waited: true });
+  expect(await drawn(CHROME)).toEqual({ times: 1, fromBitmap: false, sizes: [], waited: false });
 });
 
 it('writes selectors in the picture as the elements are named', async () => {
@@ -126,24 +139,20 @@ it('writes selectors in the picture as the elements are named', async () => {
   );
 });
 
-it.each([
-  ['box-shadow: 0 4px 8px black', true],
-  ['text-shadow: 0 4px black', true],
-  ['filter: drop-shadow(0 4px 2px black)', false],
-])('knows the shadows that WebKit can turn over: %s', (style, expected) => {
-  // jsdom has no pseudo-elements, and does not say `none`.
-  vi.spyOn(window, 'getComputedStyle').mockImplementation(element => {
-    const { boxShadow, textShadow } = (element as HTMLElement).style;
-    return { boxShadow: boxShadow || 'none', textShadow: textShadow || 'none' } as CSSStyleDeclaration;
-  });
-  document.body.innerHTML = `<section><p style="${style}">글</p></section>`;
-  vi.stubGlobal('navigator', { userAgent: SAFARI });
-  expect(shadowsMayTurn(document)).toBe(expected);
-  vi.stubGlobal('navigator', { userAgent: CHROME });
-  expect(shadowsMayTurn(document)).toBe(false);
+it('writes the rules of a picture without delay when nothing in them ends', async () => {
+  withCanvas(255, new Blob(['png']));
+  const src = vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
+  document.body.innerHTML = `<section id="b1"><style>H1{color:red}${'/* '.repeat(60_000)}</style><h1></h1></section>`;
+  const from = performance.now();
+  await boardPng(document, 1);
+  expect(performance.now() - from).toBeLessThan(1500);
+  // A string ends with its line.
+  document.body.innerHTML = '<section id="b1"><style>i{content:"a\nH1{color:red}</style><h1></h1></section>';
+  await boardPng(document, 1);
+  expect(decodeURIComponent(String(src.mock.calls.at(-1)[0]))).toContain('\nh1{color:red}');
 });
 
-it('draws in WebKit the blocks that it would skip', async () => {
+it('writes for WebKit what it would skip, and a line where a shadow would show through a box', async () => {
   withCanvas(255, new Blob(['png']));
   vi.stubGlobal('navigator', { userAgent: SAFARI });
   const src = vi.spyOn(HTMLImageElement.prototype, 'src', 'set');
@@ -152,12 +161,15 @@ it('draws in WebKit the blocks that it would skip', async () => {
     element =>
       ({
         fontSize: '16px',
+        opacity: element.classList.contains('pale') ? '0.7' : '1',
+        outlineStyle: 'none',
         getPropertyValue: () => (element.classList.contains('later') ? 'auto' : ''),
       } as unknown as CSSStyleDeclaration),
   );
-  document.body.innerHTML = '<section id="b1"><p>가</p><div class="later">나</div></section>';
+  document.body.innerHTML = '<section id="b1"><p>가</p><div class="later">나</div><i class="pale"></i></section>';
   await boardPng(document, 1);
   const picture = decodeURIComponent(String(src.mock.calls.at(-1)[0]).split(',')[1]);
   expect(picture).toMatch(/<div class="later" style="content-visibility: ?visible !important; contain: content;">나/);
   expect(picture).toContain('<p>가</p>');
+  expect(picture).toMatch(/<i class="pale" style="outline: [^"]*!important;">/);
 });
