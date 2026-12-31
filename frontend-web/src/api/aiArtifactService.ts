@@ -18,10 +18,10 @@ const writerSchema = z.object({ name: z.string().nullable() }).nullable();
 /** The pictures that the content names, by id. Only data: addresses of pictures, so showing one asks no server. */
 const imagesSchema = z.record(z.string().regex(/^data:image\/(png|jpeg|webp);base64,/)).default({});
 const detailSchema = summarySchema.extend({
+  createdAt: z.string().optional(),
   content: z.record(z.unknown()),
   images: imagesSchema,
   ownership: z.enum(['owned', 'received']),
-  createdAt: z.string().optional(),
   ownerName: z.string(),
   writer: writerSchema,
   canEdit: z.boolean(),
@@ -104,6 +104,37 @@ const publicArtifactSchema = z.object({
   images: imagesSchema,
 });
 
+/** One number of a company metric as it was reported for a week. Text where a number would lose digits. */
+const weekReportSchema = z.object({
+  metricId: z.number().int().positive(),
+  dateColumn: z.string(),
+  week: z.string(),
+  label: z.string(),
+  unit: z.string().nullable(),
+  decimalPlaces: z.number(),
+  value: z.union([z.number(), z.string()]).nullable(),
+  inProgress: z.boolean(),
+  reportedAt: z.string(),
+  /** Null for someone who has left. */
+  reportedBy: z.string().nullable(),
+  timeZone: z.string(),
+  calculationChanged: z.boolean(),
+  /** The number stays, and cannot be read or reported again. */
+  metricDeleted: z.boolean().default(false),
+});
+const weekReportsSchema = z.object({
+  /** A week is its Monday, as YYYY-MM-DD in the time zone of the company. */
+  currentWeek: z.string(),
+  timeZone: z.string(),
+  timeZoneSet: z.boolean(),
+  canReport: z.boolean(),
+  reports: z.array(weekReportSchema),
+  /** How many this person may not see. */
+  hidden: z.number(),
+});
+
+export type AiArtifactWeekReport = z.infer<typeof weekReportSchema>;
+export type AiArtifactWeekReports = z.infer<typeof weekReportsSchema>;
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactTurn = z.infer<typeof turnSchema>;
 export type AiArtifactAnswered = z.infer<typeof answeredSchema>;
@@ -129,8 +160,8 @@ const once = { _retry: true };
 // An expired sign-in is refused before the model is asked, so these two may be sent again after a refresh.
 // The server allows a model call up to 180 s; the default client timeout is 10 s.
 const AI_TIMEOUT_MS = 190_000;
-// Pictures take longer than text on a slow line.
-const UPLOAD = { timeout: 60_000 };
+// Pictures take longer than text on a slow line, and a metric is computed on the whole table.
+const SLOW = { timeout: 60_000 };
 
 /** An answer the AI is still writing: what it makes, and the text so far. */
 export type AiArtifactDraft = {
@@ -215,7 +246,7 @@ export const aiArtifactService = {
     images: AttachedImage[] = [],
   ): Promise<AiArtifactSummary> {
     const body = { kind, title, content, images: images.map(sentImage) };
-    return summarySchema.parse((await post(root, body, images.length ? UPLOAD : undefined)).data);
+    return summarySchema.parse((await post(root, body, images.length ? SLOW : undefined)).data);
   },
   /** The model picks the kind and the title. Nothing is saved unless the answer is a valid artifact. */
   async createByAi(
@@ -257,7 +288,7 @@ export const aiArtifactService = {
     continues = false,
   ): Promise<number> {
     const body = { expectedRevision, title, content, images: images.map(sentImage), ...(continues && { continues }) };
-    return summarySchema.parse((await put(artifactPath(id), body, images.length ? UPLOAD : undefined)).data).revision;
+    return summarySchema.parse((await put(artifactPath(id), body, images.length ? SLOW : undefined)).data).revision;
   },
   // The page inside the artifact chooses the names, so the server checks them and they stay out of the address.
   async entries(id: string, list: unknown) {
@@ -273,6 +304,14 @@ export const aiArtifactService = {
   /** For the owner: the entries of everyone. */
   async clearEntries(id: string): Promise<void> {
     await del(`${artifactPath(id)}/entries`);
+  },
+  async weekReports(id: string, signal?: AbortSignal): Promise<AiArtifactWeekReports> {
+    return weekReportsSchema.parse((await get(`${artifactPath(id)}/week-reports`, undefined, { signal })).data);
+  },
+  /** The server computes the number. `newer`: someone reported the same week later, and that one stays. */
+  async reportWeek(id: string, week: string, metric: { metricId: number; dateColumn: string }) {
+    const response = await put(`${artifactPath(id)}/week-reports/${week}`, metric, SLOW);
+    return z.object({ report: weekReportSchema, kept: z.enum(['this', 'newer']) }).parse(response.data);
   },
   async versions(id: string, owned: boolean, signal?: AbortSignal) {
     const response = await get(versionsPath(id, owned), undefined, { signal });

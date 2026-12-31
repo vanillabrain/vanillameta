@@ -375,6 +375,18 @@ suite('saved metrics of a company PostgreSQL', () => {
     await companyZone(null);
   });
 
+  it('says whether a column is a date, also where no zone is involved', async () => {
+    const count = await make({ aggregation: 'COUNT' });
+    const byDate = async (by: string) => (await bi.metricValues(count, { by }, OWNER, 0)).byDate;
+    expect(await Promise.all(['ordered_on', 'wall', 'paid_at', 'branch'].map(byDate))).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(await bi.metricValues(count, {}, OWNER, 0)).not.toHaveProperty('byDate');
+  });
+
   it('says which zone the days were counted in, and whether an admin set it', async () => {
     const count = await make({ aggregation: 'COUNT' });
     const week = { by: 'paid_at', per: 'week' };

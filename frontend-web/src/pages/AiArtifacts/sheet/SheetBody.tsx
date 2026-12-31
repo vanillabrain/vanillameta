@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Cell } from '../artifactDraft';
+import type { MetricReads } from '../artifactMetrics';
 import { sheetSchema } from '../sheetSchema';
 import { printsWide, table } from '../tableLook';
 import ColumnMenu from './ColumnMenu';
@@ -24,13 +25,15 @@ type Props = {
   madeAt?: string;
   /** Hears how to get the sheet as it is on the screen, and null while it is not there yet. */
   onSeen?: (seen: { sheet: () => SeenSheet } | null) => void;
+  onReads?: (reads: MetricReads) => void;
 };
 
-export default function SheetBody({ content, signedIn, madeAt, onSeen }: Props) {
+export default function SheetBody({ content, signedIn, madeAt, onSeen, onReads }: Props) {
   const { t } = useTranslation();
   const sheet = useMemo(() => sheetSchema.parse(content) as SheetContent, [content]);
   const { columns, rows: cells } = sheet;
-  const { values, failed, notes } = useCalculatedSheet(sheet, signedIn, madeAt);
+  const { values, failed, notes, reads } = useCalculatedSheet(sheet, signedIn, madeAt);
+  useEffect(() => onReads?.(reads), [reads]);
   const { rows, numeric, shown } = useMemo(() => shownSheet(sheet, values, failed), [sheet, values, failed]);
   const list = useMemo(() => listLength(cells), [cells]);
   // A new version keeps the look as long as it has the same columns.

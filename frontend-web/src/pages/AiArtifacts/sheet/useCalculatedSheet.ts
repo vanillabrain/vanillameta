@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { changedOn, isNotNumber, MetricAnswer, metricReader } from '../artifactMetrics';
+import {
+  AskedMetric,
+  changedOn,
+  isNotNumber,
+  MetricAnswer,
+  MetricReader,
+  metricReader,
+  MetricReads,
+  Question,
+  withAsked,
+} from '../artifactMetrics';
 import { questionsIn, showsMetrics, valueIn, withMetrics } from './metricCells';
 import type { SheetContent, Value } from './sheetCells';
 import { useSheetValues } from './useSheetValues';
@@ -11,6 +21,7 @@ export type CalculatedSheet = {
   failed: boolean;
   /** What to tell about the company metrics in the sheet: which were read and when, and what is missing. */
   notes: string[];
+  reads: MetricReads;
 };
 
 const two = (value: number) => String(value).padStart(2, '0');
@@ -24,11 +35,11 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean, mad
   const { t } = useTranslation();
   const [answers, setAnswers] = useState(NO_ANSWERS);
   const [at, setAt] = useState('');
-  const reader = useRef<ReturnType<typeof metricReader>>();
+  const reader = useRef<MetricReader>();
+  reader.current ??= metricReader();
   const questions = useMemo(() => JSON.stringify(showsMetrics(content) ? questionsIn(content) : []), [content]);
   useEffect(() => {
     if (!signedIn) return undefined;
-    reader.current ??= metricReader();
     let wanted = true;
     JSON.parse(questions).forEach(async question => {
       const answer = await reader.current?.read(question);
@@ -71,5 +82,15 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean, mad
     return { filled, notes: [...readAt, ...Array.from(changes), ...Array.from(missing)] };
   }, [content, questions, answers, at, signedIn, madeAt]);
   const { values, failed } = useSheetValues(filled ?? content, !filled);
-  return { values, failed, notes };
+  const reads = useMemo<MetricReads>(
+    () => ({
+      asked: (JSON.parse(questions) as Question[]).reduce<AskedMetric[]>((known, question) => {
+        const answer = answers[JSON.stringify(question)];
+        return answer ? withAsked(known, question, answer) : known;
+      }, []),
+      reader: reader.current as MetricReader,
+    }),
+    [questions, answers],
+  );
+  return { values, failed, notes, reads };
 }
