@@ -1,3 +1,5 @@
+import { dress } from './dress';
+
 /** Where something stands on a board when it, or something around it, may be turned, scaled or skewed. */
 type Point = { x: number; y: number };
 /** The part of a transform that turns and scales: x' = a·x + c·y, y' = b·x + d·y. */
@@ -157,12 +159,12 @@ export function keepPlace(element: HTMLElement | SVGElement, change: () => void)
     change();
     return;
   }
-  const { marginRight, marginBottom, marginTop } = styleOf(element);
+  const { display, marginRight, marginBottom, marginTop } = styleOf(element);
   const was = shapeOf(element);
   const moved = neighbours(element);
   change();
   const set = (side: 'marginRight' | 'marginBottom' | 'marginTop') => (value: number) => {
-    element.style[side] = `${Math.round(value * 100) / 100}px`;
+    dress(element, { [side]: `${Math.round(value * 100) / 100}px` });
   };
   const off = (axis: 'x' | 'y') => () => {
     const { before, after } = moved(axis);
@@ -174,10 +176,13 @@ export function keepPlace(element: HTMLElement | SVGElement, change: () => void)
   if (Math.abs(higher) < 0.01) return;
   const below = px(marginBottom) - higher;
   settle(set('marginBottom'), below, off('y'));
+  // The line of writing that it stands in keeps its height below. What is left to take is above.
+  const left = off('y')();
+  if (/^inline/.test(display) && Math.abs(left) > NEAR) settle(set('marginTop'), px(marginTop) - left, off('y'));
   // Things that stand on one line of writing went along with the line of this one.
   const { before, after } = moved('y');
   const line = Math.abs(before) > NEAR && Math.abs(after) > NEAR ? after : 0;
   if (!line) return;
-  set('marginTop')(px(marginTop) - line);
+  set('marginTop')(px(element.style.marginTop || marginTop) - line);
   settle(set('marginBottom'), px(element.style.marginBottom) + line, off('y'));
 }

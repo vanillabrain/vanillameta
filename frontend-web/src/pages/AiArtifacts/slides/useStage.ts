@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { dressMarked } from '../design/dress';
 import type { Look } from '../design/look';
 import { lookOf } from '../design/look';
 import { back, Shape, shapeOf } from '../design/shape';
@@ -14,6 +15,7 @@ import {
   hasWordsAt,
   insert,
   isBoard,
+  isSeenOn,
   moveBy,
   NewObject,
   notesIn,
@@ -54,9 +56,10 @@ type Drag = {
   others: Box[];
   /** What a press without a move picks: something inside the selection. */
   inner?: HTMLElement | null;
-  /** On a board: how the one that is resized stood, and what puts it back there. */
+  /** On a board: how the one that is resized stood. */
   shape?: Shape;
-  restore?: () => void;
+  /** On a board: what puts each one back where it started. */
+  restore?: (() => void)[];
 };
 
 /** Screen px before a press becomes a move. */
@@ -65,6 +68,9 @@ const SMALLEST = 8;
 /** Screen px from which a guide pulls on a board, which may be shown at any size. */
 const NEAR = 6;
 const TWICE_MS = 350;
+
+/** Starts the tag of a step that changes two boards. */
+export const ACROSS = 'across:';
 
 /** One thing copied on a slide, for another slide or another deck in this tab. */
 let clip: { html: string; text: string; at: Box; shape: Shape; look: Look; from: Element; images: ShownImages } | null =
@@ -92,13 +98,15 @@ type Options = {
   onBlocked?: (why: Blocked) => void;
   /** A font of a design is chosen for something on this page. */
   onFont?: (page: Document, family: string) => void;
+  /** The other board that lies the most under a place of the window, for what is let go there. */
+  boardUnder?: (place: DOMRect) => Stage | null;
 };
 
 /**
  * What is selected, moved and typed on the slide in the frame. The slide in the frame is the truth while someone
  * works on it; `onChange` hears its text after each step. The same `tag` twice in a row is one step to undo.
  */
-export function useStage({ skipped, images, onChange, onImages, onBlocked, onFont }: Options) {
+export function useStage({ skipped, images, onChange, onImages, onBlocked, onFont, boardUnder }: Options) {
   const [page, setPage] = useState<Document | null>(null);
   const [selected, setSelected] = useState<HTMLElement[]>([]);
   const [typing, setTyping] = useState<HTMLElement | null>(null);
@@ -212,6 +220,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     if (selection && !selection.isCollapsed && command) {
       page.execCommand('styleWithCSS', false, 'true');
       page.execCommand(command, false, value);
+      if (board) dressMarked(typing, name, value);
       commit(`type:${round.current}`);
       return;
     }
@@ -242,6 +251,8 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
   // Inside the frame: only while someone types.
   const inFrame = (event: Event) => {
     if (!typing) return;
+    // The tools show how the marked words look.
+    if (event.type === 'selectionchange' && board) refresh();
     if (event.type === 'input') commit(`type:${round.current}`);
     if (event.type === 'drop') event.preventDefault();
     if (event.type === 'paste') {
@@ -285,7 +296,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
   heard.current = inFrame;
   useEffect(() => {
     if (!page) return undefined;
-    const names = ['input', 'drop', 'paste', 'keydown'];
+    const names = ['input', 'drop', 'paste', 'keydown', 'selectionchange'];
     const listen = (event: Event) => heard.current(event);
     names.forEach(name => page.addEventListener(name, listen));
     return () => names.forEach(name => page.removeEventListener(name, listen));
@@ -350,7 +361,8 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
       moved: false,
       start: items.map(boxOf),
       others: near.map(boxOf).filter(box => box.width && box.height),
-      ...(board && handle && { shape: shapeOf(items[0]), restore: writtenOf(items[0]) }),
+      ...(board && { restore: items.map(writtenOf) }),
+      ...(board && handle && { shape: shapeOf(items[0]) }),
     };
   };
 
@@ -381,7 +393,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
       }
       if (now.shape) {
         // Always from where it started, so that the way there leaves nothing behind.
-        now.restore();
+        now.restore[0]();
         if (width !== box.width || height !== box.height) resizeShape(selected[0], now.shape, { width, height }, now.handle);
         refresh();
         return;
@@ -413,6 +425,33 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     refresh();
   };
 
+  /** What was let go beside this board is seen no more: it goes to the board that it lies on, or back. */
+  const letGo = (now: Drag, event: React.PointerEvent) => {
+    const gone = selected.filter(item => !isSeenOn(item, surface));
+    const own = overlay.current.getBoundingClientRect();
+    const scale = own.width / surface.width;
+    const seen = gone.length ? around(gone.map(boxOf)) : null;
+    const other =
+      seen && event.type === 'pointerup'
+        ? boardUnder?.(
+            new DOMRect(own.left + seen.x * scale, own.top + seen.y * scale, seen.width * scale, seen.height * scale),
+          )
+        : null;
+    const its = other?.overlay.current.getBoundingClientRect() ?? own;
+    const from = { x: (its.left - own.left) / scale, y: (its.top - own.top) / scale };
+    const taken = gone.filter(item => other && isSeenOn(item, surfaceOf(other.section), from));
+    selected.forEach((item, index) => gone.includes(item) && !taken.includes(item) && now.restore[index]());
+    const pieces = taken.map(item => {
+      const at = shapeOf(item);
+      return { look: lookOf(item), at: { ...at, x: at.x - from.x, y: at.y - from.y } };
+    });
+    taken.forEach(item => item.remove());
+    if (taken.length) select(selected.filter(item => !taken.includes(item)));
+    const tag = `${ACROSS}${event.timeStamp}`;
+    commit(taken.length ? tag : undefined);
+    if (taken.length) other.take(pieces, tag);
+  };
+
   const end = (event: React.PointerEvent) => {
     if (touched.current) {
       const { under: tapped } = touched.current;
@@ -437,7 +476,8 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     const now = drag.current;
     drag.current = null;
     setGuides([]);
-    if (now?.moved) commit();
+    if (now?.moved && board && !now.handle) letGo(now, event);
+    else if (now?.moved) commit();
     else if (now?.inner) select([now.inner]);
   };
 
@@ -580,6 +620,16 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     end,
     onDoubleClick: (event: React.MouseEvent) => {
       if (section) openAt(at(event));
+    },
+    /** Something from another board, at its place on this one. */
+    take: (pieces: { look: Look; at: Shape }[], tag: string) => {
+      const copies = pieces.map(({ look: seen, at: place }) => {
+        onFont?.(page, seen.html);
+        return pasteOnBoard(section, seen.html, place, seen, true);
+      });
+      select(copies.filter(Boolean));
+      commit(tag);
+      focus();
     },
     onKeyDown,
     onCopy,

@@ -1,5 +1,6 @@
 import { cleanBoard } from '../design/boards';
 import type { BoardSize } from '../design/boards';
+import { dress, isBoard, keepDressed } from '../design/dress';
 import { keepSizes, Look } from '../design/look';
 import { back, captionHeight, keepPlace, linearOf, Shape, shapeOf, through } from '../design/shape';
 import { cleanSlide, SLIDE } from './deck';
@@ -7,12 +8,12 @@ import { cleanSlide, SLIDE } from './deck';
 /** Changes one slide where it is drawn, in the page of its frame. All sizes are px of the slide. */
 export type Box = { x: number; y: number; width: number; height: number };
 
+export { isBoard };
+
 const viewOf = (element: Element) => element.ownerDocument.defaultView;
 const computed = (element: Element) => viewOf(element).getComputedStyle(element);
 const isInline = (element: Element) => /^(inline|contents|ruby.*)$/.test(computed(element).display);
 export const sectionOf = (page: Document) => page.body.querySelector<HTMLElement>(':scope > section');
-/** Whether this stands on a board of a design. What a slide does stays as it is. */
-export const isBoard = (element: Element) => element.ownerDocument.documentElement.dataset.surface === 'board';
 export const surfaceOf = (section: HTMLElement): BoardSize =>
   isBoard(section) ? { width: Number(section.dataset.width), height: Number(section.dataset.height) } : SLIDE;
 const cleaned = (section: Element, board: boolean) => (board ? cleanBoard(section) : cleanSlide(section));
@@ -155,7 +156,7 @@ export function outOfLine(element: HTMLElement | SVGElement) {
   const words = element.ownerDocument.createRange();
   words.selectNodeContents(element);
   const was = words.getBoundingClientRect();
-  Object.assign(element.style, { display: 'inline-block', verticalAlign: 'top' });
+  dress(element, { display: 'inline-block', verticalAlign: 'top' });
   const now = words.getBoundingClientRect();
   moveBy(element, was.left - now.left, was.top - now.top);
 }
@@ -173,7 +174,7 @@ export function moveBy(element: HTMLElement | SVGElement, dx: number, dy: number
   const [x = '0px', y = '0px'] = !now || now === 'none' ? [] : now.match(/calc\([^)]*\)|\S+/g) ?? [];
   const add = (value: string, by: number) =>
     /^-?[\d.]+(px)?$/.test(value) ? `${round(parseFloat(value) + by)}px` : `calc(${value} + ${round(by)}px)`;
-  element.style.translate = `${add(x, dx)} ${add(y, dy)}`;
+  dress(element, { translate: `${add(x, dx)} ${add(y, dy)}` });
 }
 
 /** Only the sides that change are fixed, so a text that is made narrower still grows downwards. */
@@ -203,7 +204,6 @@ type Size = { width: number; height: number };
 
 function setSize(element: HTMLElement | SVGElement, from: Size, to: Size) {
   outOfLine(element);
-  const { style } = element;
   const own = computed(element);
   const around = computed(element.parentElement);
   const wide = Math.abs(to.width - from.width) > 0.05;
@@ -214,13 +214,13 @@ function setSize(element: HTMLElement | SVGElement, from: Size, to: Size) {
     // A row or a column of the layout must not stretch or shrink it again, nor let go of the side that stays.
     if (/^row/.test(around.flexDirection || 'row')) width = to.width;
     else if (!high && Number(own.flexGrow)) least = to.height;
-    style.flex = '0 0 auto';
+    dress(element, { flex: '0 0 auto' });
   }
-  style.boxSizing = 'border-box';
-  if (width !== null) Object.assign(style, { width: `${round(width)}px`, minWidth: '0', maxWidth: 'none' });
+  dress(element, { boxSizing: 'border-box' });
+  if (width !== null) dress(element, { width: `${round(width)}px`, minWidth: '0', maxWidth: 'none' });
   const height = Math.max(0, to.height - captionHeight(element));
-  if (high) Object.assign(style, { height: `${round(height)}px`, minHeight: '0', maxHeight: 'none' });
-  else if (least !== null) style.minHeight = `${round(least)}px`;
+  if (high) dress(element, { height: `${round(height)}px`, minHeight: '0', maxHeight: 'none' });
+  else if (least !== null) dress(element, { minHeight: `${round(least)}px` });
   if (high && element.tagName === 'TABLE') tighten(element as unknown as HTMLTableElement, to.height);
 }
 
@@ -233,9 +233,11 @@ function tighten(table: HTMLTableElement, height: number) {
     for (const cell of rows.flatMap(row => Array.from(row.cells))) {
       const { paddingTop, paddingBottom } = computed(cell);
       const less = over / rows.length / 2;
-      cell.style.paddingTop = `${round(Math.max(0, parseFloat(paddingTop) - less))}px`;
-      cell.style.paddingBottom = `${round(Math.max(0, parseFloat(paddingBottom) - less))}px`;
-      cell.style.height = 'auto';
+      dress(cell, {
+        paddingTop: `${round(Math.max(0, parseFloat(paddingTop) - less))}px`,
+        paddingBottom: `${round(Math.max(0, parseFloat(paddingBottom) - less))}px`,
+        height: 'auto',
+      });
     }
   }
 }
@@ -272,23 +274,43 @@ function putMiddle(element: HTMLElement | SVGElement, { x, y }: Point) {
 
 /** Fixed at a place of the board, out of the layout. */
 function pinShape(element: HTMLElement, at: Shape) {
-  Object.assign(element.style, { position: 'absolute', margin: '0' });
+  dress(element, { position: 'absolute', margin: '0' });
   // Written down even when it is right already: its neighbours held it.
   setSize(element, { width: 0, height: 0 }, at);
   putMiddle(element, at);
 }
 
-/** Something copied, put on this board as it looked. `look` when the rules of this board do not reach it. */
-export function pasteOnBoard(section: HTMLElement, html: string, at: Shape, look?: Look) {
+/** Over what is there, also over what has an order of its own. */
+function overAll(section: HTMLElement, element: HTMLElement) {
+  if (Array.from(section.children).some(child => Number(computed(child).zIndex) > 0)) toLayer(element, 'front');
+}
+
+/** Whether anything of the item, or of what it holds, lies on a board that starts at `from`. */
+export const isSeenOn = (item: Element, { width, height }: BoardSize, from: Point = { x: 0, y: 0 }) =>
+  [item, ...Array.from(item.querySelectorAll('*'))].map(boxOf).some(box => {
+    const [x, y] = [box.x - from.x, box.y - from.y];
+    return box.width && box.height && x + box.width >= 1 && y + box.height >= 1 && x <= width - 1 && y <= height - 1;
+  });
+
+/**
+ * Something copied, put on this board as it looked. `look` when the rules of this board do not reach it. `exact` puts it
+ * just at `at`, and otherwise it lies a step beside that and as a whole on the board.
+ */
+export function pasteOnBoard(section: HTMLElement, html: string, at: Shape, look?: Look, exact?: boolean) {
   const holder = section.ownerDocument.createElement('div');
   holder.innerHTML = look?.html ?? html;
   const copy = cleanBoard(holder).firstElementChild as HTMLElement | null;
   if (!copy) return null;
   section.append(copy);
   if (look) {
-    copy.style.position = 'absolute';
-    copy.style.margin = '0';
+    keepDressed(copy);
+    dress(copy, { position: 'absolute', margin: '0' });
     keepSizes(copy, look.sizes);
+  }
+  if (exact) {
+    pinShape(copy, at);
+    overAll(section, copy);
+    return copy;
   }
   const { width, height } = surfaceOf(section);
   const within = (value: number, size: number, whole: number) =>
@@ -306,8 +328,8 @@ export function toLayer(element: HTMLElement | SVGElement, end: 'front' | 'back'
   const others = Array.from(element.parentElement.children)
     .filter(item => item !== element)
     .map(item => Number(computed(item).zIndex) || 0);
-  if (computed(element).position === 'static') element.style.position = 'relative';
-  element.style.zIndex = String(end === 'front' ? Math.max(0, ...others) + 1 : Math.min(0, ...others) - 1);
+  if (computed(element).position === 'static') dress(element, { position: 'relative' });
+  dress(element, { zIndex: String(end === 'front' ? Math.max(0, ...others) + 1 : Math.min(0, ...others) - 1) });
 }
 
 const COPY_OFFSET = 32;
@@ -432,8 +454,8 @@ export function insert(
     for (const side of ['left', 'top'] as const)
       element.style[side] = `${parseFloat(element.style[side]) + copyStep(section)}px`;
   section.insertBefore(element, notesIn(section));
-  // Over what is there, also over what has an order of its own.
-  if (Array.from(section.children).some(child => Number(computed(child).zIndex) > 0)) toLayer(element, 'front');
+  keepDressed(element);
+  overAll(section, element);
   return element;
 }
 
@@ -449,7 +471,7 @@ export type TextStyle =
 /** Words that are drawn with a gradient do not show the colour that they are given. */
 function plainFill(element: HTMLElement) {
   const { color, webkitTextFillColor } = computed(element);
-  if (isBoard(element) && webkitTextFillColor !== color) element.style.webkitTextFillColor = 'currentcolor';
+  if (isBoard(element) && webkitTextFillColor !== color) dress(element, { webkitTextFillColor: 'currentcolor' });
 }
 
 /** On every box with words. Words inside that look different on their own follow, as in PowerPoint. */
@@ -458,17 +480,40 @@ export function styleText(root: HTMLElement, name: TextStyle, value: string) {
   for (const box of boxes.length ? boxes : [root]) {
     const inside = Array.from(box.querySelectorAll<HTMLElement>('*')).filter(isInline);
     if (name === 'color') [box, ...inside].forEach(plainFill);
-    box.style[name] = value;
+    dress(box, { [name]: value });
     if (name === 'textAlign') continue;
-    for (const inner of inside) inner.style[name] = name === 'textDecorationLine' ? 'none' : 'inherit';
+    for (const inner of inside) dress(inner, { [name]: name === 'textDecorationLine' ? 'none' : 'inherit' });
   }
+}
+
+/** What holds the first of the marked words, or the first words of the box when none are marked. */
+function firstWords(box: HTMLElement): Element {
+  const marks = box.isContentEditable && box.ownerDocument.getSelection();
+  const marked = marks && marks.rangeCount ? marks.getRangeAt(0) : null;
+  const walker = box.ownerDocument.createTreeWalker(box, 4);
+  let first: Text | null = null;
+  while (walker.nextNode()) {
+    const words = walker.currentNode as Text;
+    if (!words.data.trim() || isApart(words.parentElement)) continue;
+    first ??= words;
+    // Marks that start behind the last letter of these words mean the next ones.
+    const isBehind = marked?.startContainer === words && marked.startOffset === words.length && !marked.collapsed;
+    if (marked?.intersectsNode(words) && !isBehind) return words.parentElement;
+  }
+  return first?.parentElement ?? box;
 }
 
 /** `null` when there is nothing with words to read it from. */
 export function textLook(root: HTMLElement) {
   const box = textBoxes(root)[0] ?? (root.isContentEditable ? root : null);
   if (!box) return null;
-  const { fontFamily, fontSize, fontWeight, fontStyle, textDecorationLine, color, textAlign } = computed(box);
+  const words = isBoard(box) ? firstWords(root.isContentEditable ? root : box) : box;
+  const { fontFamily, fontSize, fontWeight, fontStyle, color } = computed(words);
+  const { textAlign } = computed(box);
+  // A line under a box is drawn under all that it holds, and no style of theirs tells of it.
+  let isUnderlined = false;
+  for (let up = words; up && box.contains(up); up = up.parentElement)
+    isUnderlined ||= !!computed(up).textDecorationLine?.includes('underline');
   return {
     family: fontFamily
       .split(',')[0]
@@ -477,7 +522,7 @@ export function textLook(root: HTMLElement) {
     size: Math.round(parseFloat(fontSize)),
     bold: Number(fontWeight) >= 600,
     italic: fontStyle === 'italic',
-    underline: textDecorationLine?.includes('underline') ?? false,
+    underline: isUnderlined,
     color,
     align: /right|end/.test(textAlign) ? 'right' : textAlign === 'center' ? 'center' : 'left',
   };
@@ -511,7 +556,7 @@ export const fillOf = (element: Element) =>
   ['svg', 'IMG'].includes(element.tagName) ? null : hexOf(computed(element).backgroundColor) ?? '#ffffff';
 
 export function setFill(element: HTMLElement, color: string) {
-  element.style.background = color;
+  dress(element, { background: color });
 }
 
 const BLOCKS_IN_LINE = 'div, p';

@@ -1,3 +1,4 @@
+import { dress } from './dress';
 import { shapeOf } from './shape';
 
 /** What someone sees of an element that is taken to another board, where the rules of its own board do not reach. */
@@ -83,9 +84,8 @@ export function keepSizes(element: HTMLElement, sizes: Look['sizes']) {
     )
       return;
     const now = shapeOf(item);
-    if (Math.abs(now.width - was.width) > 0.5)
-      Object.assign(item.style, { boxSizing: 'border-box', width: `${was.width}px` });
+    if (Math.abs(now.width - was.width) > 0.5) dress(item, { boxSizing: 'border-box', width: `${was.width}px` });
     if (Math.abs(shapeOf(item).height - was.height) > 0.5)
-      Object.assign(item.style, { boxSizing: 'border-box', height: `${was.height}px` });
+      dress(item, { boxSizing: 'border-box', height: `${was.height}px` });
   });
 }

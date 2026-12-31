@@ -29,6 +29,8 @@ type Props = {
   onDropImages: (files: File[]) => void;
   onBlocked: (why: Blocked) => void;
   onDrawn: (page: Document) => Promise<void>;
+  /** The other board that lies the most under a place of the window. */
+  boardUnder: (place: DOMRect) => Stage | null;
 };
 
 /** One board that is changed by hand, on the board itself. */
@@ -47,6 +49,7 @@ export default function BoardStage({
   onDropImages,
   onBlocked,
   onDrawn,
+  boardUnder,
 }: Props) {
   const { t } = useTranslation();
   const { id, name, width, height } = board;
@@ -56,6 +59,7 @@ export default function BoardStage({
     images,
     onImages,
     onBlocked,
+    boardUnder,
     onChange: (text, tag) => {
       const html = namedImages(text, known.current);
       if (html === standing.current) return;

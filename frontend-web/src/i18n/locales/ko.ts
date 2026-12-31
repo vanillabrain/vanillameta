@@ -491,6 +491,7 @@ export default {
         add: '시안 추가',
         newName: '시안 {{number}}',
         copyName: '{{name}} 사본',
+        copyNumber: '{{name}} 사본 {{number}}',
         full: '시안은 {{count}}개까지 만들 수 있습니다.',
         font: '글꼴',
         rename: '«{{name}}» 이름 바꾸기',

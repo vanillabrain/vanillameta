@@ -1,3 +1,4 @@
+import { priorityOn } from './dress';
 import { cleanSection, finishedSlides, parsed, readSlide } from '../slides/deck';
 import {
   attributeProblems,
@@ -68,9 +69,15 @@ const sideOf = (text: string | null) => {
   return side >= DESIGN_LIMITS.side.min && side <= DESIGN_LIMITS.side.max ? side : null;
 };
 
-/** The same answer as design-boards.ts on the server; shared/design-board-cases.json holds both to it. */
-export function readDesign(html: string): { boards: Board[]; problems: DesignProblem[] } {
-  if (html.length > DESIGN_LIMITS.characters) return { boards: [], problems: [{ code: 'too-long' }] };
+/**
+ * The same answer as design-boards.ts on the server; shared/design-board-cases.json holds both to it. `unsaved`: what
+ * someone has not saved yet, which is shown and changed even while it is too long to save.
+ */
+export function readDesign(
+  html: string,
+  { unsaved }: { unsaved?: boolean } = {},
+): { boards: Board[]; problems: DesignProblem[] } {
+  if (!unsaved && html.length > DESIGN_LIMITS.characters) return { boards: [], problems: [{ code: 'too-long' }] };
   const page = parsed(html);
   const sections = Array.from(page.body?.children ?? []).filter(({ tagName }) => tagName === 'SECTION');
   const problems = new Map<string, DesignProblem>();
@@ -112,7 +119,7 @@ export function withBoard(board: Board, change: Partial<BoardSize & { name: stri
   section.setAttribute('data-name', next.name);
   section.setAttribute('data-width', String(next.width));
   section.setAttribute('data-height', String(next.height));
-  if (background !== undefined) section.style.background = background;
+  if (background !== undefined) section.style.setProperty('background', background, priorityOn(section));
   return { ...next, html: section.outerHTML };
 }
 

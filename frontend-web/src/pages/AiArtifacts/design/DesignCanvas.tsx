@@ -16,6 +16,8 @@ const NARROW_EDGE = 12;
 const HEAD = 38;
 /** Screen px before a press becomes a pan. */
 const STILL = 4;
+/** Without a new scroll for so long, scrolling is over. */
+const SETTLED_MS = 150;
 
 type CanvasProps = {
   boards: Board[];
@@ -36,6 +38,8 @@ type Point = { x: number; y: number };
 type Room = { width: number; height: number };
 /** A point of a board that stays under a point of the window while the zoom changes. */
 type Anchor = { id: string; on: Point; at: Point };
+/** Where an anchor was left. Until something else scrolls, the next step of the zoom goes on with it. */
+type Kept = { anchor: Anchor; zoom: number; left: number; top: number };
 type Pan = { id: number; from: Point; left: number; top: number; moved: boolean };
 
 const within = (zoom: number) => Math.min(ZOOM.max, Math.max(ZOOM.min, zoom));
@@ -78,8 +82,16 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
   const fingers = useRef(new Map<number, Point>());
   const pinch = useRef<{ apart: number; zoom: number; anchor: Anchor | null } | null>(null);
   const anchor = useRef<Anchor | null>(null);
+  const kept = useRef<Kept | null>(null);
+  /** Whether the person scrolls, and whether that led anywhere yet. */
+  const byHand = useRef({ now: false, scrolled: false });
+  const settling = useRef<ReturnType<typeof setTimeout>>();
+  /** The board that someone scrolled to. It stays where it is. */
+  const scrolledTo = useRef<string | null>(null);
   const reveal = useRef<string | null>(null);
   const isOver = useRef(false);
+  /** Whether the press that goes on has picked its board already. */
+  const isPicked = useRef(false);
 
   const current = boards.find(({ id }) => id === active) ?? boards[0];
   const isNarrow = room.width > 0 && room.width < NARROW;
@@ -121,13 +133,18 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
     const { left, top } = near.frame;
     return { id: near.id, on: { x: (at.x - left) / zoom, y: (at.y - top) / zoom }, at };
   };
-  const zoomTo = (next: number, at?: Point, kept?: Anchor | null) => {
+  const zoomTo = (next: number, at?: Point, pinched?: Anchor | null) => {
     const box = place.current.getBoundingClientRect();
     const point = at ?? { x: box.left + room.width / 2, y: box.top + room.height / 2 };
-    const held = kept ?? anchor.current ?? anchorAt(point);
+    const { scrollLeft, scrollTop } = place.current;
+    const last = kept.current;
+    // At an edge it may have moved from under the pointer, and comes back as soon as there is room.
+    const isStill =
+      last?.zoom === zoom && last.left === scrollLeft && last.top === scrollTop && between(last.anchor.at, point) < STILL;
+    const held = pinched ?? anchor.current ?? (isStill ? last.anchor : anchorAt(point));
     latest.current = within(next);
     // Nothing is drawn anew at the largest and the smallest.
-    anchor.current = held && latest.current !== zoom ? { ...held, at: point } : null;
+    anchor.current = held && latest.current !== zoom ? { ...held, at: held === last?.anchor ? held.at : point } : null;
     setMode(latest.current);
   };
   useLayoutEffect(() => {
@@ -135,40 +152,129 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
     reveal.current = null;
     const held = anchor.current;
     anchor.current = null;
+    kept.current = null;
     const frame = held && frameOf(held.id);
     if (!frame) return;
-    place.current.scrollLeft += frame.left + held.on.x * zoom - held.at.x;
-    place.current.scrollTop += frame.top + held.on.y * zoom - held.at.y;
+    const { current: canvas } = place;
+    canvas.scrollLeft += frame.left + held.on.x * zoom - held.at.x;
+    canvas.scrollTop += frame.top + held.on.y * zoom - held.at.y;
+    kept.current = { anchor: held, zoom, left: canvas.scrollLeft, top: canvas.scrollTop };
   }, [zoom, mode]);
   // Another board fills the width of a phone now.
   useLayoutEffect(() => {
-    if (oneWide) show(active);
+    if (oneWide && scrolledTo.current !== active) show(active);
+    scrolledTo.current = null;
   }, [oneWide, active, zoom]);
 
+  /** On a phone nobody presses the board that they swiped to: what they see is what they mean. */
+  const settle = () => {
+    if (fingers.current.size) return;
+    const { scrolled } = byHand.current;
+    byHand.current = { now: false, scrolled: false };
+    if (!scrolled || !isNarrow) return;
+    const box = place.current.getBoundingClientRect();
+    const seen = boards.map(board => {
+      const frame = frameOf(board.id) ?? new DOMRect();
+      const wide = Math.min(frame.right, box.right) - Math.max(frame.left, box.left);
+      const high = Math.min(frame.bottom, box.bottom) - Math.max(frame.top, box.top);
+      const area = Math.max(0, wide) * Math.max(0, high);
+      return { board, area, isWhole: area > 0 && area >= frame.width * frame.height - 1 };
+    });
+    const now = seen.find(({ board }) => board === current);
+    const [most] = [...seen].sort((a, b) => b.area - a.area);
+    if (now.isWhole || most.area <= now.area) return;
+    // Another width would be drawn at another size, and what is looked at would jump.
+    if (oneWide && most.board.width !== current.width) setMode(zoom);
+    scrolledTo.current = most.board.id;
+    onActive(most.board.id);
+  };
+  const settleSoon = () => {
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => heard.current.settle(), SETTLED_MS);
+  };
+  const onScroll = () => {
+    if (!byHand.current.now) return;
+    byHand.current.scrolled = true;
+    settleSoon();
+  };
+  const pick = (id: string) => {
+    byHand.current.scrolled = false;
+    onActive(id);
+  };
+
+  /** True when it is the second one. */
+  const fingerDown = (id: number, at: Point) => {
+    fingers.current.set(id, at);
+    const [first, second] = Array.from(fingers.current.values());
+    if (!second) return false;
+    pan.current = null;
+    setPanning(false);
+    pinch.current = { apart: between(first, second), zoom, anchor: anchorAt(middle(first, second)) };
+    return true;
+  };
+  /** True while two of them zoom. */
+  const fingerMove = (id: number, at: Point) => {
+    if (fingers.current.has(id)) fingers.current.set(id, at);
+    const [first, second] = Array.from(fingers.current.values());
+    if (!pinch.current || !second) return false;
+    byHand.current.now = true;
+    const { apart, zoom: from, anchor: on } = pinch.current;
+    zoomTo((from * between(first, second)) / (apart || 1), middle(first, second), on);
+    return true;
+  };
+  const fingerUp = (id: number) => {
+    if (!fingers.current.delete(id)) return;
+    if (fingers.current.size < 2) pinch.current = null;
+    settleSoon();
+  };
+  /** Fingers on a board that is open for marking words. One of them scrolls by itself there. */
+  const onTouch = (event: TouchEvent, at: (point: Point) => Point) => {
+    const idOf = (touch: Touch) => -1 - touch.identifier;
+    const touches = Array.from(event.changedTouches);
+    // A page that went away meanwhile told nobody that its fingers were lifted.
+    if (event.type === 'touchstart' && event.touches.length === touches.length)
+      Array.from(fingers.current.keys()).forEach(id => id < 0 && fingers.current.delete(id));
+    let isPinch = false;
+    for (const touch of touches) {
+      const point = at({ x: touch.clientX, y: touch.clientY });
+      if (event.type === 'touchstart') isPinch = fingerDown(idOf(touch), point) || isPinch;
+      else if (event.type === 'touchmove') {
+        byHand.current.now = true;
+        isPinch = fingerMove(idOf(touch), point) || isPinch;
+      } else fingerUp(idOf(touch));
+    }
+    // The browser would zoom the whole page.
+    if (isPinch && event.cancelable) event.preventDefault();
+  };
+
   const onWheel = (event: WheelEvent, at: Point) => {
+    byHand.current.now = true;
+    settleSoon();
     if (!event.ctrlKey && !event.metaKey) return;
     // The browser would make the whole page larger.
     event.preventDefault();
     const by = Math.max(-30, Math.min(30, event.deltaMode ? event.deltaY * 16 : event.deltaY));
     zoomTo(latest.current * Math.exp(-by / 100), at);
   };
-  const heard = useRef({ onWheel });
-  heard.current = { onWheel };
+  const heard = useRef({ onWheel, onTouch, settle });
+  heard.current = { onWheel, onTouch, settle };
+  useEffect(() => () => clearTimeout(settling.current), []);
   useEffect(() => {
     const canvas = place.current;
     const wheel = (event: WheelEvent) => heard.current.onWheel(event, { x: event.clientX, y: event.clientY });
-    // Over a board that is open for the pointer the wheel is heard only by the page inside.
+    // Over a board that is open for the pointer the wheel and the fingers are heard only by the page inside.
     const loaded = (event: Event) => {
       const frame = event.target as HTMLIFrameElement;
-      frame.contentDocument?.addEventListener(
-        'wheel',
-        inner => {
-          const box = frame.getBoundingClientRect();
-          const scale = box.width / (frame.offsetWidth || 1);
-          heard.current.onWheel(inner, { x: box.left + inner.clientX * scale, y: box.top + inner.clientY * scale });
-        },
-        { passive: false },
-      );
+      const outside = ({ x, y }: Point): Point => {
+        const box = frame.getBoundingClientRect();
+        const scale = box.width / (frame.offsetWidth || 1);
+        return { x: box.left + x * scale, y: box.top + y * scale };
+      };
+      const page = frame.contentDocument;
+      const wheeled = (inner: WheelEvent) => heard.current.onWheel(inner, outside({ x: inner.clientX, y: inner.clientY }));
+      page?.addEventListener('wheel', wheeled, { passive: false });
+      for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const)
+        page?.addEventListener(type, inner => heard.current.onTouch(inner, outside), { passive: false });
     };
     const space = (event: KeyboardEvent) => {
       if (event.key !== ' ') return;
@@ -200,11 +306,7 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
     if (event.pointerType !== 'touch' && target.hasPointerCapture?.(event.pointerId)) return;
     if (event.button === 0 && target.closest('button, input')) return;
     const from = { x: event.clientX, y: event.clientY };
-    if (event.pointerType === 'touch') fingers.current.set(event.pointerId, from);
-    const [first, second] = Array.from(fingers.current.values());
-    if (second) {
-      pan.current = null;
-      pinch.current = { apart: between(first, second), zoom, anchor: anchorAt(middle(first, second)) };
+    if (event.pointerType === 'touch' && fingerDown(event.pointerId, from)) {
       event.currentTarget.setPointerCapture?.(event.pointerId);
       return;
     }
@@ -213,16 +315,7 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
   };
   const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
     const at = { x: event.clientX, y: event.clientY };
-    if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, at);
-    const [first, second] = Array.from(fingers.current.values());
-    if (pinch.current && second) {
-      zoomTo(
-        (pinch.current.zoom * between(first, second)) / pinch.current.apart,
-        middle(first, second),
-        pinch.current.anchor,
-      );
-      return;
-    }
+    if (fingerMove(event.pointerId, at)) return;
     const now = pan.current;
     if (now?.id !== event.pointerId) return;
     if (!now.moved) {
@@ -231,6 +324,7 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
       setPanning(true);
       event.currentTarget.setPointerCapture?.(event.pointerId);
     }
+    byHand.current.now = true;
     const { current: canvas } = place;
     const top = now.top + now.from.y - at.y;
     canvas.scrollLeft = now.left + now.from.x - at.x;
@@ -243,8 +337,7 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
     }
   };
   const onPointerEnd = (event: React.PointerEvent) => {
-    fingers.current.delete(event.pointerId);
-    if (fingers.current.size < 2) pinch.current = null;
+    fingerUp(event.pointerId);
     if (pan.current?.id !== event.pointerId) return;
     pan.current = null;
     setPanning(false);
@@ -313,6 +406,7 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
       >
         <div
           ref={place}
+          onScroll={onScroll}
           className="h-[calc(var(--artifact-height)-3rem)] touch-none overflow-auto overscroll-x-contain rounded-xl border border-border bg-muted"
         >
           <ul
@@ -330,10 +424,12 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
                 className={cn('relative flex shrink-0 flex-col gap-1.5', board.id === active && 'z-10')}
                 style={{ width: board.width * zoom }}
                 // A finger may only be panning: it picks a board when it is lifted again.
-                onPointerDown={event =>
-                  event.pointerType !== 'touch' && event.button === 0 && isOn(event) && onActive(board.id)
-                }
-                onClick={event => isOn(event) && onActive(board.id)}
+                onPointerDown={event => {
+                  isPicked.current = event.pointerType !== 'touch' && event.button === 0 && isOn(event);
+                  if (isPicked.current) pick(board.id);
+                }}
+                // The click that ends a drag comes here too, though what was dragged may be on another board now.
+                onClick={event => isOn(event) && !(event.detail && isPicked.current) && pick(board.id)}
               >
                 {head ? (
                   head(board)

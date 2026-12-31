@@ -12,7 +12,7 @@ import { keptDraft } from '../keptDrafts';
 import SaveProblem from '../SaveProblem';
 import type { ShownImages } from '../shownImages';
 import { Blocked, hexOf } from '../slides/edit';
-import type { Stage } from '../slides/useStage';
+import { ACROSS, Stage } from '../slides/useStage';
 import BoardHead from './BoardHead';
 import { Board, copyOf, designText, freeBoardId, readDesign, withBoard } from './boards';
 import BoardStage from './BoardStage';
@@ -66,7 +66,9 @@ export default function DesignEditor({
     const draft = keptDraft(keepAs);
     return draft?.draft.kind === 'design' ? { ...draft, html: draft.draft.text } : undefined;
   });
-  const [boards, setBoards] = useState(() => readDesign(earlier?.html ?? String(artifact.content.html)).boards);
+  const [boards, setBoards] = useState(
+    () => readDesign(earlier?.html ?? String(artifact.content.html), { unsaved: !!earlier }).boards,
+  );
   const [title, setTitle] = useState(earlier?.title ?? artifact.title);
   const [wanted, setWanted] = useState(lookedAt);
   const active = boards.find(({ id }) => id === wanted) ?? boards[0];
@@ -123,7 +125,7 @@ export default function DesignEditor({
   };
   const change = (next: Board[], at: string, tag?: string) => {
     if (isSame(next, latest.current)) return;
-    const own = tag && `${at}:${tag}`;
+    const own = tag && (tag.startsWith(ACROSS) ? tag : `${at}:${tag}`);
     if (!own || own !== lastTag.current) past.current = [...past.current, { boards: latest.current, at }].slice(-STEPS);
     lastTag.current = own;
     future.current = [];
@@ -194,7 +196,13 @@ export default function DesignEditor({
   const copy = (at: string) =>
     arrange(at, (list, index) => {
       const id = freeBoardId(list);
-      const name = say('copyName', { name: list[index].name }).slice(0, DESIGN_LIMITS.name);
+      const nameOf = (number: number) => {
+        const key = number > 1 ? 'copyNumber' : 'copyName';
+        const room = DESIGN_LIMITS.name - say(key, { name: '', number }).length;
+        return say(key, { name: list[index].name.slice(0, room).trim(), number });
+      };
+      const names = list.map((_, before) => nameOf(before + 1));
+      const name = names.find(free => !list.some(other => other.name === free)) ?? nameOf(list.length + 1);
       list.splice(index + 1, 0, copyOf(list[index], id, name));
       return id;
     });
@@ -246,6 +254,18 @@ export default function DesignEditor({
     setLeaving(true);
     if (await save.flush()) await leave();
     else setLeaving(false);
+  };
+  const boardUnder = (from: string, place: DOMRect) => {
+    let most: { area: number; stage: Stage | null } = { area: 0, stage: null };
+    stages.current.forEach((stage, id) => {
+      const box = stage.overlay.current?.getBoundingClientRect();
+      if (id === from || !stage.section || !box) return;
+      const wide = Math.min(box.right, place.right) - Math.max(box.left, place.left);
+      const high = Math.min(box.bottom, place.bottom) - Math.max(box.top, place.top);
+      const area = Math.max(0, wide) * Math.max(0, high);
+      if (area > most.area) most = { area, stage };
+    });
+    return most.stage;
   };
   const backgroundOf = (id: string) => {
     const section = stages.current.get(id)?.section;
@@ -408,6 +428,7 @@ export default function DesignEditor({
                 onDropImages={files => void addImages(files)}
                 onBlocked={setBlocked}
                 onDrawn={page => fonts.check(id, page)}
+                boardUnder={place => boardUnder(id, place)}
               />
             );
           }}

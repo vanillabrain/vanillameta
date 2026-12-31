@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, Copy, Ellipsis, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import type { Board, BoardSize } from './boards';
 import { DESIGN_LIMITS } from './rules';
@@ -29,6 +29,9 @@ type Props = {
   onCopy: () => void;
   onRemove: () => void;
 };
+
+/** Screen px that the menu takes beside a board. */
+const MENU = 300;
 
 const { min, max } = DESIGN_LIMITS.side;
 const sideOf = (text: string) => (/^\d+$/.test(text) && Number(text) >= min && Number(text) <= max ? Number(text) : null);
@@ -98,7 +101,9 @@ export default function BoardHead({ board, active, at, count, backgroundNow, onC
   const [name, setName] = useState<string | null>(null);
   const [background, setBackground] = useState('#ffffff');
   const [open, setOpen] = useState(false);
+  const [hasRoom, setHasRoom] = useState(true);
   const field = useRef<HTMLInputElement>(null);
+  const head = useRef<HTMLDivElement>(null);
   useEffect(() => field.current?.select(), [name === null]);
   const rename = () => {
     const next = name?.trim();
@@ -111,7 +116,10 @@ export default function BoardHead({ board, active, at, count, backgroundNow, onC
     run();
   };
   return (
-    <div className={cn('flex h-8 min-w-0 items-center gap-1 text-xs', active ? 'text-primary' : 'text-muted-foreground')}>
+    <div
+      ref={head}
+      className={cn('flex h-8 min-w-0 items-center gap-1 text-xs', active ? 'text-primary' : 'text-muted-foreground')}
+    >
       {name === null ? (
         <button
           type="button"
@@ -145,10 +153,15 @@ export default function BoardHead({ board, active, at, count, backgroundNow, onC
       <Popover
         open={open}
         onOpenChange={next => {
-          if (next) setBackground(backgroundNow());
+          if (next) {
+            setBackground(backgroundNow());
+            const { left, right } = head.current.getBoundingClientRect();
+            setHasRoom(Math.max(left, window.innerWidth - right) >= MENU);
+          }
           setOpen(next);
         }}
       >
+        <PopoverAnchor virtualRef={head} />
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -161,7 +174,13 @@ export default function BoardHead({ board, active, at, count, backgroundNow, onC
             <Ellipsis />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="end" className="gap-3" aria-label={say('menu')}>
+        <PopoverContent
+          // Beside the board, which shows what is changed.
+          side={hasRoom ? 'right' : 'bottom'}
+          align={hasRoom ? 'start' : 'end'}
+          className="gap-3"
+          aria-label={say('menu')}
+        >
           <SizeForm board={board} onSize={size => onChange(size)} />
           <label className="flex items-center justify-between gap-2 font-medium">
             {say('background')}

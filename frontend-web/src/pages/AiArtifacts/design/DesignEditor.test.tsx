@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { aiArtifactService } from '@/api/aiArtifactService';
-import { dropDraft } from '../keptDrafts';
+import { dropDraft, keepDraft } from '../keptDrafts';
 import { readDesign } from './boards';
 import DesignEditor from './DesignEditor';
 
@@ -44,11 +44,11 @@ const load = () =>
       fireEvent.load(frame);
     }
   });
-const open = async () => {
+const open = async (text = html) => {
   render(
     <MemoryRouter>
       <DesignEditor
-        artifact={artifact}
+        artifact={{ ...artifact, content: { html: text } }}
         keepAs={key}
         actions={null}
         board={null}
@@ -136,6 +136,71 @@ it('adds, copies, orders and removes boards, and saves them when it closes', asy
   ]);
   // The copy keeps its look: the rules name it by its own id.
   expect(saved()[0].html).toContain('#b3 h1{color:red}');
+});
+
+it('gives every copy of a board a name of its own', async () => {
+  await open();
+  await choose(0, 'copy');
+  await choose(0, 'copy');
+  await done();
+  expect(new Set(saved().map(({ name }) => name)).size).toBe(4);
+});
+
+it('opens what was too long to save, so that it can be made shorter', async () => {
+  const long = `${board('b1', '가안', '<h1>하나</h1>')}\n\n${board('b3', '긴 것', `<p>${'가'.repeat(200_000)}</p>`)}`;
+  const draft = { kind: 'design' as const, text: long };
+  keepDraft(key, { title: '포스터', draft, start: { title: '포스터', draft }, base: 3 });
+  await open();
+  expect(frames()).toHaveLength(2);
+  expect(aiArtifactService.update).not.toHaveBeenCalled();
+  await choose(1, 'remove');
+  await done();
+  expect(saved().map(({ id }) => id)).toEqual(['b1']);
+});
+
+/** Drags the title of the first board, which is drawn where its `translate` says. The second board starts at 400 px. */
+const dragTitle = async (to: { clientX: number; clientY: number }) => {
+  const title = pageOf(0).querySelector('h1');
+  title.getBoundingClientRect = () => {
+    const [x = 0, y = 0] = (title.style.translate.match(/-?[\d.]+/g) ?? []).map(Number);
+    return new DOMRect(10 + x, 10 + y, 100, 40);
+  };
+  stage(1).getBoundingClientRect = () => new DOMRect(400, 0, 390, 844);
+  pressed = [title];
+  const from = { button: 0, pointerId: 1, clientX: 20, clientY: 20 };
+  fireEvent.pointerDown(stage(0), from);
+  fireEvent.pointerMove(stage(0), { ...from, ...to });
+  fireEvent.pointerUp(stage(0), { ...from, ...to });
+  // The browser ends every press with a click where it began.
+  fireEvent.click(stage(0), { detail: 1 });
+  await load();
+};
+const titles = () => [pageOf(0), pageOf(1)].map(page => Array.from(page.querySelectorAll('h1'), h1 => h1.textContent));
+
+it('moves what is let go over another board to that board, in one step', async () => {
+  await open();
+  await dragTitle({ clientX: 450, clientY: 60 });
+  expect(titles()).toEqual([[], ['둘', '하나']]);
+  expect(onBoard).toHaveBeenLastCalledWith('b2');
+  await undo();
+  expect(titles()).toEqual([['하나'], ['둘']]);
+  await done();
+  expect(aiArtifactService.update).not.toHaveBeenCalled();
+});
+
+it('puts back what is let go where no board is', async () => {
+  await open();
+  await dragTitle({ clientX: 20, clientY: 2000 });
+  expect(titles()).toEqual([['하나'], ['둘']]);
+  expect(pageOf(0).querySelector('h1').getAttribute('style')).toBeNull();
+  await done();
+  expect(aiArtifactService.update).not.toHaveBeenCalled();
+});
+
+it('opens the menu of a board beside it, so that its background is seen', async () => {
+  await open();
+  const field = menuItem(0, 'copy').closest('[data-slot=popover-content]').querySelector('input[type=color]');
+  expect(field.closest('[data-side]').getAttribute('data-side')).toBe('right');
 });
 
 it('keeps the last board', async () => {
@@ -247,6 +312,32 @@ it('gives the colour to the one cell that is marked, and to the caption alone', 
     'rgb(255, 0, 0)',
     '',
   ]);
+});
+
+it('changes what the rules of the board call important', async () => {
+  const rules = '<style>#b1{background:#fff!important}#b1 p{color:red!important}#b1 p b{color:blue ! important}</style>';
+  await open(board('b1', '가안', `${rules}<p>글 <b>굵게</b></p>`));
+  const words = pageOf(0).querySelector('p');
+  press(words);
+  fireEvent.change(screen.getByLabelText('aiArtifact.slides.color'), { target: { value: '#00ff00' } });
+  const colorOf = (item: Element) => pageOf(0).defaultView.getComputedStyle(item).color;
+  expect([words, words.querySelector('b')].map(colorOf)).toEqual(['rgb(0, 255, 0)', 'rgb(0, 255, 0)']);
+  const field = menuItem(0, 'copy').closest('[data-slot=popover-content]').querySelector('input[type=color]');
+  fireEvent.change(field, { target: { value: '#000080' } });
+  await load();
+  const section = pageOf(0).querySelector('section');
+  expect(pageOf(0).defaultView.getComputedStyle(section).backgroundColor).toBe('rgb(0, 0, 128)');
+});
+
+it('shows the font of the words, not of the box around them', async () => {
+  const words = '<p style="font-family: Jua"><span style="font-family: Gaegu">글</span></p>';
+  await open(board('b1', '가안', words));
+  press(pageOf(0).querySelector('span'));
+  const field = screen.getByLabelText('aiArtifact.design.edit.font') as HTMLSelectElement;
+  expect(field.value).toBe('Gaegu');
+  fireEvent.change(field, { target: { value: 'Jua' } });
+  await done();
+  expect(saved()[0].html).toContain('<span style="font-family: inherit;">');
 });
 
 it('lets the words of a board run nothing', async () => {

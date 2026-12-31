@@ -503,6 +503,7 @@ export default {
         add: 'Add a draft',
         newName: 'Draft {{number}}',
         copyName: 'Copy of {{name}}',
+        copyNumber: 'Copy {{number}} of {{name}}',
         full: 'A design can have up to {{count}} drafts.',
         font: 'Font',
         rename: 'Rename “{{name}}”',
