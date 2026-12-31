@@ -13,6 +13,7 @@ import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { AiArtifactWeek, recordArtifactEvent, weekOf } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -56,6 +57,7 @@ describe('weekly record of what happened to artifacts', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         ...REPORT_COMMENT_ENTITIES,
       ],
       synchronize: true,

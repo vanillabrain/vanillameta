@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AskedMetric,
+  changedOn,
   isNotNumber,
   MetricAnswer,
   MetricReader,
@@ -30,7 +31,7 @@ const minute = (at: Date) =>
 const NO_ANSWERS: Record<string, MetricAnswer> = {};
 
 /** The metrics are read with the rights of whoever looks, and their values are never stored in the sheet. */
-export function useCalculatedSheet(content: SheetContent, signedIn: boolean): CalculatedSheet {
+export function useCalculatedSheet(content: SheetContent, signedIn: boolean, madeAt?: string): CalculatedSheet {
   const { t } = useTranslation();
   const [answers, setAnswers] = useState(NO_ANSWERS);
   const [at, setAt] = useState('');
@@ -56,6 +57,7 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean): Ca
     if (!asked.length) return { filled: content, notes: [] };
     if (signedIn && asked.some(key => !answers[key])) return { filled: null, notes: [] };
     const read = new Set<string>();
+    const changes = new Set<string>();
     const missing = new Set<string>();
     const filled = withMetrics(content, (question, name) => {
       const answer = signedIn ? answers[JSON.stringify(question)] : { reason: 'public' };
@@ -65,6 +67,8 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean): Ca
       }
       const { label, complete } = answer.data;
       read.add(label);
+      const date = changedOn(answer.data, madeAt);
+      if (date) changes.add(t('aiArtifact.metrics.calculationChanged', { label, date }));
       const value = valueIn(answer.data, name);
       if (typeof value === 'number') return value;
       if (value === null)
@@ -74,8 +78,9 @@ export function useCalculatedSheet(content: SheetContent, signedIn: boolean): Ca
       return null;
     });
     const names = Array.from(read).join(', ');
-    return { filled, notes: [...(names ? [t('aiArtifact.metrics.readAt', { names, at })] : []), ...Array.from(missing)] };
-  }, [content, questions, answers, at, signedIn]);
+    const readAt = names ? [t('aiArtifact.metrics.readAt', { names, at })] : [];
+    return { filled, notes: [...readAt, ...Array.from(changes), ...Array.from(missing)] };
+  }, [content, questions, answers, at, signedIn, madeAt]);
   const { values, failed } = useSheetValues(filled ?? content, !filled);
   const reads = useMemo<MetricReads>(
     () => ({

@@ -21,16 +21,18 @@ const formulaOf = (cell: Cell) => (isFormula(cell) ? cell : undefined);
 type Props = {
   content: Record<string, unknown>;
   signedIn: boolean;
+  /** When the artifact was made: a metric that got another calculation after it is told of. */
+  madeAt?: string;
   /** Hears how to get the sheet as it is on the screen, and null while it is not there yet. */
   onSeen?: (seen: { sheet: () => SeenSheet } | null) => void;
   onReads?: (reads: MetricReads) => void;
 };
 
-export default function SheetBody({ content, signedIn, onSeen, onReads }: Props) {
+export default function SheetBody({ content, signedIn, madeAt, onSeen, onReads }: Props) {
   const { t } = useTranslation();
   const sheet = useMemo(() => sheetSchema.parse(content) as SheetContent, [content]);
   const { columns, rows: cells } = sheet;
-  const { values, failed, notes, reads } = useCalculatedSheet(sheet, signedIn);
+  const { values, failed, notes, reads } = useCalculatedSheet(sheet, signedIn, madeAt);
   useEffect(() => onReads?.(reads), [reads]);
   const { rows, numeric, shown } = useMemo(() => shownSheet(sheet, values, failed), [sheet, values, failed]);
   const list = useMemo(() => listLength(cells), [cells]);

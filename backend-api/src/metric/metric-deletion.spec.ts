@@ -20,6 +20,7 @@ import { ExploreView } from '../bi/entities/explore-view.entity';
 import { ExportJob } from '../bi/entities/export-job.entity';
 import { PersonalView } from '../dashboard/entities/personal-view.entity';
 import { Metric, MetricAggregation } from './entities/metric.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { MetricDeleteReceipt } from './entities/metric-delete-receipt.entity';
 import { MetricDeletionService, METRIC_DELETE_DEPENDENCY_KINDS } from './metric-deletion.service';
 import { SourceAccessService } from '../ownership/source-access.service';
@@ -44,6 +45,7 @@ describe('UC055 current metric references and protected logical deletion', () =>
     StudioState,
     ExploreView,
     Metric,
+    AiArtifactWeekReport,
     MetricDeleteReceipt,
     PersonalView,
     ExportJob,
@@ -147,7 +149,15 @@ describe('UC055 current metric references and protected logical deletion', () =>
   it('projects only fixed safe reference counts and does no writes', async () => {
     const result = await service.impact(1, 1);
     expect(Object.keys(result.data).sort()).toEqual(
-      ['metricId', 'actorId', 'organizationId', 'revision', 'canDelete', 'dependencies'].sort(),
+      [
+        'metricId',
+        'actorId',
+        'organizationId',
+        'revision',
+        'canDelete',
+        'dependencies',
+        'weekReports',
+      ].sort(),
     );
     expect(result.data.dependencies).toEqual(
       METRIC_DELETE_DEPENDENCY_KINDS.map(kind => ({ kind, count: 0 })),

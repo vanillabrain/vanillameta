@@ -319,20 +319,6 @@ it('has at most two reads at a time, of the page and of the strip together', asy
   expect(most).toBe(2);
 });
 
-it('says when the calculation changed after the artifact was made, also without a report', async () => {
-  server = status({ canReport: false });
-  api.post.mockImplementation(async (_, { id: metric }) => ({
-    data: {
-      data: weekly(metric, 1, { calculationChangedAt: metric === 7 ? '2026-12-20T03:00:00Z' : '2026-12-01T03:00:00Z' }),
-    },
-  }));
-  const artifact = { kind: 'html', content: { html: '<p>x</p>' }, createdAt: '2026-12-10T00:00:00.000Z' };
-  await open(artifact).ask({ id: 7 }, { id: 8 });
-  const region = await strip();
-  expect(region).toHaveTextContent(/지표 «매출»의 계산법이 2026\. 12\. 20\.에 바뀌었습니다/);
-  expect(region).not.toHaveTextContent('주문');
-});
-
 it('lists the metrics that the cells of a sheet read by date', async () => {
   const rows = [['=METRIC(7, "day", "2026-12-21", "week")'], ['=METRIC(8, "day", "2026-12-21")'], ['=METRIC(8)']];
   open({ kind: 'sheet', content: { columns: ['a'], rows } });

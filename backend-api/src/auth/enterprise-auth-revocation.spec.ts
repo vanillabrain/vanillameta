@@ -484,6 +484,7 @@ describe('UserService.deleteUser organization departure guard', () => {
     };
     manager.transaction = async (_isolation, run) => run(manager);
     manager.delete = (_entity, id) => users.delete(id);
+    manager.update = jest.fn();
     users = { manager, delete: jest.fn().mockResolvedValue({ affected: 1 }) };
     service = new UserService(
       users as unknown as Repository<User>,

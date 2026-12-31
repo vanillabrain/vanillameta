@@ -1,5 +1,7 @@
+import { ForbiddenException } from '@nestjs/common';
 import { EntityManager, IsNull } from 'typeorm';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { isManagedMode } from '../enterprise/organization-mode';
 import { ENTERPRISE_ROLES, LEGACY_MEMBER_ROLE, roleAllows } from '../enterprise/role-capabilities';
 import { User } from '../user/entities/user.entity';
 import { AiArtifactLink } from './ai-artifact-link.entity';
@@ -45,18 +47,36 @@ export function editableArtifact(
   actorId: number,
   id: string,
 ): Promise<AiArtifact | null> {
+  return openArtifact(manager, actorId, id, 'edit').getOne();
+}
+
+/** The same for reading: the owner's artifact, or one shared with the actor in any way. */
+export function openArtifact(
+  manager: EntityManager,
+  actorId: number,
+  id: string,
+  permission?: 'edit',
+) {
   const open = openShares(manager)
-    .andWhere('s.artifactId = x.id AND s.recipientId = :actorId AND s.permission = :edit', {
-      actorId,
-      edit: 'edit',
-    })
+    .andWhere('s.artifactId = x.id AND s.recipientId = :actorId', { actorId })
     .select('s.recipientId');
+  if (permission) open.andWhere('s.permission = :permission', { permission });
   return manager
     .createQueryBuilder(AiArtifact, 'x')
     .where('x.id = :id AND x.deletedAt IS NULL', { id })
     .andWhere(`(x.ownerId = :actorId OR EXISTS (${open.getQuery()}))`)
-    .setParameters({ ...open.getParameters(), actorId })
-    .getOne();
+    .setParameters({ ...open.getParameters(), actorId });
+}
+
+/** Whether the account's grade may write now. The route guard checked it when the request came in. */
+export async function mayWrite(manager: EntityManager, userId: number): Promise<boolean> {
+  const member = await manager.findOneBy(EnterpriseMembership, { userId });
+  return member ? roleAllows(member.role, 'write') : !isManagedMode();
+}
+
+export async function assertMayWrite(manager: EntityManager, userId: number) {
+  if (!(await mayWrite(manager, userId)))
+    throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
 }
 
 /**

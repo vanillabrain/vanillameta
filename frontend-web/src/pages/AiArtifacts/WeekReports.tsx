@@ -77,7 +77,7 @@ function useValuesNow(reader: MetricReader, wanted: Line[], stampOf: (line: Line
  * The numbers reported for a week, above the page or sheet that reads them. They never enter the page. A number is
  * computed by the server when it is reported, and shown beside the one of now when the two look different.
  */
-export default function WeekReports({ id, createdAt, reads }: { id: string; createdAt?: string; reads: MetricReads }) {
+export default function WeekReports({ id, reads }: { id: string; reads: MetricReads }) {
   const { t, i18n } = useTranslation();
   const language = i18n?.language;
   const say = (key: string, options?: Record<string, unknown>) => t(`aiArtifact.week.${key}`, options);
@@ -225,16 +225,6 @@ export default function WeekReports({ id, createdAt, reads }: { id: string; crea
   };
 
   const undated = Array.from(new Set(asked.flatMap(({ dated, label }) => (dated === false && label ? [label] : []))));
-  const changed = asked.flatMap(({ label, changedAt }) =>
-    label && changedAt && createdAt && Date.parse(changedAt) > Date.parse(createdAt) ? [{ label, changedAt }] : [],
-  );
-  const notices = Array.from(
-    new Set(
-      changed.map(({ label, changedAt }) =>
-        say('calculationChanged', { label, date: new Date(changedAt).toLocaleDateString(language) }),
-      ),
-    ),
-  );
   const outcomes = Object.values(results);
   const total = outcomes.length;
   const lost = outcomes.filter(result => typeof result === 'object' && 'problem' in result).length;
@@ -248,7 +238,7 @@ export default function WeekReports({ id, createdAt, reads }: { id: string; crea
     : say('finished', { total });
 
   const seesStrip = !!data && (data.canReport || reports.length > 0 || !!run);
-  if (!seesStrip && !notices.length && !query.isError) return null;
+  if (!seesStrip && !query.isError) return null;
   return (
     <section
       ref={section}
@@ -256,11 +246,6 @@ export default function WeekReports({ id, createdAt, reads }: { id: string; crea
       aria-label={say('title')}
       className="mb-3 flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 text-sm outline-none sm:px-4 print:hidden"
     >
-      {notices.map(line => (
-        <p key={line} className="break-words text-muted-foreground">
-          {line}
-        </p>
-      ))}
       {query.isError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-destructive">
           {say('loadFailed')}

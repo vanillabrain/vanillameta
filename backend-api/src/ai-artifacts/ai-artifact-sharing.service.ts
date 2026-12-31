@@ -317,7 +317,6 @@ export class AiArtifactSharingService {
       kind: row.kind,
       title: row.title,
       revision: row.revision,
-      createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       content: row.content,
       images: await imagesFor(manager, row.id, row.content),
@@ -331,6 +330,7 @@ export class AiArtifactSharingService {
       canCopy:
         mayCopy(row.copyable, owned ? 'owner' : share?.permission ?? 'view') &&
         (await this.routeAllows(manager, actorId, 'copy', 'POST')),
+      createdAt: row.createdAt,
       /** For a copy: what it was made from. `ownerName` is null for someone who has left. */
       copiedFrom: row.sourceOwnerId === null ? null : await this.sourceOf(manager, row),
       /** For the owner: the revision that people with the open link see; null without one. */

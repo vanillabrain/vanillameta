@@ -5,7 +5,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { DataSource, In, IsNull, Not } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
 import {
@@ -33,6 +33,7 @@ import { decryptConnectionConfig, parseConnectionConfig } from '../utils/crypto.
 import {
   METRIC_PERIODS,
   METRIC_ROWS,
+  countsInZone,
   MetricPeriod,
   MetricReading,
   compileMetricWidget,
@@ -63,7 +64,7 @@ import {
   tableLabel,
 } from './database-metric';
 import { sharedRead } from '../connection/database-read';
-import { companyTimeZone } from '../enterprise/company-time';
+import { companyTimeZone, periodOf } from '../enterprise/company-time';
 import { resolveBlockTarget } from './block-target';
 import { explicitRenameRequested } from '../ai/saved-metric-reference';
 import {
@@ -111,10 +112,15 @@ export type MetricValues = {
   decimalPlaces: number;
   rows: { name?: string | null; value: number | string | null }[];
   complete: boolean;
-  /** By date in a company database: the zone its days and weeks are counted in, and whether an admin set it. */
+  /** With `per`: the name of the period that is running now where the company is. It may have no row yet. */
+  current?: string;
+  /** When its calculation last changed, as an ISO time. */
+  calculationChangedAt: string | null;
+  /** Only for days and periods of points in time: the zone they are counted in, and whether an admin set it. */
   timeZone?: string;
   timeZoneSet?: boolean;
 };
+type ValuesRead = Pick<MetricValues, 'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete'>;
 
 /** The same details are encrypted to another text at each save. */
 const detailsOf = (stored?: string) => {
@@ -992,23 +998,33 @@ export class BiService {
       throw new BadRequestException(`per: one of ${METRIC_PERIODS.join(', ')} is needed`);
     if (per !== undefined && by === undefined)
       throw new BadRequestException('per: a date column in by is needed');
+    const group = { by, per } as { by?: string; per?: MetricPeriod };
     await this.access.assert('metric', metricId, actor, 'read');
     const saved = await this.db.getRepository(Metric).findOne({ where: { id: metricId } });
     const sourceId = saved.databaseId;
     const stored = saved.definition && JSON.parse(saved.definition);
+    const { timeZone, set } = await companyTimeZone(this.db.manager);
+    const answer = (values: ValuesRead, inZone: boolean): MetricValues => ({
+      ...values,
+      calculationChangedAt: saved.calculationChangedAt,
+      ...(group.per ? { current: periodOf(new Date(), group.per, timeZone) } : {}),
+      ...(inZone ? { timeZone, timeZoneSet: set } : {}),
+    });
     if (isDatabaseMetric(stored)) {
       if (saved.useYn !== 'Y')
         throw new BadRequestException('이 소스의 저장 지표를 선택해 주세요.');
-      return this.databaseValues(
+      const { values, isInstant } = await this.databaseValues(
         metricId,
         stored,
-        { by: by as string | undefined, per: per as MetricPeriod | undefined },
+        { ...group, timeZone },
         actor,
         authVersion,
       );
+      return answer(values, isInstant);
     }
     const { columns } = await this.metricColumns(sourceId, actor);
-    const dated = columns.some(({ name, temporal }) => name === by && temporal);
+    const column = columns.find(({ name }) => name === by);
+    const dated = !!column?.temporal;
     const chart = by === undefined ? 'number' : dated ? 'line' : 'bar';
     const { rows, metric } = await this.connection.withDuckDBSnapshot(
       this.access.id(sourceId),
@@ -1017,12 +1033,13 @@ export class BiService {
           { sourceId, metricId, chart, dimension: by, title: 'metric' },
           actor,
           authVersion,
-          { per: per as MetricPeriod | undefined },
+          { per: group.per, timeZone },
         ),
     );
-    return this.valuesOf(metric, rows, dated, by !== undefined, value =>
+    const values = this.valuesOf(metric, rows, dated, by !== undefined, value =>
       value === null ? null : Number(value),
     );
+    return answer(values, dated && countsInZone(column, group.per));
   }
   private valuesOf(
     metric: { label: string; unit: string; decimalPlaces: number },
@@ -1030,7 +1047,7 @@ export class BiService {
     dated: boolean,
     named: boolean,
     valueOf: (value: any) => number | string | null,
-  ): MetricValues {
+  ): ValuesRead {
     const kept = rows.slice(0, METRIC_ROWS);
     // Read from the newest date back; a page gets them in order, with the rows without a date last.
     const ordered = !dated
@@ -1054,14 +1071,12 @@ export class BiService {
   private async databaseValues(
     metricId: number,
     metric: DatabaseMetric,
-    { by, per }: { by?: string; per?: MetricPeriod },
+    group: { by?: string; per?: MetricPeriod; timeZone: string },
     actor: number,
     authVersion?: number,
-  ): Promise<MetricValues> {
+  ): Promise<{ values: ValuesRead; isInstant: boolean }> {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const source = await this.databaseSource(metric.sourceId);
-    const { timeZone, set } = await companyTimeZone(this.db.manager);
-    const group = { by, per, timeZone };
     let read: Awaited<ReturnType<typeof readMetric>>, queryError: unknown;
     try {
       read = await sharedRead(
@@ -1079,19 +1094,27 @@ export class BiService {
       if (connectionOf(now) !== connectionOf(source)) throw connectionChanged();
     });
     if (queryError) throw queryError;
-    if (by === undefined && isNotNumber(read.rows[0].value)) throw notNumber();
-    const values = this.valuesOf(metric, read.rows, read.dated, by !== undefined, value =>
+    if (group.by === undefined && isNotNumber(read.rows[0].value)) throw notNumber();
+    const values = this.valuesOf(metric, read.rows, read.dated, group.by !== undefined, value =>
       exactValue(value, metric.decimalPlaces),
     );
-    return read.dated ? { ...values, timeZone, timeZoneSet: set } : values;
+    return { values, isInstant: !!read.isInstant };
   }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
-  async canReadMetric(metricId: number, actor: number) {
-    const metric = await this.db.manager.findOne(Metric, { where: { id: metricId } });
-    if (!metric || !isSaved(metric)) return false;
+  async canReadMetric(metricId: number, actor: number, manager = this.db.manager) {
+    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+    return !!metric && isSaved(metric) && this.mayReadSourceOf(metric, actor, manager);
+  }
+  /** The same for a number that was kept of it: that one stays when the metric is deleted. */
+  async canReadKeptNumber(metricId: number, actor: number) {
+    const { manager } = this.db;
+    const metric = await manager.findOne(Metric, { where: { id: metricId } });
+    return !!metric?.definition && this.mayReadSourceOf(metric, actor, manager);
+  }
+  private async mayReadSourceOf(metric: Metric, actor: number, manager: EntityManager) {
     try {
-      await this.access.assert('database', metric.databaseId, actor, 'read');
-      await this.access.assert('metric', metricId, actor, 'read');
+      await this.access.assert('database', metric.databaseId, actor, 'read', manager);
+      await this.access.assert('metric', metric.id, actor, 'read', manager);
       return true;
     } catch (error) {
       if (error instanceof ForbiddenException) return false;
@@ -1106,8 +1129,10 @@ export class BiService {
       name: profile.name as string,
       columns: businessProfile(profile, basis).columns as {
         name: string;
+        type: string;
         numeric?: boolean;
         temporal?: boolean;
+        businessType?: string;
       }[],
     };
   }

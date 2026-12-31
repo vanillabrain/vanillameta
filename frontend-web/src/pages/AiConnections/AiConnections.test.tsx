@@ -51,6 +51,8 @@ const KINDS = {
   'artifacts:restore': 'write',
   'artifacts:images': 'write',
   'artifacts:copy': 'write',
+  'week-reports:read': 'read',
+  'week-reports:write': 'write',
 } as const;
 const request: ConsentRequest = {
   ticket: 'a'.repeat(64),

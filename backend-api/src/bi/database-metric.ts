@@ -115,7 +115,11 @@ export async function readMetric(
   query: DatabaseQuery,
   metric: DatabaseMetric,
   { by, per, timeZone }: { by?: string; per?: MetricPeriod; timeZone: string },
-): Promise<{ dated: boolean; rows: { dimension?: string | null; value: string | null }[] }> {
+): Promise<{
+  dated: boolean;
+  isInstant?: boolean;
+  rows: { dimension?: string | null; value: string | null }[];
+}> {
   const columns = await readColumns(query, metric);
   if (!columns) throw changed();
   const dialect = dialectOf(query);
@@ -148,6 +152,7 @@ export async function readMetric(
   const period = dialect.period(name, per ?? 'day', isInstant);
   return {
     dated: true,
+    isInstant,
     rows: await rowsOf(
       query,
       `SELECT ${text('dimension')} AS dimension, value FROM (

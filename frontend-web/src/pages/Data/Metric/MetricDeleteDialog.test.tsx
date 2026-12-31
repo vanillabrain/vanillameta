@@ -5,6 +5,7 @@ import MetricDeleteDialog from './MetricDeleteDialog';
 import { metricDeletionDependencyLabels, fetchMetricDeleteImpact, submitMetricDeletion } from '@/api/metricDeletionService';
 import MetricService from '@/api/metricService';
 import { setToken } from '@/helpers/authHelper';
+import i18n from '@/i18n';
 const api = vi.hoisted(() => ({ get: vi.fn(), del: vi.fn(), put: vi.fn(), post: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
 const target = { id: 7, title: 'Existing target title' };
@@ -16,6 +17,7 @@ const impact = (over: Record<string, unknown> = {}) => ({
   revision: 'a'.repeat(64),
   canDelete: true,
   dependencies: deps(),
+  weekReports: 0,
   ...over,
 });
 const response = (data: unknown) => ({ data: { status: 'SUCCESS', data } });
@@ -79,6 +81,13 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.put).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
+});
+it('says how many reported numbers stay, without keeping the metric for them', async () => {
+  await i18n.changeLanguage('ko');
+  api.get.mockResolvedValueOnce(response(impact({ weekReports: 3 })));
+  render(<Harness />);
+  expect(await screen.findByText('아티팩트에 보고한 숫자 3개는 지표를 삭제해도 남습니다.')).toBeTruthy();
+  expect(button('지표 삭제').disabled).toBe(false);
 });
 it.each(Object.keys(metricDeletionDependencyLabels))('blocks %s without auto-stopping any reference', async kind => {
   api.get.mockResolvedValueOnce(

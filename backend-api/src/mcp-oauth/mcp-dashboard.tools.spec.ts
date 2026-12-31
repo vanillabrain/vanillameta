@@ -54,6 +54,7 @@ describe('dashboard tools of the remote MCP server', () => {
       artifacts: {} as never,
       teamArtifacts: {} as never,
       artifactImages: {} as never,
+      weekReports: {} as never,
       webBase: 'http://localhost:3000',
     });
     const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();

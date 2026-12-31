@@ -1,4 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
+import { quoteColumn } from '../ai/dashboard-draft';
+import { validateBusinessTimeZone } from '../ai/dashboard-date-range';
 import { metricExpression } from './metric-expression';
 import {
   BusinessBasis,
@@ -13,7 +15,17 @@ export type MetricPeriod = (typeof METRIC_PERIODS)[number];
 
 /** How a page reads a metric: at most this many groups and the newest dates, where a widget starts at the oldest. */
 export const METRIC_ROWS = 500;
-export type MetricReading = { per?: MetricPeriod };
+export type MetricReading = { per?: MetricPeriod; timeZone: string };
+
+/** Whether the groups of a date column are days or periods of points in time, which depend on a time zone. */
+export const countsInZone = (
+  column: { type: string; temporal?: boolean; businessType?: string },
+  per?: MetricPeriod,
+) =>
+  !!column.temporal &&
+  /^(TIMESTAMPTZ|TIMESTAMP WITH TIME ZONE)$/i.test(column.type) &&
+  // Without a period such a column goes by day only where the source catalog declares it a date.
+  (!!per || column.businessType === 'date');
 
 export function compileMetricWidget(
   definition: any,
@@ -36,7 +48,13 @@ export function compileMetricWidget(
     throw new BadRequestException('추세 차트에는 날짜 컬럼이 필요합니다.');
   if (per && !dimension?.temporal)
     throw new BadRequestException('기간으로 묶으려면 날짜 컬럼이 필요합니다.');
-  const value = dimension && businessDimensionExpression(profile, dimensionBasis, dimension.name);
+  // In UTC the column itself says the same. Only a page is counted in the zone: a widget saves its SQL.
+  const zoned = reading && reading.timeZone !== 'UTC' && dimension && countsInZone(dimension, per);
+  const value = zoned
+    ? `CAST((${quoteColumn(dimension.name)} AT TIME ZONE '${validateBusinessTimeZone(
+        reading.timeZone,
+      )}') AS DATE)`
+    : dimension && businessDimensionExpression(profile, dimensionBasis, dimension.name);
   const group = per ? `strftime(date_trunc('${per}', ${value}), '%Y-%m-%d')` : value;
   const order = chart === 'line' ? (reading ? 'dimension DESC' : 'dimension') : 'value DESC';
   // One more than a page gets tells whether something was cut off.

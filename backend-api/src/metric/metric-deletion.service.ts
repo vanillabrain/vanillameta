@@ -24,6 +24,7 @@ import { ExploreView } from '../bi/entities/explore-view.entity';
 import { ExportJob } from '../bi/entities/export-job.entity';
 import { PersonalView } from '../dashboard/entities/personal-view.entity';
 import { lockMetricWrite, lockMetricSources } from './metric-write-lock';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { MetricDeleteReceipt } from './entities/metric-delete-receipt.entity';
 
 const positive = (value: unknown): value is number =>
@@ -343,6 +344,7 @@ export class MetricDeletionService {
       const org = await this.scope(actor, expectedEpoch, this.db.manager);
       const row = await this.owned(id, actor, this.db.manager);
       const dependencies = await this.dependencies(row, this.db.manager);
+      const weekReports = await this.db.manager.countBy(AiArtifactWeekReport, { metricId: id });
       const current = await this.owned(id, actor, this.db.manager);
       if (
         (await this.scope(actor, expectedEpoch, this.db.manager)) !== org ||
@@ -358,6 +360,8 @@ export class MetricDeletionService {
           revision: metricDeletionRevision(row),
           canDelete: dependencies.every(item => item.count === 0),
           dependencies,
+          /** Numbers reported for a week in an artifact. They stay, and they do not stop the deletion. */
+          weekReports,
         },
       };
     });

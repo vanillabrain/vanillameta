@@ -24,13 +24,12 @@ const valuesSchema = z.object({
   /** A value is text where a number in JavaScript could not hold its digits, and where it is none, like NaN. */
   rows: z.array(z.object({ name: z.string().nullable().optional(), value: z.union([z.number(), z.string()]).nullable() })),
   complete: z.boolean(),
-  /** By date in a company database only. */
+  /** With `per`: the name of the period that is running, by the clock of the server. */
+  current: z.string().optional(),
+  calculationChangedAt: z.string().nullable().optional(),
+  /** Only for days and periods of points in time. */
   timeZone: z.string().optional(),
   timeZoneSet: z.boolean().optional(),
-  /** The name of the running period, with `per` only. */
-  current: z.string().optional(),
-  /** When the calculation of the metric last changed. */
-  calculationChangedAt: z.string().nullable().optional(),
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
 
@@ -39,6 +38,10 @@ export type Values = z.infer<typeof valuesSchema>;
 type Answer = { ask?: number; data?: Values; error?: string };
 /** NaN, Infinity or -Infinity, which a company database gives for some data. */
 export const isNotNumber = (value: number | string | null) => typeof value === 'string' && !/\d/.test(value);
+/** The day a metric got another calculation, if that was after the artifact was made. */
+export function changedOn({ calculationChangedAt: at }: Values, madeAt?: string): string | null {
+  return at && madeAt && Date.parse(at) > Date.parse(madeAt) ? new Date(at).toLocaleDateString() : null;
+}
 export type MetricSource = z.infer<typeof sourceSchema>;
 
 /** Sources with a saved metric that this person may read. */
@@ -86,7 +89,6 @@ export type AskedMetric = {
   by?: string;
   dated: boolean | null;
   label?: string;
-  changedAt?: string | null;
 };
 /** What a page or a sheet has asked so far, and the reader it asks through. */
 export type MetricReads = { asked: AskedMetric[]; reader: MetricReader };
@@ -113,7 +115,6 @@ export function withAsked(known: AskedMetric[], question: Question, answer: Metr
     by,
     dated: datedBy(question, answer) ?? before?.dated ?? null,
     label: data?.label ?? before?.label,
-    changedAt: data?.calculationChangedAt ?? before?.changedAt,
   };
   if (JSON.stringify(now) === JSON.stringify(before)) return known;
   return before ? known.map((one, index) => (index === at ? now : one)) : [...known, now];
@@ -171,9 +172,10 @@ export type MetricReader = ReturnType<typeof metricReader>;
  * sending it on (`sealed` from the frame, and `allowlisted` from the header). The server checks the person's
  * rights for every read, and the screen names what was read.
  */
-export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise<boolean>) {
+export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise<boolean>, madeAt?: string) {
   const { t } = useTranslation();
   const [read, setRead] = useState<string[]>([]);
+  const [changes, setChanges] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const [asked, setAsked] = useState<AskedMetric[]>([]);
   const header = useRef<Promise<boolean>>();
@@ -217,9 +219,11 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     if ('reason' in found) return refuse(found.reason);
     const { label, rows } = found.data;
     setRead(add(label));
+    const date = changedOn(found.data, madeAt);
+    if (date) setChanges(add(t('aiArtifact.metrics.calculationChanged', { label, date })));
     if (rows.some(({ value }) => isNotNumber(value))) setProblems(add(t('aiArtifact.metrics.notNumberIn', { label })));
     return { ask, data: found.data };
   };
   const reads = useMemo<MetricReads>(() => ({ asked, reader: reader.current as MetricReader }), [asked]);
-  return { answer, read, problems, reads };
+  return { answer, read, changes, problems, reads };
 }

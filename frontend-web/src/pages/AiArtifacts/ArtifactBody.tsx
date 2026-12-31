@@ -26,7 +26,7 @@ const documentSchema = z.object({ markdown: z.string() });
 
 type Reader = 'member' | 'public';
 /** `images`: the pictures that the content names. */
-type Drawn = Pick<AiArtifactDetail, 'kind' | 'content'> & { images?: ShownImages; createdAt?: string };
+type Drawn = Pick<AiArtifactDetail, 'kind' | 'content'> & { images?: ShownImages };
 type OnSelect = (part: SelectedPart | null) => void;
 /** The artifact whose saved entries an html page may use and whose weeks are reported, and whether this person owns it. */
 type Entries = { id: string; owned: boolean };
@@ -50,6 +50,7 @@ type HtmlProps = FailureProps & {
   reader: Reader;
   onSelect?: OnSelect;
   entries?: Entries;
+  madeAt?: string;
   onReads?: (reads: MetricReads) => void;
 };
 
@@ -81,6 +82,7 @@ function HtmlFrame({
   onFailed,
   failedForOthers,
   entries,
+  madeAt,
   onReads,
 }: HtmlProps & { html: string }) {
   const { t } = useTranslation();
@@ -90,7 +92,7 @@ function HtmlFrame({
   select.current = onSelect;
   const failed = useRef(onFailed);
   failed.current = onFailed;
-  const metrics = useArtifactMetrics(reader === 'member', allowlisted);
+  const metrics = useArtifactMetrics(reader === 'member', allowlisted, madeAt);
   const answer = useRef(metrics.answer);
   answer.current = metrics.answer;
   useEffect(() => onReads?.(metrics.reads), [metrics.reads]);
@@ -175,7 +177,7 @@ function HtmlFrame({
           {onSelect && ` ${t('aiArtifact.metrics.noSelection')}`}
         </p>
       )}
-      {metrics.problems.map(problem => (
+      {[...metrics.changes, ...metrics.problems].map(problem => (
         <p key={problem} role="status" className="text-sm break-words text-muted-foreground">
           {problem}
         </p>
@@ -315,7 +317,13 @@ function Content({
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet')
     return (
-      <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} onReads={rest.onReads} />
+      <SheetBody
+        content={artifact.content}
+        signedIn={rest.reader === 'member'}
+        madeAt={rest.madeAt}
+        onSeen={onSeen}
+        onReads={rest.onReads}
+      />
     );
   return <ChartBody content={artifact.content} />;
 }
@@ -327,6 +335,7 @@ export default function ArtifactBody({
   title,
   onSelect,
   entries,
+  madeAt,
   slideAt,
   ...failing
 }: SlidesProps &
@@ -340,6 +349,8 @@ export default function ArtifactBody({
     onSelect?: OnSelect;
     /** Without it an html page can neither read nor save entries, and no week is shown or reported. */
     entries?: Entries;
+    /** When it was made. Without it nothing tells that a metric in it was calculated in another way then. */
+    madeAt?: string;
   }) {
   const { t } = useTranslation();
   const [reads, setReads] = useState<MetricReads | null>(null);
@@ -364,6 +375,7 @@ export default function ArtifactBody({
         reader={reader}
         onSelect={onSelect}
         entries={entries}
+        madeAt={madeAt}
         slideAt={slideAt}
         onReads={setReads}
         {...failing}
@@ -371,9 +383,7 @@ export default function ArtifactBody({
     </ChartErrorBoundary>
   );
   // Outside the page, so that a new version of it does not end a report that is running.
-  const week = reader === 'member' && entries && reads && (
-    <WeekReports key={entries.id} id={entries.id} createdAt={artifact.createdAt} reads={reads} />
-  );
+  const week = reader === 'member' && entries && reads && <WeekReports key={entries.id} id={entries.id} reads={reads} />;
   // A frame prints only what is in sight. Slides have a print of their own.
   if (framed)
     return (

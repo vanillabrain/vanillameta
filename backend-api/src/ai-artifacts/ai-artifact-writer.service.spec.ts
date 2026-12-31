@@ -23,6 +23,7 @@ import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
@@ -65,6 +66,7 @@ describe('AI artifact writer', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         User,
         EnterpriseMembership,
         ...REPORT_COMMENT_ENTITIES,
@@ -89,6 +91,7 @@ describe('AI artifact writer', () => {
       AiArtifactEntry,
       AiArtifactImage,
       AiArtifactWeek,
+      AiArtifactWeekReport,
       AiArtifact,
       EnterpriseMembership,
       User,

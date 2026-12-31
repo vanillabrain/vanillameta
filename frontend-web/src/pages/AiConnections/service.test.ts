@@ -130,6 +130,6 @@ it('revokes only the selected grant with no retry or actor body', async () => {
 
 it('knows every permission the server can ask for, or its approval screen would not open', () => {
   const server = readFileSync('../backend-api/src/mcp-oauth/config.ts', 'utf8');
-  const listed = /mcpScopeSchema = z\.enum\(\[([^\]]*)\]/.exec(server)?.[1].match(/[a-z]+:[a-z-]+/g);
+  const listed = /mcpScopeSchema = z\.enum\(\[([^\]]*)\]/.exec(server)?.[1].match(/[a-z-]+:[a-z-]+/g);
   expect([...AI_SCOPES].sort()).toEqual(listed?.sort());
 });

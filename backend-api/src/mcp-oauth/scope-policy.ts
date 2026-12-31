@@ -49,6 +49,10 @@ export const MCP_SCOPE_POLICY: Readonly<
   'artifacts:images': { kind: 'write', capability: 'write' },
   // Making a teammate's artifact one's own. Its owner is told who did it.
   'artifacts:copy': { kind: 'write', capability: 'write' },
+  // Numbers of the company reach the AI, which no artifact scope lets happen. An admin's setting is read as well.
+  'week-reports:read': { kind: 'read', capability: 'read' },
+  // Keeps the number of a week in an artifact, for everyone it is shared with, in place of an earlier one.
+  'week-reports:write': { kind: 'write', capability: 'write' },
 };
 
 /** The scopes of the dashboard tools: `McpScope` members, so the one table above covers them. */
