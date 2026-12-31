@@ -50,6 +50,10 @@ export function useCommentPlaces(
         now.places = carryOver(now.places, texts.get(now.revision) as string, texts.get(revision) as string);
         now.revision = revision;
       });
+    // The places only move forward from here, so the texts before the current one are let go.
+    texts.forEach((_, revision) => {
+      if (revision < now.revision) texts.delete(revision);
+    });
     const text = texts.get(now.revision);
     // Without it, someone else saved a revision that this screen has not read.
     const places =

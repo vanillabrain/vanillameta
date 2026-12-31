@@ -19,6 +19,7 @@ import { Command, EditorState, Plugin, Selection, TextSelection } from 'prosemir
 import { findWrapping } from 'prosemirror-transform';
 import { EditorView } from 'prosemirror-view';
 import { defaultUrlTransform } from 'react-markdown';
+import { checkSize } from '../parseMarkdown';
 import { openDocument } from './markdown';
 import { DocNode, schema } from './schema';
 import { cellBelow, clearCells, evenTables, inOneLine, nextCell, plainTables, tableAt } from './tables';
@@ -99,14 +100,19 @@ export function linkAt(state: EditorState): { from: number; to: number; url: str
   const found = link.isInSet($from.marks()) ?? $from.nodeAfter?.marks.find(({ type }) => type === link);
   if (!empty || !found) return { from, to, url: found?.attrs.url ?? '' };
   const { parent, parentOffset } = $from;
+  const parts: { from: number; to: number; linked: boolean }[] = [];
+  parent.forEach((child, offset) =>
+    parts.push({ from: offset, to: offset + child.nodeSize, linked: !!found.isInSet(child.marks) }),
+  );
+  // The link runs on through every neighbour that has the same mark, however it is formatted.
+  const at = parts.findIndex(part => part.linked && part.from <= parentOffset && parentOffset <= part.to);
   let [start, end] = [parentOffset, parentOffset];
-  parent.forEach((child, offset) => {
-    if (!found.isInSet(child.marks)) return;
-    if (offset <= parentOffset && offset + child.nodeSize >= parentOffset) {
-      start = Math.min(start, offset);
-      end = Math.max(end, offset + child.nodeSize);
-    }
-  });
+  if (at >= 0) {
+    let [low, high] = [at, at];
+    while (low > 0 && parts[low - 1].linked) low -= 1;
+    while (high < parts.length - 1 && parts[high + 1].linked) high += 1;
+    [start, end] = [parts[low].from, parts[high].to];
+  }
   return { from: $from.start() + start, to: $from.start() + end, url: found.attrs.url };
 }
 /** An address as a person types it, or null when it cannot be one. */
@@ -277,9 +283,13 @@ const oneLine = new Plugin({
 /** Writing over several cells empties them first, and goes on in the first one. */
 const overCells = new Plugin({
   props: {
-    handleTextInput: view => {
-      clearCells(view.state, view.dispatch, view);
-      return false;
+    handleTextInput: (view, _from, _to, text) => {
+      if (!clearCells(view.state, view.dispatch, view)) return false;
+      // The offsets passed in are from before the clear, so the typed text goes where the caret is now.
+      const caret = view.state.selection.from;
+      if (!rules.props.handleTextInput?.call(rules, view, caret, caret, text, () => view.state.tr))
+        view.dispatch(view.state.tr.insertText(text, caret));
+      return true;
     },
     // A syllable that is being put together changes the page itself, so the cells are emptied before it starts.
     handleKeyDown: (view, event) => {
@@ -299,7 +309,14 @@ function asNew(content: Fragment): Fragment {
 }
 /** Text as Markdown, when it says more than paragraphs. */
 function readText(text: string): Slice | null {
-  const { doc } = openDocument(text.replace(/\r\n?/g, '\n'));
+  const markdown = text.replace(/\r\n?/g, '\n');
+  // A text too large to draw is pasted as plain lines.
+  try {
+    checkSize(markdown);
+  } catch {
+    return null;
+  }
+  const { doc } = openDocument(markdown);
   let lines = 0;
   let isPlain = true;
   doc.forEach(node => {

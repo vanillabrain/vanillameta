@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { parseMarkdown } from './parseMarkdown';
+import { checkSize, parseMarkdown } from './parseMarkdown';
 
 const row = (columns: number, cell: string) => `|${`${cell}|`.repeat(columns)}\n`;
 const address = `[a]: https://x.example/${'u'.repeat(5000)}\n\n`;
@@ -30,4 +30,9 @@ it('takes a table that fills a whole document', () => {
 it('takes a table with three shared links in every row', () => {
   const table = row(3, 'h') + row(3, '---') + row(3, ' [order][a] ').repeat(4000);
   expect(() => parseMarkdown(`[a]: https://x.example/${'u'.repeat(100)}\n\n${table}`)).not.toThrow();
+});
+
+it('checks a text that is too large before it is drawn', () => {
+  expect(() => checkSize(row(1000, 'h') + row(1000, '-') + 'a\n'.repeat(5000))).toThrow('too large');
+  expect(() => checkSize('| 가 |\n| - |\n| 1 |\n')).not.toThrow();
 });

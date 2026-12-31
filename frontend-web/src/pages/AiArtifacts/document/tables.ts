@@ -51,15 +51,14 @@ const changed =
 const inserted = <T>(list: T[], at: number, item: T) => [...list.slice(0, at), item, ...list.slice(at)];
 const without = <T>(list: T[], at: number) => list.filter((_, index) => index !== at);
 
-export const addRow = changed((grid, { row }) => ({
-  grid: inserted(
+const rowBelow = (grid: Grid, row: number) =>
+  inserted(
     grid,
     row + 1,
     grid[row].map(({ attrs }) => tableCell.create(attrs)),
-  ),
-  row: row + 1,
-  column: 0,
-}));
+  );
+export const addRow = changed((grid, { row }) => ({ grid: rowBelow(grid, row), row: row + 1, column: 0 }));
+const addRowKeepingColumn = changed((grid, { row }) => ({ grid: rowBelow(grid, row), row: row + 1 }));
 export const addColumn = changed((grid, { column }) => ({
   grid: grid.map(cells => inserted(cells, column + 1, tableCell.create())),
   column: column + 1,
@@ -124,7 +123,7 @@ export const nextCell =
 export const cellBelow: Command = (state, dispatch, view) => {
   const place = tableAt(state);
   if (!place) return false;
-  if (place.row === place.node.childCount - 1) return addRow(state, dispatch, view);
+  if (place.row === place.node.childCount - 1) return addRowKeepingColumn(state, dispatch, view);
   dispatch?.(goTo(state.tr, place.pos, place.row + 1, place.column).scrollIntoView());
   return true;
 };
@@ -149,6 +148,13 @@ export const clearCells: Command = (state, dispatch) => {
 export function inOneLine(slice: Slice): Fragment {
   let line = Fragment.empty;
   slice.content.descendants(node => {
+    // What Markdown could not draw is pasted as the text it was copied as.
+    if (node.type === schema.nodes.source) {
+      const text = node.attrs.text.replace(/\s*\n\s*/g, ' ').trim();
+      if (line.size && text) line = line.append(Fragment.from(schema.text(' ')));
+      if (text) line = line.append(Fragment.from(schema.text(text)));
+      return false;
+    }
     if (!node.isTextblock) return true;
     if (line.size && node.content.size) line = line.append(Fragment.from(schema.text(' ')));
     const words: DocNode[] = [];

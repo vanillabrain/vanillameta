@@ -116,3 +116,23 @@ it('puts a picture into the text and sends it along', async () => {
   await waitFor(() => expect(sent()).toEqual([`![그림](vm-image:${id})`]));
   expect(vi.mocked(aiArtifactService.update).mock.calls[0][4]).toEqual([{ id, name: '그림.png', url }]);
 });
+
+it('keeps the page busy until every picture that is being read is read', async () => {
+  const reads: ((value: unknown) => void)[] = [];
+  vi.mocked(readAttachedFile).mockImplementation(() => new Promise(resolve => reads.push(resolve)) as never);
+  await open({ content: { markdown: '' } });
+  const picker = screen.getByLabelText('aiArtifact.edit.addImage', { selector: 'input' });
+  const pick = (name: string) =>
+    act(async () => {
+      fireEvent.change(picker, { target: { files: [new File(['x'], name, { type: 'image/png' })] } });
+    });
+  await pick('a.png');
+  await pick('b.png');
+  expect(reads).toHaveLength(2);
+  await act(async () => reads[0]({ image: { id: 'a', name: 'a.png', url: 'data:image/png;base64,AA' } }));
+  expect(screen.getByRole('button', { name: 'aiArtifact.slides.done' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.document.asMarkdown' })).toBeDisabled();
+  await act(async () => reads[1]({ image: { id: 'b', name: 'b.png', url: 'data:image/png;base64,BB' } }));
+  expect(screen.getByRole('button', { name: 'aiArtifact.slides.done' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'aiArtifact.document.asMarkdown' })).toBeEnabled();
+});

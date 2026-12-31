@@ -69,4 +69,9 @@ export function parseMarkdown(markdown: string) {
   return processor.runSync(tree);
 }
 
+/** Throws when the text is too large to draw, before any of it is drawn. */
+export function checkSize(markdown: string) {
+  limit(processor.parse(markdown));
+}
+
 export type MarkdownTree = ReturnType<typeof parseMarkdown>;

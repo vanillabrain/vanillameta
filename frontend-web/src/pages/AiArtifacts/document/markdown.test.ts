@@ -152,6 +152,7 @@ it.each([
   ['한글www.a.com', []],
   ['주소는 www.a.com', ['http://www.a.com']],
   ['www.a.com/@kim', ['http://www.a.com/@kim']],
+  [`${'a'.repeat(64)}@x.com`, [`mailto:${'a'.repeat(64)}@x.com`]],
 ])('can save %s after every letter, with the links its reader sees', (text, links) => {
   for (let length = 1; length <= text.length; length += 1)
     expect([text.slice(0, length), canSave(withLast('글\n', text.slice(0, length)).doc)]).toEqual([
@@ -183,3 +184,9 @@ it.each(['```js\nx\n```', '- 항목', '<!-- 메모 -->', '| 가 |\n| - |'])(
     expect(saveDocument(doc, opened)).toBe(`새\n\n${first}\n\n본문\n`);
   },
 );
+
+it('reads a long word before an @ without a long wait', () => {
+  const started = Date.now();
+  canSave(openDocument(`${'a'.repeat(32_000)}@`).doc);
+  expect(Date.now() - started).toBeLessThan(1000);
+});

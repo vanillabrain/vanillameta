@@ -16,12 +16,16 @@ const OFFICE = 'application/vnd.openxmlformats-officedocument.wordprocessingml';
 
 /** A4 with 2.5 cm margins: text is 9,026 twips, 451 points, 697 points high. */
 const TEXT_TWIPS = 9026;
-const PAGE_POINTS = { width: 451.3, height: 697 };
+const PAGE_HEIGHT = 697;
 const EMU = 12700;
+const TWIPS_PER_POINT = 20;
 /** A picture's pixels at the 96 per inch of a screen. */
 const POINTS_PER_PIXEL = 0.75;
 /** One level of indent, in twips. */
 const INDENT = 720;
+const QUOTE_INDENT = 360;
+/** At each side of a table cell's text, in twips. */
+const CELL_MARGIN = 108;
 /** 1 and 2 are the styles and the numbers; 3 and 4 the settings and the footnotes. */
 const FIRST_LINK_ID = 5;
 const BULLETS = ['•', '◦', '▪'];
@@ -31,7 +35,8 @@ const MAX_DEPTH = 8;
 const SIGNATURES = { png: [0x89, 0x50, 0x4e, 0x47], jpeg: [0xff, 0xd8, 0xff] };
 
 type Style = Omit<Run, 'text'>;
-type Picture = { rId: string; cx: number; cy: number; alt: string };
+/** A picture at its own size in points. Each place that shows it scales it to fit. */
+type Picture = { rId: string; width: number; height: number; alt: string };
 type Inline = Run | { note: number } | { picture: Picture };
 type Node = MarkdownTree['children'][number] | MarkdownTree;
 type Element = Extract<Node, { type: 'element' }>;
@@ -78,8 +83,8 @@ function trimmed(pieces: Inline[]): Inline[] {
   const copy = pieces.map(piece => (isText(piece) ? { ...piece } : piece));
   const first = copy[0];
   const last = copy[copy.length - 1];
-  if (first && isText(first)) first.text = first.text.trimStart();
-  if (last && isText(last)) last.text = last.text.trimEnd();
+  if (first && isText(first) && !first.code) first.text = first.text.trimStart();
+  if (last && isText(last) && !last.code) last.text = last.text.trimEnd();
   return copy.filter(piece => !isText(piece) || piece.text !== '');
 }
 
@@ -116,7 +121,7 @@ function linkId(ctx: Ctx, href: string) {
   return id;
 }
 
-/** Stores a picture the page can draw, scaled to fit the page. Undefined for one Word cannot draw, such as WebP. */
+/** Stores a picture the page can draw. Undefined for one Word cannot draw, such as WebP. */
 function pictureFor(url: string, alt: string, ctx: Ctx): Picture | undefined {
   const known = ctx.pictures.get(url);
   if (known) return { ...known, alt };
@@ -134,8 +139,7 @@ function pictureFor(url: string, alt: string, ctx: Ctx): Picture | undefined {
   ctx.media.push({ name, bytes });
   const rId = addRel(ctx, `${R}/image`, `media/${name}`);
   const [width, height] = size.map(pixels => pixels * POINTS_PER_PIXEL);
-  const scale = Math.min(1, PAGE_POINTS.width / width, PAGE_POINTS.height / height);
-  const picture = { rId, cx: Math.round(width * scale * EMU), cy: Math.round(height * scale * EMU) };
+  const picture = { rId, width, height };
   ctx.pictures.set(url, picture);
   return { ...picture, alt };
 }
@@ -202,20 +206,24 @@ const runProps = (piece: Run) => {
   return props ? `<w:rPr>${props}</w:rPr>` : '';
 };
 
-const drawing = ({ rId, cx, cy, alt }: Picture, id: number) => {
+const drawing = ({ rId, width, height, alt }: Picture, id: number, room: number) => {
+  const scale = Math.min(1, room / TWIPS_PER_POINT / width, PAGE_HEIGHT / height);
+  const cx = Math.round(width * scale * EMU);
+  const cy = Math.round(height * scale * EMU);
   const descr = xmlEscape(alt);
   const name = `Picture ${id}`;
   return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="${name}" descr="${descr}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="${DRAWING}/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="${name}" descr="${descr}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 };
 
-function inlineXml(pieces: Inline[], ctx: Ctx): string {
+/** `room` is the width of the line in twips. */
+function inlineXml(pieces: Inline[], ctx: Ctx, room = TEXT_TWIPS): string {
   return pieces
     .map(piece => {
       if (!isText(piece)) {
         if ('note' in piece)
           return `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="${piece.note}"/></w:r>`;
         ctx.drawings += 1;
-        return drawing(piece.picture, ctx.drawings);
+        return drawing(piece.picture, ctx.drawings, room);
       }
       const text = piece.text
         .split('\n')
@@ -227,9 +235,21 @@ function inlineXml(pieces: Inline[], ctx: Ctx): string {
     .join('');
 }
 
-type ParagraphOptions = { style?: string; depth?: number; mark?: { numId: number }; rule?: boolean; jc?: Align };
+type ParagraphOptions = {
+  style?: string;
+  depth?: number;
+  mark?: { numId: number };
+  rule?: boolean;
+  jc?: Align;
+  /** The width of the page or cell the paragraph stands in, in twips. */
+  width?: number;
+};
 
-function paragraphXml(pieces: Inline[], ctx: Ctx, { style, depth = 0, mark, rule, jc }: ParagraphOptions = {}) {
+function paragraphXml(
+  pieces: Inline[],
+  ctx: Ctx,
+  { style, depth = 0, mark, rule, jc, width = TEXT_TWIPS }: ParagraphOptions = {},
+) {
   // Word takes the order of these from its schema, so it is kept as it is.
   const props = [
     style && `<w:pStyle w:val="${style}"/>`,
@@ -240,7 +260,9 @@ function paragraphXml(pieces: Inline[], ctx: Ctx, { style, depth = 0, mark, rule
   ]
     .filter(Boolean)
     .join('');
-  return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inlineXml(pieces, ctx)}</w:p>`;
+  // An indent of the paragraph's own takes the place of its style's.
+  const indent = depth > 0 || mark ? INDENT * depth : style === 'Quote' ? QUOTE_INDENT : 0;
+  return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${inlineXml(pieces, ctx, width - indent)}</w:p>`;
 }
 
 function tableXml(node: Element, ctx: Ctx, depth: number): string {
@@ -271,6 +293,7 @@ function tableXml(node: Element, ctx: Ctx, depth: number): string {
         (pieces, column) =>
           `<w:tc><w:tcPr><w:tcW w:w="${widths[column]}" w:type="dxa"/></w:tcPr>${paragraphXml(pieces, ctx, {
             jc: aligns[column],
+            width: Math.max(1, widths[column] - 2 * CELL_MARGIN),
           })}</w:tc>`,
       )
       .join('')}</w:tr>`;
@@ -412,7 +435,7 @@ const HEADINGS = [32, 26, 22, 20, 18, 18]
 const BORDER = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
   .map(side => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>`)
   .join('');
-const STYLES = `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="ko-KR" w:eastAsia="ko-KR" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="312" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders>${BORDER}</w:tblBorders></w:tblPr></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="10"/><w:qFormat/><w:pPr><w:spacing w:after="240" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>${HEADINGS}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="29"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="BFBFBF"/></w:pBdr><w:spacing w:before="120" w:after="120"/><w:ind w:left="360"/></w:pPr><w:rPr><w:color w:val="595959"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:after="0" w:line="264" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:spacing w:after="60"/><w:ind w:left="720"/></w:pPr></w:style><w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>`;
+const STYLES = `<w:styles xmlns:w="${W}"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${FONT}" w:eastAsia="${FONT}" w:hAnsi="${FONT}" w:cs="${FONT}"/><w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="ko-KR" w:eastAsia="ko-KR" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="312" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:name w:val="Default Paragraph Font"/><w:uiPriority w:val="1"/><w:semiHidden/><w:unhideWhenUsed/></w:style><w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="${CELL_MARGIN}" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="${CELL_MARGIN}" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders>${BORDER}</w:tblBorders></w:tblPr></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="10"/><w:qFormat/><w:pPr><w:spacing w:after="240" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:b/><w:sz w:val="48"/><w:szCs w:val="48"/></w:rPr></w:style>${HEADINGS}<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:uiPriority w:val="29"/><w:qFormat/><w:pPr><w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="BFBFBF"/></w:pBdr><w:spacing w:before="120" w:after="120"/><w:ind w:left="${QUOTE_INDENT}"/></w:pPr><w:rPr><w:color w:val="595959"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/><w:spacing w:after="0" w:line="264" w:lineRule="auto"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="34"/><w:qFormat/><w:pPr><w:spacing w:after="60"/><w:ind w:left="720"/></w:pPr></w:style><w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="18"/><w:szCs w:val="18"/></w:rPr></w:style><w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/><w:basedOn w:val="DefaultParagraphFont"/><w:uiPriority w:val="99"/><w:unhideWhenUsed/><w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>`;
 
 const SETTINGS = `<w:settings xmlns:w="${W}"><w:defaultTabStop w:val="720"/><w:characterSpacingControl w:val="doNotCompress"/><w:footnotePr><w:footnote w:id="-1"/><w:footnote w:id="0"/></w:footnotePr><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat><w:themeFontLang w:val="ko-KR" w:eastAsia="ko-KR"/><w:decimalSymbol w:val="."/><w:listSeparator w:val=","/></w:settings>`;
 

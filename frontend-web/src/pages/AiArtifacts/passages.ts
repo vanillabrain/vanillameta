@@ -32,8 +32,10 @@ export function lettersOfSource(tree: MarkdownTree, markdown: string): SourceLet
       }
       let [start, end] = [-1, -1];
       if (place) {
-        // An entity such as &lt; stands for a letter that is not written.
-        const entity = /^&(?:#\d+|#x[\da-f]+|\w+);/i.exec(markdown.slice(at, at + 40));
+        // Source spaces are not letters, so they are passed over before an entity such as &lt; is looked for.
+        if (!isCode) while (at < place.end && /\s/.test(markdown.charAt(at))) at += 1;
+        // Code shows its source as it is, so an entity there is only text.
+        const entity = isCode ? null : /^&(?:#\d+|#x[\da-f]+|\w+);/i.exec(markdown.slice(at, at + 40));
         const found = markdown.indexOf(unit, at);
         if (entity && (found < 0 || found >= at + entity[0].length || unit === '&'))
           [start, end] = [at, at + entity[0].length];

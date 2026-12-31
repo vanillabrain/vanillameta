@@ -314,3 +314,50 @@ it('goes back step by step', () => {
   press('z', { ctrlKey: true, metaKey: false });
   expect(saved()).toBe('가\n\n나\n');
 });
+
+it('keeps the column when Enter adds a row below the last one', () => {
+  const { go, press, type, saved } = open(TABLE);
+  go('1');
+  press('Enter');
+  type('x');
+  const rows = openDocument(saved()).doc.child(0);
+  expect(rows.childCount).toBe(3);
+  expect(rows.child(2).child(1).textContent).toBe('x');
+});
+
+it('pastes the text of a copied tag into a cell as it reads', () => {
+  const { go, paste, view } = open(TABLE);
+  go('가', true);
+  paste('<div>hello</div>');
+  expect(view.state.doc.child(0).child(1).child(0).textContent).toBe('<div>hello</div>');
+});
+
+it('changes the whole link when the caret is in one of its formatted parts', () => {
+  const { view, run, saved } = open('[**굵게** 글](https://old.example)\n');
+  // Between the space and the word, where the plain part is marked by the link alone.
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)));
+  run(setLink(null));
+  expect(saved()).toBe('**굵게** 글\n');
+});
+
+it('types over several cells, and a sign that completes a mark leaves the cells beyond them', () => {
+  const { view, type, saved } = open('| \\*\\*a\\* | 나 |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n');
+  const end = (words: string) => {
+    let at = -1;
+    view.state.doc.descendants((node, pos) => {
+      if (at < 0 && node.isText && node.text?.includes(words)) at = pos + node.text.indexOf(words) + words.length;
+    });
+    return at;
+  };
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end('**a*'), end('2'))));
+  type('*');
+  expect(saved()).toBe('| **a** |   |\n| ----- | - |\n|       |   |\n| 3     | 4 |\n');
+});
+
+it('pastes a text too large to draw as its lines', () => {
+  const { view, paste } = open('');
+  const text = '> '.repeat(101) + 'x';
+  paste(text);
+  expect(view.state.doc.firstChild?.type.name).toBe('paragraph');
+  expect(view.state.doc.textContent).toBe(text);
+});

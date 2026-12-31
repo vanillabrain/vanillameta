@@ -240,3 +240,52 @@ it('writes a table in a list item with its indent and no lost rows', () => {
   expect(doc.getElementsByTagName('w:tr')).toHaveLength(2);
   checkOrder(doc);
 });
+
+it('fits one picture to each place it stands in', () => {
+  const picture = `![폭](vm-image:${PNG_ID})`;
+  const markdown = [
+    picture,
+    `- ${picture}\n  - ${picture}`,
+    `> ${picture}`,
+    `| ${picture} | b |\n|---|---|\n| 1 | ${picture} |`,
+    `- 표\n\n  | ${picture} |\n  |---|\n  | 1 |`,
+    `글[^1]\n\n[^1]: ${picture}`,
+  ].join('\n\n');
+  const { parts, xml } = open(build(markdown, '보고', { [PNG_ID]: png(1000, 100) }));
+  const doc = xml('word/document.xml');
+  const widthOf = (drawing: Element) => Number(drawing.getElementsByTagName('wp:extent')[0].getAttribute('cx')) / 635;
+  const twips = (element: Element, tag: string, name = 'w:w') =>
+    Number(element.getElementsByTagName(tag)[0].getAttribute(name));
+  const [page, list, nested, quote, ...rest] = Array.from(doc.getElementsByTagName('w:drawing'));
+  expect([page, list, nested, quote].map(widthOf)).toEqual([9026, 9026 - 720, 9026 - 1440, 9026 - 360]);
+  expect(rest).toHaveLength(3);
+  // A cell keeps 108 twips at each side for itself.
+  for (const drawing of rest) {
+    let cell = drawing.parentElement as Element;
+    while (cell.nodeName !== 'w:tc') cell = cell.parentElement as Element;
+    expect(widthOf(drawing)).toBe(twips(cell, 'w:tcW') - 216);
+  }
+  expect(widthOf(xml('word/footnotes.xml').getElementsByTagName('w:drawing')[0])).toBe(9026);
+  for (const drawing of Array.from(doc.getElementsByTagName('w:drawing'))) {
+    const extent = drawing.getElementsByTagName('wp:extent')[0];
+    const shape = drawing.getElementsByTagName('a:ext')[0];
+    expect(Number(extent.getAttribute('cx')) / Number(extent.getAttribute('cy'))).toBeCloseTo(10, 2);
+    expect(shape.getAttribute('cx')).toBe(extent.getAttribute('cx'));
+  }
+  expect(Object.keys(parts).filter(name => name.startsWith('word/media/'))).toEqual(['word/media/image1.png']);
+});
+
+it('keeps the spaces of a code span at the edges of a line', () => {
+  const markdown = [
+    '`  앞  `',
+    '## `  제목  `',
+    '- `  항목  `',
+    '| `  칸  ` |\n|---|\n| `   ` |',
+    '글[^1]\n\n[^1]: `  각주  `',
+    '`   `',
+  ].join('\n\n');
+  const { xml } = open(build(markdown, ''));
+  const texts = (name: string) => Array.from(xml(name).getElementsByTagName('w:t')).map(text => text.textContent);
+  expect(texts('word/document.xml')).toEqual([' 앞 ', ' 제목 ', ' 항목 ', ' 칸 ', '   ', '글', '   ']);
+  expect(texts('word/footnotes.xml')).toContain(' 각주 ');
+});

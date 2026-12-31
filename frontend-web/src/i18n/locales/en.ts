@@ -466,6 +466,8 @@ export default {
       markAgain: 'Its place was not found. Select some of the words around it, too.',
       passageGone:
         'The selected words are not in the saved document. Send it again once it is saved, or select them again. Your text is still here.',
+      passageDeleted:
+        'The selected words were deleted from the document. Select other words or comment on everything. Your text is still here.',
       title: 'Comments',
       count: 'Comments, {{count}} open',
       audience:

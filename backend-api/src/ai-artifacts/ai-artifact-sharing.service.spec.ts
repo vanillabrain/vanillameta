@@ -970,5 +970,35 @@ describe('AI artifact sharing', () => {
         NotFoundException,
       );
     });
+
+    it('leaves out what was saved after the share was revoked while the answer was made', async () => {
+      const race = async (read: () => Promise<unknown>) => {
+        await sharing.share(owner, artifactId, { recipientId: peer, permission: 'edit' });
+        await later();
+        const { revision } = await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId });
+        const runner = db.createQueryRunner();
+        const query = runner.query.bind(runner);
+        const spy = jest.spyOn(runner, 'query').mockImplementation(async (sql, ...rest) => {
+          if (/FROM "ai_artifact_version"/.test(sql)) {
+            spy.mockRestore();
+            await sharing.revoke(owner, artifactId, String(peer));
+            await write(owner, revision, 'ZQX-PRIVATE');
+            await write(owner, revision + 1, 'Public again');
+          }
+          return query(sql, ...rest);
+        });
+        return JSON.stringify(await read().catch(error => error.message));
+      };
+      await expect(race(() => sharing.sharedVersions(peer, artifactId))).resolves.toContain(
+        '"items":[]',
+      );
+      const { revision } = await db.getRepository(AiArtifact).findOneByOrFail({ id: artifactId });
+      await expect(
+        race(() => sharing.sharedVersion(peer, artifactId, String(revision + 1))),
+      ).resolves.toBe('"Not Found"');
+      expect(
+        JSON.stringify(await sharing.version(owner, artifactId, String(revision + 1))),
+      ).toContain('ZQX-PRIVATE');
+    });
   });
 });

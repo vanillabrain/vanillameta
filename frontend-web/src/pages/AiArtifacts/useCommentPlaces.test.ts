@@ -65,3 +65,14 @@ it('has no place for words that are gone', () => {
   const list = listed(1, rows, '서울', 'detached');
   expect(show({ list, revision: 1, saved: rows, page: rows }).result.current).toBeNull();
 });
+
+it('keeps the place through many saves that the server has not answered for', () => {
+  const list = listed(1, rows, '서울');
+  const { result, rerender } = show({ list, revision: 1, saved: rows, page: rows });
+  let saved = rows;
+  for (let revision = 2; revision <= 200; revision += 1) {
+    saved = `- 대구: 지연 ${revision}\n${saved}`;
+    rerender({ list, revision, saved, page: saved });
+  }
+  expect(result.current).toMatchObject({ start: saved.indexOf('지연', saved.indexOf('서울')) });
+});
