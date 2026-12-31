@@ -117,8 +117,7 @@ function sameLines(old: Line[], now: Line[]): SameLines {
   const isUnderTheSame = (from: number, there: number) => {
     let [parent, nowParent] = [under[from], nowUnder[there]];
     // A paragraph that was written or taken away above a list is not what the list is about.
-    while (parent >= 0 && to[parent] < 0 && old[parent].isPlain)
-      parent = above(old, under, parent);
+    while (parent >= 0 && to[parent] < 0 && old[parent].isPlain) parent = above(old, under, parent);
     while (nowParent >= 0 && !taken[nowParent] && now[nowParent].isPlain)
       nowParent = above(now, nowUnder, nowParent);
     if (parent >= 0 && to[parent] >= 0) return to[parent] === nowParent;
