@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  GoneException,
   Injectable,
 } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
@@ -21,8 +22,14 @@ import {
 import { catalogActorContext, assertCatalogActor } from './source-classifications';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { sourceWriteTransaction } from '../database/source-write-lock';
-import { lockMetricSources, lockMetricReferences } from '../metric/metric-write-lock';
+import {
+  lockMetricSources,
+  lockMetricReferences,
+  lockMetricWrite,
+} from '../metric/metric-write-lock';
+import { metricDeletionRevision } from '../metric/metric-deletion.service';
 import { Database } from '../database/entities/database.entity';
+import { SourceDeleteReceipt } from '../database/entities/source-delete-receipt.entity';
 import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
@@ -54,6 +61,7 @@ import {
   DatabaseTable,
   DatabaseTableColumns,
   changed,
+  columnNamed,
   exactValue,
   hasDatabaseMetrics,
   isDatabaseMetric,
@@ -64,8 +72,14 @@ import {
   readTables,
   tableLabel,
 } from './database-metric';
+import { shownName } from './metric-proposal';
 import { sharedRead } from '../connection/database-read';
+import {
+  EnterpriseGroupGrant,
+  EnterpriseGroupMember,
+} from '../enterprise/entities/enterprise-group.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { roleAllows } from '../enterprise/role-capabilities';
 import { User } from '../user/entities/user.entity';
@@ -121,6 +135,8 @@ export type MetricValues = {
   byDate?: boolean;
   /** With `by`: what people call that column, when it has such a name. */
   byLabel?: string;
+  /** With `by`: the name that the source has for that column, when it was asked for by its label. */
+  byName?: string;
   /** With `per`: the name of the period that is running now where the company is. It may have no row yet. */
   current?: string;
   /** When its calculation last changed, as an ISO time. */
@@ -128,10 +144,12 @@ export type MetricValues = {
   /** Only for days and periods of points in time: the zone they are counted in, and whether an admin set it. */
   timeZone?: string;
   timeZoneSet?: boolean;
+  /** The clock that `current` goes by, also when no value depends on a zone. */
+  companyTimeZone: string;
 };
 type ValuesRead = Pick<
   MetricValues,
-  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate' | 'byLabel'
+  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate' | 'byLabel' | 'byName'
 >;
 
 type LabelledColumn = {
@@ -143,6 +161,12 @@ type LabelledColumn = {
   nonAdditive?: boolean;
   businessType?: string;
 };
+type MetricChange = { id: number; expectedRevision: unknown };
+
+/** What a metric calculates, without its name and the way it is shown. */
+const calculationOf = ({ schemaName, tableName, aggregation, column }: any) =>
+  JSON.stringify([schemaName, tableName, aggregation, aggregation === 'COUNT' ? null : column]);
+
 /** A list with column names is not held up for longer than this. */
 const LABELS_WAIT_MS = 1000;
 
@@ -481,7 +505,69 @@ export class BiService {
       };
     });
   }
-  async createMetric(body: any, actor: number, authVersion?: number) {
+  /** The right that makes a metric on a source also changes the ones on it. */
+  async assertMayChangeMetric(id: unknown, actor: number) {
+    await this.access.assert('metric', id, actor, 'edit');
+  }
+  /** Gives a sum, count or average another calculation, name, unit or number of decimals. Its source stays. */
+  async changeMetric(id: unknown, body: any, actor: number, authVersion?: number) {
+    await this.assertMayChangeMetric(id, actor);
+    const metric = await this.db.manager.findOneBy(Metric, { id: this.access.id(id) });
+    if (
+      !isSaved(metric) ||
+      ![metric.aggregation, body?.aggregation].every(one => DATABASE_AGGREGATIONS.includes(one))
+    )
+      throw new BadRequestException('합계, 개수, 평균 지표만 여기에서 바꿀 수 있습니다.');
+    const { expectedRevision, ...asked } = body;
+    return this.createMetric({ ...asked, sourceId: metric.databaseId }, actor, authVersion, {
+      id: metric.id,
+      expectedRevision,
+    });
+  }
+  /** Saves a checked definition under the locks of the caller: as a new metric, or in the place of `change`. */
+  private async storeMetric(manager: EntityManager, definition: any, change?: MetricChange) {
+    const repo = manager.getRepository(Metric);
+    const columnsOf = (stored: any) => ({
+      tableName: isDatabaseMetric(stored) ? tableLabel(stored) : 'uploaded_data',
+      aggregation: stored.aggregation,
+      expression: stored.aggregation === 'COUNT' ? 'count_rows' : stored.column,
+      description: stored.label,
+      definition: JSON.stringify(stored),
+    });
+    if (!change) {
+      const { id } = await repo.save(
+        repo.create({
+          name: 'bi_' + randomUUID(),
+          databaseId: definition.sourceId,
+          useYn: 'Y',
+          ...columnsOf(definition),
+        }),
+      );
+      return { id, definition };
+    }
+    const row = await lockMetricWrite(manager, change.id);
+    if (metricDeletionRevision(row) !== change.expectedRevision)
+      throw new ConflictException({
+        code: 'METRIC_CHANGED',
+        message: '그 사이 이 지표가 바뀌었습니다. 닫고 다시 열어 확인해 주세요.',
+      });
+    const before = JSON.parse(row.definition);
+    const { label, unit, decimalPlaces } = definition;
+    const isSame = calculationOf(before) === calculationOf(definition);
+    const after = isSame
+      ? { ...before, label, unit, decimalPlaces }
+      : {
+          ...definition,
+          numberNotation: before.numberNotation,
+          definitionVersion: before.definitionVersion + 1,
+        };
+    await repo.update(row.id, {
+      ...columnsOf(after),
+      ...(isSame ? {} : { calculationChangedAt: new Date().toISOString() }),
+    });
+    return { id: row.id, definition: after };
+  }
+  async createMetric(body: any, actor: number, authVersion?: number, change?: MetricChange) {
     const context = await catalogActorContext(this.db.manager, actor, authVersion);
     // UC051: a stored metric definition is written against the source, so it needs edit; the
     // read used for the profile must not be enough on its own.
@@ -490,7 +576,7 @@ export class BiService {
       id: this.access.id(body.sourceId),
     });
     if (hasDatabaseMetrics(connected))
-      return this.createDatabaseMetric(body, connected, actor, context);
+      return this.createDatabaseMetric(body, connected, actor, context, change);
     if (body?.aggregation === 'FORMULA') {
       return this.connection.withDuckDBSnapshot(body.sourceId, async () => {
         const source = await serializeMetadataWork(this.db, () =>
@@ -619,28 +705,16 @@ export class BiService {
       if (latest.dataVersion !== profile.dataVersion) throw new ConflictException('SOURCE_CHANGED');
     });
     if (dateError) throw dateError;
-    const row = await sourceWriteTransaction(this.db, async manager => {
+    const saved = await sourceWriteTransaction(this.db, async manager => {
       await assertCatalogActor(manager, context, true);
       const sources = await lockMetricSources(manager, [profile.sourceId]);
       if (semanticDigest(sources.get(profile.sourceId)) !== semanticDigest(source))
         throw new ConflictException('SOURCE_CHANGED');
       await this.access.assert('database', profile.sourceId, actor, 'edit', manager);
       await assertBusinessBasisCurrent(manager, profile.sourceId, profile, basis);
-      const repo = manager.getRepository(Metric);
-      return repo.save(
-        repo.create({
-          name: 'bi_' + randomUUID(),
-          databaseId: profile.sourceId,
-          tableName: 'uploaded_data',
-          aggregation,
-          expression: aggregation === 'COUNT' ? 'count_rows' : fields.column,
-          description: label,
-          definition: JSON.stringify(definition),
-          useYn: 'Y',
-        }),
-      );
+      return this.storeMetric(manager, definition, change);
     });
-    return { id: row.id, label, definitionVersion: 1, definition };
+    return { label, definitionVersion: saved.definition.definitionVersion, ...saved };
   }
   /** A saved metric of a company database: one table, and one of its columns added up, averaged, or its rows counted. */
   private async createDatabaseMetric(
@@ -648,6 +722,7 @@ export class BiService {
     source: Database,
     actor: number,
     context: Awaited<ReturnType<typeof catalogActorContext>>,
+    change?: MetricChange,
   ) {
     const { schemaName, tableName, aggregation } = body;
     if (!DATABASE_AGGREGATIONS.includes(aggregation))
@@ -685,26 +760,14 @@ export class BiService {
       decimalPlaces: body.decimalPlaces,
       numberNotation: body.numberNotation,
     };
-    const row = await sourceWriteTransaction(this.db, async manager => {
+    const saved = await sourceWriteTransaction(this.db, async manager => {
       await assertCatalogActor(manager, context, true);
       const sources = await lockMetricSources(manager, [source.id]);
       if (connectionOf(sources.get(source.id)) !== connectionOf(source)) throw connectionChanged();
       await this.access.assert('database', source.id, actor, 'edit', manager);
-      const repo = manager.getRepository(Metric);
-      return repo.save(
-        repo.create({
-          name: 'bi_' + randomUUID(),
-          databaseId: source.id,
-          tableName: tableLabel(definition),
-          aggregation,
-          expression: aggregation === 'COUNT' ? 'count_rows' : definition.column,
-          description: label,
-          definition: JSON.stringify(definition),
-          useYn: 'Y',
-        }),
-      );
+      return this.storeMetric(manager, definition, change);
     });
-    return { id: row.id, label, definitionVersion: 1, definition };
+    return { label, definitionVersion: saved.definition.definitionVersion, ...saved };
   }
   private async databaseSource(id: unknown) {
     const source = await this.db.manager.findOneBy(Database, { id: this.access.id(id) });
@@ -1046,7 +1109,16 @@ export class BiService {
     if (per !== undefined && by === undefined)
       throw new BadRequestException('per: a date column in by is needed');
     const group = { by, per } as { by?: string; per?: MetricPeriod };
-    await this.access.assert('metric', metricId, actor, 'read');
+    try {
+      await this.access.assert('metric', metricId, actor, 'read');
+    } catch (error) {
+      if (await this.lostSource(metricId, actor))
+        throw new GoneException({
+          code: 'SOURCE_DELETED',
+          message: '이 지표의 데이터가 삭제되어 값을 볼 수 없습니다.',
+        });
+      throw error;
+    }
     const saved = await this.db.getRepository(Metric).findOne({ where: { id: metricId } });
     const sourceId = saved.databaseId;
     const stored = saved.definition && JSON.parse(saved.definition);
@@ -1054,6 +1126,7 @@ export class BiService {
     const answer = (values: ValuesRead, inZone: boolean): MetricValues => ({
       ...values,
       calculationChangedAt: saved.calculationChangedAt,
+      companyTimeZone: timeZone,
       ...(group.per ? { current: periodOf(new Date(), group.per, timeZone) } : {}),
       ...(inZone ? { timeZone, timeZoneSet: set } : {}),
     });
@@ -1071,14 +1144,14 @@ export class BiService {
     }
     const readAt = new Date();
     const { columns } = await this.metricColumns(sourceId, actor);
-    const column = columns.find(({ name }) => name === by);
+    const column = group.by === undefined ? undefined : columnNamed(columns, group.by);
     const dated = !!column?.temporal;
     const chart = by === undefined ? 'number' : dated ? 'line' : 'bar';
     const { rows, metric } = await this.connection.withDuckDBSnapshot(
       this.access.id(sourceId),
       () =>
         this.previewSnapshot(
-          { sourceId, metricId, chart, dimension: by, title: 'metric' },
+          { sourceId, metricId, chart, dimension: column?.name, title: 'metric' },
           actor,
           authVersion,
           { per: group.per, timeZone },
@@ -1092,7 +1165,40 @@ export class BiService {
       return Number.isFinite(Number(value)) ? Number(value) : String(value);
     });
     const isInstant = dated && countsInZone(column, group.per);
-    return { values: answer({ ...values, byLabel: column?.label }, isInstant), readAt };
+    const named = {
+      byLabel: column?.label,
+      ...(column?.name === by ? {} : { byName: column.name }),
+    };
+    return { values: answer({ ...values, ...named }, isInstant), readAt };
+  }
+  /**
+   * Whether the source of a metric was deleted and this person had it: as its owner, or with a right, whose row stays
+   * when the right is taken away. Everyone else is told nothing of it.
+   */
+  private async lostSource(metricId: number, actor: number): Promise<boolean> {
+    const { manager } = this.db;
+    const metric = await manager.findOneBy(Metric, { id: metricId });
+    if (!metric || (await manager.existsBy(Database, { id: metric.databaseId }))) return false;
+    if (
+      await manager.existsBy(SourceDeleteReceipt, { sourceId: metric.databaseId, actorId: actor })
+    )
+      return true;
+    const member = await manager.findOneBy(EnterpriseMembership, { userId: actor });
+    if (!member) return false;
+    const { organizationId } = member;
+    const right = {
+      resourceKind: 'source' as const,
+      resourceId: metric.databaseId,
+      organizationId,
+    };
+    const groups = await manager.findBy(EnterpriseGroupMember, { userId: actor });
+    return (
+      (await manager.existsBy(EnterpriseResourceGrant, { ...right, recipientId: actor })) ||
+      manager.existsBy(EnterpriseGroupGrant, {
+        ...right,
+        groupId: In(groups.map(({ groupId }) => groupId)),
+      })
+    );
   }
   private valuesOf(
     metric: { label: string; unit: string; decimalPlaces: number },
@@ -1195,6 +1301,11 @@ export class BiService {
   }
   /** What people call the columns of these sources. A source that cannot be read now, or not soon, goes without. */
   async columnLabels(sourceIds: number[], actor: number) {
+    const known = await this.knownColumns(sourceIds, actor);
+    return (sourceId: number, column: string) =>
+      known.get(sourceId)?.find(({ name }) => name === column)?.label;
+  }
+  private async knownColumns(sourceIds: number[], actor: number) {
     const known = new Map<number, LabelledColumn[]>();
     let isLate = false;
     const late = wait(LABELS_WAIT_MS, [], { ref: false }).finally(() => (isLate = true));
@@ -1206,8 +1317,7 @@ export class BiService {
       if (isLate) break;
       known.set(id, await Promise.race([this.labelledColumns(id, actor), late]));
     }
-    return (sourceId: number, column: string) =>
-      known.get(sourceId)?.find(({ name }) => name === column)?.label;
+    return known;
   }
   private labelledColumns(sourceId: number, actor: number) {
     const key = `${sourceId}:${actor}`;
@@ -1222,15 +1332,20 @@ export class BiService {
     this.labelReads.set(key, started);
     return started;
   }
-  /** Saved metrics with what people call their columns. */
+  /** Saved metrics with what people read for their columns. */
   async withColumnLabels<T extends { databaseId: number; expression: string; groupBy?: string }>(
     metrics: T[],
     actor: number,
   ): Promise<(T & { columnLabel?: string; groupByLabel?: string })[]> {
-    const labelOf = await this.columnLabels(
+    const known = await this.knownColumns(
       metrics.map(({ databaseId }) => databaseId),
       actor,
     );
+    const labelOf = (sourceId: number, column: string) => {
+      const columns = known.get(sourceId) ?? [];
+      const found = columns.find(({ name }) => name === column);
+      return found && shownName(found, columns);
+    };
     return metrics.map(metric => ({
       ...metric,
       columnLabel: labelOf(metric.databaseId, metric.expression),
@@ -1239,8 +1354,8 @@ export class BiService {
   }
   /**
    * Whether this person may make a metric on a source, as createMetric and its route check it, and whom to ask
-   * otherwise. `columns` are those of a file; null for a company database, which has tables. Not `supported`
-   * is a source that no metric can be saved on.
+   * otherwise. `columns` are those of a file, labelled for people; null for a company database, which has tables. Not
+   * `supported` is a source that no metric can be saved on.
    */
   async metricMaking(sourceId: unknown, actor: number) {
     const id = this.access.id(sourceId);
@@ -1260,7 +1375,9 @@ export class BiService {
       owner: owner?.userId ?? null,
       supported,
       canMake: supported && edit && mayWrite,
-      columns: ofDatabase ? null : columns,
+      columns: ofDatabase
+        ? null
+        : columns.map(column => ({ ...column, label: shownName(column, columns) })),
     };
   }
   private async previewSnapshot(

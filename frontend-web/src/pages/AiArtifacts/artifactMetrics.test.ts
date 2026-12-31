@@ -66,12 +66,14 @@ it.each([
 });
 
 it.each([
+  [410, 'SOURCE_DELETED', 'gone'],
   [503, 'DATABASE_BUSY', 'busy'],
   [504, 'DATABASE_SLOW', 'slow'],
   [409, 'DATABASE_CHANGED', 'changed'],
   [409, 'DATABASE_ZONE', 'zone'],
   [502, 'DATABASE_FAILED', 'failed'],
   [502, 'DATABASE_UNREACHABLE', 'unreachable'],
+  [502, 'DATABASE_NO_TLS', 'noTls'],
   [422, 'DATABASE_NOT_NUMBER', 'notNumber'],
 ])('says what a company database could not do, and asks again (%i %s)', async (status, code, expected) => {
   post.mockRejectedValueOnce({ response: { status, data: { success: false, code: status, data: { code, message: 'x' } } } });

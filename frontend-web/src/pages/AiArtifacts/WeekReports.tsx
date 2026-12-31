@@ -46,7 +46,7 @@ function valueOfWeek(answer: MetricAnswer | null | undefined, week: string): Wee
 
 /** Why the value of a week cannot be reported, or null when it can. */
 function whyLeftOut(answer: MetricAnswer, week: string) {
-  if ('reason' in answer) return `metrics.${answer.reason}`;
+  if ('reason' in answer) return `metrics.${answer.reason === 'column' ? 'invalid' : answer.reason}`;
   const value = valueOfWeek(answer, week);
   if (value === undefined) return 'week.incomplete';
   return isNotNumber(value) ? 'metrics.notNumber' : null;
@@ -172,7 +172,7 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     .flatMap(line => {
       const answer = answerOf(line);
       if (answer && 'data' in answer) return [{ ...line, label: answer.data.label, dateColumnLabel: answer.data.byLabel }];
-      const isRefused = answer && 'reason' in answer && ['denied', 'invalid'].includes(answer.reason);
+      const isRefused = answer && 'reason' in answer && ['denied', 'invalid', 'column'].includes(answer.reason);
       return line.label && !isRefused ? [line] : [];
     })
     .sort(byName);

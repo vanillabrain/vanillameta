@@ -22,6 +22,8 @@ import {
   openLinks,
   openShares,
 } from './ai-artifact-access';
+import { AiArtifact } from './ai-artifact.entity';
+import { metricsNamedBy } from './ai-artifact-metrics';
 import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { lockArtifact } from './ai-artifacts.service';
@@ -94,6 +96,13 @@ const changedMeanwhile = () =>
     message: '숫자를 읽는 사이 지표의 계산법이나 회사 시간대가 바뀌었습니다. 다시 보고해 주세요.',
   });
 
+/** The artifact can be opened but not changed by whoever wants to report in it. */
+export class EditRightsException extends ForbiddenException {
+  constructor() {
+    super('아티팩트를 고칠 수 있는 사람만 보고할 수 있습니다.');
+  }
+}
+
 /** The numbers people reported for a week in an artifact, for the screen and for MCP. */
 @Injectable()
 export class AiArtifactWeekReportService {
@@ -164,10 +173,16 @@ export class AiArtifactWeekReportService {
   ): Promise<{ report: WeekReport; kept: 'this' | 'newer' }> {
     const id = parse(reportId, rawId);
     const week = parseWeek(rawWeek);
-    const { metricId, dateColumn } = parse(reportedMetricSchema, input);
+    const { metricId, dateColumn: column } = parse(reportedMetricSchema, input);
     const { manager } = this.db;
-    await this.assertOpen(manager, id, actor.id, options, 'edit');
+    const artifact = await this.assertOpen(manager, id, actor.id, options, 'edit');
     await assertMayWrite(manager, actor.id);
+    const named = metricsNamedBy(artifact.kind, artifact.content);
+    if (!named || (!named.unknown && !named.ids.includes(metricId)))
+      throw new BadRequestException({
+        code: 'METRIC_NOT_READ',
+        message: '이 아티팩트는 이 지표를 읽지 않습니다.',
+      });
     const { timeZone } = await companyTimeZone(manager);
     const before = await manager.findOneBy(Metric, { id: metricId });
 
@@ -177,7 +192,8 @@ export class AiArtifactWeekReportService {
         code: 'WEEK_CLOSED',
         message: '이번 주와 지난주만 보고할 수 있습니다. 화면을 새로 고쳐 주세요.',
       });
-    const { value, readAt, dateColumnLabel } = await this.read(metricId, dateColumn, week, actor);
+    const read = await this.read(metricId, column, week, actor);
+    const { value, readAt, dateColumn, dateColumnLabel } = read;
 
     return sourceWriteTransaction(this.db, async transaction => {
       // The connection, the account, the source, the metric and then the artifact, as every other writer does.
@@ -237,7 +253,7 @@ export class AiArtifactWeekReportService {
       actor.id,
       actor.authVersion,
     );
-    const { rows, complete, byLabel } = values;
+    const { rows, complete, byLabel, byName = dateColumn } = values;
     const found = rows.find(({ name }) => name === week);
     if (!found && !complete)
       throw new ConflictException({
@@ -246,25 +262,31 @@ export class AiArtifactWeekReportService {
       });
     const value = found?.value ?? null;
     if (typeof value === 'number' ? !Number.isFinite(value) : isNotNumber(value)) throw notNumber();
-    return { value, readAt, dateColumnLabel: byLabel };
+    return { value, readAt, dateColumn: byName, dateColumnLabel: byLabel };
   }
 
-  /** Not shared, deleted, missing and another organization all answer the same 404. */
+  /**
+   * Not shared, deleted, missing and another organization all answer the same 404. Whoever may only look is told so.
+   */
   private async assertOpen(
     manager: EntityManager,
     id: string,
     actorId: number,
-    { expectedOrganizationId }: WeekReportOptions,
+    options: WeekReportOptions,
     permission?: 'edit',
-  ) {
-    const artifact = await openArtifact(manager, actorId, id, permission)
-      .select(['x.id', 'x.organizationId'])
-      .getOne();
+  ): Promise<AiArtifact> {
+    const { expectedOrganizationId } = options;
+    const artifact = await openArtifact(manager, actorId, id, permission).getOne();
+    if (!artifact && permission) {
+      await this.assertOpen(manager, id, actorId, options);
+      throw new EditRightsException();
+    }
     if (
       !artifact ||
       (expectedOrganizationId !== undefined && artifact.organizationId !== expectedOrganizationId)
     )
       throw new NotFoundException('아티팩트를 찾을 수 없습니다.');
+    return artifact;
   }
 
   private async shown(manager: EntityManager, rows: AiArtifactWeekReport[]): Promise<WeekReport[]> {

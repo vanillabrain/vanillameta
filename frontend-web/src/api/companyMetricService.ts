@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { get, post } from '@/helpers/apiHelper';
+import { get, post, put } from '@/helpers/apiHelper';
+import { metricArtifactsSchema, metricDeletionDependencyLabels } from '@/api/metricDeletionService';
 
 /** The server waits for its turn at the company database and then calculates; the default client timeout is 10 s. */
 const TIMEOUT_MS = 60_000;
@@ -36,8 +37,44 @@ export const companyTables = async (sourceId: number, signal: AbortSignal) =>
 export const companyColumns = async (sourceId: number, table: CompanyTable, signal: AbortSignal) =>
   columns.parse(await read(`/bi/sources/${sourceId}/tables/columns`, table, signal));
 
-export async function createCompanyMetric(metric: CompanyMetric): Promise<ListedMetric> {
-  const made = await post('/bi/metrics', { ...metric, numberNotation: 'plain' }, { timeout: TIMEOUT_MS });
-  const { id, definition } = made.data.data;
+/** Makes a metric, or gives the one of `change` another calculation, name, unit or number of decimals. */
+export async function saveCompanyMetric(
+  metric: CompanyMetric,
+  change?: { id: number; expectedRevision: string },
+): Promise<ListedMetric> {
+  const body = { ...metric, numberNotation: 'plain' };
+  const saved = change
+    ? await put(`/bi/metrics/${change.id}`, { ...body, expectedRevision: change.expectedRevision }, { timeout: TIMEOUT_MS })
+    : await post('/bi/metrics', body, { timeout: TIMEOUT_MS });
+  const { id, definition } = saved.data.data;
   return { id: z.number().parse(id), name: metric.label, definition: JSON.stringify(definition) };
 }
+
+const definition = z.object({
+  schemaName: z.string().optional(),
+  tableName: z.string().optional(),
+  label: z.string(),
+  aggregation: z.enum(['SUM', 'COUNT', 'AVG']),
+  column: z.string().optional(),
+  unit: z.string().nullish(),
+  decimalPlaces: z.number().optional(),
+});
+const kinds = Object.keys(metricDeletionDependencyLabels) as (keyof typeof metricDeletionDependencyLabels)[];
+const changeImpact = z.object({
+  revision: z.string(),
+  definition,
+  dependencies: z.array(z.object({ kind: z.enum(kinds as [(typeof kinds)[number]]), count: z.number() })),
+  formulas: z.number(),
+  weekReports: z.number(),
+  artifacts: metricArtifactsSchema,
+});
+export type MetricChangeImpact = z.infer<typeof changeImpact>;
+
+/** What a new calculation reaches, with the definition that it would replace. */
+export const metricChangeImpact = async (id: number, signal: AbortSignal): Promise<MetricChangeImpact> =>
+  changeImpact.parse(await read(`/metric/${id}/change-impact`, undefined, signal));
+
+const saved = z.array(z.object({ id: z.number(), label: z.string(), definition: z.record(z.unknown()) }));
+/** The saved metrics of a source. */
+export const savedMetrics = async (sourceId: number, signal: AbortSignal) =>
+  saved.parse(await read('/bi/metrics', { sourceId }, signal));

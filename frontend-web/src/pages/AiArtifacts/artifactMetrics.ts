@@ -34,6 +34,10 @@ const valuesSchema = z.object({
   /** Only for days and periods of points in time. */
   timeZone: z.string().optional(),
   timeZoneSet: z.boolean().optional(),
+  /** Where the server takes `current` from, also when the values depend on no zone. */
+  companyTimeZone: z.string().optional(),
+  /** With `by`: the name that the source has for that column, when it was asked for by what people call it. */
+  byName: z.string().optional(),
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
 
@@ -59,19 +63,22 @@ export async function valuesOf(question: Question): Promise<Values> {
 }
 
 const REASONS: Record<number, Reason> = { 400: 'invalid', 403: 'denied', 404: 'denied' };
-/** What a company database could not do now, by the code of the server. */
-const DATABASE_REASONS: Record<string, Reason> = {
+/** Why a value could not be read, by the code of the server. */
+const CODE_REASONS: Record<string, Reason> = {
+  SOURCE_DELETED: 'gone',
   DATABASE_BUSY: 'busy',
   DATABASE_SLOW: 'slow',
   DATABASE_CHANGED: 'changed',
   DATABASE_ZONE: 'zone',
   DATABASE_UNREACHABLE: 'unreachable',
+  DATABASE_NO_TLS: 'noTls',
   DATABASE_NOT_NUMBER: 'notNumber',
 };
 
 type Reason =
   | 'invalid'
   | 'denied'
+  | 'gone'
   | 'failed'
   | 'tooMany'
   | 'busy'
@@ -79,12 +86,27 @@ type Reason =
   | 'changed'
   | 'zone'
   | 'unreachable'
+  | 'noTls'
   | 'notNumber';
-export type MetricAnswer = { data: Values } | { reason: Reason };
+/** `columns` are those that would do in the place of `by`. */
+type NoColumn = { reason: 'column'; by: string; columns: string };
+export type MetricAnswer = { data: Values } | { reason: Reason } | NoColumn;
+
+const columnsSchema = z.object({
+  response: z.object({ data: z.object({ data: z.object({ columns: z.array(z.string()) }) }) }),
+});
+const MAX_NAMED = 30;
+function noColumn(cause: unknown, by = ''): NoColumn | null {
+  const refused = columnsSchema.safeParse(cause);
+  if (!refused.success) return null;
+  const { columns } = refused.data.response.data.data;
+  const more = columns.length > MAX_NAMED ? ', …' : '';
+  return { reason: 'column', by, columns: columns.slice(0, MAX_NAMED).join(', ') + more };
+}
 
 export function reasonOf(cause: unknown): Reason {
   const { status, code } = commentFailure(cause);
-  return REASONS[status ?? 0] ?? DATABASE_REASONS[code ?? ''] ?? 'failed';
+  return REASONS[status ?? 0] ?? CODE_REASONS[code ?? ''] ?? 'failed';
 }
 
 /**
@@ -106,13 +128,15 @@ function datedBy({ by, per }: Question, answer: MetricAnswer, before?: boolean |
   if ('data' in answer) return answer.data.byDate ?? null;
   if (answer.reason === 'denied') return null;
   // What was only not read now may still be reported.
-  return per !== undefined && !['invalid', 'tooMany'].includes(answer.reason) ? true : before ?? null;
+  return per !== undefined && !['invalid', 'column', 'tooMany'].includes(answer.reason) ? true : before ?? null;
 }
 
 /** `known` with one more question. The same metric by the same column is there once. */
 export function withAsked(known: AskedMetric[], question: Question, answer: MetricAnswer): AskedMetric[] {
   const data = 'data' in answer ? answer.data : undefined;
-  const { id, by } = question;
+  const { id } = question;
+  // A report is kept under the name that the source has for the column.
+  const by = data?.byName ?? question.by;
   const at = known.findIndex(one => one.id === id && one.by === by);
   if (at < 0 && known.length >= MAX_ASKED) return known;
   const before = known[at];
@@ -165,7 +189,7 @@ export function metricReader() {
         const reason = reasonOf(cause);
         // It may be asked again for what only failed.
         if (!['invalid', 'denied'].includes(reason) && asked.get(key) === values) asked.delete(key);
-        return { reason };
+        return noColumn(cause, by) ?? { reason };
       }
     },
   };
@@ -211,8 +235,8 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     const asking = askSchema.safeParse(message.metric);
     if (!asking.success) return {};
     const { ask, ...rest } = asking.data;
-    const refuse = (reason: string): Answer => {
-      const error = t(`aiArtifact.metrics.${reason}`);
+    const refuse = (reason: string, named?: Record<string, unknown>): Answer => {
+      const error = t(`aiArtifact.metrics.${reason}`, named);
       setProblems(add(error));
       return { ask, error };
     };
@@ -223,7 +247,7 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     }
     const found = await (reader.current as MetricReader).read(rest);
     note(rest, found);
-    if ('reason' in found) return refuse(found.reason);
+    if ('reason' in found) return refuse(found.reason, found);
     const { label, rows } = found.data;
     setRead(add(label));
     const date = changedOn(found.data, madeAt);

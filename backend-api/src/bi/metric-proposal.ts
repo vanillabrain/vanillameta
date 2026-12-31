@@ -32,7 +32,7 @@ export type MetricProposal = {
   aggregation: 'SUM' | 'COUNT' | 'AVG';
   /** None when rows are counted. */
   column?: string;
-  /** What people call the column, for the card in the chat. */
+  /** What people read for the column, for the card in the chat. */
   columnLabel?: string;
   unit: string;
   decimalPlaces: number;
@@ -46,6 +46,19 @@ export const isMeasure = ({ numeric, nonAdditive }: NamedColumn) => !!numeric &&
 /** The name that people gave a column in the source catalog, where it says more than its own. */
 export const givenLabel = ({ name, label }: NamedColumn) =>
   label && label !== name ? { label } : {};
+
+/**
+ * What people read for a column that they named: that name, with its own only where that says something or tells two
+ * apart. An upload turns 금액 into __.
+ */
+export function shownName(
+  { name, label }: NamedColumn,
+  columns: NamedColumn[],
+): string | undefined {
+  if (!label || label === name) return undefined;
+  const isAlone = columns.filter(other => (other.label || other.name) === label).length === 1;
+  return isAlone && /^[_\d]+$/.test(name) ? label : `${label} · ${name}`;
+}
 
 /** What an AI was told of a source: the columns of a file, or the tables that the metrics of a company database use. */
 export type MetricPlaces = {
@@ -63,16 +76,24 @@ export function metricProposal(
   if (!read.success) return `${read.error.issues[0].path.join('.') || 'metric'}: not valid`;
   const { table: tableName, column, aggregation, ...shown } = read.data;
   const table = tables?.find(known => known.name === tableName);
+  if (tables && !tables.length)
+    return 'table: no table of this company database can be used here yet. A person has to make a metric on it in the app first, on the page 데이터 > 메트릭. Tell the user.';
   if (tables && !table) return 'table: one of the tables that vm_describe_source lists is needed';
-  const measures: NamedColumn[] = (table?.columns ?? columns).filter(isMeasure);
+  const all: NamedColumn[] = table?.columns ?? columns;
+  const measures = all.filter(isMeasure);
   const field = measures.find(known => known.name === column);
-  if (aggregation !== 'COUNT' && !field) return 'column: a number column of this source is needed';
+  if (aggregation !== 'COUNT' && !field) {
+    const labelled = measures.filter(({ label }) => label === column).map(({ name }) => name);
+    return labelled.length
+      ? `column: this is a label. Use the name, which is ${labelled.join(' or ')}`
+      : 'column: a number column of this source is needed';
+  }
   return {
     sourceId,
     ...(table && { schemaName: table.schemaName, tableName: table.tableName }),
     ...(shown as Pick<MetricProposal, 'label' | 'unit' | 'decimalPlaces'>),
     aggregation,
-    ...(aggregation !== 'COUNT' && { column, columnLabel: givenLabel(field).label }),
+    ...(aggregation !== 'COUNT' && { column, columnLabel: shownName(field, all) }),
   };
 }
 

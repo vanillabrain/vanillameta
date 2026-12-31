@@ -98,6 +98,7 @@ describe('AI artifact comments', () => {
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
       canReadMetric: async () => false,
+      canReadKeptNumber: async () => false,
     });
     comments = new AiArtifactCommentService(db);
     bell = new CommentNotificationService(db, {} as any);

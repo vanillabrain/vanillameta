@@ -1,7 +1,20 @@
 import { AddressInfo, createServer } from 'net';
 import { ConnectionService } from '../connection/connection.service';
 import { databaseFailure } from '../connection/database-read';
-import { exactValue, hasDatabaseMetrics } from './database-metric';
+import { columnNamed, exactValue, hasDatabaseMetrics } from './database-metric';
+
+it('finds a column by its own name first, then by a label that only one column has', () => {
+  const columns = [
+    { name: '____', label: '금액' },
+    { name: 'a', label: '날짜' },
+    { name: 'b', label: '날짜' },
+    { name: '금액2', label: 'a' },
+  ];
+  expect(columnNamed(columns, '금액')).toBe(columns[0]);
+  expect(columnNamed(columns, 'a')).toBe(columns[1]);
+  for (const by of ['날짜', '없음'])
+    expect(() => columnNamed(columns, by)).toThrow('쓸 수 있는 이름: 금액, a, b, 금액2');
+});
 
 describe('exactValue', () => {
   it.each([

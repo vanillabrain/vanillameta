@@ -110,6 +110,29 @@ export const changed = () =>
       '지표가 쓰는 표나 열을 회사 DB에서 찾을 수 없습니다. 이름이 바뀌었거나 연결한 계정이 읽을 수 없는 표입니다.',
   });
 
+type Labelled = { name: string; label?: string };
+const labelCount = (columns: Labelled[], label: string) =>
+  columns.filter(column => column.label === label).length;
+
+/** A column by its own name, or by what people call it when that is the name of no other one. */
+export function columnNamed<T extends Labelled>(columns: T[], by: string): T {
+  const own = columns.find(({ name }) => name === by);
+  if (own) return own;
+  if (labelCount(columns, by) !== 1) throw noSuchColumn(by, columns);
+  return columns.find(({ label }) => label === by);
+}
+
+function noSuchColumn(by: string, columns: Labelled[]) {
+  const isFree = (label: string) =>
+    labelCount(columns, label) === 1 && !columns.some(({ name }) => name === label);
+  const names = columns.map(({ name, label }) => (label && isFree(label) ? label : name));
+  return new BadRequestException({
+    code: 'COLUMN_UNKNOWN',
+    message: `이름이 «${by}»인 열을 하나로 정할 수 없습니다. 쓸 수 있는 이름: ${names.join(', ')}`,
+    columns: names,
+  });
+}
+
 /** The groups of a metric as exact text, one more than a page gets: the largest values, or the newest dates. */
 export async function readMetric(
   query: DatabaseQuery,
@@ -132,7 +155,7 @@ export async function readMetric(
       rows: await rowsOf(query, `SELECT ${text(measure)} AS value ${from}`),
     };
   const column = columns.find(({ name }) => name === by);
-  if (!column) throw new BadRequestException('by: a column of the table of this metric is needed');
+  if (!column) throw noSuchColumn(by, columns);
   if (per && !column.temporal)
     throw new BadRequestException('기간으로 묶으려면 날짜 컬럼이 필요합니다.');
   const limit = `LIMIT ${METRIC_ROWS + 1}`;

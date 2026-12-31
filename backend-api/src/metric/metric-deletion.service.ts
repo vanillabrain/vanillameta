@@ -12,7 +12,7 @@ import { metadataTransaction, serializeMetadataWork } from '../common/metadata-w
 import { User } from '../user/entities/user.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
-import { Metric } from './entities/metric.entity';
+import { Metric, MetricAggregation } from './entities/metric.entity';
 import { Database } from '../database/entities/database.entity';
 import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { DashboardWidget } from '../dashboard/dashboard-widget/entities/dashboard-widget.entity';
@@ -25,6 +25,7 @@ import { ExportJob } from '../bi/entities/export-job.entity';
 import { PersonalView } from '../dashboard/entities/personal-view.entity';
 import { lockMetricWrite, lockMetricSources } from './metric-write-lock';
 import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
+import { metricArtifacts } from '../ai-artifacts/metric-artifacts';
 import { MetricDeleteReceipt } from './entities/metric-delete-receipt.entity';
 
 const positive = (value: unknown): value is number =>
@@ -36,7 +37,8 @@ export const METRIC_DELETE_DEPENDENCY_KINDS = [
   'exploreViews',
   'exportJobs',
 ] as const;
-export function metricDeletionRevision(row: Metric) {
+/** With the artifacts that read the metric, a deletion is refused when another one does since they were shown. */
+export function metricDeletionRevision(row: Metric, artifactIds?: string[][]) {
   return hash([
     row.id,
     row.databaseId,
@@ -51,6 +53,7 @@ export function metricDeletionRevision(row: Metric) {
     row.useYn,
     row.createdAt,
     row.updatedAt,
+    ...(artifactIds ? [artifactIds] : []),
   ]);
 }
 @Injectable()
@@ -345,6 +348,7 @@ export class MetricDeletionService {
       const row = await this.owned(id, actor, this.db.manager);
       const dependencies = await this.dependencies(row, this.db.manager);
       const weekReports = await this.db.manager.countBy(AiArtifactWeekReport, { metricId: id });
+      const { artifacts, ids } = await metricArtifacts(this.db.manager, id, actor);
       const current = await this.owned(id, actor, this.db.manager);
       if (
         (await this.scope(actor, expectedEpoch, this.db.manager)) !== org ||
@@ -357,11 +361,42 @@ export class MetricDeletionService {
           metricId: id,
           actorId: actor,
           organizationId: org,
-          revision: metricDeletionRevision(row),
+          revision: metricDeletionRevision(row, ids),
           canDelete: dependencies.every(item => item.count === 0),
           dependencies,
           /** Numbers reported for a week in an artifact. They stay, and they do not stop the deletion. */
           weekReports,
+          /** They lose the number, and they do not stop the deletion either. */
+          artifacts,
+        },
+      };
+    });
+  }
+  /** What a new calculation of a metric reaches, for whoever may give it one. */
+  async changeImpact(value: unknown, actor: number) {
+    const id = this.id(value);
+    return serializeMetadataWork(this.db, async () => {
+      const { manager } = this.db;
+      const row = await manager.findOneBy(Metric, { id, useYn: 'Y' });
+      if (!row) throw new ForbiddenException('바꿀 지표를 확인할 수 없습니다.');
+      const formulas = await manager.findBy(Metric, {
+        databaseId: row.databaseId,
+        aggregation: 'FORMULA' as MetricAggregation,
+        useYn: 'Y',
+      });
+      return {
+        status: 'SUCCESS',
+        data: {
+          /** Of this definition, so that the form starts from what the revision stands for. */
+          revision: metricDeletionRevision(row),
+          definition: JSON.parse(row.definition),
+          dependencies: await this.dependencies(row, manager),
+          /** They hold a copy of the calculation, which stays as it was. */
+          formulas: formulas.filter(({ definition }) =>
+            JSON.parse(definition).formula.operands.some(operand => operand.id === id),
+          ).length,
+          weekReports: await manager.countBy(AiArtifactWeekReport, { metricId: id }),
+          artifacts: (await metricArtifacts(manager, id, actor)).artifacts,
         },
       };
     });
@@ -426,8 +461,11 @@ export class MetricDeletionService {
         return this.receipt(prior, true);
       }
       const row = await this.owned(id, actor, m, true);
-      if (metricDeletionRevision(row) !== input.expectedRevision)
-        throw new ConflictException('저장 내용이 변경되었습니다. 삭제 영향을 다시 확인해 주세요.');
+      const { ids } = await metricArtifacts(m, id, actor);
+      if (metricDeletionRevision(row, ids) !== input.expectedRevision)
+        throw new ConflictException(
+          '저장 내용이나 사용처가 변경되었습니다. 삭제 영향을 다시 확인해 주세요.',
+        );
       const dependencies = await this.dependencies(row, m);
       if (dependencies.some(item => item.count > 0))
         throw new ConflictException(

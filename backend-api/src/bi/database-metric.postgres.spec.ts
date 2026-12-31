@@ -20,6 +20,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseResourcePolicyService } from '../enterprise/resource-policy.service';
 import { Metric } from '../metric/entities/metric.entity';
+import { metricDeletionRevision } from '../metric/metric-deletion.service';
 import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
@@ -298,6 +299,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       rows: [{ value: cents() }],
       complete: true,
       calculationChangedAt: null,
+      companyTimeZone: 'UTC',
     });
     expect(await rows(sum, { by: 'branch' })).toEqual([
       { name: null, value: cents(null) },
@@ -683,6 +685,39 @@ suite('saved metrics of a company PostgreSQL', () => {
       status: 'ERROR',
       message: '회사 DB의 지표는 여기서 평가하지 않습니다.',
     });
+  });
+
+  it('takes another table and calculation for a metric, and stays the same metric', async () => {
+    const id = await make();
+    const change = async (body: object) =>
+      bi.changeMetric(
+        id,
+        {
+          schemaName: shop,
+          tableName: 'sales',
+          label: '매출',
+          aggregation: 'SUM',
+          column: 'amount',
+          unit: '원',
+          decimalPlaces: 2,
+          numberNotation: 'plain',
+          expectedRevision: metricDeletionRevision(
+            await db.getRepository(Metric).findOneByOrFail({ id }),
+          ),
+          ...body,
+        },
+        OWNER,
+        0,
+      );
+    expect((await change({ label: '총매출' })).definitionVersion).toBe(1);
+    expect((await bi.metricValues(id, {}, OWNER, 0)).calculationChangedAt).toBeNull();
+    expect((await change({ aggregation: 'AVG' })).definitionVersion).toBe(2);
+    expect(await rows(id)).toEqual([{ value: 250001.7375 }]);
+    expect((await bi.metricValues(id, {}, OWNER, 0)).calculationChangedAt).not.toBeNull();
+    await expect(change({ tableName: 'not_there' })).rejects.toMatchObject({
+      response: { code: 'DATABASE_CHANGED' },
+    });
+    expect((await db.getRepository(Metric).findOneByOrFail({ id })).databaseId).toBe(source);
   });
 
   it('says that the table is gone, whatever the database calls it', async () => {

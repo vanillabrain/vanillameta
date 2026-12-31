@@ -46,6 +46,7 @@ describe('AI artifact sharing', () => {
   let owner: number, mate: number, admin: number, peer: number, outsider: number, loner: number;
   /** Who may read which saved metric now, as "metric:person". */
   let rights: Set<string>;
+  let deleted: Set<number>;
   let checks: { actor: number; inTransaction: boolean }[];
   let otherAdmin: number;
   let artifactId: string;
@@ -90,10 +91,15 @@ describe('AI artifact sharing', () => {
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     rights = new Set();
+    deleted = new Set();
     checks = [];
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
       canReadMetric: async (metricId, actor) => {
         // All of SQLite shares one connection, so this sees the transaction of the share.
+        checks.push({ actor, inTransaction: db.createQueryRunner().isTransactionActive });
+        return rights.has(`${metricId}:${actor}`) && !deleted.has(metricId);
+      },
+      canReadKeptNumber: async (metricId, actor) => {
         checks.push({ actor, inTransaction: db.createQueryRunner().isTransactionActive });
         return rights.has(`${metricId}:${actor}`);
       },
@@ -140,6 +146,20 @@ describe('AI artifact sharing', () => {
           { userId: 'peer', metrics: 'partly' },
         ],
       });
+    });
+
+    it('counts a deleted metric as one that nobody can see, and still answers for the others', async () => {
+      const id = (await page('<script>vanillameta.metric(7); vanillameta.metric(8)</script>')).id;
+      rights = new Set([`7:${owner}`, `8:${owner}`, `7:${mate}`, `8:${mate}`]);
+      deleted = new Set([8]);
+      await sharing.share(owner, id, { recipientId: mate });
+      await sharing.share(owner, id, { recipientId: peer });
+      const seen = async () =>
+        (await sharing.shares(owner, id)).items.map(({ metrics }) => metrics);
+      expect(await seen()).toEqual(['partly', 'none']);
+
+      rights = new Set([`7:${owner}`, `7:${mate}`]);
+      expect(await seen()).toEqual(['unchecked', 'unchecked']);
     });
 
     it('says the recipient sees none of the numbers when they have no right to them', async () => {
@@ -206,6 +226,23 @@ describe('AI artifact sharing', () => {
       ]);
     });
 
+    it('offers no right for the data of a deleted metric, which no right brings back', async () => {
+      const { id } = await page('<script>vanillameta.metric(7); vanillameta.metric(8)</script>');
+      await source(7, 'Orders', owner);
+      await source(8, 'Visits', owner);
+      rights = new Set([`7:${owner}`, `8:${owner}`, `7:${mate}`, `8:${mate}`, `8:${peer}`]);
+      deleted = new Set([8]);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'partly',
+        missing: [],
+      });
+      expect(await sharing.share(owner, id, { recipientId: peer })).toMatchObject({
+        metrics: 'none',
+        missing: [{ name: 'Orders' }],
+      });
+    });
+
     it('starts from version 0 when the right was of an owner before', async () => {
       const { id } = await page('<script>vanillameta.metric(7)</script>');
       await grant(await source(7, 'Orders', owner), { ownerId: peer });
@@ -229,7 +266,9 @@ describe('AI artifact sharing', () => {
 
     it('does not tell the sharer about a metric they cannot read, nor about a computed id: it could not be checked', async () => {
       const hidden = (await page('<script>vanillameta.metric(7)</script>')).id;
-      const computed = (await page('<script>const id = 7; vanillameta.metric(id)</script>')).id;
+      const computed = (
+        await page('<script>const id = Number("7"); vanillameta.metric(id)</script>')
+      ).id;
       rights = new Set([`7:${mate}`]);
       await sharing.share(owner, hidden, { recipientId: mate });
       await sharing.share(owner, computed, { recipientId: mate });
@@ -275,7 +314,7 @@ describe('AI artifact sharing', () => {
       ["window['vanillameta'].metric(7)", 'all'],
       ["button.title = 'metric'; /* vanillameta.metric(id) */ vanillameta.metric(7)", 'all'],
       ['if (vanillameta && vanillameta.metric) vanillameta.metric(7)', 'all'],
-      ['vanillameta.metric(7); const v = vanillameta; v.metric(8)', 'unchecked'],
+      ['vanillameta.metric(7); const v = vanillameta; v.metric(8)', 'partly'],
       ['const { metric } = vanillameta; metric(7)', 'unchecked'],
       ['const read = vanillameta.metric; read(7)', 'unchecked'],
       ['vanillameta.metric.call(null, 7)', 'unchecked'],
@@ -286,13 +325,42 @@ describe('AI artifact sharing', () => {
       ['box.innerHTML = `<button onclick="vanillameta.metric(${id})">`', 'unchecked'],
       ['vanillameta.metric(7', 'unchecked'],
       ['vanillameta.metric(99999999999)', 'unchecked'],
+      // An id that the page passes on: 7 may be read by the recipient, and 8 only by the owner.
+      ['const SALES = 7; vanillameta.metric(SALES)', 'all'],
+      ["const load = async (id, how) => vanillameta.metric(id, how); load(7, { by: 'a' })", 'all'],
+      [
+        'const SALES = 7; function load(id) { return vanillameta.metric(id) } load(SALES); load(8)',
+        'partly',
+      ],
+      ['Promise.all([7, 8].map(id => vanillameta.metric(id)))', 'partly'],
+      ['const ids = [7, 8]; ids.forEach((id, at) => vanillameta.metric(id))', 'partly'],
+      ['const ids = [7]; for (const id of ids) vanillameta.metric(id)', 'all'],
+      ['const load = id => vanillameta.metric(id); [7, 8].map(load)', 'partly'],
+      ['let id = 7; id = other(); vanillameta.metric(id)', 'unchecked'],
+      ['const id = 7; { const id = 8; vanillameta.metric(id) }', 'unchecked'],
+      ['const id = 7; try { go() } catch (id) { vanillameta.metric(id) }', 'unchecked'],
+      ['const ids = [7]; ids.push(8); ids.map(id => vanillameta.metric(id))', 'unchecked'],
+      [
+        'const ids = [7]; ids.map((x, at, all) => all.push(8)); for (const id of ids) vanillameta.metric(id)',
+        'unchecked',
+      ],
+      ['const load = id => vanillameta.metric(id); load(7); draw(load)', 'unchecked'],
+      ['const load = id => vanillameta.metric(id); load(7); load(pick())', 'unchecked'],
+      [
+        'const load = id => vanillameta.metric(id); load(7); box.innerHTML = `<b onclick="load(${n})">`',
+        'unchecked',
+      ],
+      ['function load(id) { vanillameta.metric(id); load(id) } load(7)', 'unchecked'],
+      ['const load = id => vanillameta.metric(id)', 'unchecked'],
+      ['const load = (id = 8) => vanillameta.metric(id); load()', 'unchecked'],
+      ['const ids = [7]; ids.map(); ids.map(id => vanillameta.metric(id))', 'unchecked'],
     ])('answers for a page that reads with %s: %s', async (script, metrics) => {
       const { id } = await page(
         `<style>.metric-card { color: red }</style><p class="metric">x</p><script>${script}</script>`,
       );
       rights = new Set(
         [7, 99999999999].flatMap(metric => [`${metric}:${owner}`, `${metric}:${mate}`]),
-      );
+      ).add(`8:${owner}`);
 
       expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({ metrics });
     });

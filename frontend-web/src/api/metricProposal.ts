@@ -20,7 +20,7 @@ export const metricProposalSchema = z
   .refine(({ aggregation, column }) => aggregation === 'COUNT' || !!column)
   .refine(({ schemaName, tableName }) => !schemaName === !tableName);
 export type MetricProposal = z.infer<typeof metricProposalSchema>;
-/** As a conversation keeps it, with what people called the column. */
+/** As a conversation keeps it, with what people read for the column. */
 export const keptProposalSchema = metricProposalSchema.and(z.object({ columnLabel: text.optional() }));
 type KeptProposal = z.infer<typeof keptProposalSchema>;
 
@@ -57,8 +57,10 @@ const makingSchema = z.object({
     .array(
       z.object({
         name: z.string(),
+        /** What people read for it, where that is not its own name. */
         label: z.string().optional(),
         numeric: z.boolean().optional(),
+        temporal: z.boolean().optional(),
         nonAdditive: z.boolean().optional(),
       }),
     )
@@ -70,14 +72,11 @@ export type MetricMaking = z.infer<typeof makingSchema>;
 export const metricMaking = async (sourceId: number, signal: AbortSignal): Promise<MetricMaking> =>
   makingSchema.parse((await get(`/bi/sources/${sourceId}/metric-making`, undefined, { signal })).data.data);
 
-/** A column by the name that people gave it, with its own, as Explore shows it. An upload turns 금액 into __. */
-export const columnName = (name: string, label?: string) => (label && label !== name ? `${label} · ${name}` : name);
-
 type Calculation = Pick<KeptProposal, 'aggregation' | 'column' | 'columnLabel' | 'schemaName' | 'tableName'>;
 
 /** The calculation in words, for someone who decides whether it is the right one. */
 export function calculationOf(t: TFunction, calculation: Calculation): string {
   const { aggregation, column, columnLabel, schemaName, tableName } = calculation;
-  const words = t(`metric.proposal.${aggregation}`, { column: column && columnName(column, columnLabel) });
+  const words = t(`metric.proposal.${aggregation}`, { column: columnLabel ?? column });
   return tableName ? t('metric.proposal.inTable', { words, table: `${schemaName}.${tableName}` }) : words;
 }

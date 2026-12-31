@@ -86,6 +86,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'BatchController.createBatchJob': 'write',
   'BatchController.restartBatchJob': 'write',
   'BiController.businessBasis': 'read',
+  'BiController.changeMetric': 'write',
   'BiController.createMetric': 'write',
   'BiController.editorAi': 'read',
   'BiController.editorPreview': 'read',

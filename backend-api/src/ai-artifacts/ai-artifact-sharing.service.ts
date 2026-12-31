@@ -126,7 +126,7 @@ export class AiArtifactSharingService {
 
   constructor(
     @InjectRepository(AiArtifactShare) private readonly repository: Repository<AiArtifactShare>,
-    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric'>,
+    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric' | 'canReadKeptNumber'>,
   ) {}
 
   private get manager() {
@@ -137,7 +137,8 @@ export class AiArtifactSharingService {
    * What each recipient may see of the metrics the artifact reads, with their rights now, and the data they have no
    * right to; null when it reads none.
    * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
-   * such a metric reaches the owner. A check that fails gives it too, so that sharing and revoking go on.
+   * such a metric reaches the owner. A check that fails gives it too, so that sharing and
+   * revoking go on. A deleted metric counts as one that nobody can see.
    * Many reads, so call it after the transaction that locks the artifact.
    */
   async metricReach(
@@ -159,7 +160,11 @@ export class AiArtifactSharingService {
     const named = metricsNamedBy(artifact.kind, artifact.content);
     if (!named) return null;
     const { ids, unknown } = named;
+    // Without the deleted ones: no right to a source brings their numbers back.
     const seen = recipientIds.length && !unknown ? await this.readable(artifact.ownerId, ids) : [];
+    const rest = ids.filter(metric => !seen.includes(metric));
+    const checkable =
+      recipientIds.length > 0 && !unknown && (await this.isKnownTo(artifact.ownerId, rest));
     const reads = new Map<number, number[]>();
     for (const recipientId of recipientIds)
       reads.set(recipientId, seen.length ? await this.readable(recipientId, seen) : []);
@@ -167,14 +172,13 @@ export class AiArtifactSharingService {
     return new Map(
       recipientIds.map(id => {
         const count = reads.get(id).length;
-        const metrics =
-          unknown || seen.length < ids.length
-            ? 'unchecked'
-            : count === ids.length
-            ? 'all'
-            : count === 0
-            ? 'none'
-            : 'partly';
+        const metrics = !checkable
+          ? 'unchecked'
+          : count === ids.length
+          ? 'all'
+          : count === 0
+          ? 'none'
+          : 'partly';
         return [id, { metrics, missing: missing.get(id) }];
       }),
     );
@@ -235,6 +239,11 @@ export class AiArtifactSharingService {
         ];
       }),
     );
+  }
+
+  private async isKnownTo(ownerId: number, ids: number[]) {
+    for (const id of ids) if (!(await this.bi.canReadKeptNumber(id, ownerId))) return false;
+    return true;
   }
 
   private async readable(actorId: number, ids: number[]) {

@@ -97,11 +97,13 @@ export default {
     metrics: {
       calculationChanged: 'The calculation of the metric "{{label}}" changed on {{date}}. The values here use the new one.',
       readAt: 'Company metrics read with your access at {{at}}: {{names}}.',
+      today: 'Today in this sheet is the date in the time zone {{zone}}.',
       noValue: 'The metric "{{label}}" has no value for "{{name}}".',
       notAmong: 'The metric "{{label}}" has too many entries to find "{{name}}".',
       read: 'Company metrics read with your access: {{names}}.',
       noSelection: 'Editing only a selected part is off here, so that no number is sent to the AI.',
       denied: 'You do not have access to this metric. Ask the owner of the data or an administrator.',
+      gone: 'The data of this metric was deleted, so there is no value. The content needs another metric.',
       failed: 'The metric could not be read. Refresh the page to try again.',
       busy: 'The company database is busy now. Refresh the page in a moment.',
       slow: 'The company database took too long and was stopped. Ask the maker of the metric to use a smaller table.',
@@ -109,12 +111,15 @@ export default {
       zone: 'The company database does not know the time zone, so it cannot count by date. Ask its administrator to load the time zone tables.',
       unreachable:
         'The company database could not be reached. It may be off, or its connection details may have changed. Tell the person who connected it.',
+      noTls:
+        'The company database does not support encryption (TLS), so it could not be reached. Ask the person who connected it to set Encryption to "Off" in its connection details.',
       notNumber:
         'The table of this metric holds something that is no number (NaN or infinity), so there is no value. Tell the maker of the metric.',
       notNumberIn:
         'Some entries of the metric "{{label}}" cannot be calculated, because the table holds NaN or infinity there.',
       tooLong: 'The value {{value}} of the metric "{{label}}" has too many digits to calculate with exactly in a sheet.',
       invalid: 'The metric or column asked for here was not found. The content has to be changed.',
+      column: 'No single column goes by the name "{{by}}". Names that work: {{columns}}.',
       tooMany: 'This asks for more metrics than is possible at once.',
       browser:
         'Company metrics are not shown in this browser. Open the page in a current Chrome or Edge on a computer or Android.',
@@ -497,6 +502,7 @@ export default {
         give: 'Give the right to see the data',
         ask: '{{user}} will be able to see all of your data {{names}}, not only the numbers shown here.',
         undo: 'You can take this back at any time under "Who can see it" on the data page.',
+        kept: 'Only the share with {{user}} was taken back. They can still see the data behind the numbers. If the data is yours, you can take that back under "Who can see it" on the data page.',
         confirm: 'Give the right',
         cancel: 'Cancel',
         notAllowed: 'They have no right to see your data {{names}}. Your role cannot give it.',
@@ -1022,6 +1028,38 @@ export default {
     evaluateNamed: 'Evaluate {{name}}',
     evalResult: '{{name}} — result',
     noResult: 'No results.',
+    reading: 'Reading the value.',
+    readFailed: 'The value could not be read. Try again.',
+    use: 'Metric number: {{id}}. Formula in a sheet: {{sheet}}. Code in a web page: {{page}}',
+    artifacts: {
+      reading: 'Artifacts that read this metric: {{count}}.',
+      unclear: 'Artifacts that do not show which metrics they read: {{count}}. They may read this one.',
+      hidden: 'Not named here because you cannot open them: {{count}}.',
+      lost: 'After the deletion, no number is shown there.',
+    },
+    change: {
+      open: 'Change calculation',
+      openNamed: 'Change calculation of {{name}}',
+      title: 'Change calculation',
+      hint: 'You can change the calculation, name, unit and decimal places, but not the data. A new name, unit or number of decimal places does not count as a new calculation.',
+      impact: 'If the calculation changes',
+      checking: 'Checking where this metric is used.',
+      unknown: 'Could not check where this metric is used. Try again.',
+      unused: 'This metric is not used anywhere.',
+      follow: 'They show numbers by the new calculation, and say that the calculation changed.',
+      dashboards:
+        'Charts in dashboards that use this metric keep the current calculation. To change them too, cancel here. In the Assistant of the dashboard, press «대시보드 수정», choose the chart and this metric, and press «계산식 변경».',
+      formulas: 'Formula metrics that use this metric keep the current calculation: {{count}}.',
+      exploreViews: 'Saved Explore views that will be marked «버전 변경»: {{count}}.',
+      exportJobs: 'Waiting or running exports that may fail: {{count}}.',
+      weekReports: 'Numbers already reported in artifacts do not change: {{count}}.',
+      willBe: 'After the change: {{source}} · {{calculation}}',
+      missing: 'The table or number column in use is not in this data. Choose another one.',
+      saving: 'Changing the metric.',
+      failed: 'The metric could not be changed. Try again.',
+      save: 'Save',
+      saved: 'Metric changed.',
+    },
     form: {
       name: 'Name',
       description: 'Description',
@@ -1072,7 +1110,6 @@ export default {
       cut: 'Only some of the entries are shown.',
       zone: 'A time with a zone is counted on its day in {{zone}}.',
       zoneUnset: 'A time with a zone is counted on its day in UTC. An administrator has not set the company time zone yet.',
-      use: 'In a sheet, read it with {{formula}}.',
     },
     proposal: {
       title: 'Proposed metric',
@@ -1085,6 +1122,8 @@ export default {
       willMake: 'Metric to create: {{source}} · {{calculation}}',
       missing:
         'The proposed table or number column is not in this data. Choose another one, or tell the person who sent the proposal.',
+      same: 'The metric "{{name}}" with the same calculation already exists. You can still create one more.',
+      show: 'Show that metric',
       saving: 'Creating the metric.',
       checking: 'Checking your access to this data.',
       denied: 'You do not have access to this data, or it is gone. Tell the person who sent you the link.',
@@ -1169,7 +1208,7 @@ export default {
   sourceReaders: {
     title: 'Who can see it',
     open: 'Who can see {{name}}',
-    hint: 'These colleagues can see all of this data. When you take the right back, they no longer see its metrics, dashboards and reported numbers, and the external AIs they connected cannot read it. You give the right in the share panel of an artifact.',
+    hint: 'These colleagues can see all of this data. When you take the right back, they no longer see its metrics, dashboards and reported numbers, and the external AIs they connected cannot read it. Colleagues who also have the right through a group can still see it. You give the right in the share panel of an artifact.',
     none: 'Nobody but you can see it.',
     take: 'Take back',
     left: 'Someone who left the organization #{{id}}',
@@ -1198,6 +1237,14 @@ export default {
 
     connectOk: 'Connected to database.',
     connectFail: 'Cannot connect. Please check the database info.',
+    noTls:
+      'This database server does not support encryption (TLS). Turn TLS on in the server, or set Encryption to "Off" and test again.',
+    databaseName: 'Database name',
+    tls: 'Encryption (TLS)',
+    tlsOn: 'On',
+    tlsOff: 'Off',
+    tlsUnchecked: 'Data is sent encrypted. The certificate of the server is not checked.',
+    tlsOffHelp: 'Data is sent without encryption. Use this only in an internal network that you trust.',
     typeUnavailable: 'This data source type is not available in this environment. Upload a file to connect instead.',
     saveConfirm: '{{mode}} this database?',
     modified: 'Database modified.',

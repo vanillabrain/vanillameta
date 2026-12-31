@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { del, get } from '@/helpers/apiHelper';
 
 export const metricDeletionDependencyLabels = {
@@ -7,6 +8,13 @@ export const metricDeletionDependencyLabels = {
   exportJobs: '대기·실행 중 출력 작업',
 };
 export type DeletionDependencyKind = keyof typeof metricDeletionDependencyLabels;
+const found = z.object({
+  count: z.number().int().nonnegative(),
+  open: z.array(z.object({ id: z.string(), title: z.string() })),
+});
+/** The pages and sheets that read a metric, and those that may. `open` are the ones this person may open. */
+export const metricArtifactsSchema = z.object({ reading: found, unclear: found });
+export type MetricArtifactsFound = z.infer<typeof metricArtifactsSchema>;
 export type MetricDeleteImpact = {
   metricId: number;
   actorId: number;
@@ -16,6 +24,7 @@ export type MetricDeleteImpact = {
   dependencies: Array<{ kind: DeletionDependencyKind; count: number }>;
   /** Numbers reported in artifacts. They stay after the deletion. */
   weekReports: number;
+  artifacts: MetricArtifactsFound;
 };
 export type MetricDeleteRequest = {
   requestId: string;
@@ -57,6 +66,7 @@ export async function fetchMetricDeleteImpact(id: number, signal?: AbortSignal):
     new Set(data.dependencies.map((entry: any) => entry.kind)).size !== kinds.length ||
     !Number.isSafeInteger(data.weekReports) ||
     data.weekReports < 0 ||
+    !metricArtifactsSchema.safeParse(data.artifacts).success ||
     data.canDelete !== data.dependencies.every((entry: any) => entry.count === 0)
   )
     throw new Error('invalid deletion impact');

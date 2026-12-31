@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import SharePanel from './SharePanel';
 
-const service = vi.hoisted(() => ({ shares: vi.fn() }));
+const service = vi.hoisted(() => ({ shares: vi.fn(), revoke: vi.fn() }));
 const rights = vi.hoisted(() => ({ give: vi.fn() }));
 vi.mock('@/api/aiArtifactService', () => ({ aiArtifactService: service }));
 vi.mock('@/api/sourceReadersService', () => ({ sourceReadersService: rights }));
@@ -117,4 +117,18 @@ it('offers no button to a grade that may not share, nor for a colleague who is s
   expect(await screen.findByText(/share\.data\.notAllowed .*Orders/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: new RegExp(give) })).toBeNull();
   expect(screen.queryByText(/share\.data\.others/)).toBeNull();
+});
+
+it.each([
+  ['partly', true],
+  ['none', false],
+])('says after revoking whether the right to the data is left, for %s', async (metrics, left) => {
+  show({ readsMetrics: true, items: [item(2, 'mate', metrics)] });
+  const revoke = await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
+  service.shares.mockResolvedValue({ copyable: true, link: null, readsMetrics: true, items: [] });
+  fireEvent.click(revoke);
+
+  await screen.findByText('aiArtifact.share.none');
+  expect(service.revoke).toHaveBeenCalledWith(id, 2);
+  expect(!!screen.queryByText('aiArtifact.share.data.kept {"user":"mate"}')).toBe(left);
 });

@@ -132,6 +132,30 @@ it('names the table of each metric of a company database, and the columns to gro
   expect((await ofDatabase.describe(principal, 3)).metrics[0]).not.toHaveProperty('problem');
 });
 
+it('says that a company database works, and who makes its first metric', async () => {
+  const database = (metrics: object[]) =>
+    service(true, {
+      profile: async () => ({
+        name: '영업 DB',
+        engine: 'pg',
+        supported: false,
+        databaseMetrics: true,
+        columns: [],
+      }),
+      metrics: async () => metrics,
+      metricTables: async () => [],
+    });
+  const first: any = await database([]).describe(principal, 3);
+  expect(first).toMatchObject({ supported: true, status: 'ready' });
+  expect(first.note).toMatch(/not in dashboards.*데이터 > 메트릭/);
+  const definition = { schemaName: 'shop', tableName: 'orders', aggregation: 'COUNT' };
+  const { note }: any = await database([{ id: 8, label: '주문', definition }]).describe(
+    principal,
+    3,
+  );
+  expect(note).not.toContain('메트릭');
+});
+
 describe('a metric that is missing', () => {
   const making = { owner: 'kim', supported: true, canMake: false };
   const file = service(true, {
@@ -159,6 +183,14 @@ describe('a metric that is missing', () => {
     await expect(ask(service(false))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('is told the name of a column when it gives its label', async () => {
+    const columns = [{ name: '____', label: '금액', numeric: true }];
+    const labelled = service(true, { metricMaking: async () => ({ ...making, columns }) });
+    await expect(
+      labelled.proposeMetric(principal, { sourceId: 3, ...metric, column: '금액' }),
+    ).rejects.toThrow(/Use the name, which is ____$/);
+  });
+
   it('is refused for a source that no metric can be saved on', async () => {
     const other = service(true, {
       metricMaking: async () => ({ ...making, supported: false, columns: [] }),
@@ -178,6 +210,12 @@ describe('a metric that is missing', () => {
     const ask = (table?: string) =>
       database.proposeMetric(principal, { sourceId: 3, ...metric, column: 'amount', table });
     expect((await ask('shop.orders')).path).toContain('schemaName=shop&tableName=orders&');
+    await expect(
+      service(true, {
+        metricMaking: async () => ({ ...making, columns: null }),
+        metricTables: async () => [],
+      }).proposeMetric(principal, { sourceId: 3, ...metric, table: 'shop.salaries' }),
+    ).rejects.toThrow(/^table: (?!.*vm_describe_source).*데이터 > 메트릭/);
     for (const table of ['shop.salaries', undefined])
       await expect(ask(table)).rejects.toThrow('one of the tables that vm_describe_source lists');
   });

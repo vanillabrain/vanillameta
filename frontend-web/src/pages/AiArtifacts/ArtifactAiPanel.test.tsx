@@ -127,7 +127,7 @@ it('calls the column of a proposed metric what people call it, and keeps that ou
   answers({ ...turn(1, '매출도', null, '없습니다.'), metric: { ...metric, columnLabel: '금액' } });
   show();
   send('매출도');
-  expect(await screen.findByText('metric.proposal.SUM 금액 · ____')).toBeInTheDocument();
+  expect(await screen.findByText('metric.proposal.SUM 금액')).toBeInTheDocument();
   const link = screen.getByRole('link', { name: 'aiArtifact.ai.metric.open' }) as HTMLAnchorElement;
   expect(link.href).not.toContain('columnLabel');
   expect(proposalIn(new URL(link.href).hash)).toEqual(metric);

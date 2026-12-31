@@ -4,6 +4,7 @@ import { Repository, Between, LessThan } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import * as crypto from 'crypto';
 import { CloudWatch } from 'aws-sdk';
+import { sendsToCloudWatch } from './cloudwatch-metrics.service';
 import { SlowQueryLog } from './entities/slow-query-log.entity';
 import { QueryAnalysis } from './query-analyzer.service';
 
@@ -520,11 +521,7 @@ export class SlowQueryMonitorService {
     databaseEngine?: string,
     databaseId?: number,
   ): Promise<void> {
-    if (
-      !this.config.enabled ||
-      process.env.CLOUDWATCH_METRICS_ENABLED?.trim().toLowerCase() === 'false'
-    )
-      return;
+    if (!this.config.enabled || !sendsToCloudWatch(process.env.CLOUDWATCH_METRICS_ENABLED)) return;
 
     try {
       const namespace = `VanillaMeta/${process.env.NODE_ENV || 'dev'}/Database`;

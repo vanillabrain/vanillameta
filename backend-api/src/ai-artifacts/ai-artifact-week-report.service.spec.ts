@@ -104,6 +104,7 @@ describe('numbers reported for a week in an artifact', () => {
       ],
       complete,
       calculationChangedAt: null,
+      companyTimeZone: 'Asia/Seoul',
     },
     readAt: new Date(),
   });
@@ -228,7 +229,7 @@ describe('numbers reported for a week in an artifact', () => {
     ({ id } = await artifacts.create({ actorId: maker }, ORG, {
       kind: 'html',
       title: 'Weekly',
-      content: { html: `<script>vanillameta.metric(${sales})</script>` },
+      content: { html: `<script>[${sales}, ${visits}].map(id => vanillameta.metric(id))</script>` },
     }));
   });
   afterEach(async () => {
@@ -352,7 +353,7 @@ describe('numbers reported for a week in an artifact', () => {
   it('lets only the owner or a teammate who may edit report, with a grade that writes and a right to the metric', async () => {
     await expect(report(stranger)).rejects.toMatchObject({ status: 404 });
     await share(mate, 'view');
-    await expect(report(mate)).rejects.toMatchObject({ status: 404 });
+    await expect(report(mate)).rejects.toMatchObject({ status: 403 });
     expect((await list(mate)).canReport).toBe(false);
     await share(mate, 'edit');
     expect((await list(mate)).canReport).toBe(true);
@@ -440,6 +441,16 @@ describe('numbers reported for a week in an artifact', () => {
     ]);
   });
 
+  it('keeps one number for a column, by whichever of its names it is reported', async () => {
+    await report();
+    const read = values(5);
+    answers.mockResolvedValue({ ...read, values: { ...read.values, byName: 'paid_at' } });
+    const named = { metricId: sales, dateColumn: '결제일' };
+    const made = await reports.report(id, LAST_WEEK, named, as(maker));
+    expect(made.report).toMatchObject({ dateColumn: 'paid_at', value: 5 });
+    expect((await list()).reports).toHaveLength(1);
+  });
+
   it('keeps the numbers of a deleted metric for those who may read its source, and takes no more', async () => {
     await report();
     await share(mate);
@@ -492,7 +503,7 @@ describe('numbers reported for a week in an artifact', () => {
     const other = await artifacts.create({ actorId: mate }, ORG, {
       kind: 'html',
       title: 'Of mate',
-      content: { html: '<p>x</p>' },
+      content: { html: `<script>vanillameta.metric(${sales})</script>` },
     });
     await reports.report(other.id, LAST_WEEK, { metricId: sales, dateColumn: 'paid_at' }, as(mate));
     await leave(mate, 'mate');
@@ -590,8 +601,33 @@ describe('numbers reported for a week in an artifact', () => {
           )('vm_report_week', args)
         ).json.error.code;
       expect(await failure(low)).toBe('FORBIDDEN');
-      expect(await failure(mate)).toBe('NOT_FOUND');
+      expect(await failure(mate)).toBe('FORBIDDEN');
+      expect(await failure(stranger)).toBe('NOT_FOUND');
       expect(await failure(maker, 8)).toBe('FORBIDDEN');
+      expect(await kept()).toEqual([]);
+    });
+
+    it('says why in words that an AI can act on, and keeps nothing', async () => {
+      await share(mate, 'view');
+      const [own, other] = [
+        await connect(maker, ['week-reports:write']),
+        await connect(mate, ['week-reports:write']),
+      ];
+      const { error } = (await other('vm_report_week', { id, metrics: metrics() })).json;
+      expect(error.message).toMatch(/needs the right to edit/);
+      const closed = await own('vm_report_week', { id, week: '2026-12-14', metrics: metrics() });
+      expect(closed.json.error).toMatchObject({
+        code: 'INVALID',
+        message: expect.stringMatching(/^week: .*\(2026-12-21\).*\(2026-12-28\)/),
+      });
+      const unread = await metric('비용');
+      const { json } = await own('vm_report_week', {
+        id,
+        metrics: [{ metricId: unread, dateColumn: 'paid_at' }],
+      });
+      expect(json.metrics).toMatchObject([
+        { outcome: 'failed', reason: expect.stringContaining('does not read this metric') },
+      ]);
       expect(await kept()).toEqual([]);
     });
 

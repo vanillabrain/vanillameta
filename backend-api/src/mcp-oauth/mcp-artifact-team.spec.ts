@@ -194,6 +194,10 @@ describe('AI artifacts shared through MCP', () => {
         metricChecksInTransaction.push(db.createQueryRunner().isTransactionActive);
         return metricRights.has(`${metricId}:${actor}`);
       },
+      canReadKeptNumber: async (metricId, actor) => {
+        metricChecksInTransaction.push(db.createQueryRunner().isTransactionActive);
+        return metricRights.has(`${metricId}:${actor}`);
+      },
     });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');

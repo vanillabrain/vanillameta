@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { withSavedTls } from '../../connection/database-specific.config';
 import { assertSourceEngineAllowed } from '../../connection/source-type-policy';
 import { InjectConnection } from '@nestjs/typeorm';
 import { Connection, QueryRunner } from 'typeorm';
@@ -130,7 +131,7 @@ export class QueryAnalyzerService {
     }
     const config = parseConnectionConfig(database.connectionConfig);
     assertSourceEngineAllowed(config?.client ?? database.engine);
-    const knexInstance = knex(config);
+    const knexInstance = knex(withSavedTls(config));
 
     try {
       const analysis: QueryAnalysis = {

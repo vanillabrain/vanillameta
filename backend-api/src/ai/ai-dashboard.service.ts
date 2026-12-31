@@ -99,6 +99,7 @@ import {
   contributionGroupFingerprint,
 } from './dashboard-contribution';
 import { comparisonValues, previousDateRange, validatePeriodOptions } from './dashboard-period';
+import { metricArtifacts } from '../ai-artifacts/metric-artifacts';
 import { resolveDimensionColumn } from './dashboard-dimension';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { YesNo } from '../common/enum/yn.enum';
@@ -757,6 +758,11 @@ export class AiDashboardService {
     );
   }
   async metricImpact(body: any, userId: number) {
+    const { data: linked } = await this.linkedAnalyses(body, userId);
+    const { artifacts } = await metricArtifacts(this.dashboards.manager, body.metricId, userId);
+    return this.success({ ...linked, artifacts });
+  }
+  private async linkedAnalyses(body: any, userId: number) {
     const { data: primary } = await this.analysis(positiveId(body?.dashboardId), userId, true);
     if (!Number.isInteger(body.selectedWidget) || !primary.widgets[body.selectedWidget])
       throw new BadRequestException('변경할 차트를 선택해 주세요.');
@@ -833,7 +839,7 @@ export class AiDashboardService {
       )
     )
       throw new BadRequestException('현재 분석을 포함한 서로 다른 분석 1~10개를 선택해 주세요.');
-    const { data: impact } = await this.metricImpact(body, userId);
+    const { data: impact } = await this.linkedAnalyses(body, userId);
     const changes = [];
     for (const target of body.targets) {
       const candidate = impact.analyses.find(a => a.dashboardId === target?.dashboardId);

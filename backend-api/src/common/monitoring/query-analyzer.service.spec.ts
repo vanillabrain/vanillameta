@@ -228,7 +228,10 @@ describe('QueryAnalyzerService', () => {
         });
         mockKnex.raw.mockResolvedValue([[]]);
         await service.analyzeQuery('SELECT 1', 2);
-        expect(knex).toHaveBeenCalledWith(config);
+        expect(knex).toHaveBeenCalledWith({
+          ...config,
+          connection: { ...config.connection, ssl: false },
+        });
         expect(mockKnex.destroy).toHaveBeenCalled();
       } finally {
         if (old === undefined) delete process.env.CONFIG_SECRET_KEY;

@@ -37,6 +37,8 @@ export default function SharePanel({
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<'share.failed' | 'link.changed' | 'share.data.changed' | null>(null);
+  // Who no longer has the artifact, but still a right to the data behind its numbers.
+  const [keepsData, setKeepsData] = useState<string | null>(null);
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
@@ -54,6 +56,7 @@ export default function SharePanel({
     if (busy) return;
     setBusy(true);
     setFailed(null);
+    setKeepsData(null);
     try {
       await work();
     } catch {
@@ -144,6 +147,11 @@ export default function SharePanel({
           {t(`aiArtifact.${failed}`)}
         </p>
       )}
+      {keepsData && (
+        <p role="status" className="text-sm">
+          {t('aiArtifact.share.data.kept', { user: keepsData })}
+        </p>
+      )}
       {shares.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
       <ul className="flex flex-col gap-2">
         {shares.data?.items.map(item => (
@@ -171,7 +179,12 @@ export default function SharePanel({
               variant="outline"
               disabled={busy}
               aria-label={`${item.userId} ${t('aiArtifact.share.revoke')}`}
-              onClick={() => void change(() => aiArtifactService.revoke(id, item.recipientId))}
+              onClick={() =>
+                void change(async () => {
+                  await aiArtifactService.revoke(id, item.recipientId);
+                  if (item.metrics === 'all' || item.metrics === 'partly') setKeepsData(item.userId);
+                })
+              }
             >
               {t('aiArtifact.share.revoke')}
             </Button>
