@@ -78,6 +78,7 @@ Array [
   "POST /ai/metric-change/preview -> read",
   "POST /ai/metric-change/save -> write",
   "POST /ai/recommend-chart -> read",
+  "POST /ai/settings/model-options -> manage",
   "POST /ai/settings/models -> manage",
   "POST /ai/settings/test -> manage",
   "POST /ai/text-to-sql -> read",

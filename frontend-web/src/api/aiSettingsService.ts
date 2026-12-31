@@ -88,9 +88,19 @@ export const addAiModel = (draft: AiSettingsDraft & { name: string }): Promise<A
 export const removeAiModel = (id: string): Promise<AiSettingsView> =>
   del(`/ai/settings/models/${encodeURIComponent(id)}`).then(response => unwrap<AiSettingsView>(response));
 
+export type AiModelOption = { id: string; name: string };
+export type AiModelOptions = { ok: true; models: AiModelOption[] } | { ok: false; category: AiTestCategory };
+
 const LONGER_THAN_SERVER_TEST_TIMEOUT_MS = 20_000;
 
 export const testAiSettings = (draft: AiSettingsDraft): Promise<AiTestResult> =>
   post('/ai/settings/test', draft, { timeout: LONGER_THAN_SERVER_TEST_TIMEOUT_MS }).then(response =>
     unwrap<AiTestResult>(response),
+  );
+
+export const fetchAiModelOptions = (
+  draft: Pick<AiSettingsDraft, 'provider' | 'baseUrl' | 'apiKey'>,
+): Promise<AiModelOptions> =>
+  post('/ai/settings/model-options', draft, { timeout: LONGER_THAN_SERVER_TEST_TIMEOUT_MS }).then(response =>
+    unwrap<AiModelOptions>(response),
   );

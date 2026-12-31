@@ -206,6 +206,35 @@ describe('AiSettingsService', () => {
     );
   });
 
+  it('lists models with the saved key, and never sends that key to another provider', async () => {
+    const service = new AiSettingsService(fakeRepo() as never, noModels as never);
+    await service.save(claude, 'guest');
+    const fetched = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ data: [{ id: 'claude-a' }] })));
+    try {
+      expect(await service.modelOptions({ provider: 'anthropic' })).toEqual({
+        ok: true,
+        models: [{ id: 'claude-a', name: 'claude-a' }],
+      });
+      expect(fetched.mock.calls[0][0]).toBe('https://api.anthropic.com/v1/models?limit=1000');
+      expect(fetched.mock.calls[0][1].headers).toMatchObject({ 'x-api-key': KEY });
+
+      await expect(service.modelOptions({ provider: 'openai' })).rejects.toMatchObject({
+        reason: 'api_key_required',
+      });
+      expect(fetched).toHaveBeenCalledTimes(1);
+
+      fetched.mockImplementation(async () => new Response('{}', { status: 401 }));
+      expect(await service.modelOptions({ provider: 'openai', apiKey: 'sk-new' })).toEqual({
+        ok: false,
+        category: 'auth',
+      });
+    } finally {
+      fetched.mockRestore();
+    }
+  });
+
   it('clears the saved row', async () => {
     const repo = fakeRepo();
     const service = new AiSettingsService(repo as never, noModels as never);

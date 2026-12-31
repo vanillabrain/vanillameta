@@ -17,6 +17,7 @@ import {
 } from '@/api/aiSettingsService';
 import { useConnectionScope } from '@/pages/AiConnections/shared';
 import AddedAis from './AddedAis';
+import { DEFAULT_LIMIT, LimitPicker, ModelPicker } from './pickers';
 
 type Form = { provider: AiSettingsProvider; model: string; baseUrl: string; limit: string; apiKey: string };
 type Banner = { severity: 'success' | 'error'; text: string } | null;
@@ -27,7 +28,7 @@ const formFrom = (view: AiSettingsView): Form => ({
     : 'anthropic',
   model: view.saved?.model ?? '',
   baseUrl: view.saved?.baseUrl ?? '',
-  limit: view.saved ? String(view.saved.monthlyTokenLimit) : '',
+  limit: view.saved ? String(view.saved.monthlyTokenLimit) : DEFAULT_LIMIT,
   apiKey: '',
 });
 
@@ -185,7 +186,11 @@ function SettingsForm() {
           label={t('adminAi.providerLabel')}
           value={form.provider}
           disabled={readOnly || busy !== null}
-          onChange={event => setForm({ ...form, provider: event.target.value as AiSettingsProvider })}
+          onChange={event => {
+            const provider = event.target.value as AiSettingsProvider;
+            // A key and a model belong to one provider.
+            setForm({ ...form, provider, apiKey: '', model: provider === saved?.provider ? saved.model : '' });
+          }}
         >
           {PROVIDERS.map(provider => (
             <option key={provider} value={provider}>
@@ -193,20 +198,14 @@ function SettingsForm() {
             </option>
           ))}
         </TextField>
-        <TextField
-          label={t('adminAi.modelLabel')}
-          helperText={t('adminAi.modelHelper')}
-          value={form.model}
-          disabled={readOnly || busy !== null}
-          onChange={event => setForm({ ...form, model: event.target.value })}
-        />
         {form.provider === 'openai-compatible' && (
           <TextField
             label={t('adminAi.baseUrlLabel')}
             helperText={t('adminAi.baseUrlHelper')}
             value={form.baseUrl}
             disabled={readOnly || busy !== null}
-            onChange={event => setForm({ ...form, baseUrl: event.target.value })}
+            // The model list is asked for as soon as there is a key, so none may be there for a half-typed address.
+            onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
           />
         )}
         <TextField
@@ -224,13 +223,20 @@ function SettingsForm() {
           disabled={readOnly || busy !== null}
           onChange={event => setForm({ ...form, apiKey: event.target.value })}
         />
-        <TextField
-          inputMode="numeric"
-          label={t('adminAi.limitLabel')}
-          helperText={t('adminAi.limitHelper')}
+        <ModelPicker
+          provider={form.provider}
+          baseUrl={form.baseUrl}
+          apiKey={form.apiKey}
+          keySaved={Boolean(saved?.apiKeySaved) && !keyNeeded && !readOnly}
+          value={form.model}
+          helperText={t('adminAi.modelHelper')}
+          disabled={readOnly || busy !== null}
+          onChange={model => setForm(now => ({ ...now, model }))}
+        />
+        <LimitPicker
           value={form.limit}
           disabled={readOnly || busy !== null}
-          onChange={event => setForm({ ...form, limit: event.target.value })}
+          onChange={limit => setForm(now => ({ ...now, limit }))}
         />
 
         <div className="flex flex-wrap gap-2">
