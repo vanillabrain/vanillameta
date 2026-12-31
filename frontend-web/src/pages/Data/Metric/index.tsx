@@ -180,10 +180,11 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
   const calculation = (m: any) => {
-    const { aggregation, expression: column, columnLabel, tableName, groupBy } = m;
+    const { aggregation, expression: column, columnLabel, tableName, groupBy, groupByLabel } = m;
     if (m.definition && ['SUM', 'COUNT', 'AVG'].includes(aggregation))
       return calculationOf(t, { ...companyTable(m), aggregation, column, columnLabel });
-    return `${aggregation}(${columnName(column, columnLabel)}) FROM ${tableName}${groupBy ? ` GROUP BY ${groupBy}` : ''}`;
+    const grouped = groupBy ? ` GROUP BY ${columnName(groupBy, groupByLabel)}` : '';
+    return `${aggregation}(${columnName(column, columnLabel)}) FROM ${tableName}${grouped}`;
   };
   const proposed = !!proposal && proposal !== 'broken';
   const companyForm = {
@@ -230,7 +231,9 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
             </Button>
           </p>
         )}
-        {metrics.length === 0 && <span className="text-sm text-muted-foreground">{t('metric.empty')}</span>}
+        {metricQuery.isSuccess && metrics.length === 0 && (
+          <span className="text-sm text-muted-foreground">{t('metric.empty')}</span>
+        )}
 
         <ul className="grid list-none grid-cols-1 gap-3 p-0 xl:grid-cols-2">
           {metrics.map((m: any) => (

@@ -461,6 +461,26 @@ describe('numbers reported for a week in an artifact', () => {
     expect(await kept()).toHaveLength(1);
   });
 
+  it('names the date column as people do, also for a deleted metric, and only to who may read the source', async () => {
+    const columns = [{ name: 'paid_at', label: '결제일', type: 'DATE' }];
+    const names = jest.spyOn(bi, 'metricColumns').mockResolvedValue({ name: 'shop', columns });
+    const read = values(SECRET);
+    answers.mockResolvedValue({ ...read, values: { ...read.values, byLabel: '결제일' } });
+    expect((await report()).report.dateColumnLabel).toBe('결제일');
+    await share(mate);
+    await share(blind);
+    await deleteMetric(sales);
+    expect((await list(mate)).reports).toEqual([
+      expect.objectContaining({ dateColumnLabel: '결제일', metricDeleted: true }),
+    ]);
+    expect(JSON.stringify(await list(blind))).not.toContain('결제일');
+    // The file was replaced by one without that column.
+    names.mockResolvedValue({ name: 'shop', columns: [] });
+    const [kept] = (await list(mate)).reports;
+    expect(kept).toMatchObject({ dateColumn: 'paid_at', value: SECRET });
+    expect(kept.dateColumnLabel).toBeUndefined();
+  });
+
   it('goes with the artifact and with the account of its owner, and loses the name of a reporter who left', async () => {
     const users = new UserService(db.getRepository(User), {} as never, {} as never);
     const leave = async (actor: number, name: string) => {

@@ -375,10 +375,18 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     ]);
   });
 
-  it('lists the saved metrics with the header of their column, to who has the source, also while a file is gone', async () => {
+  const listed = async (id: number) => {
+    const metrics = new MetricService(db.getRepository(Metric), {} as any);
+    const access = new SourceAccessService(db, policy);
+    const request = { user: { accessKeyData: { id } } };
+    const { data } = await new MetricController(metrics, access, bi).findAll(request);
+    return data.map((metric: any) => [metric.id, metric.columnLabel, metric.groupByLabel]);
+  };
+
+  it('lists the saved metrics with the headers of their columns, to who has the source, also while a file is gone', async () => {
     const { filename } = await worker.importFile({
       originalname: 'orders.csv',
-      buffer: Buffer.from('금액,수량\n1.5,2\n'),
+      buffer: Buffer.from('금액,결제일\n1.5,2026-12-21\n'),
     });
     const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
     await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
@@ -391,22 +399,64 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       connectionConfig: lost,
     });
     await db.getRepository(Metric).update({ id: 1 }, { databaseId: 3 });
-    const list = async (id: number) => {
-      const access = new SourceAccessService(db, policy);
-      const metrics = new MetricService(db.getRepository(Metric), {} as any);
-      const request = { user: { accessKeyData: { id } } };
-      const { data } = await new MetricController(metrics, access, bi).findAll(request);
-      return data.map(({ id: metric, expression, columnLabel }) => [
-        metric,
-        expression,
-        columnLabel,
-      ]);
-    };
-    expect(await list(OWNER)).toEqual([
-      [1, 'amount', undefined],
-      [saved.id, '__', '금액'],
+    await db.getRepository(Metric).update({ id: saved.id }, { groupBy: '___' });
+    expect(await listed(OWNER)).toEqual([
+      [1, undefined, undefined],
+      [saved.id, '금액', '결제일'],
     ]);
-    expect(await list(OUTSIDER)).toEqual([]);
+    expect(await listed(OUTSIDER)).toEqual([]);
+    expect(await bi.metricValues(saved.id, { by: '___' }, OWNER, 0)).toMatchObject({
+      byLabel: '결제일',
+    });
+  });
+
+  it('lists the metrics soon while the file worker is busy, and asks it no more on another load', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from('금액\n1.5\n'),
+    });
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
+    const [first] = await db.getRepository(Database).findBy({ id: 1 });
+    await db
+      .getRepository(Database)
+      .save([3, 4, 5].map(id => ({ ...first, id, connectionConfig })));
+    const metric = await db.getRepository(Metric).findOneByOrFail({ id: 1 });
+    await db
+      .getRepository(Metric)
+      .save(
+        [3, 4, 5].map(id => ({ ...metric, id, name: `m${id}`, databaseId: id, expression: '__' })),
+      );
+    await bi.profile(5, OWNER);
+    let finish: () => void;
+    const imported = new Promise<void>(resolve => (finish = resolve));
+    const real = worker.query.bind(worker);
+    const query = jest.spyOn(worker, 'query').mockImplementation(async (...asked) => {
+      await imported;
+      return real(...asked);
+    });
+    try {
+      const startedAt = Date.now();
+      const soon = [
+        [1, undefined, undefined],
+        [3, undefined, undefined],
+        [4, undefined, undefined],
+        [5, '금액', undefined],
+      ];
+      expect(await listed(OWNER)).toEqual(soon);
+      expect(Date.now() - startedAt).toBeLessThan(3000);
+      expect(await Promise.all([listed(OWNER), listed(OWNER)])).toEqual([soon, soon]);
+      expect(query).toHaveBeenCalledTimes(1);
+      finish();
+      expect(await listed(OWNER)).toEqual([
+        [1, undefined, undefined],
+        [3, '금액', undefined],
+        [4, '금액', undefined],
+        [5, '금액', undefined],
+      ]);
+    } finally {
+      finish();
+      query.mockRestore();
+    }
   });
 
   it('lets nobody make a metric on a source that no metric can be saved on', async () => {

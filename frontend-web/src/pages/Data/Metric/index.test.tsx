@@ -174,6 +174,20 @@ it('hides stale metrics after a failed explicit cache refresh', async () => {
   await screen.findByRole('button', { name: '목록 다시 읽기' });
   expect(screen.queryByText(metric.name)).toBeNull();
 });
+it('says that no metric is registered only once an empty list was read', async () => {
+  const pending = deferred();
+  api.get.mockImplementation(path => (path === '/metric' ? pending.promise : Promise.resolve(response([]))));
+  const { client } = setup();
+  expect(screen.queryByText('metric.empty')).toBeNull();
+  await act(async () => pending.resolve(response([])));
+  await screen.findByText('metric.empty');
+  api.get.mockRejectedValue(new Error('timeout'));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['metrics'] });
+  });
+  await screen.findByRole('button', { name: '목록 다시 읽기' });
+  expect(screen.queryByText('metric.empty')).toBeNull();
+});
 it('does not read or mutate without a token', async () => {
   localStorage.clear();
   setup();
@@ -339,6 +353,7 @@ it('says what each saved metric calculates as the form for a proposal does, in o
       saved(3, { aggregation: 'AVG', expression: 'amount', columnLabel: undefined }, { sourceId: 5, ...onDatabase }),
       saved(4, { aggregation: 'MAX' }),
       saved(5, { groupBy: 'branch' }, null),
+      saved(6, { groupBy: '__', groupByLabel: '지점' }, null),
     ]),
   );
   setup();
@@ -349,6 +364,7 @@ it('says what each saved metric calculates as the form for a proposal does, in o
     'metric.proposal.inTable shop.orders',
     'MAX(금액 · ____) FROM uploaded_data',
     'SUM(금액 · ____) FROM uploaded_data GROUP BY branch',
+    'SUM(금액 · ____) FROM uploaded_data GROUP BY 지점 · __',
   ]);
   expect(api.get.mock.calls.map(([path]) => path).sort()).toEqual(['/database', '/metric']);
 });

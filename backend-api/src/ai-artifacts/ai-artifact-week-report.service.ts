@@ -37,6 +37,8 @@ export type ReportedMetric = z.infer<typeof reportedMetricSchema>;
 
 export type WeekReport = ReportedMetric & {
   week: string;
+  /** What people call the date column, when it has such a name and that is known now. */
+  dateColumnLabel?: string;
   label: string;
   unit: string | null;
   decimalPlaces: number;
@@ -112,16 +114,27 @@ export class AiArtifactWeekReportService {
   ) {
     const id = parse(reportId, rawId);
     const { manager } = this.db;
-    // The rights are read after the numbers, so that nothing saved after they ended gets out.
+    // The rights are read after the numbers and the names, so that nothing saved after they ended gets out.
     const rows = await manager.find(AiArtifactWeekReport, {
       where: { artifactId: id, ...(week === undefined ? {} : { week: parseWeek(week) }) },
       order: { week: 'DESC', metricId: 'ASC', dateColumn: 'ASC' },
     });
-    await this.assertOpen(manager, id, actor.id, { expectedOrganizationId });
     const metricIds = [...new Set(rows.map(row => row.metricId))];
+    const sources = new Map(
+      (await manager.findBy(Metric, { id: In(metricIds) })).map(metric => [
+        metric.id,
+        metric.databaseId,
+      ]),
+    );
+    const labelOf = await this.bi.columnLabels([...sources.values()], actor.id);
+    await this.assertOpen(manager, id, actor.id, { expectedOrganizationId });
     const readable: number[] = [];
     for (const metricId of metricIds)
       if (await this.bi.canReadKeptNumber(metricId, actor.id)) readable.push(metricId);
+    const reports = await this.shown(
+      manager,
+      rows.filter(row => readable.includes(row.metricId)),
+    );
     const { timeZone, set } = await companyTimeZone(manager);
     return {
       currentWeek: weekOf(new Date(), timeZone),
@@ -130,10 +143,10 @@ export class AiArtifactWeekReportService {
       canReport:
         (await openArtifact(manager, actor.id, id, 'edit').getExists()) &&
         (await mayWrite(manager, actor.id)),
-      reports: await this.shown(
-        manager,
-        rows.filter(row => readable.includes(row.metricId)),
-      ),
+      reports: reports.map(report => ({
+        ...report,
+        dateColumnLabel: labelOf(sources.get(report.metricId), report.dateColumn),
+      })),
       hidden: metricIds.length - readable.length,
     };
   }
@@ -164,7 +177,7 @@ export class AiArtifactWeekReportService {
         code: 'WEEK_CLOSED',
         message: '이번 주와 지난주만 보고할 수 있습니다. 화면을 새로 고쳐 주세요.',
       });
-    const { value, readAt } = await this.read(metricId, dateColumn, week, actor);
+    const { value, readAt, dateColumnLabel } = await this.read(metricId, dateColumn, week, actor);
 
     return sourceWriteTransaction(this.db, async transaction => {
       // The connection, the account, the source, the metric and then the artifact, as every other writer does.
@@ -201,7 +214,7 @@ export class AiArtifactWeekReportService {
         await this.recordDelivery(transaction, id);
       }
       const [report] = await this.shown(transaction, [isNewest ? row : kept]);
-      return { report, kept: isNewest ? 'this' : 'newer' };
+      return { report: { ...report, dateColumnLabel }, kept: isNewest ? 'this' : 'newer' };
     });
   }
 
@@ -224,7 +237,7 @@ export class AiArtifactWeekReportService {
       actor.id,
       actor.authVersion,
     );
-    const { rows, complete } = values;
+    const { rows, complete, byLabel } = values;
     const found = rows.find(({ name }) => name === week);
     if (!found && !complete)
       throw new ConflictException({
@@ -233,7 +246,7 @@ export class AiArtifactWeekReportService {
       });
     const value = found?.value ?? null;
     if (typeof value === 'number' ? !Number.isFinite(value) : isNotNumber(value)) throw notNumber();
-    return { value, readAt };
+    return { value, readAt, dateColumnLabel: byLabel };
   }
 
   /** Not shared, deleted, missing and another organization all answer the same 404. */

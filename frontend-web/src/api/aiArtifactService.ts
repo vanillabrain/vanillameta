@@ -111,6 +111,8 @@ const publicArtifactSchema = z.object({
 const weekReportSchema = z.object({
   metricId: z.number().int().positive(),
   dateColumn: z.string(),
+  /** What people call that column. */
+  dateColumnLabel: z.string().optional(),
   week: z.string(),
   label: z.string(),
   unit: z.string().nullable(),

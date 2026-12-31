@@ -26,6 +26,8 @@ const valuesSchema = z.object({
   complete: z.boolean(),
   /** With `by`: whether that column is a date. */
   byDate: z.boolean().optional(),
+  /** With `by`: what people call that column. */
+  byLabel: z.string().optional(),
   /** With `per`: the name of the period that is running, by the clock of the server. */
   current: z.string().optional(),
   calculationChangedAt: z.string().nullable().optional(),
@@ -94,6 +96,7 @@ export type AskedMetric = {
   by?: string;
   dated: boolean | null;
   label?: string;
+  byLabel?: string;
 };
 /** What a page or a sheet has asked so far, and the reader it asks through. */
 export type MetricReads = { asked: AskedMetric[]; reader: MetricReader };
@@ -118,6 +121,7 @@ export function withAsked(known: AskedMetric[], question: Question, answer: Metr
     by,
     dated: datedBy(question, answer, before?.dated),
     label: data?.label ?? before?.label,
+    byLabel: data?.byLabel ?? before?.byLabel,
   };
   if (JSON.stringify(now) === JSON.stringify(before)) return known;
   return before ? known.map((one, index) => (index === at ? now : one)) : [...known, now];
