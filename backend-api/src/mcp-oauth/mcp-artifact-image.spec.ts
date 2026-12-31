@@ -153,7 +153,9 @@ describe('pictures from a connected AI', () => {
     }
     auth = new McpOAuthService(db);
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     images = new McpArtifactImageService(auth, artifacts);
     const module = await Test.createTestingModule({
       controllers: [McpArtifactImageController],

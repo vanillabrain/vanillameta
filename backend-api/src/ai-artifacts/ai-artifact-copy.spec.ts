@@ -83,7 +83,9 @@ describe('copying an AI artifact', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     bell = new CommentNotificationService(db, {} as any);
     owner = await person('minji');
     mate = await person('mate');

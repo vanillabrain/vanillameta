@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { deniedAccess } from '../auth/capability-policy';
+import { BiService } from '../bi/bi.service';
 import { metadataTransaction } from '../common/metadata-work';
 import { NotificationActor } from '../reports/comment-notification';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -27,6 +29,7 @@ import {
   publishedColumns,
 } from './ai-artifact-access';
 import { mayCopy } from './ai-artifact-copy';
+import { metricsNamedBy } from './ai-artifact-metrics';
 import { notifyArtifactShared } from './ai-artifact-notification';
 import { imagesFor } from './ai-artifact-images';
 import { AiArtifactLink } from './ai-artifact-link.entity';
@@ -73,6 +76,8 @@ function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.output<T> {
 
 export type ShareStatus = 'active' | 'suspended';
 export type LinkStatus = 'active' | 'expired' | 'suspended';
+/** What a recipient can see of the company metrics an artifact reads: all, some, none, or not checkable. */
+export type MetricReach = 'all' | 'partly' | 'none' | 'unchecked';
 type ShareOutcome = 'shared' | 'already' | 'renewed';
 
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -108,10 +113,63 @@ export class AiArtifactSharingService {
 
   constructor(
     @InjectRepository(AiArtifactShare) private readonly repository: Repository<AiArtifactShare>,
+    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric'>,
   ) {}
 
   private get manager() {
     return this.repository.manager;
+  }
+
+  /**
+   * What each recipient may see of the metrics the artifact reads, with their rights now; null when it reads none.
+   * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
+   * such a metric reaches the owner. A check that fails gives it too, so that sharing and revoking go on.
+   * Many reads, so call it after the transaction that locks the artifact.
+   */
+  async metricReach(
+    artifact: AiArtifact,
+    recipientIds: number[],
+  ): Promise<Map<number, MetricReach> | null> {
+    try {
+      return await this.checkMetricReach(artifact, recipientIds);
+    } catch (error) {
+      this.logger.warn(`metric rights of ${artifact.id} not checked: ${error.message}`);
+      return new Map(recipientIds.map(id => [id, 'unchecked']));
+    }
+  }
+
+  private async checkMetricReach(
+    artifact: AiArtifact,
+    recipientIds: number[],
+  ): Promise<Map<number, MetricReach> | null> {
+    const named = metricsNamedBy(artifact.kind, artifact.content);
+    if (!named) return null;
+    const { ids, unknown } = named;
+    const reach = new Map<number, MetricReach>();
+    const checkable =
+      recipientIds.length > 0 &&
+      !unknown &&
+      (await this.countReadable(artifact.ownerId, ids)) === ids.length;
+    for (const recipientId of recipientIds) {
+      const reads = checkable ? await this.countReadable(recipientId, ids) : null;
+      reach.set(
+        recipientId,
+        reads === null
+          ? 'unchecked'
+          : reads === ids.length
+          ? 'all'
+          : reads === 0
+          ? 'none'
+          : 'partly',
+      );
+    }
+    return reach;
+  }
+
+  private async countReadable(actorId: number, ids: number[]) {
+    let count = 0;
+    for (const id of ids) if (await this.bi.canReadMetric(id, actorId)) count += 1;
+    return count;
   }
 
   private async openKeys(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
@@ -495,8 +553,13 @@ export class AiArtifactSharingService {
       .addSelect(publishedColumns.revision, 'revision')
       .getRawOne<{ expiresAt: string | null; createdAt: string; revision: number }>();
     const openLink = await this.openLinkIds(manager, [artifact.id]);
+    const reach = await this.metricReach(
+      artifact,
+      rows.map(row => row.recipientId),
+    );
     return {
       copyable: artifact.copyable,
+      readsMetrics: reach !== null,
       items: rows.map(row => ({
         recipientId: row.recipientId,
         userId: row.userId ?? '',
@@ -505,6 +568,7 @@ export class AiArtifactSharingService {
         status: (open.has(`${artifact.id}:${row.recipientId}`)
           ? 'active'
           : 'suspended') as ShareStatus,
+        ...(reach ? { metrics: reach.get(row.recipientId) } : {}),
       })),
       link: link
         ? {
@@ -680,7 +744,7 @@ export class AiArtifactSharingService {
    */
   async share(actorId: number, rawId: string, body: unknown) {
     const { recipientId, permission, onlyIfOpen } = parse(shareSchema, body);
-    return metadataTransaction(this.manager, async manager => {
+    const { artifact, shared } = await metadataTransaction(this.manager, async manager => {
       const artifact = await this.owned(manager, actorId, rawId, true);
       await this.assertMayShare(manager, artifact);
       const shared = await this.addRecipient(
@@ -694,9 +758,17 @@ export class AiArtifactSharingService {
         throw new BadRequestException('같은 조직의 활성 구성원에게만 공유할 수 있습니다.');
       if (onlyIfOpen && shared.outcome !== 'already')
         throw new ConflictException('이미 회수되었거나 중지된 공유입니다.');
-      const { userId, team, permission: granted } = shared;
-      return { recipientId, userId, team, permission: granted, status: 'active' as ShareStatus };
+      return { artifact, shared };
     });
+    const reach = await this.metricReach(artifact, [recipientId]);
+    return {
+      recipientId,
+      userId: shared.userId,
+      team: shared.team,
+      permission: shared.permission,
+      status: 'active' as ShareStatus,
+      ...(reach ? { metrics: reach.get(recipientId) } : {}),
+    };
   }
 
   /**
@@ -716,7 +788,7 @@ export class AiArtifactSharingService {
       throw new ConflictException(
         `The artifact is now at revision ${artifact.revision}. Show the user the current content before sharing it.`,
       );
-    const recipients: Array<{ userId: string; outcome: ShareOutcome }> = [];
+    const recipients: Array<{ recipientId: number; userId: string; outcome: ShareOutcome }> = [];
     for (const loginId of input.recipientUserIds) {
       const user = await manager.findOneBy(User, { userId: loginId });
       const shared = user && (await this.addRecipient(manager, artifact, user.id, actor));
@@ -727,9 +799,9 @@ export class AiArtifactSharingService {
             64,
           )}" is not another active member of this organization. Nobody was shared. Use a login ID from vm_list_artifact_shares candidates.`,
         );
-      recipients.push({ userId: shared.userId, outcome: shared.outcome });
+      recipients.push({ recipientId: user.id, userId: shared.userId, outcome: shared.outcome });
     }
-    return { id: artifact.id, title: artifact.title, revision: artifact.revision, recipients };
+    return { artifact, recipients };
   }
 
   /**

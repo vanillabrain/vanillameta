@@ -416,6 +416,12 @@ export default {
       suspended: 'Suspended',
       suspendedHint: 'An account or membership changed, so it does not open. Share again to restore it.',
       notAllowed: 'Your role cannot share this. You can still revoke.',
+      metrics: {
+        all: 'Can see the metric numbers.',
+        partly: 'Can see some of the metric numbers.',
+        none: 'Cannot see the metric numbers.',
+        unchecked: 'Could not check whether they can see the metric numbers.',
+      },
       failed: 'That did not work. Try again.',
       loadFailed: 'The sharing state could not be read.',
       view: 'View',
@@ -425,6 +431,7 @@ export default {
     link: {
       title: 'Link outside the company',
       hint: 'Anyone with the link sees it without signing in. Later edits show after you publish again.',
+      metricsHint: 'Metric numbers do not show through an outside link.',
       shows: 'Outside link shows version {{revision}}',
       outdated: 'The link shows version {{shown}}. The current version is {{current}}.',
       publish: 'Publish version {{revision}}',

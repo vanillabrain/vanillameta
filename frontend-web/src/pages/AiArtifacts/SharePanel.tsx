@@ -141,6 +141,9 @@ export default function SharePanel({
               {item.userId}
               {item.team ? ` · ${item.team}` : ''}
             </span>
+            {item.status === 'active' && item.metrics && (
+              <span className="text-sm text-muted-foreground">{t(`aiArtifact.share.metrics.${item.metrics}`)}</span>
+            )}
             {item.status === 'active' &&
               grantChoice(
                 `${item.userId} ${t('aiArtifact.share.grant')}`,
@@ -254,6 +257,7 @@ export default function SharePanel({
       <div className="flex flex-col gap-3 border-t border-border pt-4">
         <h3 className="text-sm font-semibold">{t('aiArtifact.link.title')}</h3>
         <p className="text-sm text-muted-foreground">{t('aiArtifact.link.hint')}</p>
+        {shares.data?.readsMetrics && <p className="text-sm text-muted-foreground">{t('aiArtifact.link.metricsHint')}</p>}
         {link && (
           <p className="text-sm">
             {t(`aiArtifact.link.${link.status}`)}

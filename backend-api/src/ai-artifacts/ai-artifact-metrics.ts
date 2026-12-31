@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import type { BiService } from '../bi/bi.service';
 import { asData } from './ai-artifact-files';
+import { metricReads } from './page-metric-reads';
+import { isFormula, SheetContent } from './sheet-cells';
 
 /**
  * How an html artifact reads a saved metric. The web app answers the call (artifactMetrics.ts), and both the AI in
@@ -14,6 +16,34 @@ export const METRIC_CALL = [
   'In a sheet the formula =METRIC(id) is the whole value, =METRIC(id, "column name", "Seoul") the value of one name in that column, and =METRIC(id, "date column", "2026-12-01", "month") that of one period by its first day. The name can also be a cell that holds it, as in =METRIC(7, "branch", A2). One cell gets one value, and other formulas can use it. A person without access sees #N/A there and in every total over it: do not hide that with IFERROR.',
   'Never write a number of such a metric into the page or the sheet as text or as a fallback, and never make one up.',
 ].join(' ');
+
+/** In step with MAX_ASKED in the web app's artifactMetrics.ts: a page gets no more than this. */
+const MAX_ASKED = 30;
+/** The largest id the metadata databases can hold. */
+const MAX_ID = 2_147_483_647;
+/** In step with ANY_CALL and CALLS in the web app's metricCells.ts: texts come first, so nothing in them is a call. */
+const SHEET_READ = /"(?:[^"]|"")*"|(?<![\w.])METRIC\s*\(([^,)]*)/gi;
+
+/**
+ * The saved metrics a page or a sheet reads, by id. `unknown` is set when the text does not show which ones, such as
+ * for an id held in a variable or a cell, and when it names more than a page can ask for. null when it reads none.
+ */
+export function metricsNamedBy(
+  kind: string,
+  content: Record<string, unknown>,
+): { ids: number[]; unknown: boolean } | null {
+  const asked = kind === 'html' ? metricReads(String(content.html ?? '')) : [];
+  if (kind === 'sheet')
+    for (const row of (content as SheetContent).rows)
+      for (const cell of row)
+        if (isFormula(cell))
+          for (const [, id] of cell.matchAll(SHEET_READ))
+            if (id !== undefined) asked.push(/^\s*[1-9]\d*\s*$/.test(id) ? Number(id) : null);
+  if (!asked.length) return null;
+  const ids = new Set(asked.filter(id => Number.isInteger(id) && id > 0 && id <= MAX_ID));
+  const unknown = asked.some(id => !ids.has(id));
+  return { ids: [...ids], unknown: unknown || ids.size > MAX_ASKED };
+}
 
 const MAX_METRICS = 100;
 

@@ -1,3 +1,4 @@
+jest.mock('../bi/bi.service', () => ({ BiService: class {} }));
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DataSource } from 'typeorm';
@@ -60,7 +61,9 @@ describe('weekly record of what happened to artifacts', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     ann = await person('ann', 'editor');
     ben = await person('ben', 'editor');
     cat = await person('cat', 'viewer');

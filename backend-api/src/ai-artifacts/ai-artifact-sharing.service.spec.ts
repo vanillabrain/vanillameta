@@ -1,3 +1,13 @@
+// ESM-only packages that Jest cannot load; the sharing rules are what is under test.
+jest.mock('ai', () => ({
+  generateText: jest.fn(),
+  Output: { json: jest.fn() },
+  APICallError: class {},
+  NoObjectGeneratedError: class {},
+}));
+jest.mock('@ai-sdk/anthropic', () => ({ createAnthropic: jest.fn() }));
+jest.mock('@ai-sdk/openai', () => ({ createOpenAI: jest.fn() }));
+jest.mock('@ai-sdk/openai-compatible', () => ({ createOpenAICompatible: jest.fn() }));
 import {
   BadRequestException,
   ConflictException,
@@ -30,6 +40,9 @@ const OTHER_ORG = 8;
 describe('AI artifact sharing', () => {
   let db: DataSource, artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
   let owner: number, mate: number, admin: number, peer: number, outsider: number, loner: number;
+  /** Who may read which saved metric now, as "metric:person". */
+  let rights: Set<string>;
+  let checks: { actor: number; inTransaction: boolean }[];
   let otherAdmin: number;
   let artifactId: string;
 
@@ -68,7 +81,15 @@ describe('AI artifact sharing', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    rights = new Set();
+    checks = [];
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async (metricId, actor) => {
+        // All of SQLite shares one connection, so this sees the transaction of the share.
+        checks.push({ actor, inTransaction: db.createQueryRunner().isTransactionActive });
+        return rights.has(`${metricId}:${actor}`);
+      },
+    });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');
     admin = await person('boss', 'admin');
@@ -87,6 +108,203 @@ describe('AI artifact sharing', () => {
   afterEach(() => db.destroy());
 
   const shareWithMate = () => sharing.share(owner, artifactId, { recipientId: mate });
+
+  describe('the company metric numbers a page reads', () => {
+    const page = (html: string) =>
+      artifacts.create({ actorId: owner }, ORG, {
+        kind: 'html',
+        title: 'Sales',
+        content: { html },
+      });
+
+    it('tells the sharer what each recipient can see, with the rights they have now', async () => {
+      const id = (await page('<script>vanillameta.metric(7); vanillameta.metric(8)</script>')).id;
+      rights = new Set([`7:${owner}`, `8:${owner}`, `7:${mate}`, `8:${mate}`, `8:${peer}`]);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'all',
+      });
+      await sharing.share(owner, id, { recipientId: peer });
+      expect(await sharing.shares(owner, id)).toMatchObject({
+        readsMetrics: true,
+        items: [
+          { userId: 'mate', metrics: 'all' },
+          { userId: 'peer', metrics: 'partly' },
+        ],
+      });
+    });
+
+    it('says the recipient sees none of the numbers when they have no right to them', async () => {
+      const id = (await page('<script>vanillameta.metric(7)</script>')).id;
+      rights = new Set([`7:${owner}`]);
+      await sharing.share(owner, id, { recipientId: peer });
+
+      expect(await sharing.shares(owner, id)).toMatchObject({
+        items: [{ userId: 'peer', metrics: 'none' }],
+      });
+    });
+
+    it('does not tell the sharer about a metric they cannot read, nor about a computed id: it could not be checked', async () => {
+      const hidden = (await page('<script>vanillameta.metric(7)</script>')).id;
+      const computed = (await page('<script>const id = 7; vanillameta.metric(id)</script>')).id;
+      rights = new Set([`7:${mate}`]);
+      await sharing.share(owner, hidden, { recipientId: mate });
+      await sharing.share(owner, computed, { recipientId: mate });
+
+      expect((await sharing.shares(owner, hidden)).items).toMatchObject([{ metrics: 'unchecked' }]);
+      expect((await sharing.shares(owner, computed)).items).toMatchObject([
+        { metrics: 'unchecked' },
+      ]);
+    });
+
+    it('tells the sharer of a sheet what the recipient can see of the metric in its formulas', async () => {
+      const id = (
+        await artifacts.create({ actorId: owner }, ORG, {
+          kind: 'sheet',
+          title: 'Costs',
+          content: { columns: ['Metric'], rows: [['=METRIC(7)']] },
+        })
+      ).id;
+      rights = new Set([`7:${owner}`]);
+
+      await sharing.share(owner, id, { recipientId: peer });
+      expect(await sharing.shares(owner, id)).toMatchObject({
+        readsMetrics: true,
+        items: [{ userId: 'peer', metrics: 'none' }],
+      });
+    });
+
+    it('shows no reach for a page that reads no metric', async () => {
+      await shareWithMate();
+
+      const shares = await sharing.shares(owner, artifactId);
+      expect(shares.readsMetrics).toBe(false);
+      expect(shares.items[0]).not.toHaveProperty('metrics');
+    });
+
+    it.each([
+      ['vanillameta?.metric(7)', 'all'],
+      ["vanillameta['metric'](7)", 'all'],
+      ['window.vanillameta?.metric?.(7)', 'all'],
+      ['if (window.vanillameta) vanillameta.metric(7)', 'all'],
+      ["const { save } = vanillameta; vanillameta.metric(7, { by: 'branch' })", 'all'],
+      ['const v = window.vanillameta; if (v) v.metric(7)', 'all'],
+      ["window['vanillameta'].metric(7)", 'all'],
+      ["button.title = 'metric'; /* vanillameta.metric(id) */ vanillameta.metric(7)", 'all'],
+      ['if (vanillameta && vanillameta.metric) vanillameta.metric(7)', 'all'],
+      ['vanillameta.metric(7); const v = vanillameta; v.metric(8)', 'unchecked'],
+      ['const { metric } = vanillameta; metric(7)', 'unchecked'],
+      ['const read = vanillameta.metric; read(7)', 'unchecked'],
+      ['vanillameta.metric.call(null, 7)', 'unchecked'],
+      ["vanillameta['met' + 'ric'](7)", 'unchecked'],
+      ['Object.values(vanillameta)[0](7)', 'unchecked'],
+      ['for (const name in vanillameta) vanillameta[name](7)', 'unchecked'],
+      ['draw(window.vanillameta)', 'unchecked'],
+      ['box.innerHTML = `<button onclick="vanillameta.metric(${id})">`', 'unchecked'],
+      ['vanillameta.metric(7', 'unchecked'],
+      ['vanillameta.metric(99999999999)', 'unchecked'],
+    ])('answers for a page that reads with %s: %s', async (script, metrics) => {
+      const { id } = await page(
+        `<style>.metric-card { color: red }</style><p class="metric">x</p><script>${script}</script>`,
+      );
+      rights = new Set(
+        [7, 99999999999].flatMap(metric => [`${metric}:${owner}`, `${metric}:${mate}`]),
+      );
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({ metrics });
+    });
+
+    it.each([
+      "vanillameta.save('metric', 1)",
+      "vanillameta?.entries('votes')",
+      "vanillameta['save']('votes', 1)",
+      "const { save, entries } = vanillameta; save('votes', 1)",
+      "const metric = 'metric'; draw(metric)",
+      "if (window.vanillameta) vanillameta.save('votes', 1)",
+      "const v = window.vanillameta; if (typeof v !== 'undefined') v.save('votes', 1)",
+      '// vanillameta.metric(7)',
+    ])('says nothing for a page that reads no metric: %s', async script => {
+      const { id } = await page(
+        `<!-- <script>vanillameta.metric(7)</script> --><p class="metric">vanillameta.metric(7)</p><script>${script}</script>`,
+      );
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).not.toHaveProperty('metrics');
+      expect(await sharing.shares(owner, id)).toMatchObject({ readsMetrics: false });
+    });
+
+    it('reads what a button of the page does', async () => {
+      const { id } = await page('<button onclick="vanillameta.metric(7)">Show</button>');
+      rights = new Set([`7:${owner}`]);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'none',
+      });
+    });
+
+    it.each([
+      ['="see METRIC(7)"', undefined],
+      ['=MYMETRIC(7)', undefined],
+      ['="see METRIC(8)"&METRIC(7)', 'all'],
+      ['=METRIC(99999999999)', 'unchecked'],
+    ])('answers for a sheet with %s: %s', async (formula, metrics) => {
+      const { id } = await artifacts.create({ actorId: owner }, ORG, {
+        kind: 'sheet',
+        title: 'Costs',
+        content: { columns: ['Metric'], rows: [[formula]] },
+      });
+      rights = new Set(
+        [7, 99999999999].flatMap(metric => [`${metric}:${owner}`, `${metric}:${mate}`]),
+      );
+
+      expect((await sharing.share(owner, id, { recipientId: mate })).metrics).toBe(metrics);
+    });
+
+    it('shares, lists and revokes when the rights cannot be checked', async () => {
+      const { id } = await page('<script>vanillameta.metric(7)</script>');
+      rights.has = () => {
+        throw new Error('database gone');
+      };
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        status: 'active',
+        metrics: 'unchecked',
+      });
+      expect(await sharing.shares(owner, id)).toMatchObject({
+        readsMetrics: true,
+        items: [{ userId: 'mate', metrics: 'unchecked' }],
+      });
+      await sharing.revoke(owner, id, String(mate));
+      expect((await sharing.shares(owner, id)).items).toEqual([]);
+    });
+
+    it('checks up to the 30 metrics a page can ask for, and none of a page that names more', async () => {
+      const reading = async (count: number) => {
+        const ids = Array.from({ length: count }, (_, index) => index + 1);
+        rights = new Set(ids.flatMap(id => [`${id}:${owner}`, `${id}:${mate}`]));
+        const calls = ids.map(id => `vanillameta.metric(${id})`).join(';');
+        const { id } = await page(`<script>${calls}</script>`);
+        checks = [];
+        return sharing.share(owner, id, { recipientId: mate });
+      };
+
+      expect(await reading(30)).toMatchObject({ metrics: 'all' });
+      expect(await reading(31)).toMatchObject({ metrics: 'unchecked' });
+      expect(checks).toEqual([]);
+    });
+
+    it('asks for the rights of the owner once, and only when the share no longer holds the artifact', async () => {
+      const { id } = await page('<script>vanillameta.metric(7)</script>');
+      rights = new Set([`7:${owner}`]);
+      await sharing.share(owner, id, { recipientId: mate });
+      await sharing.share(owner, id, { recipientId: peer });
+      expect(checks.length).toBeGreaterThan(0);
+      expect(checks.some(check => check.inTransaction)).toBe(false);
+
+      checks = [];
+      await sharing.shares(owner, id);
+      expect(checks.map(check => check.actor)).toEqual([owner, mate, peer]);
+    });
+  });
 
   it('lets the owner share what they made on the screen, and an account without an organization keep it', async () => {
     const input = { kind: 'document', title: 'Mine', content: { markdown: 'x' } };

@@ -83,6 +83,8 @@ const EARLIER_TOOLS = [
 describe('AI artifacts shared through MCP', () => {
   let db: DataSource, artifacts: AiArtifactsService, sharing: AiArtifactSharingService;
   let owner: number, mate: number, peer: number;
+  let metricRights: Set<string>;
+  let metricChecksInTransaction: boolean[];
   let artifactId: string;
   const sessions: Array<() => Promise<void>> = [];
   const assertGrant = jest.fn();
@@ -176,7 +178,14 @@ describe('AI artifacts shared through MCP', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    metricRights = new Set();
+    metricChecksInTransaction = [];
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async (metricId, actor) => {
+        metricChecksInTransaction.push(db.createQueryRunner().isTransactionActive);
+        return metricRights.has(`${metricId}:${actor}`);
+      },
+    });
     owner = await person('owner', 'editor');
     mate = await person('mate', 'viewer');
     peer = await person('peer', 'editor');
@@ -699,6 +708,28 @@ describe('AI artifacts shared through MCP', () => {
       { userId: 'peer', team: 'peer-team' },
     ]);
     expect(listed.text).not.toMatch(/recipientId|@example/);
+  });
+
+  it('tells the owner what each teammate can see of the metric numbers, as the screen does', async () => {
+    const page = await artifacts.create({ actorId: owner }, ORG, {
+      kind: 'html',
+      title: 'Sales',
+      content: { html: '<script>vanillameta.metric(7)</script>' },
+    });
+    metricRights = new Set([`7:${owner}`, `7:${mate}`]);
+    const mine = await sharer();
+
+    const shared = await mine.call('vm_share_artifact', shareArgs({ id: page.id }));
+    expect(shared.json.recipients).toEqual([{ userId: 'mate', outcome: 'shared', metrics: 'all' }]);
+    expect(metricChecksInTransaction).toEqual([false, false]);
+
+    const listed = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    expect(listed.json).toMatchObject({
+      readsMetrics: true,
+      recipients: [{ userId: 'mate', metrics: 'all' }],
+    });
+    for (const tool of await mine.tools())
+      expect(tool.description).toMatch(/all, partly, none or unchecked/);
   });
 
   it('tells the owner whether anyone with the link can open the artifact, without the token', async () => {

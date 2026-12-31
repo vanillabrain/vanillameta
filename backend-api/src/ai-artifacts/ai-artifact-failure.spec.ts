@@ -63,7 +63,9 @@ describe('a page that fails on the screen of a colleague', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     owner = await person('minji', 'editor');
     mate = await person('mate');
     stranger = await person('stranger');

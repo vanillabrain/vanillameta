@@ -1,3 +1,4 @@
+jest.mock('../bi/bi.service', () => ({ BiService: class {} }));
 import { DataSource } from 'typeorm';
 import { AiUsageLedger } from '../usage/entities/ai-usage-ledger.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
@@ -67,7 +68,9 @@ describe('what people save through an html artifact', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     entries = new AiArtifactEntryService(db);
     ann = await person('ann', 'editor');
     ben = await person('ben', 'viewer');

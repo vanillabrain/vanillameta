@@ -127,7 +127,9 @@ suite('AI artifact sharing on PostgreSQL', () => {
       synchronize: true,
     }).initialize();
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
-    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare));
+    sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
+      canReadMetric: async () => false,
+    });
     comments = new AiArtifactCommentService(db);
     bell = new CommentNotificationService(db, {} as any);
     owner = await person('owner', 'editor');
