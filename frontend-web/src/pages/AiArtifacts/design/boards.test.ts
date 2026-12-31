@@ -84,6 +84,8 @@ describe('a name that every form or page has a property of', () => {
       const page = new DOMParser().parseFromString(boards[0].html, 'text/html');
       expect({ name, words: page.querySelector('form').querySelector('p').textContent }).toEqual({ name, words: '글' });
       expect(page.querySelector('form').hasAttribute('action')).toBe(false);
+      const given = Array.from(page.querySelectorAll('[name], select'), item => item.getAttribute('name') ?? item.id);
+      expect(given).toEqual([`${name}_`]);
       expect(readDesign(boards[0].html).boards[0].html).toBe(boards[0].html);
     }
   });
