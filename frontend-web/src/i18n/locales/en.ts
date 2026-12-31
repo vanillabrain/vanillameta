@@ -1183,6 +1183,7 @@ export default {
     zoneHint: 'Days and weeks of the weekly status begin in this time zone. Leave it empty to go back to not set.',
     zonePlaceholder: 'Search by city (e.g. Seoul)',
     zoneUnset: 'No time zone is set, so UTC is used.',
+    zoneCleared: '{{zone}} is still in use. Saving this empty uses UTC.',
     zoneUnknown: 'Choose a time zone from the list.',
     zoneRefused: 'This time zone cannot be used. Choose another one from the list.',
     now: 'Time now in {{zone}}: {{time}}',

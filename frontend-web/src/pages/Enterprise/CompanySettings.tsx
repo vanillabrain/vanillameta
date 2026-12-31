@@ -38,7 +38,7 @@ function SettingsForm() {
   const [zone, setZone] = useState('');
   const [mcp, setMcp] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [message, setMessage] = useState<{ severity: 'success' | 'error'; key: string } | null>(null);
   const [, tick] = useState(0);
 
   const show = (next: CompanySettingsView) => {
@@ -53,14 +53,14 @@ function SettingsForm() {
       .catch(error => {
         if (!alive) return;
         const forbidden = enterpriseError(error).kind === 'forbidden';
-        setMessage({ severity: 'error', text: t(`companySettings.${forbidden ? 'forbidden' : 'loadFailed'}`) });
+        setMessage({ severity: 'error', key: forbidden ? 'forbidden' : 'loadFailed' });
       });
     const clock = setInterval(() => tick(value => value + 1), 5000);
     return () => {
       alive = false;
       clearInterval(clock);
     };
-  }, [t]);
+  }, []);
 
   const save = async () => {
     setBusy(true);
@@ -73,13 +73,13 @@ function SettingsForm() {
           expectedVersion: saved.version,
         }),
       );
-      setMessage({ severity: 'success', text: t('companySettings.saved') });
+      setMessage({ severity: 'success', key: 'saved' });
     } catch (error) {
       const { kind, status } = enterpriseError(error);
       const reason = kind === 'conflict' || kind === 'forbidden' ? kind : status === 400 ? 'zoneRefused' : 'saveFailed';
       // The other admin's settings replace the draft, so nothing is saved over them unseen.
       if (kind === 'conflict') await fetchCompanySettings().then(show, () => setSaved(null));
-      setMessage({ severity: 'error', text: t(`companySettings.${reason}`) });
+      setMessage({ severity: 'error', key: reason });
     } finally {
       setBusy(false);
     }
@@ -116,7 +116,9 @@ function SettingsForm() {
                 <option key={name} value={name} />
               ))}
             </datalist>
-            {!typed && <p>{t('companySettings.zoneUnset')}</p>}
+            {!typed && (
+              <p>{t(`companySettings.${saved.timeZone ? 'zoneCleared' : 'zoneUnset'}`, { zone: saved.timeZone })}</p>
+            )}
             <p>{now ? t('companySettings.now', { zone: typed || 'UTC', time: now }) : t('companySettings.zoneUnknown')}</p>
           </div>
           <div className="flex items-start justify-between gap-4">
@@ -141,9 +143,9 @@ function SettingsForm() {
           </Button>
         </>
       )}
-      {message && (
+      {message && !(message.key === 'saved' && changed) && (
         <Notice severity={message.severity} role={message.severity === 'error' ? 'alert' : 'status'}>
-          {message.text}
+          {t(`companySettings.${message.key}`)}
         </Notice>
       )}
     </form>

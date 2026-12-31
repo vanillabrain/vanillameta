@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import CompanySettings from './CompanySettings';
@@ -85,6 +85,28 @@ it('saves both settings with the version that was read', async () => {
     mcpReportedNumbers: true,
     expectedVersion: 4,
   });
+});
+
+it('stops saying saved once the switch no longer shows what is saved', async () => {
+  api.get.mockResolvedValueOnce(settings('Asia/Seoul', false, 1));
+  api.put.mockResolvedValueOnce(settings('Asia/Seoul', true, 2));
+  await open();
+  fireEvent.click(screen.getByRole('switch'));
+  fireEvent.click(saveButton());
+  await screen.findByText('저장했습니다.');
+  fireEvent.click(screen.getByRole('switch'));
+  expect(screen.queryByText('저장했습니다.')).toBeNull();
+});
+
+it('names the zone still in use while the field is empty, and keeps the draft when the language changes', async () => {
+  api.get.mockResolvedValue(settings('Asia/Seoul'));
+  const field = await open();
+  type(field, '');
+  expect(screen.getByText(/아직 Asia\/Seoul 기준입니다/)).toBeTruthy();
+  type(field, 'Europe/Paris');
+  await act(async () => void (await i18n.changeLanguage('en')));
+  expect(field.value).toBe('Europe/Paris');
+  await act(async () => void (await i18n.changeLanguage('ko')));
 });
 
 it('shows what another admin saved first instead of saving over it', async () => {

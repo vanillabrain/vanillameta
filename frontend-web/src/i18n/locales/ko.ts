@@ -1162,6 +1162,7 @@ export default {
     zoneHint: '주간 현황의 하루와 한 주가 이 시간대에 맞춰 시작합니다. 비우면 정하지 않은 상태로 돌아갑니다.',
     zonePlaceholder: '도시를 영어로 검색 (예: Seoul)',
     zoneUnset: '시간대를 정하지 않아 세계 표준시(UTC)로 계산합니다.',
+    zoneCleared: '아직 {{zone}} 기준입니다. 비운 채 저장하면 세계 표준시(UTC)로 계산합니다.',
     zoneUnknown: '목록에서 시간대를 골라 주세요.',
     zoneRefused: '이 시간대는 쓸 수 없습니다. 목록에서 다시 골라 주세요.',
     now: '{{zone}}의 지금 시각: {{time}}',
