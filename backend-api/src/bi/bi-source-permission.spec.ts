@@ -339,22 +339,38 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     expect(await making(OWNER)).toMatchObject({ canMake: false });
   });
 
-  it('names the columns for a proposal as the catalog does', async () => {
-    const read = await catalog.read({ sourceId: 1 }, OWNER);
-    const columns = read.columns.map(({ column }: any) => ({
+  it('names the columns of a file as people do: as in the catalog, or else as in the file', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from("금액 & 세금,할인's 율,plain\n1.5,0.1,2\n"),
+    });
+    await db.getRepository(Database).update(
+      { id: 1 },
+      {
+        connectionConfig: JSON.stringify({ client: 'duckdb', connection: { filename } }),
+      },
+    );
+    const names = async () =>
+      (await bi.metricMaking(1, OWNER)).columns.map(({ name, label = name }) => [name, label]);
+    expect(await names()).toEqual([
+      ['_______', '금액 & 세금'],
+      ['___s__', "할인's 율"],
+      ['plain', 'plain'],
+    ]);
+    const { sourceRevision, version, columns } = await catalog.read({ sourceId: 1 }, OWNER);
+    const draft = { sourceId: 1, sourceRevision, version, label: 'Orders', description: '' };
+    const named = columns.map(({ column }: any) => ({
       column,
-      label: column === 'amount' ? '금액 & 세금' : column,
+      label: column === '___s__' ? '할인율' : column,
       description: '',
       unit: '',
     }));
-    const { sourceRevision, version } = read;
-    await catalog.save(
-      { sourceId: 1, sourceRevision, version, label: 'Orders', description: '', columns },
-      OWNER,
-    );
-    expect((await bi.metricMaking(1, OWNER)).columns).toContainEqual(
-      expect.objectContaining({ name: 'amount', label: '금액 & 세금' }),
-    );
+    await catalog.save({ ...draft, columns: named }, OWNER);
+    expect(await names()).toEqual([
+      ['_______', '금액 & 세금'],
+      ['___s__', '할인율'],
+      ['plain', 'plain'],
+    ]);
   });
 
   it('lets nobody make a metric on a source that no metric can be saved on', async () => {

@@ -145,7 +145,10 @@ const connectionChanged = () =>
 
 @Injectable()
 export class BiService {
-  private profiles = new Map<number, { version: string; data: any }>();
+  private profiles = new Map<
+    number,
+    { version: string; data: any; headers: Map<string, string> }
+  >();
   constructor(
     private readonly db: DataSource,
     private readonly access: SourceAccessService,
@@ -339,6 +342,12 @@ export class BiService {
     const cached = this.profiles.get(source.id);
     if (cached?.version === version) return cached.data;
     const schema = (await this.connection.queryDuckDB(source.id, 'DESCRIBE uploaded_data')).datas;
+    const headers = (
+      await this.connection.queryDuckDB(
+        source.id,
+        "SELECT column_name, comment FROM duckdb_columns() WHERE table_name = 'uploaded_data' AND comment IS NOT NULL",
+      )
+    ).datas.map(row => [row.column_name, row.comment] as const);
     const model =
       source.connectionConfig &&
       JSON.parse(decryptConnectionConfig(source.connectionConfig)).fileModel;
@@ -399,7 +408,7 @@ export class BiService {
         : {}),
     };
     if (this.profiles.size >= 50) this.profiles.delete(this.profiles.keys().next().value);
-    this.profiles.set(source.id, { version, data });
+    this.profiles.set(source.id, { version, data, headers: new Map(headers) });
     return data;
   }
   private text(value: unknown, max: number) {
@@ -1128,13 +1137,22 @@ export class BiService {
       throw error;
     }
   }
-  /** The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. */
+  /**
+   * The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. One
+   * that nobody has named there goes by its header in the uploaded file.
+   */
   async metricColumns(sourceId: unknown, actor: number) {
     const profile = await this.profile(sourceId, actor);
     const basis = await captureBusinessBasis(this.db.manager, profile.sourceId, profile);
+    const headers = this.profiles.get(profile.sourceId)?.headers;
+    const labelled = businessProfile(profile, basis).columns.map(column => {
+      const { name, label = name } = column;
+      const header = headers?.get(name);
+      return label === name && header ? { ...column, label: header } : column;
+    });
     return {
       name: profile.name as string,
-      columns: businessProfile(profile, basis).columns as {
+      columns: labelled as {
         name: string;
         label?: string;
         type: string;

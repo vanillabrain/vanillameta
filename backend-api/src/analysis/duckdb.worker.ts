@@ -149,12 +149,14 @@ parentPort.on('message', async task => {
       await connection.run(`CREATE VIEW imported AS SELECT * FROM ${reader}`);
       const schema = await connection.runAndReadAll('DESCRIBE imported');
       const seen = new Set<string>();
+      const headers = new Map<string, string>();
       const projection = schema.getRowObjects().map((column: any, index) => {
         const name = String(column.column_name);
         let safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
         if (/^[0-9]/.test(safe)) safe = `_${safe}`;
         while (seen.has(safe.toLowerCase())) safe += '_';
         seen.add(safe.toLowerCase());
+        if (safe !== name.trim()) headers.set(safe, name.trim().slice(0, 100));
         const type = String(column.column_type);
         const expression = /STRUCT|MAP|\[/.test(type)
           ? `to_json(${identifier(name)})`
@@ -164,6 +166,11 @@ parentPort.on('message', async task => {
       await connection.run(
         `CREATE TABLE uploaded_data AS SELECT ${projection.join(', ')} FROM imported`,
       );
+      // What the column was called in the file, for people and an AI: 금액 is __ here.
+      for (const [column, header] of headers)
+        await connection.run(
+          `COMMENT ON COLUMN uploaded_data.${identifier(column)} IS ${literal(header)}`,
+        );
       await connection.run('DROP VIEW imported');
       const count = await connection.runAndReadAll('SELECT count(*) AS rows FROM uploaded_data');
       const rows = Number(count.getRowObjects()[0].rows);

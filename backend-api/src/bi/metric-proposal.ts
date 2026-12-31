@@ -1,17 +1,12 @@
 import { z } from 'zod';
 import { DatabaseTableColumns } from './database-metric';
 
-/** Left empty is left out: an answer often keeps a field that it does not need. */
-const name = z
-  .string()
-  .max(255)
-  .nullish()
-  .transform(text => text || undefined);
 const proposalSchema = z.object({
   label: z.string().trim().min(1).max(100),
   aggregation: z.enum(['SUM', 'COUNT', 'AVG']),
-  column: name,
-  table: name,
+  // An empty one is as good as none: an answer often keeps a field that it does not need.
+  column: z.string().max(255).nullish(),
+  table: z.string().max(255).nullish(),
   unit: z
     .string()
     .trim()
