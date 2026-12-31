@@ -511,6 +511,9 @@ export default {
         times: '{{scale}}x',
         zip: 'Several PNGs come as one zip file.',
         pdfWords: 'The text in the PDF is a picture, so it cannot be selected or searched.',
+        shadows:
+          'In this browser, shadows in the file can point another way than on screen. Chrome or Edge on a computer draws them right.',
+        changed: 'A newer version arrived, so making the file stopped. Press again.',
         checking: 'Checking whether anything is cut off.',
         making: 'Making {{at}} of {{count}}.',
         reduced: 'Large drafts were put in at less than 2x.',

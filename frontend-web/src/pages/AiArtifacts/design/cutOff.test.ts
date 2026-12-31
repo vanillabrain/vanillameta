@@ -47,5 +47,10 @@ it.each([
     '<div style="overflow-x:hidden;overflow-y:hidden" data-at="0 0 400 500"><p data-at="10 480 300 660">글</p></div>',
     [],
   ],
+  [
+    'words past the edge in a box that fills the board',
+    '<div style="overflow-x:hidden;overflow-y:hidden" data-at="0 0 400 600"><p data-at="300 580 460 660">글</p></div>',
+    ['right', 'bottom'],
+  ],
   ['words put aside far away', '<p data-at="-9999 10 -9900 50">글</p>', []],
 ])('%s', (_, inner, expected) => expect(sides(inner)).toEqual(expected));

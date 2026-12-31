@@ -4,13 +4,18 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { saveFile } from '../exportFile';
-import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
+import { boardPng, FontMissing, pngProblem, shadowsMayTurn, TooLarge } from './boardPng';
 import { cutOff } from './cutOff';
 import DownloadDesign from './DownloadDesign';
 import { openBoard } from './hiddenBoard';
 
 vi.mock('../exportFile', async original => ({ ...(await original<object>()), saveFile: vi.fn() }));
-vi.mock('./boardPng', async original => ({ ...(await original<object>()), boardPng: vi.fn(), pngProblem: vi.fn() }));
+vi.mock('./boardPng', async original => ({
+  ...(await original<object>()),
+  boardPng: vi.fn(),
+  pngProblem: vi.fn(),
+  shadowsMayTurn: vi.fn(),
+}));
 vi.mock('./cutOff', () => ({ cutOff: vi.fn() }));
 vi.mock('./hiddenBoard', () => ({ openBoard: vi.fn() }));
 
@@ -32,6 +37,7 @@ beforeEach(async () => {
   });
   vi.mocked(cutOff).mockReturnValue([]);
   vi.mocked(pngProblem).mockReturnValue(null);
+  vi.mocked(shadowsMayTurn).mockReturnValue(false);
   vi.mocked(boardPng).mockImplementation(async () => new Blob([PNG]));
 });
 afterEach(() => {
@@ -152,4 +158,24 @@ it('saves nothing after the dialog was closed', async () => {
   await act(async () => finish(new Blob([PNG])));
   expect(saveFile).not.toHaveBeenCalled();
   expect(boardPng).toHaveBeenCalledTimes(1);
+});
+
+it('says before the download that shadows can differ, while a board with one is chosen', async () => {
+  vi.mocked(shadowsMayTurn).mockImplementation(page => page.title === 'b1');
+  await openDialog(THREE.slice(0, 2));
+  const warning = /그림자의 방향이 화면과 다를 수 있습니다.*Chrome이나 Edge/;
+  expect(screen.getByText(warning)).toBeTruthy();
+  fireEvent.click(screen.getAllByRole('checkbox')[0]);
+  expect(screen.queryByText(warning)).toBeNull();
+});
+
+it('says that a newer version stopped the work', async () => {
+  const artifact = (html: string) => ({ title: '봄 행사', content: { html } });
+  const { rerender } = render(<DownloadDesign artifact={artifact(THREE[0])} board="b1" />);
+  fireEvent.click(screen.getByRole('button', { name: '내려받기' }));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'PNG 받기' }).disabled).toBe(false));
+  vi.mocked(boardPng).mockImplementationOnce(() => new Promise(() => undefined));
+  press('PNG 받기');
+  rerender(<DownloadDesign artifact={artifact(THREE[1])} board="b2" />);
+  expect((await screen.findByRole('alert')).textContent).toMatch(/새 버전이 들어와 만들기를 멈췄습니다/);
 });

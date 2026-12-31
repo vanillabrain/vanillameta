@@ -498,6 +498,9 @@ export default {
         times: '{{scale}}배',
         zip: 'PNG 여러 장은 zip 파일 하나로 받습니다.',
         pdfWords: 'PDF의 글은 그림이라 고르거나 찾을 수 없습니다.',
+        shadows:
+          '이 브라우저에서 만든 파일은 그림자의 방향이 화면과 다를 수 있습니다. 컴퓨터의 Chrome이나 Edge에서 받으면 맞게 그려집니다.',
+        changed: '새 버전이 들어와 만들기를 멈췄습니다. 다시 눌러 주세요.',
         checking: '잘리는 내용이 있는지 보는 중입니다.',
         making: '만드는 중입니다. {{count}}개 중 {{at}}번째',
         reduced: '큰 시안은 2배보다 작게 담았습니다.',

@@ -31,7 +31,16 @@ export function cutOff(page: Document): Side[] {
     for (let element = from; element !== board; element = element.parentElement) {
       const { opacity, overflowX, overflowY } = lookOf(element);
       if (Number(opacity) === 0) return;
-      if (overflowX !== 'visible' || overflowY !== 'visible') shown = inside(shown, element.getBoundingClientRect());
+      if (overflowX !== 'visible' || overflowY !== 'visible') {
+        // A box that reaches the edge of the board hides nothing there that the board would not cut.
+        const box = element.getBoundingClientRect();
+        shown = inside(shown, {
+          left: box.left > edge.left ? box.left : shown.left,
+          top: box.top > edge.top ? box.top : shown.top,
+          right: box.right < edge.right ? box.right : shown.right,
+          bottom: box.bottom < edge.bottom ? box.bottom : shown.bottom,
+        });
+      }
     }
     for (const rect of Array.from(rects)) {
       const { left, top, right, bottom } = inside(rect, shown);

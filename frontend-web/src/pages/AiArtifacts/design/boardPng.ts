@@ -55,6 +55,49 @@ async function rulesOf(page: Document) {
   return inside.join('') + rules.replace(/@font-face\s*\{[^}]*\}/g, '');
 }
 
+const CSS_BREAK = /(\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\\[\s\S]|[{};])/;
+/** A tag or, after a bracket, an attribute. Not a class, an id, a pseudo-class or a value. */
+const CSS_NAME = /(\[\s*|^|[^\w.#:=\\\u0080-\uffff-])([A-Za-z][\w-]*)/g;
+
+/**
+ * A page takes `H1` for h1, and the picture, which is XML, does not. Only the selectors are touched: written back from
+ * the parsed rules, a `margin: var(--m)` that a longhand follows comes out empty.
+ */
+function selectorsAsNamed(css: string, board: Element) {
+  const elements = [board, ...Array.from(board.querySelectorAll('*'))];
+  const tags = new Set(['html', 'body', ...elements.map(({ localName }) => localName)]);
+  const attributes = new Set(elements.flatMap(element => Array.from(element.attributes, ({ name }) => name)));
+  // Text at the even places, what ends it at the odd ones.
+  const parts = css.split(CSS_BREAK);
+  let from = 0;
+  parts.forEach((part, at) => {
+    if (part === '{') {
+      const prelude = parts.slice(from, at).filter(piece => !piece.startsWith('/*'));
+      // The words after an @ are not selectors, and some mind their case.
+      const isSelector = !prelude.join('').trim().startsWith('@');
+      for (let i = from; isSelector && i < at; i += 2) {
+        parts[i] = parts[i].replace(CSS_NAME, (found, before: string, name: string) => {
+          const names = before.startsWith('[') ? attributes : tags;
+          // A drawing has names like linearGradient, which stay.
+          return !names.has(name) && names.has(name.toLowerCase()) ? before + name.toLowerCase() : found;
+        });
+      }
+    }
+    if (part === '{' || part === '}' || part === ';') from = at + 1;
+  });
+  return parts.join('');
+}
+
+/** WebKit leaves a `content-visibility: auto` block out of a picture. `contain` keeps what it cut off on screen. */
+function drawSkipped(page: Document, board: Element, copy: Element) {
+  const copies = copy.querySelectorAll<HTMLElement>('*');
+  board.querySelectorAll('*').forEach((element, at) => {
+    if (page.defaultView.getComputedStyle(element).getPropertyValue('content-visibility') !== 'auto') return;
+    copies[at].style.setProperty('content-visibility', 'visible', 'important');
+    copies[at].style.setProperty('contain', 'content');
+  });
+}
+
 /** A drawn board as a picture that needs nothing from outside. */
 async function boardSvg(page: Document) {
   const board = page.querySelector<HTMLElement>('body>section');
@@ -65,6 +108,10 @@ async function boardSvg(page: Document) {
   copy.head.innerHTML = '<style></style>';
   copy.head.firstElementChild.textContent = rules;
   copy.body.append(copy.importNode(board, true));
+  copy.body.querySelectorAll('style').forEach(style => {
+    style.textContent = selectorsAsNamed(style.textContent, copy.body.firstElementChild);
+  });
+  if (isWebKit()) drawSkipped(page, board, copy.body.firstElementChild);
   // A comment may hold --, which XML does not take.
   const walker = copy.createTreeWalker(copy.body, NodeFilter.SHOW_COMMENT);
   const comments: Node[] = [];
@@ -88,6 +135,14 @@ async function boardSvg(page: Document) {
 }
 
 const isFirefox = () => /Firefox\//.test(navigator.userAgent);
+/** Safari, and every browser on an iPhone. */
+const isWebKit = () => /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
+const wait = (ms: number) =>
+  new Promise(resolve => {
+    setTimeout(resolve, ms);
+  });
+/** WebKit reads a large photo of a picture only once it is drawn, and leaves it out of that drawing. */
+const WEBKIT_WAIT_MS = 300;
 /** Firefox has words that are filled with a gradient only a moment later. Drawn before it, they are left out. */
 const FIREFOX_WAIT_MS = 300;
 
@@ -97,9 +152,7 @@ async function pictureOf(svg: string) {
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.toWellFormed?.() ?? svg)}`;
   await image.decode();
   // Chrome reads the fonts of a picture in a task of its own. Drawn before it, their words are not there.
-  await new Promise(resolve => {
-    setTimeout(resolve, isFirefox() ? FIREFOX_WAIT_MS : 0);
-  });
+  await wait(isFirefox() ? FIREFOX_WAIT_MS : 0);
   return image;
 }
 
@@ -121,6 +174,11 @@ export async function boardPng(page: Document, scale: number): Promise<Blob> {
     context.fillStyle = '#fff';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    if (isWebKit()) {
+      await wait(WEBKIT_WAIT_MS);
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    }
     // Beyond its limit a canvas takes every call and stays empty.
     if (context.getImageData(canvas.width - 1, canvas.height - 1, 1, 1).data[3] !== 255) throw new TooLarge();
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
@@ -150,4 +208,15 @@ export function pngProblem(page: Document): 'fields' | null {
     );
   };
   return Array.from(page.querySelectorAll('input')).some(isLost) ? 'fields' : null;
+}
+
+/** WebKit can turn the shadows of boxes and words the other way up in a picture. */
+export function shadowsMayTurn(page: Document) {
+  if (!isWebKit()) return false;
+  return Array.from(page.querySelectorAll('body>section, body>section *')).some(element =>
+    ['', '::before', '::after'].some(part => {
+      const { boxShadow, textShadow } = page.defaultView.getComputedStyle(element, part);
+      return [boxShadow, textShadow].some(shadow => shadow && shadow !== 'none');
+    }),
+  );
 }

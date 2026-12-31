@@ -17,7 +17,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { exportFileName, saveFile } from '../exportFile';
 import { pageOf, PdfPage, pdfFile } from './boardPdf';
-import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
+import { boardPng, FontMissing, pngProblem, shadowsMayTurn, TooLarge } from './boardPng';
 import { Board, readDesign } from './boards';
 import { cutOff, Side } from './cutOff';
 import { openBoard } from './hiddenBoard';
@@ -29,7 +29,7 @@ type Props = {
   disabled?: boolean;
 };
 /** What a person should know about a board before taking it. */
-type Check = { cut: Side[]; blocked: boolean };
+type Check = { cut: Side[]; blocked: boolean; shadows: boolean };
 
 const PDF_SCALE = 2;
 const PAGE_PIXELS = 64_000_000;
@@ -66,23 +66,30 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
   const [told, setTold] = useState<{ text: string; failed?: boolean } | null>(null);
   /** The work that still counts: closing the dialog ends it. */
   const work = useRef({});
+  const making = useRef(false);
 
   useEffect(() => {
     const own = {};
     work.current = own;
     setChecks({});
     setLeft([]);
-    setTold(null);
+    // A newer version ends the work too, with the dialog still open.
+    setTold(making.current && boards.length ? { text: say('changed'), failed: true } : null);
+    making.current = false;
     setProgress(null);
     const checkAll = async () => {
       for (const board of boards) {
-        let check: Check = { cut: [], blocked: false };
+        let check: Check = { cut: [], blocked: false, shadows: false };
         try {
           // eslint-disable-next-line no-await-in-loop
           const { page, failed, close } = await openBoard(board, images);
           try {
             // In another font the lines end somewhere else.
-            check = { cut: failed.length ? [] : cutOff(page), blocked: !!pngProblem(page) };
+            check = {
+              cut: failed.length ? [] : cutOff(page),
+              blocked: !!pngProblem(page),
+              shadows: shadowsMayTurn(page),
+            };
           } finally {
             close();
           }
@@ -113,6 +120,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
       setTold({ text: say('tooMany'), failed: true });
       return;
     }
+    making.current = true;
     try {
       const pngs: Uint8Array[] = [];
       const pages: PdfPage[] = [];
@@ -151,6 +159,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
       if (error instanceof TooLarge) text = say(kind === 'png' && pngScale > 1 ? 'tooLarge' : 'tooLargeAnyway');
       setTold({ text, failed: true });
     }
+    making.current = false;
     setProgress(null);
   };
 
@@ -230,10 +239,11 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
             </label>
           ))}
         </RadioGroup>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs break-keep text-muted-foreground">
           {chosen.length > 1 && `${say('zip')} `}
           {say('pdfWords')}
         </p>
+        {chosen.some(({ id }) => checks[id]?.shadows) && <p className="break-keep text-destructive">{say('shadows')}</p>}
         <p role="status" className="text-muted-foreground empty:hidden">
           {progress ?? (open && !isChecked ? say('checking') : told && !told.failed ? told.text : null)}
         </p>
