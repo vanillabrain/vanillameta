@@ -53,7 +53,7 @@ const PICTURE = /^(vm-image:[0-9a-f]{16}|data:image\/(png|jpeg|webp|gif|svg\+xml
 /** A drawing that is written into an address, with what says how, and its text. */
 const DRAWING = /^data:image\/svg\+xml([^,]*),([\s\S]*)$/i;
 /** What draws again in such a drawing, or can hide it: nothing counts there how much. */
-const AGAIN = /<([^\s<>/]*:)?use[\s/>]|<!ENTITY|svg\+xml/i;
+const AGAIN = /<([^\s<>/]*:)?(use|feImage|foreignObject)[\s/>]|<!ENTITY|svg\+xml/i;
 function drawsInside(address: string) {
   const [, kind, written = ''] = DRAWING.exec(address.replace(/[\t\n\r]/g, '')) ?? [];
   if (!written) return false;
@@ -61,7 +61,7 @@ function drawsInside(address: string) {
     String.fromCharCode(parseInt(code, 16)),
   );
   try {
-    if (/;\s*base64\s*$/i.test(kind)) text = atob(text);
+    if (/;\s*base64\s*$/i.test(kind)) text = atob(text.split('#')[0]);
   } catch {
     // No browser draws it either.
     return false;
@@ -77,7 +77,7 @@ function drawsInside(address: string) {
 }
 const DRAWN_INSIDE: FoundProblem = {
   code: 'tag',
-  detail: 'a <use>, an <!ENTITY> or another svg in a data: svg',
+  detail: 'a <use>, <feImage>, <foreignObject>, <!ENTITY> or another svg in a data: svg',
 };
 const LINKS = ['href', 'xlink:href', 'action', 'formaction', 'ping'];
 /** The attributes that are read as CSS. */

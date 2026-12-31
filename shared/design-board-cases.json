@@ -1830,6 +1830,42 @@
     ]
   },
   {
+    "name": "tag: <use> in a picture in base64, with a part named after it",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxnIGlkPSJhIi8+PHVzZSBocmVmPSIjYSIvPjwvc3ZnPg==#a\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: a picture that draws a part again by a filter",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><g id='a'/><filter id='f'><feImage href='%23a'/></filter></svg>\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
     "name": "tag: <use> in a picture in UTF-16",
     "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml;base64,//48AHMAdgBnACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdwAzAC4AbwByAGcALwAyADAAMAAwAC8AcwB2AGcAIgA+ADwAZwAgAGkAZAA9ACIAYQAiAC8APgA8AHUAcwBlACAAaAByAGUAZgA9ACIAIwBhACIALwA+ADwALwBzAHYAZwA+AA==\" alt=\"\"></section>",
     "boards": [

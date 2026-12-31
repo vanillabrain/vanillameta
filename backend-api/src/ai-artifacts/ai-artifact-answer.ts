@@ -90,7 +90,7 @@ function markOf(line: string): keyof typeof CHANGE_MARKS | null {
 
 const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
 /** Such as the marks of a merge conflict, which a model may write instead of the asked ones. */
-const hasOtherMarks = (text: string) => /^\s*(<{7}|>{7})/m.test(text);
+const hasOtherMarks = (text: string) => /^[ \t]*(<{7}|>{7})/m.test(text);
 
 /** The first line that is written, after the fence if there is one. */
 function firstLine(body: string): string {
@@ -303,9 +303,9 @@ export function replyOf(raw: string): string | null {
  */
 export function parseReplyOnly(raw: string, askedAgain = false): string | null {
   const text = raw.replace(/\r\n?/g, '\n');
-  const meant = /^\s*(kind|title):|<!doctype|<html/im.test(text);
+  const meant = /^[ \t]*(kind|title):|<!doctype|<html/im.test(text);
   if (!/^\s*(`{3,}.*\n\s*)?reply:/i.test(text) || meant) return null;
-  if (!askedAgain && /^\s*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
+  if (!askedAgain && /^[ \t]*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
   return hasMarks(text) || hasOtherMarks(text) ? null : replyOf(text);
 }
 
