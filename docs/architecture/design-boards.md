@@ -15,7 +15,7 @@
 - 한도: 전체 200,000자, 시안 1~20개, 변은 40~8000의 정수 px, `data-name`은 1~80자, 시안 안의 깊이 64.
 - `id`는 `/^[A-Za-z][\w-]{0,39}$/`이고 시안끼리 겹치지 않는다.
 
-한도, 태그, 글꼴과 속성·css의 검사는 `BE/design/design-rules.ts`와 `D/rules.ts`에 똑같이 있다. 둘은 아무것도 import하지 않고, 웹의 시험이 둘을 견준다.
+한도, 태그, 글꼴과 속성·css의 검사는 `BE/design/design-rules.ts`와 `D/rules.ts`에 똑같이 있다. 둘은 아무것도 import하지 않고, 웹의 시험이 둘을 글자까지 견준다(줄 바꿈과 첫 주석은 뺀다).
 
 ## 거절하는 것
 
@@ -27,15 +27,19 @@
 | `outside` | 시안 밖의 글, `<style>`, `<meta>`, `<title>`, 다른 요소. 주석과 빈 html·head·body는 된다 |
 | `nested` | 시안 안의 `<section>` |
 | `unclosed` | 자기를 둘러싼 요소가 끝나기 전에 닫히지 않은 요소, 따옴표, 주석. HTML이 끝 태그를 빼도 된다고 하는 것(`li`, `p`, `td`, `option` 등)은 된다 |
-| `tag` | `DESIGN_TAGS`에 없는 태그, `<svg>` 안의 HTML 태그, `<select>` 안의 `option`·`optgroup`·`hr`이 아닌 태그 |
+| `tag` | `DESIGN_TAGS`에 없는 태그, `<svg>` 안의 HTML 태그, `<select>` 안의 `option`·`optgroup`·`hr`이 아닌 태그, 한 시안에서 요소를 5,000개 넘게 다시 그리는 `<use>` |
 | `script` | `<script>`, `on*` 속성, `javascript:` |
-| `address` | `vm-image:`나 `data:image/`가 아닌 그림, `srcset`, `srcdoc`, `background`, 바깥을 가리키는 css `url()`, `@import`, `@font-face`, 비었거나 `#…`이 아닌 링크와 `action` |
+| `address` | `vm-image:`나 `data:image/`가 아닌 그림, `srcset`, `srcdoc`, `background`, 바깥을 가리키는 css `url()`·`src()`·`image()`·`image-set()`·`cross-fade()`, `@import`, `@font-face`, 비었거나 `#…`이 아닌 링크와 `action` |
 | `attribute` | `@click`, `:class`처럼 XML이 담지 못하는 이름, 비어 있지 않은 시안의 `data-remove`, 한 태그에 200개가 넘는 속성 |
 | `motion` | `@keyframes`. 움직임을 끄므로 서서히 나타나는 글은 끝내 보이지 않는다 |
 
 열린 채 끝난 요소 하나가 뒤의 시안을 삼키거나 모습을 바꿀 수 있다. 그래서 `openProblems`(`design-rules.ts`와 `rules.ts`)가 파서보다 먼저 글을 읽고, 걸리면 시안을 읽지 않고 그 까닭만 돌려준다. 이 검사를 통과한 시안은 어느 시안 옆에 놓아도 이웃을 바꾸지 않는다.
 
 그리는 데 쓰이지 않는 속성(`tabindex`, `target`, `href="#"`)은 받고, 웹이 다시 저장할 때 뺀다. AI가 읽는 까닭은 `problemsText`가 영어 280자 안으로 적는다.
+
+폼이나 문서의 속성과 이름이 같은 입력칸(`name="attributes"`, `id="title"`)도 받는다. 그대로 두면 폼의 그 속성을 가려 화면이 멈추므로, 웹의 `readDesign`이 읽자마자 폼, 입력칸, 그림의 그런 `name`과 `id` 끝에 `_`를 붙이고 그 시안의 스타일과 `label`도 맞춘다. 이름은 목록이 아니라 브라우저에게 물어서 안다. 라디오 묶음은 그대로 한 묶음이다.
+
+`<use>`의 한도는 웹의 `cleanSection`에도 있다. 넘으면 `<use>`를 빼고 그리며, 슬라이드도 그렇다.
 
 `editBoards`는 자리로 잘라 붙이므로 건드리지 않은 시안은 글자까지 같다. 무엇이 바뀌었는지와 순서가 바뀌었는지는 `boardChanges`가 앞뒤를 견주어 말하고, AI의 말은 쓰지 않는다.
 
@@ -47,7 +51,7 @@
 2. 틀의 CSP: `default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src <앱 글꼴의 origin>; form-action 'none'`.
 3. 그리기 전의 `cleanBoard`.
 
-시안의 HTML을 앱의 문서에 넣지 않는다. 읽는 화면에서는 입력칸을 누르거나 채울 수 없다.
+시안의 HTML을 앱의 문서에 넣지 않는다. 읽는 화면에서는 입력칸이 `inert`라서 시안의 스타일이 무엇이든 누르거나 채울 수 없다.
 
 ## 틀
 
@@ -70,7 +74,8 @@
 - AI의 답은 바꾼 시안만 담는다. 답에 없는 시안은 그대로 있다. 규칙을 어긴 답은 같은 모델에 한 번만 다시 묻는다.
 - AI가 쓰는 동안 지금 시안은 화면에 그대로 있고, 다 쓴 시안만 제자리에 들어간다(`withFinished`).
 - 외부 AI는 보고 있는 시안을 알 수 없으므로 여럿이면 묻는다. `vm_update_artifact`의 `boards`로 바꾼 시안만 보내고, 버전이 다르면 거절된다.
-- 화면을 위한 규칙은 `BE/ai-artifact-design.ts`의 `DESIGN_RULES` 하나이고, 앱의 AI와 MCP가 함께 쓴다.
+- 화면을 위한 규칙은 `BE/ai-artifact-design.ts`의 `DESIGN_RULES` 하나이고, 앱의 AI와 MCP가 함께 쓴다. MCP에서는 `vm_create_artifact`의 `content` 칸 설명에 있다. 도구 설명은 앞부분만 읽는 클라이언트가 있다.
+- 지금 아티팩트에 `</current_artifact>`처럼 프롬프트의 칸을 여닫는 태그가 있으면 AI에게는 `<\`로 적어 주고, 답에서 되돌린다(`asCopy`, `asWritten`).
 
 ## 화면과 편집
 

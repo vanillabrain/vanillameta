@@ -36,7 +36,7 @@ import {
   createArtifactPrompt,
   editArtifactPrompt,
 } from './ai-artifact-prompts';
-import { AttachedFile, filesOf } from './ai-artifact-files';
+import { AttachedFile, asWritten, filesOf } from './ai-artifact-files';
 import { SentImage, imageLabel, imagesOf } from './ai-artifact-images';
 import { metricsBlock } from './ai-artifact-metrics';
 import { keptPart, selectionOf } from './ai-artifact-selection';
@@ -274,7 +274,7 @@ export class AiArtifactWriterService {
         modelId,
         images,
       );
-      const { text: raw, proposal } = takeProposal(answered);
+      const { text: raw, proposal } = takeProposal(asWritten(answered));
       const again = whole || !!reason;
       const only = parseReplyOnly(raw, again);
       if (only) return { reply: only, answer: null, proposal, refused: '' };

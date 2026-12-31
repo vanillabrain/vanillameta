@@ -975,9 +975,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
           `Rules for slides: ${SLIDES_RULES.join(
             ' ',
           )} In the browser people edit slides by hand, present them and save them as PowerPoint. ` +
-          `Rules for design: ${DESIGN_RULES.join(
-            ' ',
-          )} In the browser people edit a design by hand and download its boards as PNG or PDF: this connection cannot make those files, so give the user the URL. ` +
+          `The rules for design stand with content. In the browser people edit a design by hand and download its boards as PNG or PDF: this connection cannot make those files, so give the user the URL. ` +
           `Formulas in a sheet: ${SHEET_FORMULAS} ` +
           METRIC_CALL +
           ' vm_describe_source lists the ids and columns; per works with its dateColumns, or those of the table of the metric. Add up rows only when the aggregation is SUM or COUNT. ' +
@@ -986,7 +984,9 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
           .object({
             kind: z.enum(AI_ARTIFACT_KINDS),
             title: z.string().min(1).max(200),
-            content: z.record(z.string(), z.unknown()),
+            content: z
+              .record(z.string(), z.unknown())
+              .describe(`Rules for design: ${DESIGN_RULES.join(' ')}`),
           })
           .strict(),
         annotations: { readOnlyHint: false, destructiveHint: false },
@@ -1021,7 +1021,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
                   .string()
                   .optional()
                   .describe(
-                    'One or more complete <section> boards. A known id takes the place of that board, a new id is added at the end.',
+                    'One or more complete <section> boards, by the rules for design at content of vm_create_artifact. A known id takes the place of that board, a new id is added at the end.',
                   ),
                 remove: z.array(z.string()).max(20).optional().describe('Ids of boards to remove.'),
                 order: z

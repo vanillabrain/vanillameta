@@ -1,3 +1,4 @@
+import { DrawnPart, drawsTooMuch } from '../design/rules';
 import type { ShownImages } from '../shownImages';
 
 /** The canvas of a slide, in CSS px. In step with ai-artifact-slides.ts on the server. */
@@ -36,6 +37,18 @@ function cleanAttributes(element: Element) {
   }
 }
 
+/** The elements of a slide or a board as `drawsTooMuch` counts them. */
+export function drawnParts(section: Element): DrawnPart[] {
+  const depths = new Map<Element, number>();
+  return [section, ...Array.from(section.querySelectorAll('*'))].map(element => {
+    const depth = (depths.get(element.parentElement) ?? -1) + 1;
+    depths.set(element, depth);
+    const isUse = element.tagName.toLowerCase() === 'use';
+    const uses = isUse ? element.getAttribute('href') || element.getAttribute('xlink:href') : null;
+    return { depth, id: element.id, uses };
+  });
+}
+
 /** Leaves only the tags in `known`, which are in lower case. */
 export function cleanSection(section: Element, known: Set<string>) {
   for (const element of Array.from(section.querySelectorAll('*'))) {
@@ -45,6 +58,8 @@ export function cleanSection(section: Element, known: Set<string>) {
     else cleanAttributes(element);
   }
   cleanAttributes(section);
+  if (section.querySelector('use') && drawsTooMuch(drawnParts(section)))
+    section.querySelectorAll('use').forEach(element => element.remove());
   return section;
 }
 

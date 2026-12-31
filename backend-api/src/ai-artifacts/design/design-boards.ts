@@ -7,6 +7,9 @@ import {
   DESIGN_TAGS,
   DesignProblem,
   DesignProblemCode,
+  DRAWN_AGAIN,
+  DrawnPart,
+  drawsTooMuch,
   FoundProblem,
   openProblems,
 } from './design-rules';
@@ -65,11 +68,14 @@ function contentOf(board: Dom.Element): FoundProblem[] {
   };
   enter(board, 1);
   let isDeep = false;
+  const parts: DrawnPart[] = [{ depth: 0, id: valueOf(board, 'id'), uses: null }];
   while (open.length) {
     const { node, depth } = open.pop();
     if (!tree.isElementNode(node)) continue;
     const tag = node.tagName.toLowerCase();
     isDeep ||= depth > DESIGN_LIMITS.depth;
+    const uses = tag === 'use' ? valueOf(node, 'href') || valueOf(node, 'xlink:href') : null;
+    parts.push({ depth, id: valueOf(node, 'id'), uses });
     if (tag === 'script') found.push({ code: 'script', detail: '<script>' });
     else if (tag === 'section') found.push({ code: 'nested', detail: valueOf(node, 'id') });
     else if (!TAGS.has(tag)) found.push({ code: 'tag', detail: `<${tag}>` });
@@ -83,6 +89,7 @@ function contentOf(board: Dom.Element): FoundProblem[] {
     enter(node, depth + 1);
   }
   if (isDeep) found.push({ code: 'depth', detail: '' });
+  if (drawsTooMuch(parts)) found.push(DRAWN_AGAIN);
   return found;
 }
 
@@ -244,7 +251,8 @@ export function editBoards(html: string, { put, remove = [], order }: BoardEdit)
   const left = [...parts.filter(({ id }) => !remove.includes(id)), ...added];
   if (!left.length) throw new DesignEditError('a design keeps at least one board');
   const ids = left.map(({ id }) => id);
-  if (order && [...order].sort().join() !== [...ids].sort().join())
+  const inOneOrder = (names: string[]) => JSON.stringify([...names].sort());
+  if (order && inOneOrder(order) !== inOneOrder(ids))
     throw new DesignEditError(`order must name each of these boards once: ${ids.join(', ')}`);
   const sorted = (order ?? ids).map(id => left.find(part => part.id === id).text);
   return [
@@ -254,7 +262,7 @@ export function editBoards(html: string, { put, remove = [], order }: BoardEdit)
   ].join('');
 }
 
-const GONE = /<section\b[^<>]*\sdata-remove(?=[\s=>/])[^<>]*>\s*<\/section\s*>/gi;
+const EMPTY = /<section\b([^<>]*)>\s*<\/section\s*>/gi;
 
 /**
  * The design after an AI's answer to an edit: the boards it changed or added, each complete, and an empty
@@ -263,8 +271,9 @@ const GONE = /<section\b[^<>]*\sdata-remove(?=[\s=>/])[^<>]*>\s*<\/section\s*>/g
  */
 export function answeredBoards(html: string, answer: string): string {
   const remove: string[] = [];
-  const written = answer.replace(GONE, section => {
-    remove.push(/\sid\s*=\s*["']?([\w-]+)/i.exec(section)?.[1] ?? '');
+  const written = answer.replace(EMPTY, (section: string, attributes: string) => {
+    if (!/\sdata-remove(?=[\s=/]|$)/i.test(attributes)) return section;
+    remove.push(/\sid\s*=\s*["']?([\w-]+)/i.exec(attributes)?.[1] ?? '');
     return '';
   });
   if (!written.trim()) return editBoards(html, { remove });

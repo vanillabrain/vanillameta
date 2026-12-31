@@ -74,7 +74,8 @@ it('only draws the fields: neither a press nor the keyboard fills one in', async
   const field = pageOf(1).querySelector('input');
   pageOf(1).querySelector('label').click();
   expect(field.checked).toBe(false);
-  expect(field.tabIndex).toBe(-1);
+  // Neither a rule of the board nor a tab index brings it back.
+  expect(field.closest('[inert]')).toBe(field);
 });
 
 it('tells which font did not come', async () => {

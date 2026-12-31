@@ -49,6 +49,9 @@ describe('readDesign', () => {
     ['formatting tags', '<b a1>글</b>'],
     ['tables', '<table><tr><td>1</table>'],
     ['rules', '<style>p{background:url("#a")}</style>'],
+    ['css functions left open', '<style>src('],
+    ['css escapes', '<style>\\75 '],
+    ['drawings of one shape', '<svg><use href="#a1"/></svg>'],
   ])('takes time only in step with the number of %s', (name, piece) => {
     const textOf = (length: number) => {
       let text = name === 'attributes' ? '<p ' : '';
@@ -133,6 +136,7 @@ describe('editBoards', () => {
     ['an unknown board', { remove: ['b9'] }, /no board b9, only b1, b2, b3/],
     ['all boards', { remove: ['b1', 'b2', 'b3'] }, /at least one/],
     ['an order without a board', { order: ['b1', 'b2'] }, /b1, b2, b3/],
+    ['an order with two ids in one', { order: ['b1,b2', 'b3'] }, /b1, b2, b3/],
     ['an order with a board twice', { order: ['b1', 'b2', 'b2'] }, /b1, b2, b3/],
     ['a board both ways', { put: changed, remove: ['b2'] }, /both/],
     ['a board that is refused', { put: board('b2', '<video></video>') }, /<video>/],

@@ -48,6 +48,15 @@ type Props = {
   onDeleted: (stillHere: boolean) => void;
 };
 
+/** ArtifactBody says when a design cannot be drawn. An error here would take the whole app down. */
+function readOr<T>(read: () => T, otherwise: T): T {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+}
+
 /** One artifact in one session. The page gives it a key of both, so nothing here outlives either. */
 export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onDeleted }: Props) {
   const { t, i18n } = useTranslation();
@@ -73,10 +82,12 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   }, []);
   const slideAt = useRef(0);
   const [board, setBoard] = useState<string | null>(null);
+  const isDesign = artifact.kind === 'design';
   const boards = useMemo(
-    () => (artifact.kind === 'design' ? readDesign(`${artifact.content.html}`).boards : []),
-    [artifact.kind, artifact.content],
+    () => (isDesign ? readOr(() => readDesign(`${artifact.content.html}`).boards, []) : []),
+    [isDesign, artifact.content],
   );
+  const isUnreadable = isDesign && !boards.length;
   // The board that was looked at may be gone in a newer version.
   const lookedAt = boards.find(({ id: known }) => known === board) ?? boards[0] ?? null;
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
@@ -113,9 +124,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   // of which only parts change, because those parts are no text to show.
   const written = draft && draft.kind !== 'html' && draft.text ? draft : null;
   // Of a design only the changed boards are written, so the present ones stay in sight.
-  const isDesign = artifact.kind === 'design';
   const preview = isDesign ? null : written;
-  const drawn = isDesign && written ? withFinished(`${artifact.content.html}`, written.text) : null;
+  const drawn = isDesign && written ? readOr(() => withFinished(`${artifact.content.html}`, written.text), null) : null;
   const sent = written?.images;
   const shown = useMemo(
     () => (drawn === null ? artifact : { ...artifact, content: { html: drawn }, images: { ...artifact.images, ...sent } }),
@@ -284,7 +294,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   return (
     <div className="flex min-w-0 flex-1 items-start">
       <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        {editing ? (
+        {editing && !isUnreadable ? (
           editors[artifact.kind]()
         ) : (
           <>

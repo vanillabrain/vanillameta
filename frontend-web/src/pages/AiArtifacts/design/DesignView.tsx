@@ -48,10 +48,8 @@ export default function DesignView({ html, images, board, onBoard, onSelect, fol
     select.current?.(null);
   };
   const onDrawn = (id: string, page: Document) => {
-    // Nothing on a board can be filled in, by the keyboard neither.
-    page.querySelectorAll<HTMLElement>(FIELDS).forEach(field => {
-      field.tabIndex = -1;
-    });
+    // Nothing on a board can be filled in, and no rule of the board changes that.
+    page.querySelectorAll(FIELDS).forEach(field => field.toggleAttribute('inert', true));
     void fonts.check(id, page);
     if (watched.current.has(page)) return;
     watched.current.add(page);
