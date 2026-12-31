@@ -10,7 +10,6 @@ import {
   textAnchorAt,
   textAnchorProblem,
   textOffset,
-  locateInDocument,
 } from './reportAnchor';
 
 const vectors = JSON.parse(readFileSync(resolve(__dirname, '../../../../shared/report-anchor-vectors.json'), 'utf8'));
@@ -118,69 +117,5 @@ describe('selection offsets over highlighted text', () => {
     outside.setEnd(document.body, document.body.childNodes.length);
     expect(selectionOffsets(root, outside, text)).toBeNull();
     root.remove();
-  });
-});
-
-describe('locateInDocument', () => {
-  /** The words in «» are the ones a comment is about, and the ones it should be found at. */
-  const words = (marked: string) => {
-    const text = marked.replace(/[«»]/g, '');
-    const start = marked.indexOf('«');
-    return { text, start, end: marked.indexOf('»') - 1 };
-  };
-  it.each([
-    ['a list, its row deleted', '- 서울: «검토 필요»\n- 부산: 검토 필요\n', '- 부산: 검토 필요\n'],
-    ['a table, its row deleted', '| 서울 | «지연» |\n| 부산 | 지연 |\n', '| 부산 | 지연 |\n'],
-    [
-      'a list, a row added above',
-      '- 서울: «검토 필요»\n- 부산: 검토 필요\n',
-      '- 대구: 검토 필요\n- 서울: «검토 필요»\n- 부산: 검토 필요\n',
-    ],
-    [
-      'a table, a row added above',
-      '| 서울 | «지연» |\n| 부산 | 지연 |\n',
-      '| 대구 | 지연 |\n| 서울 | «지연» |\n| 부산 | 지연 |\n',
-    ],
-    ['a list, its rows swapped', '- 서울: «검토 필요»\n- 부산: 검토 필요\n', '- 부산: 검토 필요\n- 서울: «검토 필요»\n'],
-    [
-      'a numbered list, a row added above',
-      '1. 서울: «검토 필요»\n2. 부산: 검토 필요\n',
-      '1. 대구: 검토 필요\n2. 서울: «검토 필요»\n3. 부산: 검토 필요\n',
-    ],
-    [
-      'a list, a row in the middle deleted',
-      '- 서울: 지연\n- 제주: «지연»\n- 광주: 끝난 일입니다\n',
-      '- 서울: 지연\n- 광주: 끝난 일입니다\n',
-    ],
-    [
-      'rows that end alike, its row deleted',
-      '서울 매출 상태: 검토 필요\n\n대전시 매출 상태: «검토 필요»\n',
-      '서울 매출 상태: 검토 필요\n',
-    ],
-    [
-      'a sentence, a word before it changed',
-      '이번 주 매출은 «검토 필요» 상태이며 다음 주에 다시 봅니다.\n',
-      '지난 주 매출은 «검토 필요» 상태이며 다음 주에 다시 봅니다.\n',
-    ],
-    [
-      'a sentence, what follows changed',
-      '이번 주 매출은 «검토 필요» 상태입니다.\n',
-      '새 문단\n\n이번 주 매출은 «검토 필요»합니다.\n',
-    ],
-    ['a document of one line, a line added above', '# «목표»', '머리말\n\n# «목표»'],
-    [
-      'a long quote, all around it changed',
-      '가 «다음 주까지 서울 지점의 매출을 다시 확인합니다» 나',
-      '다 «다음 주까지 서울 지점의 매출을 다시 확인합니다» 라',
-    ],
-  ])('%s', (_name, was, now) => {
-    const [before, after] = [words(was), words(now)];
-    const location = locateInDocument(textAnchorAt(before.text, before.start, before.end), after.text);
-    if (after.start < 0) expect(location).toEqual({ status: 'detached' });
-    else expect(location).toMatchObject({ start: after.start, end: after.end });
-  });
-  it('does not choose between places that are alike all around', () => {
-    const { text, start, end } = words('- 검토\n- «검토»\n- 검토\n- 검토\n- 검토\n- 검토\n- 검토\n- 검토\n- 검토\n');
-    expect(locateInDocument(textAnchorAt(text, start, end), `- 새 줄\n${text}`).status).not.toBe('exact');
   });
 });

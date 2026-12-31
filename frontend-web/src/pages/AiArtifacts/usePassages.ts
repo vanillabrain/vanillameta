@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { locateInDocument, TextAnchor } from '../Reports/reportAnchor';
+import type { TextAnchor } from '../Reports/reportAnchor';
 import { anchorOf, lettersIn, lettersOfPage, lettersOfSource, rangeOf, sameIn, SourceLetters } from './passages';
 import { readMarkdown } from './readMarkdown';
 import './passages.css';
@@ -13,7 +13,7 @@ type Options = {
   root: HTMLElement | null;
   /** The Markdown on the page. Null while there is none to comment on. */
   markdown: string | null;
-  /** The passages to show, and the one the person looks at. */
+  /** The passages of this Markdown to show, and the one the person looks at. */
   passages: Passage[];
   active: string | null;
   onPick: (id: string) => void;
@@ -82,14 +82,16 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
 
   const shown = useRef<{ id: string; range: Range }[]>([]);
   const list = passages.map(({ id, anchor }) => `${id}:${anchor.start}:${anchor.end}`).join();
+  const isRead = letters?.of === markdown;
   useEffect(() => {
     const registry = highlights();
+    // What is shown moves with the page until the new text is read.
+    if (passages.length && letters && !isRead) return;
     shown.current = [];
     if (root && letters && passages.length) {
       const page = lettersOfPage(root);
       passages.forEach(({ id, anchor }) => {
-        const { start, end } = locateInDocument(anchor, letters.of);
-        const range = start === undefined || end === undefined ? null : rangeOf(page, letters.found, start, end);
+        const range = rangeOf(page, letters.found, anchor.start, anchor.end);
         if (range) shown.current.push({ id, range });
       });
     }
@@ -103,8 +105,8 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
       NAMES.active,
       shown.current.filter(({ id }) => id === active).map(({ range }) => range),
     );
-    return () => Object.values(NAMES).forEach(name => registry?.delete(name));
-  }, [letters, list, active, root, drawn]);
+  }, [letters, isRead, list, active, root, drawn]);
+  useEffect(() => () => Object.values(NAMES).forEach(name => highlights()?.delete(name)), []);
 
   useEffect(() => {
     const place = shown.current.find(({ id }) => id === active)?.range;
@@ -133,12 +135,12 @@ export function usePassages({ root, markdown, passages, active, onPick }: Option
   /** What is marked now, as the place of a comment. */
   const take = useCallback((): TextAnchor | 'long' | 'unclear' => {
     const marked = markedIn(root);
-    if (!marked || !root || !letters) return 'unclear';
+    if (!marked || !root || !letters || !isRead) return 'unclear';
     const page = lettersOfPage(root);
     const here = lettersIn(page, marked);
     const there = here && sameIn(page.text, here, letters.found.text);
     return there ? anchorOf(letters.found, letters.of, there) : 'unclear';
-  }, [letters, root]);
+  }, [letters, isRead, root]);
 
-  return { canTake: isMarked && !!letters, take };
+  return { canTake: isMarked && isRead, take };
 }

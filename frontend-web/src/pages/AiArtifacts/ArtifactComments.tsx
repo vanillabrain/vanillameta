@@ -8,7 +8,8 @@ import { CommentComposer, CommentFlag, CommentThreadItem } from '@/components/co
 import { CommentEntry, commentError, commentFailure } from '@/components/comments/commentModel';
 import { Proposal } from '@/components/useProposal';
 import { Button } from '@/components/ui/button';
-import { locateInDocument, TextAnchor } from '../Reports/reportAnchor';
+import type { TextAnchor } from '../Reports/reportAnchor';
+import type { CommentPlaces } from './useCommentPlaces';
 import { plainQuote } from './passages';
 import { ArtifactCommentList, ArtifactCommentWrite, artifactCommentApi } from './artifactCommentApi';
 
@@ -52,7 +53,7 @@ export default function ArtifactComments({
   pausedOnEarlier = false,
   passage = null,
   onPassage,
-  markdown = null,
+  places = null,
   picked: pickedOnPage = null,
   onActive,
   onStale,
@@ -68,8 +69,8 @@ export default function ArtifactComments({
   /** The words that the next comment is about. Without them it is about all of the artifact. */
   passage?: TextAnchor | null;
   onPassage?: (passage: null) => void;
-  /** The document as it is on the screen, to say whether the words of a comment are still in it. */
-  markdown?: string | null;
+  /** Where the comments stand in the document on the screen. Without it, as the server says. */
+  places?: CommentPlaces | null;
   /** A thread that was pressed on the page. */
   picked?: { id: string } | null;
   onActive?: (thread: string | null) => void;
@@ -192,9 +193,8 @@ export default function ArtifactComments({
                 const resolved = thread.status === 'resolved';
                 const { anchor } = thread;
                 const quote = anchor ? anchor.quote : null;
-                const place =
-                  anchor && markdown !== null ? locateInDocument(anchor as TextAnchor, markdown) : thread.location;
-                const lost = quote !== null && (!quote || place.status === 'detached');
+                const isThere = places ? !!places.get(thread.id) : thread.location.status !== 'detached';
+                const lost = quote !== null && !isThere;
                 return (
                   <CommentThreadItem
                     key={thread.id}
@@ -209,9 +209,6 @@ export default function ArtifactComments({
                           </blockquote>
                         )}
                         {lost && <CommentFlag>{t('aiArtifact.comments.lost')}</CommentFlag>}
-                        {quote && place.status === 'ambiguous' && (
-                          <CommentFlag>{t('aiArtifact.comments.unclear')}</CommentFlag>
-                        )}
                         {quote === null && thread.artifactRevision < revision && (
                           <CommentFlag tone="info">{t('aiArtifact.comments.older')}</CommentFlag>
                         )}

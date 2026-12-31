@@ -16,6 +16,7 @@ import {
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
 import { editableArtifact, editShareStart, holdPublished } from './ai-artifact-access';
+import { carryComments } from './ai-artifact-comment-places';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
@@ -323,6 +324,13 @@ export class AiArtifactsService {
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
     await keepImages(manager, id, content, input.images);
+    if (current.kind === 'document')
+      await carryComments(
+        manager,
+        id,
+        String(current.content.markdown ?? ''),
+        String(content.markdown ?? ''),
+      );
     await holdPublished(manager, current);
     if (!input.continues || current.updatedBy !== actor.actorId)
       await this.keepReplaced(manager, current);

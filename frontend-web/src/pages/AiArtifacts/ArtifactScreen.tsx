@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { History, MessageSquare, MessageSquarePlus, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -24,6 +24,8 @@ import type { SeenSheet } from './sheet/seenSheet';
 import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
 import type { TextAnchor } from '../Reports/reportAnchor';
+import { carryAnchors } from './carriedAnchors';
+import { useCommentPlaces } from './useCommentPlaces';
 import { usePassages } from './usePassages';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
 
@@ -111,7 +113,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const history = useVersionHistory({ id, owned, revision, scope, enabled: seesVersions, onChanged: onReload });
   useEffect(() => setMarked(null), [revision, editing, history.viewing]);
   const comments = useArtifactComments(id, scope);
-  const [passage, setPassage] = useState<TextAnchor | null>(null);
+  const [marking, setMarking] = useState<{ anchor: TextAnchor; of: string } | null>(null);
   const [passageProblem, setPassageProblem] = useState<'long' | 'unclear' | null>(null);
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const [pickedThread, setPickedThread] = useState<{ id: string } | null>(null);
@@ -119,10 +121,24 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const [page, setPage] = useState<HTMLElement | null>(null);
   const isDocument = artifact.kind === 'document';
   const markdown = !isDocument || history.viewing !== null ? null : editing ? writtenText : `${artifact.content.markdown}`;
-  const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status, anchor }) =>
-    anchor?.quote && (status === 'open' || thread === activeThread) ? [{ id: thread, anchor: anchor as TextAnchor }] : [],
+  const saved = isDocument ? { revision, markdown: `${artifact.content.markdown}` } : null;
+  const places = useCommentPlaces(comments.data, saved, markdown);
+  const hasLost = !!places && Array.from(places.values()).some(place => !place);
+  useEffect(() => {
+    // Words that came back get their place from the server.
+    if (hasLost) void comments.refetch();
+  }, [revision]);
+  const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status }) => {
+    const anchor = places?.get(thread);
+    return anchor && (status === 'open' || thread === activeThread) ? [{ id: thread, anchor }] : [];
+  });
+  // The page is written on while the comment is.
+  const markedNow = useMemo(
+    () => marking && markdown !== null && carryAnchors([marking.anchor], marking.of, markdown)[0],
+    [marking, markdown],
   );
-  if (passage) passages.push({ id: 'new', anchor: passage });
+  const passage = markedNow || marking?.anchor || null;
+  if (markedNow) passages.push({ id: 'new', anchor: markedNow });
   const pick = useCallback((thread: string) => {
     if (thread === 'new') return;
     setPickedThread({ id: thread });
@@ -142,7 +158,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
       setPassageProblem(taken);
       return;
     }
-    setPassage(taken);
+    setMarking({ anchor: taken, of: markdown ?? '' });
     setPanel('comments');
   };
   const commentOffer = canTake && (
@@ -464,8 +480,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             scope={scope}
             proposal={report}
             passage={passage}
-            onPassage={setPassage}
-            markdown={markdown}
+            onPassage={() => setMarking(null)}
+            places={places}
             picked={pickedThread}
             onActive={setActiveThread}
             pausedOnEarlier={history.viewing !== null && history.viewing !== revision}

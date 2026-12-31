@@ -507,27 +507,44 @@ describe('AI artifact comments', () => {
       ).rejects.toMatchObject({ status: 400 });
     });
 
-    it('keeps the stored place when the text moves, and reports the new place on read', async () => {
-      const { thread } = await threadWith(anchorFor('section 2'));
-      const before = markdown.indexOf('section 2');
-      await headOf('New first line.\n\n' + markdown);
-      const listedNow = await listed();
-      expect(listedNow.anchor).toMatchObject({ start: before });
-      expect(listedNow.location).toEqual({
-        status: 'moved',
-        start: before + 'New first line.\n\n'.length,
-        end: before + 'New first line.\n\n'.length + 9,
+    it('takes the place along when the document is saved, and says when the words are gone', async () => {
+      const rows = '- Seoul: late\n- Busan: late\n';
+      await headOf(rows);
+      const place = (text: string, row: string) => {
+        const start = text.indexOf('late', text.indexOf(row));
+        return { status: 'exact', start, end: start + 4 };
+      };
+      const start = rows.indexOf('late');
+      await threadWith({
+        kind: 'text',
+        start,
+        end: start + 4,
+        quote: 'late',
+        prefix: '- Seoul: ',
+        suffix: '\n- Busan: late\n',
       });
-      expect(thread.id).toBe(listedNow.id);
+
+      const longer = `- Daegu: late\n${rows}`;
+      await headOf(longer);
+      expect((await listed()).location).toEqual(place(longer, 'Seoul'));
+      await headOf('- Daegu: late\n- Busan: late\n');
+      expect(await listed()).toMatchObject({
+        location: { status: 'detached' },
+        anchor: { quote: 'late' },
+      });
+      await headOf(longer);
+      expect((await listed()).location).toEqual(place(longer, 'Seoul'));
     });
 
-    it('reports ambiguous and detached locations on read without changing the stored anchor', async () => {
-      await threadWith(anchorFor('check', markdown.indexOf('Then')));
-      await headOf(markdown.replace('section 2', 'section two').replace(/check/g, 'look'));
-      expect((await listed()).location.status).toBe('detached');
-      await headOf('check, check, check');
-      expect((await listed()).location.status).toBe('ambiguous');
-      expect((await listed()).anchor).toMatchObject({ quote: 'check' });
+    it('takes the place along when an earlier version is restored', async () => {
+      await headOf(`${markdown} More.`);
+      await threadWith(anchorFor('section 2'));
+      await headOf(`Intro of today\n\n${markdown}`);
+      await artifacts.restore(
+        { actorId: owner },
+        { id: documentId, revision: 1, expectedRevision: 3 },
+      );
+      expect((await listed()).location).toMatchObject({ start: markdown.indexOf('section 2') });
     });
 
     it('hides removed words of an earlier thread from a colleague who came later', async () => {

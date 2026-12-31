@@ -1,0 +1,47 @@
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, expect, it } from 'vitest';
+import { textAnchorAt } from '../Reports/reportAnchor';
+import type { ArtifactCommentList } from './artifactCommentApi';
+import { useCommentPlaces } from './useCommentPlaces';
+
+afterEach(cleanup);
+
+const rows = '- 서울: 지연\n- 부산: 지연\n';
+const listed = (revision: number, text: string, row: string, status = 'exact') => {
+  const at = text.indexOf('지연', text.indexOf(row));
+  const anchor = textAnchorAt(text, at, at + 2);
+  return { revision, threads: [{ id: 'one', anchor, location: { status } }] } as unknown as ArtifactCommentList;
+};
+type Props = { list: ArtifactCommentList; revision: number; saved: string; page: string };
+const show = (initialProps: Props) =>
+  renderHook(
+    ({ list, revision, saved, page }: Props) => useCommentPlaces(list, { revision, markdown: saved }, page)?.get('one'),
+    { initialProps },
+  );
+
+it('follows a comment through what is written and saved after the server answered', () => {
+  const list = listed(1, rows, '서울');
+  const { result, rerender } = show({ list, revision: 1, saved: rows, page: rows });
+  expect(result.current).toMatchObject({ start: 6 });
+
+  const longer = `- 대구: 지연\n${rows}`;
+  rerender({ list, revision: 1, saved: rows, page: longer });
+  expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
+  rerender({ list, revision: 2, saved: longer, page: longer });
+  expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
+
+  rerender({ list, revision: 2, saved: longer, page: '- 대구: 지연\n- 부산: 지연\n' });
+  expect(result.current).toBeNull();
+  rerender({ list: listed(2, longer, '서울'), revision: 2, saved: longer, page: longer });
+  expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
+});
+
+it('does not guess in a text that the server knows and this screen does not', () => {
+  const list = listed(5, '- 서울: 지연\n- 대구: 완료\n', '서울');
+  expect(show({ list, revision: 1, saved: rows, page: rows }).result.current).toBeNull();
+});
+
+it('has no place for words that are gone', () => {
+  const list = listed(1, rows, '서울', 'detached');
+  expect(show({ list, revision: 1, saved: rows, page: rows }).result.current).toBeNull();
+});

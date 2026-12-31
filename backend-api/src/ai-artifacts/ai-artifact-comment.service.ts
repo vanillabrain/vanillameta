@@ -37,7 +37,9 @@ import {
   ThreadStatus,
   threadStatusRequest,
 } from '../reports/report-comment-contract';
-import { locateInDocument, textAnchorAt } from '../reports/report-anchor';
+import { storedPlace, threadAnchor } from './ai-artifact-comment-places';
+import { placeAsWritten } from './carried-anchors';
+import { textAnchorAt } from '../reports/report-anchor';
 import {
   ArtifactComment,
   ArtifactCommentReceipt,
@@ -94,7 +96,7 @@ async function headDocument(manager: EntityManager, id: string) {
 
 /**
  * Stores the place where the quote is in the head now, not the author's offsets. The author may have
- * read an older revision, so the offsets are only a hint; a quote that is not in one place is refused.
+ * read an older revision, so a quote that is not there with all that was around it is refused.
  */
 async function placeAnchor(
   manager: EntityManager,
@@ -125,36 +127,27 @@ async function placeAnchor(
     if (found.length !== 1) throw anchorNotLocated();
     return textAnchorAt(head.markdown, found[0], found[0] + quote.length);
   }
-  const location = locateInDocument(anchor, head.markdown);
-  if (location.status !== 'exact' && location.status !== 'moved') throw anchorNotLocated();
-  return textAnchorAt(head.markdown, location.start as number, location.end as number);
+  const place = placeAsWritten({ ...anchor, prefix, suffix }, head.markdown);
+  if (!place) throw anchorNotLocated();
+  return place;
 }
 
 /** Columns for a thread: whole artifact, or the placed text anchor. */
 const storedAnchor = (anchor: ReportTextAnchor | null) =>
-  anchor
-    ? {
-        anchorKind: 'text',
-        anchorStart: anchor.start,
-        anchorEnd: anchor.end,
-        anchorQuote: anchor.quote,
-        anchorPrefix: anchor.prefix,
-        anchorSuffix: anchor.suffix,
-      }
-    : { anchorKind: 'whole' };
+  anchor ? { anchorKind: 'text', ...storedPlace(anchor) } : { anchorKind: 'whole' };
 
 /** The stored anchor as the API shows it. */
 const anchorOf = (thread: ArtifactCommentThread): 'whole' | ReportTextAnchor =>
-  thread.anchorKind === 'text'
-    ? {
-        kind: 'text',
-        start: thread.anchorStart as number,
-        end: thread.anchorEnd as number,
-        quote: thread.anchorQuote as string,
-        prefix: thread.anchorPrefix ?? '',
-        suffix: thread.anchorSuffix ?? '',
-      }
-    : 'whole';
+  thread.anchorKind === 'text' ? threadAnchor(thread) : 'whole';
+
+/** Every save takes the places along, so the words stand there, or nowhere. */
+const locationOf = (anchor: 'whole' | ReportTextAnchor, markdown: string): AnchorLocation => {
+  if (anchor === 'whole') return { status: 'exact' };
+  const { start, end, quote } = anchor;
+  return quote && markdown.slice(start, end) === quote
+    ? { status: 'exact', start, end }
+    : { status: 'detached' };
+};
 
 /**
  * For a recipient whose share began after the thread: they see its comments, but of the text it was
@@ -162,12 +155,12 @@ const anchorOf = (thread: ArtifactCommentThread): 'whole' | ReportTextAnchor =>
  */
 const shownNow = (
   anchor: ReportTextAnchor,
-  { status, start, end }: AnchorLocation,
+  { start, end }: AnchorLocation,
   markdown: string,
-): ReportTextAnchor => {
-  if (start !== undefined && end !== undefined) return textAnchorAt(markdown, start, end);
-  return { ...anchor, quote: status === 'ambiguous' ? anchor.quote : '', prefix: '', suffix: '' };
-};
+): ReportTextAnchor =>
+  start !== undefined && end !== undefined
+    ? textAnchorAt(markdown, start, end)
+    : { ...anchor, quote: '', prefix: '', suffix: '' };
 
 const missingThread = () => new NotFoundException('댓글 스레드를 찾을 수 없습니다.');
 const staleStatus = () =>
@@ -477,8 +470,7 @@ export class AiArtifactCommentService {
     const head = await headDocument(manager, artifact.id);
     return threads.map(thread => {
       const anchor = anchorOf(thread);
-      const location: AnchorLocation =
-        anchor === 'whole' ? { status: 'exact' } : locateInDocument(anchor, head.markdown);
+      const location = locationOf(anchor, head.markdown);
       const isFromBefore =
         artifact.since !== null &&
         thread.createdBy !== actor.id &&
