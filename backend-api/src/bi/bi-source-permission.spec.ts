@@ -934,6 +934,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
         rows: [{ value: 311 }],
         complete: true,
         calculationChangedAt: null,
+        companyTimeZone: 'UTC',
       });
     });
 
