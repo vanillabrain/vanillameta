@@ -541,4 +541,28 @@ describe('AI artifact comments', () => {
       ).rejects.toMatchObject({ response: { code: 'REVISION_CONFLICT' } });
     });
   });
+
+  it('lets an AI resolve with its own provenance, and checks its grant inside the write', async () => {
+    const { thread } = await start(mate);
+    const resolve = (options: Record<string, unknown>) =>
+      comments.setThreadStatus(
+        artifactId,
+        thread.id,
+        { requestId: randomUUID(), status: 'resolved', expectedStatusVersion: 0 },
+        as(mate),
+        options,
+      );
+
+    await expect(
+      resolve({ ai: AI, beforeAccess: async () => Promise.reject(new Error('grant revoked')) }),
+    ).rejects.toThrow('grant revoked');
+    expect((await comments.list(artifactId, as(mate))).threads[0].status).toBe('open');
+
+    const done = await resolve({ ai: AI });
+    expect(done.thread).toMatchObject({ status: 'resolved', resolvedBy: 'mate' });
+    const notice = await db
+      .getRepository(ArtifactCommentNotification)
+      .findOneByOrFail({ recipientId: owner, event: 'thread.resolved' });
+    expect(notice).toMatchObject({ actorKind: 'ai', aiClientName: 'Claude' });
+  });
 });

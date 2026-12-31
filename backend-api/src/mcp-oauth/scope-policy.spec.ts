@@ -12,6 +12,7 @@ const EXPECTED = {
   'reports:read': { kind: 'read', capability: 'read' },
   'comments:read': { kind: 'read', capability: 'read' },
   'comments:write': { kind: 'write', capability: 'comment' },
+  'comments:resolve': { kind: 'write', capability: 'comment' },
   'suggestions:write': { kind: 'write', capability: 'comment' },
   'shares:write': { kind: 'write', capability: 'share' },
   'dashboards:read': { kind: 'read', capability: 'read' },

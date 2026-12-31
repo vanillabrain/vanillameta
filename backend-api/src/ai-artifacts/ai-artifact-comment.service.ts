@@ -46,6 +46,7 @@ import {
 import { canonicalReport, reportHash, reportId, ReportActor } from '../reports/report-contract';
 import { ArtifactParticipant, artifactParticipations } from './ai-artifact-access';
 import {
+  ArtifactAnchorRequest,
   ArtifactCommentList,
   ArtifactCommentWrite,
   artifactThreadRequest,
@@ -77,7 +78,8 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 const anchorNotLocated = () =>
   new ConflictException({
     statusCode: 409,
-    message: '본문에서 선택한 부분을 한 곳으로 찾지 못했습니다. 선택을 다시 해 주세요.',
+    message:
+      '본문에서 선택한 부분을 한 곳으로 찾지 못했습니다. 앞뒤 문맥을 더 넣거나 선택을 다시 해 주세요.',
     code: 'ARTIFACT_ANCHOR_NOT_LOCATED',
   });
 
@@ -97,13 +99,32 @@ async function headDocument(manager: EntityManager, id: string) {
 async function placeAnchor(
   manager: EntityManager,
   id: string,
-  anchor: ReportTextAnchor,
+  anchor: ArtifactAnchorRequest,
 ): Promise<ReportTextAnchor> {
   const head = await headDocument(manager, id);
   if (head.kind !== 'document')
     throw new BadRequestException('본문 위치는 문서에만 달 수 있습니다.');
-  if ([anchor.quote, anchor.prefix, anchor.suffix].some(text => LONE_SURROGATE.test(text)))
+  const { quote } = anchor;
+  const prefix = anchor.prefix ?? '';
+  const suffix = anchor.suffix ?? '';
+  if ([quote, prefix, suffix].some(text => LONE_SURROGATE.test(text)))
     throw new BadRequestException('선택한 본문 범위를 확인해 주세요.');
+  if (anchor.kind === 'quote') {
+    const found: number[] = [];
+    for (
+      let at = head.markdown.indexOf(quote);
+      at !== -1;
+      at = head.markdown.indexOf(quote, at + 1)
+    )
+      if (
+        at >= prefix.length &&
+        head.markdown.slice(at - prefix.length, at) === prefix &&
+        head.markdown.slice(at + quote.length, at + quote.length + suffix.length) === suffix
+      )
+        found.push(at);
+    if (found.length !== 1) throw anchorNotLocated();
+    return textAnchorAt(head.markdown, found[0], found[0] + quote.length);
+  }
   const location = locate(anchor, head.markdown);
   if (location.status !== 'exact' && location.status !== 'moved') throw anchorNotLocated();
   return textAnchorAt(head.markdown, location.start as number, location.end as number);
@@ -277,6 +298,7 @@ export class AiArtifactCommentService {
     rawThreadId: string,
     input: unknown,
     actor: ReportActor,
+    options: ArtifactCommentOptions = {},
   ): Promise<ArtifactCommentWrite> {
     const id = parse(reportId, rawId),
       threadId = parse(reportId, rawThreadId),
@@ -287,7 +309,7 @@ export class AiArtifactCommentService {
       body.requestId,
       { threadId, body },
       actor,
-      {},
+      options,
       async ({ manager, artifact, now }) => {
         const thread = await this.visibleThread(manager, artifact, actor, threadId);
         if (!managesThread(thread, actor.id, artifact.ownerId))

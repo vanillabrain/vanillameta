@@ -10,6 +10,19 @@ import {
 } from '../reports/report-comment-contract';
 import { reportId } from '../reports/report-contract';
 
+/**
+ * For an AI that cannot count UTF-16 units: the server finds the one place the quote is in, with its
+ * context when the quote repeats, and stores that place as a text anchor.
+ */
+export const quoteAnchor = z
+  .object({
+    kind: z.literal('quote'),
+    quote: textAnchor.shape.quote,
+    prefix: textAnchor.shape.prefix.optional(),
+    suffix: textAnchor.shape.suffix.optional(),
+  })
+  .strict();
+
 export const artifactThreadRequest = z
   .object({
     requestId: reportId,
@@ -17,7 +30,7 @@ export const artifactThreadRequest = z
     revision: z.number().int().positive().max(2_147_483_647),
     body: commentReplyRequest.shape.body,
     /** Omitted: a comment on the whole artifact. A text anchor is for documents only. */
-    anchor: textAnchor.optional(),
+    anchor: z.discriminatedUnion('kind', [textAnchor, quoteAnchor]).optional(),
   })
   .strict();
 
@@ -47,3 +60,5 @@ export type ArtifactCommentWrite = {
   resultId: string;
   thread: ArtifactThreadView;
 };
+
+export type ArtifactAnchorRequest = z.infer<typeof quoteAnchor> | ReportTextAnchor;
