@@ -49,7 +49,7 @@ const find = (node: Node, tag: string): Node[] =>
   childrenOf(node).flatMap(child => (tagOf(child) === tag ? [child] : find(child, tag)));
 
 /** The page checks addresses while it draws. This reads the tree before that. */
-const safeAddress = (value: unknown) => {
+export const safeAddress = (value: unknown) => {
   const text = String(value ?? '');
   if (!/^(?:https?:\/\/|mailto:)/i.test(text)) return undefined;
   try {
