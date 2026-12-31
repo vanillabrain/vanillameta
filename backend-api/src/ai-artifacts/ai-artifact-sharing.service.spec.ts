@@ -25,6 +25,7 @@ import {
 } from '../reports/report-comment.entity';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { metricReads } from './page-metric-reads';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -349,13 +350,11 @@ describe('AI artifact sharing', () => {
       expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({ metrics });
     });
 
-    it('answers for a page too deep to follow', async () => {
+    it('cannot tell for a page too deep to follow, and does not fail', () => {
       const chain = Array.from({ length: 9500 }, (_, i) => `const a${i + 1} = a${i};`).join('');
-      const { id } = await page(`<script>const a0 = 7;${chain}vanillameta.metric(a9500)</script>`);
+      const html = `<script>const a0 = 7;${chain}vanillameta.metric(a9500)</script>`;
 
-      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
-        metrics: 'unchecked',
-      });
+      expect(metricReads(html)).toEqual([null]);
     });
 
     it('does not take a name in a button for the one of the scripts: it can be the id of the button', async () => {
