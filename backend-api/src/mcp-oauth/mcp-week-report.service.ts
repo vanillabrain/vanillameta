@@ -14,6 +14,8 @@ import { MCP_SCOPE_POLICY } from './scope-policy';
 export class ReportedNumbersOffException extends ForbiddenException {}
 
 const WRITE = 'week-reports:write';
+/** No metric is started after this, so that the answer arrives before a proxy gives up on the call (300 s). */
+const START_WITHIN_MS = 120_000;
 
 /** Weekly numbers for an MCP connection, through the service the screen uses. */
 @Injectable()
@@ -37,7 +39,16 @@ export class McpWeekReportService {
     const week =
       input.week === undefined ? (await this.reports.weeks()).previous : parseWeek(input.week);
     const metrics: Awaited<ReturnType<typeof this.reportOne>>[] = [];
+    const startUntil = Date.now() + START_WITHIN_MS;
     for (const metric of input.metrics) {
+      if (Date.now() > startUntil) {
+        metrics.push({
+          ...metric,
+          outcome: 'failed',
+          reason: 'Not tried: the metrics before it took too long. Call again with only this one.',
+        });
+        continue;
+      }
       // Once a number is kept, a refusal of the whole call would say that nothing changed.
       const isFirst = metrics.every(({ outcome }) => outcome === 'failed');
       metrics.push(await this.reportOne(principal, input.id, week, metric, isFirst));

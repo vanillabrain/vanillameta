@@ -538,6 +538,20 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     });
   });
 
+  it('keeps every digit of a sum that a number cannot hold, in a file too', async () => {
+    const file = await writeSource(
+      `CREATE TABLE uploaded_data AS SELECT n AS amount, region
+       FROM (VALUES (9007199254740992::BIGINT, 'A'), (1, 'A'), (2, 'B')) t(n, region)`,
+    );
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename: file } });
+    await db.getRepository(Database).update(1, { connectionConfig });
+    const { rows } = await bi.metricValues(1, { by: 'region' }, OWNER, 0);
+    expect(rows).toEqual([
+      { name: 'A', value: '9007199254740993' },
+      { name: 'B', value: 2 },
+    ]);
+  });
+
   it('groups by what the catalog declares: a date that is a category there comes largest first', async () => {
     const read = await catalog.read({ sourceId: 1 }, OWNER);
     await catalog.save(

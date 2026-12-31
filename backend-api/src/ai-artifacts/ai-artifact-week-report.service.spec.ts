@@ -565,6 +565,20 @@ describe('numbers reported for a week in an artifact', () => {
       expect((await list()).reports).toHaveLength(1);
     });
 
+    it('answers before a proxy gives up: after two minutes it tries no other metric and says so', async () => {
+      const call = await connect(maker, ['week-reports:write']);
+      answers.mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 121_000);
+        return values(SECRET);
+      });
+      const { json } = await call('vm_report_week', { id, metrics: metrics() });
+      expect(json.metrics).toMatchObject([
+        { metricId: sales, outcome: 'reported' },
+        { metricId: visits, outcome: 'failed', reason: expect.stringContaining('Not tried') },
+      ]);
+      expect((await list()).reports).toHaveLength(1);
+    });
+
     it('refuses the whole call for a grade that may not write, another organization or no edit right', async () => {
       await share(low, 'edit');
       await share(mate, 'view');
