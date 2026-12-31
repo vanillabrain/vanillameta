@@ -93,6 +93,21 @@ export function databaseConnection(knex: Knex): Promise<any> {
   });
 }
 
+/** A query that is told at once when the server has no TLS; the pool by itself tries for 30 s and then does not say why. */
+export async function unlessNoTls<T>(knex: Knex, query: PromiseLike<T>): Promise<T> {
+  const { pool } = knex.client;
+  let refused: (event: number, error: any) => void;
+  const noTls = new Promise<never>((_, reject) => {
+    refused = (_event, error) => hasNoTls(error) && reject(error);
+  });
+  pool?.on('createFail', refused);
+  try {
+    return await Promise.race([query, noTls]);
+  } finally {
+    pool?.removeListener('createFail', refused);
+  }
+}
+
 type Shared<T> = { answer: T; startedAt: Date };
 const reads = new Map<string, Promise<Shared<unknown>>>();
 
@@ -108,9 +123,21 @@ export function sharedRead<T>(key: string, read: () => Promise<T>): Promise<Shar
   return started;
 }
 
+/** The server offers no encryption. Neither driver goes on without it. */
+export const hasNoTls = (error: any): boolean =>
+  error?.message === 'The server does not support SSL connections' ||
+  error?.code === 'HANDSHAKE_NO_SSL_SUPPORT';
+
+export const NO_TLS = {
+  code: 'DATABASE_NO_TLS',
+  message:
+    '회사 DB가 암호화(TLS)를 지원하지 않아 연결하지 못했습니다. 데이터를 연결한 사람이 연결 정보에서 암호화를 «사용 안 함»으로 바꾸면 암호화 없이 연결합니다.',
+};
+
 /** What a person is told. The driver's own words name hosts, tables and SQL, so they stay here. */
 export function databaseFailure(error: any, connected: boolean): HttpException {
   if (error instanceof HttpException) return error;
+  if (!connected && hasNoTls(error)) return new BadGatewayException(NO_TLS);
   if (!connected)
     return new BadGatewayException({
       code: 'DATABASE_UNREACHABLE',

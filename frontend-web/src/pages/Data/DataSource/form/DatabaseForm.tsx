@@ -1,11 +1,16 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { TextField } from '@/components/ui/text-field';
+import { NativeSelectOption } from '@/components/ui/native-select';
 import SubmitButton from '@/components/button/SubmitButton';
+
+/** The word the server keeps for encryption without a check of the certificate. */
+export const TLS_UNCHECKED = 'no-verify';
 
 const DatabaseForm = props => {
   const { t } = useTranslation();
   const { testConnect, formData, setFormData } = props;
+  const ssl = formData?.default?.ssl;
   const handleSubmit = data => {
     data.preventDefault();
     const item = {
@@ -15,6 +20,7 @@ const DatabaseForm = props => {
       user: data.target.user.value,
       password: data.target.password.value,
       database: data.target.database.value,
+      ...(ssl !== undefined && { ssl }),
     };
     testConnect(item);
   };
@@ -59,12 +65,30 @@ const DatabaseForm = props => {
           onChange={handleChange}
         />
         <TextField
-          label="Schema"
+          label={t('dataSource.databaseName')}
           name="database"
           value={formData?.default?.database || ''}
           required
           onChange={handleChange}
         />
+        {ssl !== undefined && (
+          <TextField
+            select
+            label={t('dataSource.tls')}
+            name="ssl"
+            value={ssl ? 'on' : 'off'}
+            helperText={ssl === TLS_UNCHECKED ? t('dataSource.tlsUnchecked') : ssl ? undefined : t('dataSource.tlsOffHelp')}
+            onChange={event =>
+              setFormData(prevState => ({
+                ...prevState,
+                default: { ...prevState.default, ssl: event.target.value === 'on' && TLS_UNCHECKED },
+              }))
+            }
+          >
+            <NativeSelectOption value="on">{t('dataSource.tlsOn')}</NativeSelectOption>
+            <NativeSelectOption value="off">{t('dataSource.tlsOff')}</NativeSelectOption>
+          </TextField>
+        )}
         <SubmitButton label="TEST CONNECT" type="submit" />
       </div>
     </form>

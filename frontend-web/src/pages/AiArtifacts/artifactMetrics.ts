@@ -66,6 +66,7 @@ const DATABASE_REASONS: Record<string, Reason> = {
   DATABASE_CHANGED: 'changed',
   DATABASE_ZONE: 'zone',
   DATABASE_UNREACHABLE: 'unreachable',
+  DATABASE_NO_TLS: 'noTls',
   DATABASE_NOT_NUMBER: 'notNumber',
 };
 
@@ -79,6 +80,7 @@ type Reason =
   | 'changed'
   | 'zone'
   | 'unreachable'
+  | 'noTls'
   | 'notNumber';
 export type MetricAnswer = { data: Values } | { reason: Reason };
 

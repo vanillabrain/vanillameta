@@ -35,6 +35,7 @@ import { createHash } from 'crypto';
 import { AnalysisUpload, DuckDBService } from '../analysis/duckdb.service';
 import { diffFileSchema } from './file-schema-diff';
 import { FileCorrection } from '../analysis/file-correction';
+import { savedTls } from '../connection/database-specific.config';
 import { assertSourceEngineAllowed, isSourceEngineAllowed } from '../connection/source-type-policy';
 import { UserStorageService } from './user-storage.service';
 
@@ -716,6 +717,9 @@ export class DatabaseService {
         '데이터 소스 접속 정보를 복호화할 수 없습니다 (키가 변경됐거나 데이터가 손상됐습니다)',
       );
     }
+    // The form shows what is in use now, also for a connection from before there was a choice.
+    if (['pg', 'mysql2'].includes(databaseInfo.engine))
+      connection.ssl = savedTls(databaseInfo.engine, connection.ssl);
     databaseInfo.connectionConfig = connection;
     databaseInfo.connectionConfig = this.publicConnectionConfig(databaseInfo.connectionConfig);
     return { status: ResponseStatus.SUCCESS, data: { databaseInfo } };
