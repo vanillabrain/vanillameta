@@ -270,6 +270,7 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
     actor: number,
     correctionInput?: unknown,
     expectedEpoch?: number,
+    dropVersionId?: unknown,
   ) {
     try {
       const source = await this.owner(sourceId, actor);
@@ -279,6 +280,8 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
       const requestId = this.requestId(request);
       if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected))
         throw new BadRequestException('파일 버전을 다시 불러와 주세요.');
+      if (dropVersionId && (typeof dropVersionId !== 'string' || !UUID.test(dropVersionId)))
+        throw new BadRequestException('지워질 버전을 다시 확인해 주세요.');
       const extension = path.extname(file?.originalname || '').toLowerCase();
       if (!['.csv', '.json', '.parquet'].includes(extension))
         throw new BadRequestException('CSV / JSON / Parquet 파일을 선택해 주세요.');
@@ -294,6 +297,7 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
             extension,
             inputDigest,
             ...(correction ? [correction] : []),
+            ...(dropVersionId ? [{ dropVersionId }] : []),
           ]),
         )
         .digest('hex');
@@ -305,7 +309,8 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
           );
         return this.view(await this.expire(prior));
       }
-      if (JSON.parse(decryptConnectionConfig(source.connectionConfig)).fileModel)
+      const config = JSON.parse(decryptConnectionConfig(source.connectionConfig));
+      if (config.fileModel)
         throw new BadRequestException(
           '연결 모델은 고정 스냅샷입니다. 원본 품질을 다시 확인해 새 연결 소스로 만들어 주세요.',
         );
@@ -319,6 +324,7 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
         throw new ServiceUnavailableException(
           '보관 중인 갱신 입력이 3개입니다. 기존 작업을 확인하거나 취소한 뒤 다시 시도해 주세요.',
         );
+      await this.files.removeDroppedFiles(source.id, config);
       // Staged inputs are counted in the user's stored bytes, so this must come before the copy.
       await this.files.assertUploadWithinLimits?.(actor, size);
       const id = randomUUID(),
@@ -375,6 +381,7 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
               originalname: path.basename(file.originalname).slice(0, 256),
               extension,
               correction: correction ? JSON.stringify(correction) : null,
+              dropVersionId: (dropVersionId as string) || null,
               status: 'queued',
               attempts: 0,
               leaseToken: null,
@@ -489,6 +496,8 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
     const body = typeof failure?.getResponse === 'function' ? failure.getResponse() : undefined;
     if (body?.code === 'FILE_SCHEMA_CHANGED')
       return { code: body.code, message: body.message, changes: body.changes };
+    if (body?.code === 'FILE_VERSION_DROP_UNCONFIRMED')
+      return { code: body.code, message: body.message };
     const status = typeof failure?.getStatus === 'function' ? failure.getStatus() : 500;
     return {
       code: status === 409 ? 'FILE_REFRESH_CONFLICT' : 'FILE_REFRESH_FAILED',
@@ -597,6 +606,7 @@ export class FileRefreshService implements OnModuleDestroy, OnApplicationBootstr
             ),
           job.correction ? JSON.parse(job.correction) : undefined,
           job.actorEpoch,
+          job.dropVersionId,
         ),
       );
       await this.cleanupInput(id);

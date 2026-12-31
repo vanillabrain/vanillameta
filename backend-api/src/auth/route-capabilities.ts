@@ -185,6 +185,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'EnterpriseController.create': 'service',
   'EnterpriseController.enrollment': 'service',
   'EnterpriseController.revokeEnrollment': 'service',
+  'EnterpriseController.saveSettings': 'manage',
   'EnterpriseController.update': 'manage',
   'EnterpriseDeliveryController.groupSet': 'manage',
   'EnterpriseDeliveryController.set': 'manage',

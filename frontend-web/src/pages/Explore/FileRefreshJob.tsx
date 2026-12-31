@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get, post, postForm } from '@/helpers/apiHelper';
 import { getToken } from '@/helpers/authHelper';
 import { editorDraftKey } from '@/helpers/editorDraftStorage';
@@ -6,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
+import DropVersionConfirm from './DropVersionConfirm';
 import FileSchemaChange from './FileSchemaChange';
 import FileSchemaImpact from './FileSchemaImpact';
 
@@ -113,15 +115,18 @@ export default function FileRefreshJob({
   onLockedChange,
   columns = [],
   allowCorrection = false,
+  dropVersion,
 }: {
   sourceId: number;
   revision: string;
   disabled?: boolean;
   columns?: Array<{ name: string; type: string }>;
   allowCorrection?: boolean;
+  dropVersion?: { id: string; preview: string };
   onCompleted: (result: any) => void;
   onLockedChange: (value: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const [correctionEnabled, setCorrectionEnabled] = useState(false),
     [keyColumn, setKeyColumn] = useState(''),
     [updatedAtColumn, setUpdatedAtColumn] = useState('');
@@ -142,6 +147,7 @@ export default function FileRefreshJob({
   const [busy, setBusy] = useState(false),
     [checking, setChecking] = useState(true),
     [error, setError] = useState('');
+  const [dropConfirm, setDropConfirm] = useState(false);
   const [unknown, setUnknown] = useState(false),
     [missing, setMissing] = useState(false);
   const requestId = useRef<string | null>(null),
@@ -158,6 +164,8 @@ export default function FileRefreshJob({
   const active = !!job && ['queued', 'running'].includes(job.status);
   const unresolved = !!job && ['queued', 'running', 'failed', 'interrupted'].includes(job.status);
   const locked = busy || checking || unresolved || unknown;
+  // The job keeps the version confirmed when it was sent, so running it again gives the same refusal.
+  const dropRefused = job?.error?.code === 'FILE_VERSION_DROP_UNCONFIRMED';
   useEffect(() => {
     onLockedChange(locked);
     return () => onLockedChange(false);
@@ -315,6 +323,7 @@ export default function FileRefreshJob({
     if (pending.current || !file || disabled || locked || invalidCorrection) return;
     pending.current = true;
     setBusy(true);
+    setDropConfirm(false);
     setError('');
     const token = sequence.current,
       abort = new AbortController();
@@ -343,6 +352,7 @@ export default function FileRefreshJob({
       form.append('expectedRevision', revision);
       form.append('requestId', id);
       if (correctionEnabled) form.append('correction', JSON.stringify({ keyColumn, updatedAtColumn }));
+      if (dropVersion) form.append('dropVersionId', dropVersion.id);
       const response = await postForm(base, form, { signal: abort.signal, timeout: 360000 });
       if (token !== sequence.current || abort.signal.aborted) return;
       apply(unwrap(response, sourceId, id), true);
@@ -398,6 +408,7 @@ export default function FileRefreshJob({
           disabled={disabled || locked}
           onChange={event => {
             setFile(event.target.files?.[0] ?? null);
+            setDropConfirm(false);
             setError('');
           }}
         />
@@ -407,10 +418,21 @@ export default function FileRefreshJob({
         <p className="min-w-0 flex-1 break-words text-sm" aria-live="polite">
           {file ? `선택한 파일: ${file.name}` : '선택한 파일 없음'}
         </p>
-        <Button disabled={disabled || locked || !file || invalidCorrection} onClick={() => void submit()}>
+        <Button
+          disabled={disabled || locked || !file || invalidCorrection}
+          onClick={() => (dropVersion ? setDropConfirm(true) : void submit())}
+        >
           {correctionEnabled ? '검증 후 정정 반영' : '검증 후 파일 교체'}
         </Button>
       </div>
+      {dropConfirm && dropVersion && file && (
+        <DropVersionConfirm
+          preview={dropVersion.preview}
+          disabled={disabled || locked || invalidCorrection}
+          onConfirm={() => void submit()}
+          onCancel={() => setDropConfirm(false)}
+        />
+      )}
       {allowCorrection && keyColumns.length > 0 && timeColumns.length > 0 && (
         <details className="my-3 rounded-lg border bg-muted/30 p-3">
           <summary className="cursor-pointer text-sm font-medium">지연·정정 데이터 반영 설정</summary>
@@ -496,7 +518,7 @@ export default function FileRefreshJob({
       )}
       {job?.error && (
         <Notice severity="error" className="my-2">
-          {job.error.message}
+          {dropRefused ? t('fileVersions.dropRefused') : job.error.message}
         </Notice>
       )}
       {correctionEnabled && !allowCorrection && (
@@ -552,7 +574,7 @@ export default function FileRefreshJob({
           정리가 끝날 때까지 보관 한도에 포함됩니다.
         </p>
       )}
-      {job && ['failed', 'interrupted'].includes(job.status) && (
+      {job && ['failed', 'interrupted'].includes(job.status) && !dropRefused && (
         <p className="my-2 text-xs text-muted-foreground">
           같은 입력으로 다시 실행하거나 활성화를 취소하세요. 다른 파일은 이 작업을 취소한 뒤 선택할 수 있습니다.
         </p>
@@ -563,7 +585,7 @@ export default function FileRefreshJob({
             같은 갱신 요청 확인
           </Button>
         )}
-        {job && ['queued', 'interrupted', 'failed'].includes(job.status) && !unknown && (
+        {job && ['queued', 'interrupted', 'failed'].includes(job.status) && !unknown && !dropRefused && (
           <Button
             disabled={
               busy ||

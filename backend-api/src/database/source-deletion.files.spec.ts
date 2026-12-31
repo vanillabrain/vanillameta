@@ -107,7 +107,12 @@ describe('UC055 metadata deletion with real managed files', () => {
     await duck.registerImport(result.filename, id);
     return result.filename;
   };
-  const source = async (id: number, filename: string, versions: string[] = []) =>
+  const source = async (
+    id: number,
+    filename: string,
+    versions: string[] = [],
+    droppedFiles: string[] = [],
+  ) =>
     db.manager.insert(Database, {
       id,
       ownerId: 1,
@@ -119,6 +124,7 @@ describe('UC055 metadata deletion with real managed files', () => {
           client: 'duckdb',
           connection: { filename },
           ...(versions.length ? { fileVersions: versions.map(filename => ({ filename })) } : {}),
+          droppedFiles,
         }),
       ),
     });
@@ -179,6 +185,20 @@ describe('UC055 metadata deletion with real managed files', () => {
       (await service.cleanup(receipt.receiptId, 1, { requestId: input.requestId })).data.cleanup
         .status,
     ).toBe('complete');
+  });
+  it('removes dropped versions still on disk besides the five kept ones', async () => {
+    const kept: string[] = [];
+    for (let n = 0; n < 5; n++) kept.push(await imported());
+    const partlyRemoved = await imported();
+    const emptied = path.dirname(partlyRemoved);
+    for (const name of await fs.readdir(emptied)) await fs.rm(path.join(emptied, name));
+    const gone = path.join(root, randomUUID(), 'data.duckdb');
+    await source(1, kept[0], kept, [await imported(), partlyRemoved, gone]);
+    expect((await service.impact(1, 1)).data.managedFileCount).toBe(7);
+    const { input, receipt } = await remove();
+    const done = await service.cleanup(receipt.receiptId, 1, { requestId: input.requestId });
+    expect(done.data.cleanup.status).toBe('complete');
+    expect(await fs.readdir(root)).toEqual([]);
   });
   it('blocks a nested shared file during impact/delete and after metadata commit during cleanup', async () => {
     const filename = await imported();
