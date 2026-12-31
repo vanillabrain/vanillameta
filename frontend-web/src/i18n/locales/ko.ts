@@ -489,7 +489,12 @@ export default {
       },
       ai: {
         lookingAt: '보고 있는 시안: {{name}}',
-        removed: '지운 시안: {{names}}',
+        only: "'{{name}}'만 바꿨습니다. 다른 시안 {{count}}개는 그대로입니다.",
+        changed: '바꾼 시안: {{names}}.',
+        added: '새 시안: {{names}}.',
+        kept: '나머지 {{count}}개는 그대로입니다.',
+        none: '시안의 내용은 모두 그대로입니다.',
+        removed: '지운 시안: {{names}}.',
       },
     },
     copy: {

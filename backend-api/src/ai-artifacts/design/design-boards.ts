@@ -247,6 +247,27 @@ export function editBoards(html: string, { put, remove = [], order }: BoardEdit)
   ].join('');
 }
 
+const GONE = /<section\b[^<>]*\sdata-remove(?=[\s=>/])[^<>]*>\s*<\/section\s*>/gi;
+
+/**
+ * The design after an AI's answer to an edit: the boards it changed or added, each complete, and an empty
+ * section with data-remove for a board to take away. What it does not name stays. When it names all that
+ * are left, they stand in its order.
+ */
+export function answeredBoards(html: string, answer: string): string {
+  const remove: string[] = [];
+  const written = answer.replace(GONE, section => {
+    remove.push(/\sid\s*=\s*["']?([\w-]+)/i.exec(section)?.[1] ?? '');
+    return '';
+  });
+  if (!written.trim()) return editBoards(html, { remove });
+  const given = readDesign(written).boards.map(({ id }) => id);
+  const isWhole = readDesign(html).boards.every(
+    ({ id }) => given.includes(id) || remove.includes(id),
+  );
+  return editBoards(html, { put: written, remove, order: isWhole ? given : undefined });
+}
+
 export type BoardName = { id: string; name: string };
 export type BoardChanges = {
   changed: BoardName[];

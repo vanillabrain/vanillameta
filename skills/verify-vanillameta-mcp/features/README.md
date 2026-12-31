@@ -30,6 +30,7 @@ This directory is the maintained source for verifying how an AI host creates art
 | --- | --- | --- |
 | Connect an AI host and choose permissions | [connect-and-consent.md](connect-and-consent.md) | organization membership |
 | Create, update and delete artifacts over MCP | [write-artifacts.md](write-artifacts.md) | an approved grant with `artifacts:write` |
+| Change one board of a design over MCP | [design.md](design.md) | grants with `artifacts:read` and `artifacts:write` |
 | Open an artifact in the browser | [view-artifacts.md](view-artifacts.md) | at least one artifact of the kind |
 | Keep artifacts across a restart and an upgrade | [survive-restart.md](survive-restart.md) | a kept stack with artifacts |
 | Refuse a write while the connection is being revoked | [revoke-while-writing.md](revoke-while-writing.md) | an approved grant |

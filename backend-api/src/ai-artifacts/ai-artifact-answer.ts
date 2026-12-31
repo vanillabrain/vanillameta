@@ -1,4 +1,5 @@
 import { AiArtifactKind, isAiArtifactKind, KIND_FACTS } from './ai-artifact-kinds';
+import { answeredBoards } from './design/design-boards';
 
 export type ParsedArtifactAnswer = {
   kind: AiArtifactKind;
@@ -121,7 +122,7 @@ function withoutEdgeBlanks(find: string[], replace: string[]): [string[], string
  * blocks are passed over, but not marks of another kind: they may be a change too. Lines that are removed
  * take their line break along: a blank line would end a Markdown table.
  */
-function withChanges(answer: string, current: string): string | null {
+function withChanges(answer: string, current: string, lineEnd = '\n'): string | null {
   const changes: Array<{ at: number; end: number; text: string }> = [];
   let part: 'none' | 'find' | 'replace' = 'none';
   let find: string[] = [];
@@ -144,10 +145,10 @@ function withChanges(answer: string, current: string): string | null {
       if (part !== 'replace') return null;
       part = 'none';
       [find, replace] = withoutEdgeBlanks(find, replace);
-      const text = find.join('\n');
+      const text = find.join(lineEnd);
       const at = current.indexOf(text);
       if (!text.trim() || at < 0 || current.indexOf(text, at + 1) >= 0) return null;
-      const made = replace.join('\n');
+      const made = replace.join(lineEnd);
       const end = at + text.length;
       const wholeLines = (at === 0 || current[at - 1] === '\n') && current[end] === '\n';
       changes.push({ at, end: !made && wholeLines ? end + 1 : end, text: made });
@@ -194,6 +195,9 @@ function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boole
  * artifact, so that the caller can ask for the whole. Text with marks in it is taken for a whole
  * artifact only after the whole was asked for (`askedWhole`), and never when it starts with one. A very
  * short document is then what the person wanted, too.
+ *
+ * Of a design only the changed boards come back, and the others stay the same to the letter. Throws
+ * DesignEditError with the reason when one of them cannot be used.
  */
 export function parseArtifactEdit(
   raw: string,
@@ -205,7 +209,9 @@ export function parseArtifactEdit(
   // Nothing but the end of a fence or one more separator.
   if (/^[\s`-]*$/.test(answer.body))
     return answer.title === current.title ? null : contentOf(answer, current.body);
-  const before = current.body.replace(/\r\n?/g, '\n');
+  const isDesign = answer.kind === 'design';
+  const lineEnd = isDesign && current.body.includes('\r\n') ? '\r\n' : '\n';
+  const before = isDesign ? current.body : current.body.replace(/\r\n?/g, '\n');
   const changes = hasMarks(before)
     ? markOf(firstLine(answer.body)) === 'find'
     : hasMarks(answer.body);
@@ -213,10 +219,12 @@ export function parseArtifactEdit(
     const doubtful = askedWhole ? firstLine(answer.body) : answer.body;
     if (hasMarks(doubtful) || hasOtherMarks(doubtful)) return null;
     const whole = parseArtifactAnswer(raw);
+    if (whole && isDesign && isWhole(whole, before))
+      return { ...whole, content: { html: answeredBoards(before, String(whole.content.html)) } };
     if (!whole || isWhole(whole, before)) return whole;
     return askedWhole && KIND_FACTS[whole.kind].body === 'markdown' ? whole : null;
   }
-  const body = withChanges(answer.body, before);
+  const body = withChanges(answer.body, before, lineEnd);
   return body === null ? null : contentOf(answer, body);
 }
 

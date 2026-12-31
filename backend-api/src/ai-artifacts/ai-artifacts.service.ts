@@ -34,7 +34,15 @@ import {
   NAMED_KINDS,
 } from './ai-artifact-kinds';
 import { AiArtifact } from './ai-artifact.entity';
-import { problemsText, readDesign } from './design/design-boards';
+import {
+  BoardChanges,
+  boardChanges,
+  BoardEdit,
+  DesignEditError,
+  editBoards,
+  problemsText,
+  readDesign,
+} from './design/design-boards';
 
 export type AiArtifactActor = { actorId: number };
 /**
@@ -127,6 +135,8 @@ export type AiArtifactSummary = {
   title: string;
   revision: number;
   updatedAt: string;
+  /** After an update of a design: what became of each board. */
+  boards?: BoardChanges;
 };
 
 /** Whether the current revision failed on the screen of someone it is shared with. */
@@ -153,6 +163,20 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, message: string): T {
     );
   }
   return result.data;
+}
+
+/** The content with only some boards of a design sent, over what is saved now. */
+function withBoards({ kind, content }: AiArtifact, edit: BoardEdit): Record<string, unknown> {
+  if (kind !== 'design')
+    throw new BadRequestException(`boards: only a design has boards, this is a ${kind}`);
+  if (edit.put === undefined && !edit.remove?.length && !edit.order)
+    throw new BadRequestException('boards: put, remove or order is needed');
+  try {
+    return { html: editBoards(String(content.html), edit) };
+  } catch (error) {
+    if (error instanceof DesignEditError) throw new BadRequestException(`boards: ${error.message}`);
+    throw error;
+  }
 }
 
 @Injectable()
@@ -286,6 +310,8 @@ export class AiArtifactsService {
       expectedRevision: unknown;
       title?: unknown;
       content?: unknown;
+      /** For a design, in place of `content`: only the boards that change. */
+      boards?: BoardEdit;
       images?: SentImage[];
       /**
        * Goes on with the change that made `expectedRevision`: what this replaces is a step of the same work
@@ -312,14 +338,16 @@ export class AiArtifactsService {
     if (current.revision !== expectedRevision) throw new ConflictException('revision mismatch');
     const title =
       input.title === undefined ? current.title : parse(titleSchema, input.title, 'title');
+    if (input.boards && input.content !== undefined)
+      throw new BadRequestException('send content or boards, not both');
+    const sent = input.boards ? withBoards(current, input.boards) : input.content;
     const content =
-      input.content === undefined
+      sent === undefined
         ? current.content
-        : (parse(
-            aiArtifactContentSchemas[current.kind],
-            input.content,
-            `${current.kind} content`,
-          ) as Record<string, unknown>);
+        : (parse(aiArtifactContentSchemas[current.kind], sent, `${current.kind} content`) as Record<
+            string,
+            unknown
+          >);
     const updatedAt = new Date().toISOString();
     const revision = current.revision + 1;
     const result = await this.repo(manager)
@@ -353,7 +381,12 @@ export class AiArtifactsService {
     await holdPublished(manager, current);
     if (!input.continues || current.updatedBy !== actor.actorId)
       await this.keepReplaced(manager, current);
-    return this.summary({ ...current, title, content, revision, updatedAt });
+    return {
+      ...this.summary({ ...current, title, content, revision, updatedAt }),
+      ...(current.kind === 'design'
+        ? { boards: boardChanges(String(current.content.html), String(content.html)) }
+        : {}),
+    };
   }
 
   /** Only after the conditional update: `replaced` is what it replaced. */

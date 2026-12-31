@@ -334,6 +334,7 @@ describe('AI artifact routes', () => {
         selected: { text: 's' },
         metricSource: 3,
         images: ['i'],
+        board: 'b2',
       })
       .expect(201);
 
@@ -348,6 +349,7 @@ describe('AI artifact routes', () => {
       { text: 's' },
       3,
       ['i'],
+      'b2',
     );
   });
 

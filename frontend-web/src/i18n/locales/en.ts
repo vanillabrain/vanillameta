@@ -501,7 +501,12 @@ export default {
       },
       ai: {
         lookingAt: 'Draft you are looking at: {{name}}',
-        removed: 'Removed: {{names}}',
+        only: 'Only “{{name}}” was changed. Other drafts, left as they were: {{count}}.',
+        changed: 'Changed: {{names}}.',
+        added: 'New: {{names}}.',
+        kept: 'Left as they were: {{count}}.',
+        none: 'The contents of all drafts are as they were.',
+        removed: 'Removed: {{names}}.',
       },
     },
     copy: {
