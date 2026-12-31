@@ -1260,6 +1260,18 @@ export class BiService {
     );
     return { values, isInstant: !!read.isInstant, readAt };
   }
+  /** The source of the first of these metrics that everyone in `readers` may read. */
+  async sharedSourceOf(metricIds: number[], readers: number[]): Promise<number | null> {
+    for (const id of metricIds) {
+      const metric = await this.db.manager.findOne(Metric, { where: { id } });
+      if (!metric || !isSaved(metric)) continue;
+      const may = await Promise.all(
+        readers.map(reader => this.mayReadSourceOf(metric, reader, this.db.manager)),
+      );
+      if (may.every(Boolean)) return metric.databaseId;
+    }
+    return null;
+  }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
   async canReadMetric(metricId: number, actor: number, manager = this.db.manager) {
     const metric = await manager.findOne(Metric, { where: { id: metricId } });

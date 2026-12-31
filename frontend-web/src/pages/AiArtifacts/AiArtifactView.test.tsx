@@ -37,7 +37,7 @@ vi.mock('@/api/aiArtifactService', () => ({
     create: vi.fn(),
     update: vi.fn(),
     editByAi: vi.fn(),
-    turns: vi.fn(async () => []),
+    turns: vi.fn(async () => ({ items: [], metricSource: null })),
   },
 }));
 const post = vi.hoisted(() => vi.fn());

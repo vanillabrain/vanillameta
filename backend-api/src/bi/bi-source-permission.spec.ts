@@ -609,6 +609,9 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await grant();
     expect(await bi.canReadMetric(1, GRANTEE)).toBe(true);
     expect(await bi.canReadMetric(1, OUTSIDER)).toBe(false);
+    // Metric 99 does not exist, and the next one counts.
+    expect(await bi.sharedSourceOf([99, 1], [OWNER, GRANTEE])).toBe(1);
+    expect(await bi.sharedSourceOf([1], [OWNER, OUTSIDER])).toBeNull();
     await db.getRepository(EnterpriseResourceGrant).clear();
     expect(await bi.canReadMetric(1, GRANTEE)).toBe(false);
   });

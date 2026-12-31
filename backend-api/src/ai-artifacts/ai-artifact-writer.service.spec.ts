@@ -51,7 +51,7 @@ describe('AI artifact writer', () => {
   let artifacts: AiArtifactsService;
   let generate: jest.Mock;
   let writer: AiArtifactWriterService;
-  let bi: { metrics: jest.Mock; metricColumns: jest.Mock };
+  let bi: { metrics: jest.Mock; metricColumns: jest.Mock; sharedSourceOf: jest.Mock };
   const saved = Object.fromEntries(ENV_KEYS.map(key => [key, process.env[key]]));
 
   beforeAll(async () => {
@@ -118,7 +118,11 @@ describe('AI artifact writer', () => {
       },
     ]);
     generate = jest.fn();
-    bi = { metrics: jest.fn(), metricColumns: jest.fn() };
+    bi = {
+      metrics: jest.fn(),
+      metricColumns: jest.fn(),
+      sharedSourceOf: jest.fn(async () => null),
+    };
     writer = new AiArtifactWriterService(
       artifacts,
       { generate } as unknown as LlmGateway,
@@ -129,6 +133,20 @@ describe('AI artifact writer', () => {
 
   const answer = (text: string) => generate.mockResolvedValue(text);
   const rowsOf = () => db.getRepository(AiArtifact).find();
+
+  it('tells which data a page reads its numbers from, by what its owner may read as well', async () => {
+    answer(answerOf('html', '매출', PAGE));
+    const { id: plain } = await writer.create(owner, '페이지');
+    expect((await writer.turns(1, plain)).metricSource).toBeNull();
+    expect(bi.sharedSourceOf).not.toHaveBeenCalled();
+
+    const live = "<script>vanillameta.metric(12, {by: '지역'})</script>";
+    answer(answerOf('html', '매출', PAGE + live));
+    const { id } = await writer.create(owner, '대시보드');
+    bi.sharedSourceOf.mockResolvedValue(7);
+    expect((await writer.turns(1, id)).metricSource).toBe(7);
+    expect(bi.sharedSourceOf).toHaveBeenCalledWith([12], [1, 1]);
+  });
 
   it('creates the artifact the answer describes, for the signed-in owner', async () => {
     answer(answerOf('html', '설문 결과', PAGE));

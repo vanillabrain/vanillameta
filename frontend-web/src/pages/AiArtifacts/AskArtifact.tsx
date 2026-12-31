@@ -46,6 +46,8 @@ type Props = {
   aboutOutdated?: boolean;
   onAboutRemove?: () => void;
   proposal?: Proposal;
+  /** The data that the artifact already reads its numbers from. It is picked until the person picks otherwise. */
+  usedSource?: number | null;
   className?: string;
 };
 
@@ -65,6 +67,7 @@ export default function AskArtifact({
   aboutOutdated,
   onAboutRemove,
   proposal,
+  usedSource,
   className,
 }: Props) {
   const { t } = useTranslation();
@@ -75,7 +78,9 @@ export default function AskArtifact({
   const [files, setFiles] = useState<AttachedFile[]>([]);
   const [reading, setReading] = useState(false);
   const [sources, setSources] = useState<MetricSource[]>([]);
-  const [source, setSource] = useState<number>();
+  const [pickedSource, setPickedSource] = useState<number | null>();
+  const source =
+    pickedSource === undefined ? sources.find(({ id: known }) => known === usedSource)?.id : pickedSource ?? undefined;
   const sourceId = useId();
   const [refused, setRefused] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
@@ -342,7 +347,7 @@ export default function AskArtifact({
               className="max-w-full min-w-0"
               value={source ?? ''}
               disabled={busy || off}
-              onChange={event => setSource(Number(event.target.value) || undefined)}
+              onChange={event => setPickedSource(Number(event.target.value) || null)}
             >
               <NativeSelectOption value="">{t('aiArtifact.metrics.none')}</NativeSelectOption>
               {sources.map(({ id: value, name }) => (

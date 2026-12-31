@@ -38,7 +38,7 @@ import {
 } from './ai-artifact-prompts';
 import { AttachedFile, asWritten, filesOf } from './ai-artifact-files';
 import { SentImage, imageLabel, imagesOf } from './ai-artifact-images';
-import { metricsBlock } from './ai-artifact-metrics';
+import { metricsBlock, metricsNamedBy } from './ai-artifact-metrics';
 import { keptPart, selectionOf } from './ai-artifact-selection';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -324,10 +324,23 @@ export class AiArtifactWriterService {
     });
   }
 
-  /** The person's own conversation about an artifact they may edit. */
-  async turns(actorId: number, id: string): Promise<{ items: AiArtifactTurnView[] }> {
-    const { id: artifactId } = await this.artifacts.editable({ actorId }, id);
-    return { items: await ownTurns(this.db.manager, { artifactId, userId: actorId }) };
+  /**
+   * The person's own conversation about an artifact they may edit, and the data that it reads its numbers from: the
+   * form picks that, because without it the model is not told the columns. The owner has to be able to read it too, so
+   * that an id someone wrote into a page never picks data they have no right to.
+   */
+  async turns(
+    actorId: number,
+    id: string,
+  ): Promise<{ items: AiArtifactTurnView[]; metricSource: number | null }> {
+    const current = await this.artifacts.editable({ actorId }, id);
+    const named = metricsNamedBy(current.kind, current.content);
+    return {
+      items: await ownTurns(this.db.manager, { artifactId: current.id, userId: actorId }),
+      metricSource: named
+        ? await this.bi.sharedSourceOf(named.ids, [actorId, current.ownerId])
+        : null,
+    };
   }
 
   /**

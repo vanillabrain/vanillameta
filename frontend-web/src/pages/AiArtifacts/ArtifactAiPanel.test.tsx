@@ -14,6 +14,8 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => 'scope' }));
 vi.mock('@/hooks/useAiStatus', () => ({ useAiStatus: () => ({ configured: true, provider: 'openai', model: 'm' }) }));
+const sources = vi.hoisted(() => vi.fn(async (): Promise<{ id: number; name: string }[]> => []));
+vi.mock('./artifactMetrics', () => ({ metricSources: sources }));
 const service = vi.hoisted(() => ({ editByAi: vi.fn(), turns: vi.fn(), undoTurn: vi.fn() }));
 vi.mock('@/api/aiArtifactService', () => ({ aiArtifactService: service }));
 
@@ -39,6 +41,7 @@ const turn = (turnId: number, instruction: string, revision: number | null, repl
   metric: null as AiArtifactTurn['metric'],
   boards: null as AiArtifactTurn['boards'],
 });
+const told = (items: ReturnType<typeof turn>[], metricSource: number | null = null) => ({ items, metricSource });
 const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) => ({
   id,
   kind: 'html',
@@ -50,7 +53,7 @@ const answered = (kept: ReturnType<typeof turn>, revision = kept.revision ?? 2) 
 /** The server keeps the turn it answers with. */
 const answers = (kept: ReturnType<typeof turn>) =>
   service.editByAi.mockImplementation(async () => {
-    service.turns.mockResolvedValue([kept]);
+    service.turns.mockResolvedValue(told([kept]));
     return answered(kept);
   });
 const panel = (props: Partial<React.ComponentProps<typeof ArtifactAiPanel>> = {}) => (
@@ -81,12 +84,14 @@ function show(props?: Parameters<typeof panel>[0]) {
 beforeEach(() => {
   vi.resetAllMocks();
   reload.mockResolvedValue(undefined);
-  service.turns.mockResolvedValue([]);
+  service.turns.mockResolvedValue(told([]));
 });
 afterEach(cleanup);
 
 it('shows what was said on an earlier visit, and reads it only when the panel is opened', async () => {
-  service.turns.mockResolvedValue([turn(1, '파랗게 해 줘', 2, '파랗게 바꿨습니다.'), turn(2, '몇 명이야?', null, '128명')]);
+  service.turns.mockResolvedValue(
+    told([turn(1, '파랗게 해 줘', 2, '파랗게 바꿨습니다.'), turn(2, '몇 명이야?', null, '128명')]),
+  );
   const again = show({ open: false });
   expect(service.turns).not.toHaveBeenCalled();
   again({ open: true });
@@ -162,7 +167,7 @@ it('shows the new revision after a change, and takes it back through the server'
   fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.ai.stop' }));
   await waitFor(() => expect(undoButton()).toBeEnabled());
 
-  service.turns.mockResolvedValue([{ ...turn(7, '파랗게 해 줘', 3, '바꿨습니다.'), undone: true }]);
+  service.turns.mockResolvedValue(told([{ ...turn(7, '파랗게 해 줘', 3, '바꿨습니다.'), undone: true }]));
   fireEvent.click(undoButton() as HTMLButtonElement);
   await waitFor(() => expect(service.undoTurn).toHaveBeenCalledWith(id, 7, 3));
   expect(await screen.findByText('aiArtifact.ai.undone 2')).toBeInTheDocument();
@@ -179,14 +184,14 @@ it('shows an answer without reading the artifact again', async () => {
 });
 
 it('offers no way back from the request that made the artifact', async () => {
-  service.turns.mockResolvedValue([turn(1, '페이지를 만들어 줘', 1, '만들었습니다.')]);
+  service.turns.mockResolvedValue(told([turn(1, '페이지를 만들어 줘', 1, '만들었습니다.')]));
   show({ revision: 1 });
   expect(await screen.findByText('만들었습니다.')).toBeInTheDocument();
   expect(undoButton()).toBeNull();
 });
 
 it('says so when a change could not be taken back, and shows what is saved', async () => {
-  service.turns.mockResolvedValue([turn(1, '파랗게', 2)]);
+  service.turns.mockResolvedValue(told([turn(1, '파랗게', 2)]));
   service.undoTurn.mockRejectedValue({ response: { status: 409, data: {} } });
   show();
   await waitFor(() => expect(undoButton()).toBeEnabled());
@@ -217,7 +222,7 @@ it('shows the answer even when the conversation still cannot be read', async () 
   // The next answer must not hide that earlier turns are still missing.
   const all = [turn(1, '파랗게', 2, '예전 답'), turn(9, '몇 명이야?', null, '128명입니다.'), turn(10, '왜?', null, '새 답')];
   service.editByAi.mockImplementation(async () => {
-    service.turns.mockResolvedValue(all);
+    service.turns.mockResolvedValue(told(all));
     return answered(all[2]);
   });
   send('왜?');
@@ -227,7 +232,7 @@ it('shows the answer even when the conversation still cannot be read', async () 
 
 it('shows a turn once when a read already brought it', async () => {
   const kept = turn(9, '몇 명이야?', null, '128명입니다.');
-  service.turns.mockResolvedValue([kept]);
+  service.turns.mockResolvedValue(told([kept]));
   service.editByAi.mockResolvedValue(answered(kept));
   show();
   expect(await screen.findByText('128명입니다.')).toBeInTheDocument();
@@ -250,7 +255,7 @@ it('reads the artifact and the conversation again when the answer never came', a
   service.editByAi.mockRejectedValue({ message: 'timeout' });
   show();
   await waitFor(() => expect(service.turns).toHaveBeenCalledTimes(1));
-  service.turns.mockResolvedValue([turn(3, '고쳐 줘', 3, '사실은 저장됨')]);
+  service.turns.mockResolvedValue(told([turn(3, '고쳐 줘', 3, '사실은 저장됨')]));
   send('고쳐 줘');
   expect(await screen.findByText('aiArtifact.ai.unknownEdit')).toBeInTheDocument();
   expect(await screen.findByText('사실은 저장됨')).toBeInTheDocument();
@@ -297,7 +302,7 @@ it.each([
 });
 
 it('names the files a request was sent with', async () => {
-  service.turns.mockResolvedValue([{ ...turn(1, '표로', 2), files: ['매출.xlsx', 'b.csv'] }, turn(2, '더 크게', 3)]);
+  service.turns.mockResolvedValue(told([{ ...turn(1, '표로', 2), files: ['매출.xlsx', 'b.csv'] }, turn(2, '더 크게', 3)]));
   show();
   expect(await screen.findByText('더 크게')).toBeTruthy();
   const named = screen.getAllByText(/aiArtifact.ai.attached/);
@@ -366,16 +371,15 @@ describe('a design with several boards', () => {
   });
 
   it('does not say that a board changed when only the title did', async () => {
-    service.turns.mockResolvedValue([said({ kept: 3 })]);
+    service.turns.mockResolvedValue(told([said({ kept: 3 })]));
     show({ board });
     expect(await screen.findByText('aiArtifact.design.ai.none')).toBeInTheDocument();
   });
 
   it('says that the order changed, alone and beside another change', async () => {
-    service.turns.mockResolvedValue([
-      said({ kept: 3, reordered: true }),
-      { ...said({ changed: [b], kept: 2, reordered: true }), id: 2 },
-    ]);
+    service.turns.mockResolvedValue(
+      told([said({ kept: 3, reordered: true }), { ...said({ changed: [b], kept: 2, reordered: true }), id: 2 }]),
+    );
     show({ board });
     expect(await screen.findByText('aiArtifact.design.ai.reordered aiArtifact.design.ai.none')).toBeInTheDocument();
     expect(
@@ -397,4 +401,25 @@ describe('a design with several boards', () => {
     show({ board: { ...a, others: 0 } });
     expect(screen.queryByText(/lookingAt/)).not.toBeInTheDocument();
   });
+});
+
+it('sends the data that the page reads its numbers from, unless the person picks otherwise', async () => {
+  sources.mockResolvedValueOnce([
+    { id: 4, name: '비용' },
+    { id: 9, name: '매출' },
+  ]);
+  service.turns.mockResolvedValue(told([], 9));
+  const kept = turn(3, '지역별로도 보여 줘', 3);
+  service.editByAi.mockResolvedValue(answered(kept));
+  show();
+  const data = (await screen.findByLabelText('aiArtifact.metrics.pick')) as HTMLSelectElement;
+  await waitFor(() => expect(data.value).toBe('9'));
+  send('지역별로도 보여 줘');
+  await waitFor(() => expect(service.editByAi.mock.lastCall?.[4]).toMatchObject({ metricSource: 9 }));
+  await waitFor(() => expect(data).toBeEnabled());
+  expect(data.value).toBe('9');
+  fireEvent.change(data, { target: { value: '' } });
+  send('제목만 바꿔 줘');
+  await waitFor(() => expect(service.editByAi).toHaveBeenCalledTimes(2));
+  expect(service.editByAi.mock.lastCall?.[4].metricSource).toBeUndefined();
 });
