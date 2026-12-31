@@ -1,9 +1,17 @@
+import type { TFunction } from 'i18next';
 import { z } from 'zod';
+import { commentFailure } from '@/components/comments/commentModel';
 import { get, post, put } from '@/helpers/apiHelper';
 import { metricArtifactsSchema, metricDeletionDependencyLabels } from '@/api/metricDeletionService';
 
 /** The server waits for its turn at the company database and then calculates; the default client timeout is 10 s. */
 const TIMEOUT_MS = 60_000;
+
+/** Why a metric could not be read or saved, in the language of the screen where the server gives a code. */
+export function metricFailure(t: TFunction, error: unknown, otherwise: string): string {
+  const { code, detail } = commentFailure(error);
+  return code === 'SOURCE_TYPE_OFF' ? t('metric.company.typeOff') : detail || t(otherwise);
+}
 
 const sources = z.array(z.object({ id: z.number(), name: z.string(), databaseMetrics: z.boolean().optional() }));
 const tables = z.array(z.object({ schemaName: z.string(), tableName: z.string() }));

@@ -78,7 +78,8 @@ export function metricProposal(
   const table = tables?.find(known => known.name === tableName);
   if (tables && !tables.length)
     return 'table: no table of this company database can be used here yet. A person has to make a metric on it in the app first, on the page 데이터 > 메트릭. Tell the user.';
-  if (tables && !table) return 'table: one of the tables that vm_describe_source lists is needed';
+  if (tables && !table)
+    return 'table: one of the tables that vm_describe_source lists is needed. For another table a person has to make its first metric in the app, on the page 데이터 > 메트릭. If the user wants one, tell them.';
   const all: NamedColumn[] = table?.columns ?? columns;
   const measures = all.filter(isMeasure);
   const field = measures.find(known => known.name === column);

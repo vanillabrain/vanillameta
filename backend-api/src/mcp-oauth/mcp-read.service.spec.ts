@@ -217,7 +217,9 @@ describe('a metric that is missing', () => {
       }).proposeMetric(principal, { sourceId: 3, ...metric, table: 'shop.salaries' }),
     ).rejects.toThrow(/^table: (?!.*vm_describe_source).*데이터 > 메트릭/);
     for (const table of ['shop.salaries', undefined])
-      await expect(ask(table)).rejects.toThrow('one of the tables that vm_describe_source lists');
+      await expect(ask(table)).rejects.toThrow(
+        /one of the tables that vm_describe_source lists.*another table a person.*데이터 > 메트릭/,
+      );
   });
 });
 

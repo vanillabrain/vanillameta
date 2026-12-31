@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 
 import {
   CompanyMetric,
@@ -9,15 +10,16 @@ import {
   companyColumns,
   companySources,
   companyTables,
+  metricFailure,
   saveCompanyMetric,
   savedMetrics,
 } from '@/api/companyMetricService';
 import { MetricMaking, MetricProposal, calculationOf } from '@/api/metricProposal';
-import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
+import { fileReplacementPath } from '@/utils/fileReplacement';
 
 const CALCULATIONS: CompanyMetric['aggregation'][] = ['SUM', 'COUNT', 'AVG'];
 const once = { retry: false, refetchOnWindowFocus: false, gcTime: 0 } as const;
@@ -142,6 +144,11 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
           </option>
         ))}
       </TextField>
+      {file && change && (
+        <Link className="self-start text-sm underline" to={fileReplacementPath(sourceId)}>
+          {t('data.replaceFile')}
+        </Link>
+      )}
       {!file && (
         <TextField
           select
@@ -255,8 +262,11 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
       </p>
       {error && (
         <Notice severity="error">
-          {commentFailure(error).detail ||
-            t(!file ? 'metric.company.failed' : change ? 'metric.change.failed' : 'metric.form.createFailed')}{' '}
+          {metricFailure(
+            t,
+            error,
+            !file ? 'metric.company.failed' : change ? 'metric.change.failed' : 'metric.form.createFailed',
+          )}{' '}
           {unread && (
             <Button type="button" size="sm" variant="outline" onClick={() => void unread.refetch()}>
               {t('metric.company.retry')}

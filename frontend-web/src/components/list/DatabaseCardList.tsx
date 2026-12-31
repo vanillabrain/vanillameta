@@ -4,6 +4,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import { Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { fileReplacementPath } from '@/utils/fileReplacement';
 import CardListWrapper, { CardWrapper } from '@/components/list/CardListWrapper';
 import DeleteButton from '@/components/button/DeleteButton';
 import { DatabaseProps } from '@/pages/Data/DataLayout';
@@ -82,16 +83,28 @@ export const DatabaseCardList = (props: DatabaseCardListProps) => {
                       <Users />
                     </Button>
                   )}
-                  <Button asChild variant="ghost" size="icon-sm" className="p-0">
-                    <RouterLink
-                      to={'/data/source/modify/' + item.id}
-                      aria-label={t('data.editItem', { name: item.name })}
-                      onClick={event => event.stopPropagation()}
-                      className="text-[#767676]"
-                    >
-                      <IconEdit width="20" height="20" fill="currentColor" />
-                    </RouterLink>
-                  </Button>
+                  {item.engine === 'duckdb' ? (
+                    <Button asChild variant="outline" size="xs">
+                      <RouterLink
+                        to={fileReplacementPath(item.id)}
+                        aria-label={t('data.replaceFileOf', { name: item.name })}
+                        onClick={event => event.stopPropagation()}
+                      >
+                        {t('data.replaceFile')}
+                      </RouterLink>
+                    </Button>
+                  ) : (
+                    <Button asChild variant="ghost" size="icon-sm" className="p-0">
+                      <RouterLink
+                        to={'/data/source/modify/' + item.id}
+                        aria-label={t('data.editItem', { name: item.name })}
+                        onClick={event => event.stopPropagation()}
+                        className="text-[#767676]"
+                      >
+                        <IconEdit width="20" height="20" fill="currentColor" />
+                      </RouterLink>
+                    </Button>
+                  )}
                   <DeleteButton
                     aria-label={t('data.deleteItem', { name: item.name })}
                     width="20"

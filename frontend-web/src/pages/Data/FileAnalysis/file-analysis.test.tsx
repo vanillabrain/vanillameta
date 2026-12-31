@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FileAnalysis from './index';
 
@@ -14,6 +15,7 @@ const state = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
   upload: vi.fn(),
+  sources: vi.fn(),
   navigate: vi.fn(),
   option: null as any,
 }));
@@ -49,10 +51,17 @@ vi.mock('@/components/button/SubmitButton', () => ({
 }));
 vi.mock('@/seo/Seo', () => ({ default: () => null }));
 vi.mock('@/contexts/AlertContext', () => ({ SnackbarContext: {} }));
-vi.mock('@/api/databaseService', () => ({ default: { uploadFile: state.upload } }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => state.navigate }));
+vi.mock('@/api/databaseService', () => ({
+  default: { uploadFile: state.upload, selectDatabaseList: state.sources },
+}));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => state.navigate,
+  Link: ({ to, children }: any) => <a href={to}>{children}</a>,
+}));
 vi.mock('react-alert', () => ({ useAlert: () => ({ error: state.error, success: state.success }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string, args?: any) => (args?.name ? `${key} ${args.name}` : key) }),
+}));
 
 const result = (rows: Record<string, unknown>[], fields: [string, number, number?][]) => ({
   schema: { fields: fields.map(([name, typeId, scale]) => ({ name, type: { typeId, scale } })) },
@@ -79,6 +88,7 @@ beforeEach(() => {
   state.connect.mockResolvedValue({ query: state.query, close: state.close });
   state.query.mockImplementation(async (sql: string) => (sql.startsWith('SELECT') ? uploadResult() : undefined));
   state.register.mockResolvedValue(undefined);
+  state.sources.mockResolvedValue({ data: { status: 'SUCCESS', data: [] } });
   state.upload.mockResolvedValue({
     data: { status: 'SUCCESS', data: { rows: 3, id: 1, name: 'sales', tableName: 'uploaded_data' } },
   });
@@ -97,8 +107,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const Client = ({ children }: { children: React.ReactNode }) => (
+  <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+);
 const mountReady = async () => {
-  const view = render(<FileAnalysis />);
+  const view = render(<FileAnalysis />, { wrapper: Client });
   await waitFor(() => expect((screen.getByText('fileAnalysis.selectFile') as HTMLButtonElement).disabled).toBe(false));
   return view;
 };
@@ -146,6 +159,32 @@ const exportText = async () => {
   fireEvent.click(screen.getByText('fileAnalysis.exportCsv'));
   return readBlob(blob);
 };
+
+it('says that an upload makes another source, and leads to replacing the file of one that is there', async () => {
+  state.sources.mockResolvedValue({
+    data: {
+      data: [
+        { id: 4, name: '매출', engine: 'duckdb' },
+        { id: 5, name: '주문 DB', engine: 'pg' },
+      ],
+    },
+  });
+  await mountReady();
+
+  expect(await screen.findByText('fileAnalysis.another')).toBeTruthy();
+  expect(screen.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+    ['data.replaceFileOf 매출', '/explore?sourceId=4#file-versions'],
+  ]);
+});
+
+it('says nothing of another source to someone without a file source', async () => {
+  state.sources.mockResolvedValue({ data: { data: [{ id: 5, name: '주문 DB', engine: 'pg' }] } });
+  await mountReady();
+  await waitFor(() => expect(state.sources).toHaveBeenCalled());
+  await act(async () => undefined);
+
+  expect(screen.queryByText('fileAnalysis.another')).toBeNull();
+});
 
 describe('FileAnalysis direct server save', () => {
   it('uploads once and carries the server source into the SQL-free builder without WASM', async () => {
@@ -404,7 +443,7 @@ describe('FileAnalysis settled data and lifecycle regressions', () => {
   it('isolates a late previous engine from a newly mounted engine and terminates each once', async () => {
     let resolve: () => void;
     state.instantiate.mockImplementationOnce(() => new Promise<void>(done => (resolve = done)));
-    const previous = render(<FileAnalysis />);
+    const previous = render(<FileAnalysis />, { wrapper: Client });
     startAnalysis(previous);
     await waitFor(() => expect(state.instantiate).toHaveBeenCalledTimes(1));
     previous.unmount();
@@ -424,7 +463,7 @@ describe('FileAnalysis settled data and lifecycle regressions', () => {
   it('terminates a late engine once after unmount', async () => {
     let resolve: () => void;
     state.instantiate.mockImplementation(() => new Promise<void>(done => (resolve = done)));
-    const view = render(<FileAnalysis />);
+    const view = render(<FileAnalysis />, { wrapper: Client });
     startAnalysis(view);
     await waitFor(() => expect(state.instantiate).toHaveBeenCalled());
     view.unmount();
@@ -436,7 +475,7 @@ describe('FileAnalysis settled data and lifecycle regressions', () => {
   it('cleans up a native worker after failed bootstrap without showing errors after unmount', async () => {
     let reject: (error: Error) => void;
     state.instantiate.mockImplementation(() => new Promise<void>((_, fail) => (reject = fail)));
-    const view = render(<FileAnalysis />);
+    const view = render(<FileAnalysis />, { wrapper: Client });
     startAnalysis(view);
     await waitFor(() => expect(state.instantiate).toHaveBeenCalled());
     view.unmount();

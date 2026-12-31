@@ -1,7 +1,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import DataSource from './index';
 import { LoadingContext } from '@/contexts/LoadingContext';
@@ -45,6 +45,11 @@ beforeEach(() => {
   mocks.types.mockResolvedValue({ data: { data: [MYSQL] } });
 });
 
+const Address = () => {
+  const { pathname, search, hash } = useLocation();
+  return <p>{pathname + search + hash}</p>;
+};
+
 // react-i18next has no instance in tests, so t() returns the key: the assertions name the key shown.
 const renderPage = (entry = '/data/source/create') =>
   render(
@@ -54,6 +59,7 @@ const renderPage = (entry = '/data/source/create') =>
           <Routes>
             <Route path="/data/source/create" element={<DataSource />} />
             <Route path="/data/source/modify/:sourceId" element={<DataSource />} />
+            <Route path="/explore" element={<Address />} />
           </Routes>
         </MemoryRouter>
       </LoadingContext.Provider>
@@ -137,6 +143,26 @@ it('explains why a saved source whose type the environment no longer lists canno
   renderPage('/data/source/modify/5');
   expect(await screen.findByText('dataSource.typeUnavailable')).toBeTruthy();
   expect(screen.queryByText('dataSource.selectType')).toBeNull();
+});
+
+it('goes on from the edit page of a file source to replacing its file', async () => {
+  mocks.info.mockResolvedValue({
+    data: { data: { databaseInfo: { name: '매출', type: 'file', engine: 'duckdb', connectionConfig: {} } } },
+  });
+  renderPage('/data/source/modify/5');
+  expect(await screen.findByText('/explore?sourceId=5#file-versions')).toBeTruthy();
+});
+
+it('says who decides which databases can be connected, only while none can', async () => {
+  mocks.types.mockResolvedValue({ data: { data: [SQLITE] } });
+  renderPage();
+  expect(await screen.findByText('dataSource.onlyFiles')).toBeTruthy();
+  cleanup();
+
+  mocks.types.mockResolvedValue({ data: { data: [SQLITE, MYSQL] } });
+  renderPage();
+  await screen.findByText('MySQL');
+  expect(screen.queryByText('dataSource.onlyFiles')).toBeNull();
 });
 
 // The form is chosen by the saved `type`, so a listed row with the same engine does not make it editable.

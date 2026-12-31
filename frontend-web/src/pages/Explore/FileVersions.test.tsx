@@ -54,6 +54,19 @@ const mount = async () => {
   await screen.findByRole('rowheader', { name: /filename-derived.csv/ });
   return result;
 };
+it('goes to itself when the address asks for it', async () => {
+  const scroll = vi.fn();
+  vi.stubGlobal('location', { ...window.location, hash: '#file-versions' });
+  Element.prototype.scrollIntoView = scroll;
+  await mount();
+  expect(scroll.mock.contexts[0]).toBe(screen.getByRole('region', { name: '파일 교체 및 버전 관리' }));
+  cleanup();
+
+  vi.unstubAllGlobals();
+  scroll.mockClear();
+  await mount();
+  expect(scroll).not.toHaveBeenCalled();
+});
 vi.mock('@/api/businessBasis', async importOriginal => ({
   ...(await importOriginal<typeof import('@/api/businessBasis')>()),
   fetchBusinessBasis: vi.fn(),

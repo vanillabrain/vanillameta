@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 
-import { CompanyTable, ListedMetric, companyColumns } from '@/api/companyMetricService';
+import { CompanyTable, ListedMetric, companyColumns, metricFailure } from '@/api/companyMetricService';
 import { metricMaking } from '@/api/metricProposal';
-import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -104,7 +103,7 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
       </p>
       {failed && !failed.isFetching && (
         <Notice severity="error">
-          {commentFailure(failed.error).detail || t(table ? 'metric.company.failed' : 'metric.readFailed')}{' '}
+          {metricFailure(t, failed.error, table ? 'metric.company.failed' : 'metric.readFailed')}{' '}
           <Button size="sm" variant="outline" onClick={() => void failed.refetch()}>
             {t('metric.company.retry')}
           </Button>

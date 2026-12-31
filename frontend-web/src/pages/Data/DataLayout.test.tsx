@@ -108,6 +108,27 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+it('leads from a file source to replacing its file, and from another one to its connection', async () => {
+  api.get.mockImplementation(async path =>
+    response(
+      path === '/database'
+        ? [
+            { ...source, engine: 'duckdb' },
+            { ...other, engine: 'pg' },
+          ]
+        : { datasets: [], tables: [] },
+    ),
+  );
+  setup();
+
+  const replace = await screen.findByRole('link', { name: `data.replaceFileOf ${source.name}` });
+  expect(replace.textContent).toBe('data.replaceFile');
+  expect(replace.getAttribute('href')).toBe('/explore?sourceId=7#file-versions');
+  expect(screen.queryByRole('link', { name: `data.editItem ${source.name}` })).toBeNull();
+  expect(screen.getByRole('link', { name: `data.editItem ${other.name}` }).getAttribute('href')).toBe(
+    '/data/source/modify/8',
+  );
+});
 it('uses the source card id and refreshes only after confirmed metadata deletion, keeping cleanup explicit', async () => {
   setup();
   await openDelete();
