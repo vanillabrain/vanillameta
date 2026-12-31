@@ -20,6 +20,7 @@ import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { DuckDBService } from '../analysis/duckdb.service';
 import { ConnectionService } from '../connection/connection.service';
 import { Database } from '../database/entities/database.entity';
+import { SourceDeleteReceipt } from '../database/entities/source-delete-receipt.entity';
 import {
   COMPANY_SETTINGS_ID,
   CompanySettings,
@@ -29,6 +30,7 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseResourcePolicyService } from '../enterprise/resource-policy.service';
 import { Metric } from '../metric/entities/metric.entity';
+import { metricDeletionRevision } from '../metric/metric-deletion.service';
 import { MetricController } from '../metric/metric.controller';
 import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
@@ -186,6 +188,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
         EnterpriseGroupDelivery,
         EnterpriseAuditEvent,
         CompanySettings,
+        SourceDeleteReceipt,
       ],
       synchronize: true,
     }).initialize();
@@ -356,7 +359,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       (await bi.metricMaking(1, OWNER)).columns.map(({ name, label = name }) => [name, label]);
     expect(await names()).toEqual([
       ['_______', '금액 & 세금'],
-      ['___s__', "할인's 율"],
+      ['___s__', "할인's 율 · ___s__"],
       ['plain', 'plain'],
     ]);
     const { sourceRevision, version, columns } = await catalog.read({ sourceId: 1 }, OWNER);
@@ -370,7 +373,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await catalog.save({ ...draft, columns: named }, OWNER);
     expect(await names()).toEqual([
       ['_______', '금액 & 세금'],
-      ['___s__', '할인율'],
+      ['___s__', '할인율 · ___s__'],
       ['plain', 'plain'],
     ]);
   });
@@ -503,6 +506,52 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await expect(ask(OUTSIDER)).rejects.toBeInstanceOf(ForbiddenException);
     await db.getRepository(EnterpriseResourceGrant).clear();
     await expect(ask(GRANTEE)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('says that the data is gone to who had it, and to nobody else', async () => {
+    await grant();
+    await db
+      .getRepository(EnterpriseResourceGrant)
+      .update({ recipientId: GRANTEE }, { read: false });
+    const ask = (actor: number, id = 1) => bi.metricValues(id, {}, actor, 0);
+    // While the data is there, a right that was taken away is only that.
+    await expect(ask(GRANTEE)).rejects.toMatchObject({ status: 403 });
+    await db.getRepository(Metric).update(1, { useYn: 'N' });
+    await db.getRepository(Database).delete(1);
+    await db.getRepository(SourceDeleteReceipt).save({
+      actorId: OWNER,
+      sourceId: 1,
+      requestId: randomUUID(),
+      expectedRevision: '',
+      digest: '',
+      filePlan: '',
+      managedFiles: 0,
+      cleanupStatus: 'complete',
+    });
+    const gone = { status: 410, response: { code: 'SOURCE_DELETED' } };
+    await expect(ask(OWNER)).rejects.toMatchObject(gone);
+    await expect(ask(GRANTEE)).rejects.toMatchObject(gone);
+    await expect(ask(OUTSIDER)).rejects.toMatchObject({ status: 403 });
+    await expect(ask(GRANTEE, 99)).rejects.toMatchObject({ status: 403 });
+    await db.getRepository(EnterpriseResourceGrant).clear();
+    await expect(ask(GRANTEE)).rejects.toMatchObject({ status: 403 });
+    const { id } = await db
+      .getRepository(EnterpriseGroup)
+      .save({ organizationId: 1, name: 'Team', nameKey: 'team', version: 1 });
+    await db.getRepository(EnterpriseGroupMember).save({ groupId: id, userId: GRANTEE });
+    await db.getRepository(EnterpriseGroupGrant).save({
+      groupId: id,
+      resourceKind: 'source',
+      resourceId: 1,
+      organizationId: 1,
+      ownerId: OWNER,
+      version: 2,
+      read: false,
+      edit: false,
+      publish: false,
+      export: false,
+    });
+    await expect(ask(GRANTEE)).rejects.toMatchObject(gone);
   });
 
   it('tells whether a person may read a metric now, with the checks a read of its value makes', async () => {
@@ -842,6 +891,72 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     const stored = await db.getRepository(Metric).findOneByOrFail({ id: created.id });
     expect(stored.databaseId).toBe(1);
     expect(await db.getRepository(Metric).count()).toBe(2);
+  });
+
+  describe('changing a metric', () => {
+    const stored = () => db.getRepository(Metric).findOneByOrFail({ id: 1 });
+    const change = async (body: object, actor = OWNER, id = 1) =>
+      bi.changeMetric(
+        id,
+        { ...metricBody(), expectedRevision: metricDeletionRevision(await stored()), ...body },
+        actor,
+        0,
+      );
+
+    it('gives it another calculation, which everything that reads it says from then on', async () => {
+      expect(await change({ aggregation: 'AVG', sourceId: 2 })).toMatchObject({
+        id: 1,
+        definitionVersion: 2,
+        definition: { sourceId: 1, aggregation: 'AVG', column: 'amount' },
+      });
+      const { calculationChangedAt, rows } = await bi.metricValues(1, {}, OWNER, 0);
+      expect(Date.now() - Date.parse(calculationChangedAt)).toBeLessThan(60_000);
+      expect(rows[0].value).toBeCloseTo(311 / 9);
+      expect(await stored()).toMatchObject({
+        databaseId: 1,
+        aggregation: 'AVG',
+        expression: 'amount',
+      });
+      expect(await db.getRepository(Metric).count()).toBe(1);
+      await change({ aggregation: 'COUNT', column: undefined });
+      expect((await bi.metricValues(1, {}, OWNER, 0)).rows).toEqual([{ value: 9 }]);
+      expect(await stored()).toMatchObject({ aggregation: 'COUNT', expression: 'count_rows' });
+      expect((await change({ aggregation: 'COUNT', column: 'amount' })).definitionVersion).toBe(3);
+    });
+
+    it('takes a new name, unit and number of decimals as no new calculation', async () => {
+      const saved = await change({ label: 'Income', unit: '원', decimalPlaces: 1 });
+      expect(saved.definitionVersion).toBe(1);
+      expect(await bi.metricValues(1, {}, OWNER, 0)).toEqual({
+        label: 'Income',
+        unit: '원',
+        decimalPlaces: 1,
+        rows: [{ value: 311 }],
+        complete: true,
+        calculationChangedAt: null,
+      });
+    });
+
+    it('is refused over the change of someone else, without the right, and for another kind', async () => {
+      const before = metricDeletionRevision(await stored());
+      await change({ label: 'Income' });
+      await expect(change({ expectedRevision: before })).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'METRIC_CHANGED' },
+      });
+      await expect(change({ expectedRevision: undefined })).rejects.toMatchObject({ status: 409 });
+      await grant();
+      await expect(change({ label: 'Mine' }, GRANTEE)).rejects.toMatchObject({ status: 403 });
+      await expect(change({ label: 'Mine' }, OUTSIDER)).rejects.toMatchObject({ status: 403 });
+      await expect(change({ aggregation: 'MAX' })).rejects.toMatchObject({ status: 400 });
+      await expect(change({ column: 'region' })).rejects.toMatchObject({ status: 400 });
+      expect(JSON.parse((await stored()).definition).label).toBe('Income');
+      await grant({ edit: true });
+      await change({ label: 'Ours' }, GRANTEE);
+      expect(JSON.parse((await stored()).definition).label).toBe('Ours');
+      await db.getRepository(Metric).update(1, { aggregation: 'MAX' as any });
+      await expect(change({})).rejects.toMatchObject({ status: 400 });
+    });
   });
 
   it('needs edit for catalog preview/save while catalog read and history stay read', async () => {

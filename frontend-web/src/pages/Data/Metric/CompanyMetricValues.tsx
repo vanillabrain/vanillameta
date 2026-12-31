@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 
 import { CompanyTable, ListedMetric, companyColumns } from '@/api/companyMetricService';
+import { metricMaking } from '@/api/metricProposal';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -19,7 +20,7 @@ export function companyTable(metric: ListedMetric): (CompanyTable & { sourceId: 
   return typeof definition?.schemaName === 'string' ? definition : null;
 }
 
-/** Reads what a page or a sheet reads: the same route, with the rights of whoever looks. */
+/** The value of a saved metric, and how to use it. Reads what a page or a sheet reads: the same route, with the rights of whoever looks. */
 const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: string | null }) => {
   const { t } = useTranslation();
   const [by, setBy] = useState('');
@@ -28,13 +29,15 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
   const columns = useQuery({
     ...once,
     queryKey: ['company-metric', scope, metric.id, 'columns'],
-    queryFn: ({ signal }) => {
-      const { sourceId, schemaName, tableName } = table as NonNullable<typeof table>;
-      return companyColumns(sourceId, { schemaName, tableName }, signal);
+    queryFn: async ({ signal }) => {
+      const { sourceId } = JSON.parse(metric.definition ?? '{}');
+      if (!table) return (await metricMaking(sourceId, signal)).columns ?? [];
+      const { schemaName, tableName } = table;
+      const { columns } = await companyColumns(sourceId, { schemaName, tableName }, signal);
+      return columns.map(column => ({ ...column, label: undefined }));
     },
-    enabled: !!table,
   });
-  const dated = !!columns.data?.columns.find(({ name }) => name === by)?.temporal;
+  const dated = !!columns.data?.find(({ name }) => name === by)?.temporal;
   const question = { id: metric.id, ...(by && { by }), ...(dated && { per }) };
   const values = useQuery({
     ...once,
@@ -42,6 +45,10 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
     queryFn: () => valuesOf(question),
   });
   const failed = [values, columns].find(({ isError }) => isError);
+  const first = values.data?.rows.find(({ name }) => typeof name === 'string')?.name;
+  const cell = [by, ...(first ? [first, ...(dated ? [per] : [])] : [])].map(text => `"${text.replace(/"/g, '""')}"`);
+  const sheet = by && first ? `=METRIC(${metric.id}, ${cell.join(', ')})` : `=METRIC(${metric.id})`;
+  const group = by && `, { by: ${JSON.stringify(by)}${dated ? `, per: "${per}"` : ''} }`;
   const { rows, unit, decimalPlaces, complete, timeZone, timeZoneSet } = values.data ?? { rows: [], complete: true };
   const shown = (value: number | string | null) => {
     if (value === null) return t('metric.company.none');
@@ -70,9 +77,9 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
           onChange={event => setBy(event.target.value)}
         >
           <option value="">{t('metric.company.whole')}</option>
-          {columns.data?.columns.map(({ name }) => (
+          {columns.data?.map(({ name, label }) => (
             <option key={name} value={name}>
-              {name}
+              {label ?? name}
             </option>
           ))}
         </TextField>
@@ -93,11 +100,11 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
         )}
       </div>
       <p role="status" className="text-sm text-muted-foreground">
-        {values.isFetching && t('metric.company.reading')}
+        {values.isFetching && t(table ? 'metric.company.reading' : 'metric.reading')}
       </p>
       {failed && !failed.isFetching && (
         <Notice severity="error">
-          {commentFailure(failed.error).detail || t('metric.company.failed')}{' '}
+          {commentFailure(failed.error).detail || t(table ? 'metric.company.failed' : 'metric.readFailed')}{' '}
           <Button size="sm" variant="outline" onClick={() => void failed.refetch()}>
             {t('metric.company.retry')}
           </Button>
@@ -129,7 +136,9 @@ const CompanyMetricValues = ({ metric, scope }: { metric: ListedMetric; scope: s
         {timeZone && !values.isError && (
           <p>{t(timeZoneSet ? 'metric.company.zone' : 'metric.company.zoneUnset', { zone: timeZone })}</p>
         )}
-        <p>{t('metric.company.use', { formula: `=METRIC(${metric.id})` })}</p>
+        <p className="[overflow-wrap:anywhere]">
+          {t('metric.use', { id: metric.id, sheet, page: `vanillameta.metric(${metric.id}${group})` })}
+        </p>
       </div>
     </section>
   );

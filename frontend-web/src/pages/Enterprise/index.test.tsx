@@ -208,6 +208,19 @@ it('adds an existing account only with its enrollment code and an explicit confi
     expectedVersion: 3,
   });
   await screen.findByText(/현재 1명 표시/);
+
+  // The next person gets the role that the box shows.
+  const shown = role.selectedOptions[0].value;
+  fireEvent.change(userId, { target: { value: '556' } });
+  fireEvent.change(enrollment, { target: { value: CODE } });
+  fireEvent.click(agree());
+  api.get.mockResolvedValue(raw(page([], 5, null)));
+  api.post.mockResolvedValueOnce(
+    raw({ organizationVersion: 5, member: { ...member(10, loginId(556), '', 'member'), role: 'editor' } }),
+  );
+  fireEvent.click(submit());
+  await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  expect(api.post.mock.lastCall?.[1]).toMatchObject({ userId: '556', role: shown });
 });
 
 it('keeps the edited row open with its inputs on failure and resets the agreement for a conflict', async () => {

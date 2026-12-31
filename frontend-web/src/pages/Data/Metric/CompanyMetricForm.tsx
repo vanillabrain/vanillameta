@@ -9,9 +9,10 @@ import {
   companyColumns,
   companySources,
   companyTables,
-  createCompanyMetric,
+  saveCompanyMetric,
+  savedMetrics,
 } from '@/api/companyMetricService';
-import { MetricMaking, MetricProposal, calculationOf, columnName } from '@/api/metricProposal';
+import { MetricMaking, MetricProposal, calculationOf } from '@/api/metricProposal';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -23,14 +24,18 @@ const once = { retry: false, refetchOnWindowFocus: false, gcTime: 0 } as const;
 
 type Props = {
   scope: string | null;
-  /** A proposal to start from. Its source stays, and `columns` are there when that is a file. */
+  /** A proposal, or a metric as it is now, to start from. Its source stays, and `columns` are there when that is a file. */
   given?: { proposal: MetricProposal } & Pick<MetricMaking, 'name' | 'columns'>;
+  /** The metric that is changed, instead of one more being made. */
+  change?: { id: number; expectedRevision: string };
   onClose: () => void;
   onMade: (metric: ListedMetric) => void;
+  /** Shows a metric that is already there, in the place of making the proposed one. */
+  onShow?: (metric: ListedMetric) => void;
 };
 
 /** A saved metric on one table of a company database: pick the source, a table its account can read, and a column. */
-const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
+const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Props) => {
   const { t } = useTranslation();
   const proposal = given?.proposal;
   const file = given?.columns;
@@ -68,14 +73,32 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
   });
   const known: MetricMaking['columns'] = file ?? columns.data?.columns ?? null;
   const numbers = known?.filter(({ numeric, nonAdditive }) => numeric && !nonAdditive) ?? [];
-  const create = useMutation({ mutationFn: createCompanyMetric, onSuccess: onMade });
+  const create = useMutation({
+    mutationFn: (metric: CompanyMetric) => saveCompanyMetric(metric, change),
+    onSuccess: onMade,
+  });
+  const saved = useQuery({
+    ...once,
+    queryKey: ['company-metric', scope, sourceId, 'saved'],
+    queryFn: ({ signal }) => savedMetrics(sourceId, signal),
+    enabled: !!onShow,
+  });
 
-  const unread = [sources, tables, columns].find(({ isError }) => isError);
+  const unread = [sources, tables, columns, saved].find(({ isError }) => isError);
   const error = unread?.error ?? create.error;
   const counts = aggregation === 'COUNT';
   const chosen = numbers.find(({ name }) => name === column);
   const calculated = !!known && (counts || !!chosen);
   const ready = calculated && !!label.trim() && !create.isPending;
+  const same = calculated
+    ? saved.data?.find(
+        ({ definition }) =>
+          definition.aggregation === aggregation &&
+          (counts || definition.column === column) &&
+          definition.schemaName === table?.schemaName &&
+          (!table || definition.tableName === table.tableName),
+      )
+    : undefined;
   // Nothing takes the place of a proposed table or column that is not there: the person picks one.
   const missing = !!proposal && ((place === null && proposed === -1) || (!!known && !counts && !!column && !calculated));
 
@@ -96,7 +119,9 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
         });
       }}
     >
-      <p className="text-sm text-muted-foreground">{t(given ? 'metric.proposal.hint' : 'metric.company.hint')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(change ? 'metric.change.hint' : given ? 'metric.proposal.hint' : 'metric.company.hint')}
+      </p>
       <TextField
         select
         required
@@ -166,7 +191,7 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
             <option value="">{t('metric.company.choose')}</option>
             {numbers.map(({ name, label: given }) => (
               <option key={name} value={name}>
-                {columnName(name, given)}
+                {given ?? name}
               </option>
             ))}
           </TextField>
@@ -201,22 +226,36 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
           ))}
         </TextField>
       </div>
-      {missing && <Notice severity="warning">{t('metric.proposal.missing')}</Notice>}
+      {missing && <Notice severity="warning">{t(change ? 'metric.change.missing' : 'metric.proposal.missing')}</Notice>}
       {given && calculated && (
         <p className="text-sm break-words">
-          {t('metric.proposal.willMake', {
+          {t(change ? 'metric.change.willBe' : 'metric.proposal.willMake', {
             source: given.name,
             calculation: calculationOf(t, { ...table, aggregation, column, columnLabel: chosen?.label }),
           })}
         </p>
       )}
+      {same && (
+        <Notice severity="warning">
+          {t('metric.proposal.same', { name: same.label })}{' '}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onShow?.({ id: same.id, name: same.label, definition: JSON.stringify(same.definition) })}
+          >
+            {t('metric.proposal.show')}
+          </Button>
+        </Notice>
+      )}
       <p role="status" className="text-sm text-muted-foreground">
         {(tables.isFetching || columns.isFetching || create.isPending) &&
-          t(file ? 'metric.proposal.saving' : 'metric.company.reading')}
+          t(!file ? 'metric.company.reading' : change ? 'metric.change.saving' : 'metric.proposal.saving')}
       </p>
       {error && (
         <Notice severity="error">
-          {commentFailure(error).detail || t(file ? 'metric.form.createFailed' : 'metric.company.failed')}{' '}
+          {commentFailure(error).detail ||
+            t(!file ? 'metric.company.failed' : change ? 'metric.change.failed' : 'metric.form.createFailed')}{' '}
           {unread && (
             <Button type="button" size="sm" variant="outline" onClick={() => void unread.refetch()}>
               {t('metric.company.retry')}
@@ -229,7 +268,7 @@ const CompanyMetricForm = ({ scope, given, onClose, onMade }: Props) => {
           {t('metric.form.cancel')}
         </Button>
         <Button type="submit" disabled={!ready}>
-          {t('metric.form.create')}
+          {t(change ? 'metric.change.save' : 'metric.form.create')}
         </Button>
       </DialogFooter>
     </form>

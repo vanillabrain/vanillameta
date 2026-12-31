@@ -404,7 +404,7 @@ export default function Enterprise() {
       setAddNotice(`로그인 ID ${written.member.userId} 계정을 ${roleLabel(written.member.role)}로 추가했습니다.`);
       setNewUserId('');
       setNewTeam('');
-      setNewRole('member');
+      setNewRole('editor');
       setNewEnrollmentCode('');
       setAddAck(false);
       setMembersReload(value => value + 1);

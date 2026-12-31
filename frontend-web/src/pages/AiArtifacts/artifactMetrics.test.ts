@@ -66,6 +66,7 @@ it.each([
 });
 
 it.each([
+  [410, 'SOURCE_DELETED', 'gone'],
   [503, 'DATABASE_BUSY', 'busy'],
   [504, 'DATABASE_SLOW', 'slow'],
   [409, 'DATABASE_CHANGED', 'changed'],

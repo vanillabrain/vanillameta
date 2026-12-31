@@ -8,6 +8,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -80,6 +81,16 @@ export class BiController {
   @Post('metrics') async createMetric(@Body() body: any, @Req() req) {
     return this.success(
       await this.bi.createMetric(body, this.actor(req), req.user.accessKeyData.authVersion ?? 0),
+    );
+  }
+  @Put('metrics/:id') async changeMetric(@Param('id') id: string, @Body() body: any, @Req() req) {
+    return this.success(
+      await this.bi.changeMetric(
+        id,
+        body,
+        this.actor(req),
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
     );
   }
   @Post('formulas/preview') async previewFormula(@Body() body: any, @Req() req) {

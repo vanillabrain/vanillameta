@@ -20,7 +20,11 @@ vi.mock('@/contexts/AlertContext', () => ({ SnackbarContext: {} }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, args?: any) =>
-      [key, args?.name ?? args?.zone ?? args?.calculation ?? args?.table ?? args?.column ?? args?.owner]
+      [
+        key,
+        args?.page && [args.id, args.sheet, args.page].join(' '),
+        args?.name ?? args?.zone ?? args?.calculation ?? args?.table ?? args?.column ?? args?.owner,
+      ]
         .filter(Boolean)
         .join(' '),
   }),
@@ -51,6 +55,7 @@ const impact = {
   canDelete: true,
   dependencies: Object.keys(metricDeletionDependencyLabels).map(kind => ({ kind, count: 0 })),
   weekReports: 0,
+  artifacts: { reading: { count: 0, open: [] }, unclear: { count: 0, open: [] } },
 };
 const deferred = () => {
   let resolve!: (value: any) => void;
@@ -342,7 +347,7 @@ it('says what each saved metric calculates as the form for a proposal does, in o
     aggregation: 'SUM',
     expression: '____',
     tableName: 'uploaded_data',
-    columnLabel: '금액',
+    columnLabel: '금액 · ____',
     definition: definition && JSON.stringify(definition),
     ...more,
   });
@@ -353,7 +358,7 @@ it('says what each saved metric calculates as the form for a proposal does, in o
       saved(3, { aggregation: 'AVG', expression: 'amount', columnLabel: undefined }, { sourceId: 5, ...onDatabase }),
       saved(4, { aggregation: 'MAX' }),
       saved(5, { groupBy: 'branch' }, null),
-      saved(6, { groupBy: '__', groupByLabel: '지점' }, null),
+      saved(6, { groupBy: '__', groupByLabel: '지점 · __' }, null),
     ]),
   );
   setup();
@@ -367,6 +372,147 @@ it('says what each saved metric calculates as the form for a proposal does, in o
     'SUM(금액 · ____) FROM uploaded_data GROUP BY 지점 · __',
   ]);
   expect(api.get.mock.calls.map(([path]) => path).sort()).toEqual(['/database', '/metric']);
+});
+
+describe('changing a metric', () => {
+  const none = { count: 0, open: [] };
+  const kinds = ['dashboardDefinitions', 'studioDocuments', 'exploreViews', 'exportJobs'];
+  const definition = {
+    sourceId: 4,
+    tableName: 'uploaded_data',
+    label: '매출',
+    aggregation: 'SUM',
+    column: '__',
+    unit: '원',
+    decimalPlaces: 1,
+  };
+  const row = { id: 8, name: 'bi_1', description: '매출', databaseId: 4, aggregation: 'SUM', expression: '__' };
+  const columns = [
+    { name: '__', label: '금액', numeric: true },
+    { name: '___', label: '할인액', numeric: true },
+  ];
+  const open = async (impact: object = {}) => {
+    api.get.mockImplementation(async path =>
+      response(
+        path === '/metric'
+          ? // Older than the impact: someone changed the name since the list was read.
+            [{ ...row, definition: JSON.stringify({ ...definition, label: '옛 이름' }) }]
+          : path === '/metric/8/change-impact'
+          ? {
+              revision: 'r1',
+              definition,
+              dependencies: kinds.map(kind => ({ kind, count: 0 })),
+              formulas: 0,
+              weekReports: 0,
+              artifacts: { reading: none, unclear: none },
+              ...impact,
+            }
+          : path === '/bi/sources/4/metric-making'
+          ? { name: '매장', owner: 'kim', supported: true, canMake: true, columns }
+          : [],
+      ),
+    );
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'metric.change.openNamed 매출' }));
+    await screen.findByText('metric.change.impact');
+  };
+  const save = () => fireEvent.click(screen.getByRole('button', { name: 'metric.change.save' }));
+
+  it('starts from the metric as it is, and sends the change with what was shown', async () => {
+    api.put.mockResolvedValue(response({ id: 8, definition: { ...definition, column: '___' } }));
+    api.post.mockResolvedValue(
+      response({ label: '매출', unit: '원', decimalPlaces: 1, rows: [{ value: 5 }], complete: true }),
+    );
+    await open();
+    expect(screen.getByText('metric.change.unused')).toBeTruthy();
+    expect(screen.getByDisplayValue('매출')).toBeTruthy();
+    expect((screen.getByLabelText(/proposal.file/) as HTMLSelectElement).disabled).toBe(true);
+    choose(/company.column/, '___');
+    expect(screen.getByText('metric.change.willBe metric.proposal.SUM 할인액')).toBeTruthy();
+    save();
+    await screen.findByText('5.0 원');
+    expect(api.put.mock.calls[0].slice(0, 2)).toEqual([
+      '/bi/metrics/8',
+      {
+        sourceId: 4,
+        label: '매출',
+        aggregation: 'SUM',
+        column: '___',
+        unit: '원',
+        decimalPlaces: 1,
+        numberNotation: 'plain',
+        expectedRevision: 'r1',
+      },
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks for a column, and calls none missing, when rows were counted', async () => {
+    await open({ definition: { ...definition, aggregation: 'COUNT', column: '*' } });
+    choose(/company.aggregation/, 'SUM');
+    expect((screen.getByLabelText(/company.column/) as HTMLSelectElement).value).toBe('');
+    expect(screen.queryByText('metric.change.missing')).toBeNull();
+  });
+
+  it('says first what the change reaches', async () => {
+    await open({
+      dependencies: kinds.map(kind => ({ kind, count: kind === 'dashboardDefinitions' ? 1 : 0 })),
+      weekReports: 2,
+      artifacts: { reading: { count: 2, open: [{ id: 'abc', title: '주간 현황' }] }, unclear: none },
+    });
+    expect(screen.getByRole('link', { name: '주간 현황' })).toBeTruthy();
+    for (const text of [/artifacts.reading/, /artifacts.hidden/, /change.dashboards/, /change.weekReports/])
+      expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByText('metric.change.unused')).toBeNull();
+  });
+
+  it('keeps the form and says why when someone else changed the metric', async () => {
+    api.put.mockRejectedValue({
+      response: {
+        status: 409,
+        data: { success: false, code: 409, data: { code: 'METRIC_CHANGED', message: '그 사이 바뀌었습니다.' } },
+      },
+    });
+    await open();
+    save();
+    await screen.findByText('그 사이 바뀌었습니다.');
+    expect(screen.getByRole('dialog', { name: 'metric.change.title' })).toBeTruthy();
+  });
+});
+
+it('shows the value of a metric on a file with its unit, and how a sheet and a page read it', async () => {
+  const definition = JSON.stringify({ sourceId: 4, tableName: 'uploaded_data' });
+  const columns = [{ name: '___', label: '결제일', temporal: true }];
+  api.get.mockImplementation(async path =>
+    response(
+      path === '/metric'
+        ? [{ id: 2, name: '매출', aggregation: 'SUM', expression: '__', definition }]
+        : path === '/bi/sources/4/metric-making'
+        ? { name: '매장', owner: 'kim', supported: true, canMake: true, columns }
+        : [],
+    ),
+  );
+  api.post.mockImplementation(async (_, { by }) =>
+    response({
+      label: '매출',
+      unit: '원',
+      decimalPlaces: 2,
+      rows: by ? [{ name: '2026-12-28', value: 7 }] : [{ value: 1593 }],
+      complete: true,
+    }),
+  );
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'metric.evaluateNamed 매출' }));
+  await screen.findByText('1,593.00 원');
+  expect(screen.getByText('metric.use 2 =METRIC(2) vanillameta.metric(2)')).toBeTruthy();
+  await screen.findByRole('option', { name: '결제일' });
+  choose('metric.company.by', '___');
+  await screen.findByText('7.00 원');
+  expect(
+    screen.getByText(
+      'metric.use 2 =METRIC(2, "___", "2026-12-28", "week") vanillameta.metric(2, { by: "___", per: "week" })',
+    ),
+  ).toBeTruthy();
 });
 
 describe('a proposed metric', () => {
@@ -448,16 +594,45 @@ describe('a proposed metric', () => {
   it('calls a column what people call it, for who makes the metric and for who may not', async () => {
     const columns = [
       { name: '___________', label: '금액 & 세금', numeric: true },
-      { name: '____', label: '할인율', numeric: true },
+      { name: '____', label: '할인율 · ____', numeric: true },
     ];
     making({ columns });
     const { unmount } = setup(link({ column: '___________' }));
-    await screen.findByText('metric.proposal.willMake metric.proposal.SUM 금액 & 세금 · ___________');
+    await screen.findByText('metric.proposal.willMake metric.proposal.SUM 금액 & 세금');
     expect(screen.getByRole('option', { name: '할인율 · ____' })).toBeTruthy();
     unmount();
     making({ columns, canMake: false });
     setup(link({ column: '____' }));
     await screen.findByText(/metric.proposal.SUM 할인율 · ____/);
+  });
+
+  it('says that the same calculation is saved already, shows it, and lets the person go on', async () => {
+    companyApi();
+    making({});
+    const others = api.get.getMockImplementation();
+    const same = {
+      id: 8,
+      label: '지난 매출',
+      definition: { sourceId: 5, ...onDatabase, aggregation: 'SUM', column: 'amount' },
+    };
+    api.get.mockImplementation(async (path, ...rest) =>
+      path === '/bi/metrics' ? response([same]) : others?.(path, ...rest),
+    );
+    const { unmount } = setup(link(onDatabase));
+    await screen.findByText('metric.proposal.same 지난 매출');
+    choose(/company.aggregation/, 'AVG');
+    expect(screen.queryByText(/proposal.same/)).toBeNull();
+    choose(/company.aggregation/, 'SUM');
+    expect(create().disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'metric.proposal.show' }));
+    await screen.findByText('9007199254740993 원');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(made()).toEqual([]);
+    unmount();
+    setup(link(onDatabase));
+    await screen.findByText('metric.proposal.same 지난 매출');
+    fireEvent.click(create());
+    await waitFor(() => expect(made()).toHaveLength(1));
   });
 
   it('says that no metric can be saved on another kind of source, and gives no link to send', async () => {
