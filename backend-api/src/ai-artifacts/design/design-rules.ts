@@ -50,6 +50,35 @@ export type DesignProblem = { code: DesignProblemCode; board?: string; detail?: 
 export type FoundProblem = { code: DesignProblemCode; detail: string };
 
 const PICTURE = /^(vm-image:[0-9a-f]{16}|data:image\/(png|jpeg|webp|gif|svg\+xml)[;,])/i;
+/** A drawing that is written into an address, with what says how, and its text. */
+const DRAWING = /^data:image\/svg\+xml([^,]*),([\s\S]*)$/i;
+/** What draws again in such a drawing, or can hide it: nothing counts there how much. */
+const AGAIN = /<([^\s<>/]*:)?use[\s/>]|<!ENTITY|svg\+xml/i;
+function drawsInside(address: string) {
+  const [, kind, written = ''] = DRAWING.exec(address.replace(/[\t\n\r]/g, '')) ?? [];
+  if (!written) return false;
+  let text = written.replace(/%([0-9a-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(parseInt(code, 16)),
+  );
+  try {
+    if (/;\s*base64\s*$/i.test(kind)) text = atob(text);
+  } catch {
+    // No browser draws it either.
+    return false;
+  }
+  // The other half of each letter in UTF-16 is empty.
+  // eslint-disable-next-line no-control-regex
+  const plain = text
+    .replace(/\u0000/g, '')
+    .replace(/&#(x?)([0-9a-f]+);/gi, (_, hex: string, code: string) =>
+      String.fromCharCode(parseInt(code, hex ? 16 : 10)),
+    );
+  return AGAIN.test(plain);
+}
+const DRAWN_INSIDE: FoundProblem = {
+  code: 'tag',
+  detail: 'a <use>, an <!ENTITY> or another svg in a data: svg',
+};
 const LINKS = ['href', 'xlink:href', 'action', 'formaction', 'ping'];
 /** The attributes that are read as CSS. */
 const STYLED =
@@ -79,20 +108,21 @@ const unescaped = (css: string) =>
 /** What a style sheet, or the text of a style attribute, holds that a board cannot have. */
 export function cssProblems(css: string): FoundProblem[] {
   const found: FoundProblem[] = [];
-  /** The functions that are open here; '' is a bracket without a name. */
+  /** For each bracket that is open here: the function that takes a text for an address, or ''. */
   const open: string[] = [];
   const check = (loader: string, written: string) => {
     const address = unescaped(written).trim();
     if (!address.startsWith('#') && !PICTURE.test(address))
       found.push({ code: 'address', detail: `${loader}(${shown(address)})` });
+    if (drawsInside(address)) found.push(DRAWN_INSIDE);
   };
   const parts = new RegExp(CSS_PART);
   const bare = sticky(BARE_ADDRESS);
   for (let part = parts.exec(css); part; part = parts.exec(css)) {
     const [all, quote, text, at, name, bracket] = part;
     if (quote) {
-      const around = open[open.length - 1] ?? '';
-      if (LOADING.test(around)) check(around, text);
+      const around = open[open.length - 1];
+      if (around) check(around, text);
       continue;
     }
     if (all === ')') open.pop();
@@ -107,7 +137,7 @@ export function cssProblems(css: string): FoundProblem[] {
     if (address) {
       check(word, address[1]);
       parts.lastIndex = bare.lastIndex;
-    } else open.push(word);
+    } else open.push(LOADING.test(word) ? word : '');
   }
   return found;
 }
@@ -128,6 +158,7 @@ export function attributeProblems(tag: string, name: string, value: string): Fou
       ? !!address && !address.startsWith('#') && !(tag === 'image' && PICTURE.test(address))
       : ['srcset', 'srcdoc', 'background'].includes(name);
   if (isRefused) return [{ code: 'address', detail: `${name}="${shown(address)}"` }];
+  if ((name === 'src' || LINKS.includes(name)) && drawsInside(address)) return [DRAWN_INSIDE];
   return STYLED.includes(name) ? cssProblems(value) : [];
 }
 
@@ -135,28 +166,19 @@ export function attributeProblems(tag: string, name: string, value: string): Fou
 const MOST_DRAWN_AGAIN = 5000;
 /** An element in the order of the text. `uses`: the address in a <use>. */
 export type DrawnPart = { depth: number; id: string | null; uses: string | null };
-/** A browser finds the element also when its name is written with % signs or over several lines. */
-const namesIn = (address: string) => {
-  const name = address
-    .trim()
-    .replace(/[\t\n\r]/g, '')
-    .slice(1);
-  const plain = name.replace(/(%[0-9a-f]{2})+/gi, letters => {
-    try {
-      return decodeURIComponent(letters);
-    } catch {
-      return letters;
-    }
-  });
-  return Array.from(new Set([name, plain]));
-};
+const PLAIN_USE = /^#[\w.\-\uac00-\ud7a3]{1,200}$/;
+/** Whether browsers may read the address in a <use> in another way than it is written, so that a count would be wrong. */
+export const isUncounted = (uses: string | null) =>
+  !!uses && uses.trim().startsWith('#') && !PLAIN_USE.test(uses);
 /** Whether the <use> elements of one board draw too much again. `parts`: all of its elements. */
 export function drawsTooMuch(parts: DrawnPart[]): boolean {
   if (!parts.some(({ uses }) => uses)) return false;
+  if (parts.some(({ uses }) => isUncounted(uses))) return true;
   const places = new Map<string, number>();
   parts.forEach(({ id }, at) => {
     if (id && !places.has(id)) places.set(id, at);
   });
+  const targets = parts.map(({ uses }) => (uses ? places.get(uses.slice(1)) : undefined));
   // Each element stands here once; the rest is drawn again.
   let left = MOST_DRAWN_AGAIN + parts.length;
   const open = [0];
@@ -165,8 +187,7 @@ export function drawsTooMuch(parts: DrawnPart[]): boolean {
     for (let at = from; at === from || parts[at]?.depth > parts[from].depth; at += 1) {
       left -= 1;
       if (left < 0) return true;
-      for (const name of parts[at].uses ? namesIn(parts[at].uses) : [])
-        if (places.has(name)) open.push(places.get(name));
+      if (targets[at] !== undefined) open.push(targets[at]);
     }
   }
   return false;
@@ -174,7 +195,7 @@ export function drawsTooMuch(parts: DrawnPart[]): boolean {
 /** What is said of such a board. */
 export const DRAWN_AGAIN: FoundProblem = {
   code: 'tag',
-  detail: `a <use> that draws more than ${MOST_DRAWN_AGAIN} elements again`,
+  detail: `a <use> that draws more than ${MOST_DRAWN_AGAIN} elements again, or with another address than # and a plain name`,
 };
 
 const words = (text: string) => new Set(text.toLowerCase().split(' '));
@@ -201,6 +222,14 @@ const FORMATTING = words('a b big code em font i nobr s small strike strong tt u
 const RAW = words('iframe noembed noframes script style textarea title xmp');
 /** A parser counts them once, wherever they stand. */
 const PAGE = words('html head body');
+
+/** A formatting tag that a paragraph cuts off is made again, with all its attributes, in every paragraph after it. */
+export const isMadeAgain = (elements: number, attributeLetters: number, html: string) =>
+  (elements > 100 && elements > html.length / 2) || attributeLetters > html.length * 4;
+export const MADE_AGAIN: FoundProblem = {
+  code: 'tag',
+  detail: 'a <b> or <i> in a <p> around many other <p>',
+};
 
 /** The parser on the server compares each attribute with all before it, which takes seconds on thousands. */
 const MOST_ATTRIBUTES = 200;
@@ -271,6 +300,7 @@ export function openProblems(html: string): DesignProblem[] {
     return last;
   };
   let at = 0;
+  let onPage = 0;
   /** Passes over text that holds no tags, up to `mark`. */
   const skip = (mark: RegExp, from: number, what: string) => {
     const end = taken(mark, html, from);
@@ -297,6 +327,11 @@ export function openProblems(html: string): DesignProblem[] {
     }
     const tag = tagAt(html, nameAt);
     const { name } = tag;
+    // Those of every <body> go to the one there is.
+    if (PAGE.has(name)) {
+      onPage += tag.attributes;
+      tag.attributes = onPage;
+    }
     if (tag.attributes > MOST_ATTRIBUTES)
       return [{ code: 'attribute', detail: `number ${tag.attributes} on one <${name}>` }];
     if (tag.isQuoteOpen) report(`a quote in <${name}>`);

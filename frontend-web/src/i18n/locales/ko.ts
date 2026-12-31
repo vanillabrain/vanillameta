@@ -532,6 +532,7 @@ export default {
         scale: 'PNG 크기',
         times: '{{scale}}배',
         zip: 'PNG 여러 장은 zip 파일 하나로 받습니다.',
+        thinBorders: '이 브라우저에서 2배로 받으면 가는 테두리가 화면보다 얇을 수 있습니다.',
         pdfWords: 'PDF의 글은 그림이라 고르거나 찾을 수 없습니다.',
         changed: '새 버전이 들어와 만들기를 멈췄습니다. 다시 눌러 주세요.',
         checking: '잘리는 내용이 있는지 보는 중입니다.',

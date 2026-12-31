@@ -145,7 +145,7 @@ async function boardSvg(page: Document) {
 
 const isFirefox = () => /Firefox\//.test(navigator.userAgent);
 /** Safari, and every browser on an iPhone. */
-const isWebKit = () => /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
+export const isWebKit = () => /AppleWebKit\//.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
 const wait = (ms: number) =>
   new Promise(resolve => {
     setTimeout(resolve, ms);

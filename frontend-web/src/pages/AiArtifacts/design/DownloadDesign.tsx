@@ -17,7 +17,7 @@ import {
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { exportFileName, saveFile } from '../exportFile';
 import { pageOf, PdfPage, pdfFile } from './boardPdf';
-import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
+import { boardPng, FontMissing, isWebKit, pngProblem, TooLarge } from './boardPng';
 import { Board, readDesign } from './boards';
 import { cutOff, Side } from './cutOff';
 import { openBoard } from './hiddenBoard';
@@ -242,6 +242,7 @@ export default function DownloadDesign({ artifact, board: lookedAt, disabled }: 
             </label>
           ))}
         </RadioGroup>
+        {scale === '2' && isWebKit() && <p className="text-xs break-keep text-muted-foreground">{say('thinBorders')}</p>}
         <p className="text-xs break-keep text-muted-foreground">
           {chosen.length > 1 && `${say('zip')} `}
           {say('pdfWords')}

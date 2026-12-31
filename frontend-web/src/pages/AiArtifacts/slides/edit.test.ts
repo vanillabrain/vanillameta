@@ -165,22 +165,41 @@ it('makes a table with fixed columns narrower, and all of it comes back', () => 
   expect(table.outerHTML).toBe(before);
 });
 
-it('puts new things in the middle of what is seen of a board, and no two onto each other', () => {
+type Place = { x: number; y: number; width: number; height: number };
+const covered = (one: DOMRect, other: DOMRect) =>
+  Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) *
+  Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top));
+/** A board as large as a poster, with a background that fills it. */
+const poster = (inside = '') => {
   document.documentElement.dataset.surface = 'board';
   layOut();
-  const section = draw('<div style="width: 1080px; height: 1350px"></div>');
+  const section = draw(`<div style="width: 1080px; height: 1350px"></div>${inside}`);
   Object.assign(section.dataset, { width: '1080', height: '1350' });
-  const middles = (seen?: { x: number; y: number; width: number; height: number }) =>
-    (['text', 'rect', 'table', 'ellipse', 'rect'] as const).map(kind => {
-      const { left, top, width, height } = insert(section, kind, { seen }).getBoundingClientRect();
-      return [Math.round(left + width / 2), Math.round(top + height / 2)];
-    });
-  const seen = { x: 300, y: 900, width: 400, height: 300 };
-  const inSight = middles(seen);
-  expect(inSight[0]).toEqual([500, 1050]);
-  expect(new Set(inSight.map(String)).size).toBe(5);
-  for (const [x, y] of inSight) expect(Math.max(x - 500, y - 1050)).toBeLessThan(60);
-  const whole = middles();
-  expect(whole[0]).toEqual([540, 675]);
-  expect(new Set(whole.map(String)).size).toBe(5);
+  return section;
+};
+const middle = ({ left, top, width, height }: DOMRect) => [left + width / 2, top + height / 2].map(Math.round);
+
+it('puts new things near the middle of what is seen of a board, onto nothing that is there', () => {
+  const words = '<h1 style="left: 96px; top: 560px; width: 888px; height: 200px">제목</h1>';
+  const section = poster(words);
+  const there = [at('h1').getBoundingClientRect()];
+  for (const kind of ['rect', 'ellipse', 'image'] as const) {
+    const box = insert(section, kind, { width: 200, height: 200 }).getBoundingClientRect();
+    expect(there.map(other => covered(box, other))).toEqual(there.map(() => 0));
+    expect([box.left >= 0, box.top >= 0, box.right <= 1080, box.bottom <= 1350]).toEqual([true, true, true, true]);
+    there.push(box);
+  }
+  // Free, it is the middle itself, also when only a part is seen.
+  const seen: Place = { x: 300, y: 900, width: 400, height: 300 };
+  expect(middle(insert(poster(), 'ellipse', { seen }).getBoundingClientRect())).toEqual([500, 1050]);
+  expect(middle(insert(poster(), 'rect').getBoundingClientRect())).toEqual([540, 675]);
+});
+
+it('hides as little as it can where nothing is free', () => {
+  const seen: Place = { x: 300, y: 900, width: 400, height: 300 };
+  const section = poster();
+  const [first, second] = [0, 1].map(() => insert(section, 'rect', { seen }).getBoundingClientRect());
+  expect(covered(first, second)).toBeLessThan(first.width * first.height * 0.7);
+  const [x, y] = middle(second);
+  expect([x >= 300, x <= 700, y >= 900, y <= 1200]).toEqual([true, true, true, true]);
 });

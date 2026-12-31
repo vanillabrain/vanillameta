@@ -58,19 +58,48 @@ describe('readDesign', () => {
       for (let at = 0; text.length < length; at += 1) text += piece.replace('a1', `a${at}`);
       return name === 'attributes' ? `${text}></p>` : text;
     };
-    const texts = [textOf(49_000), textOf(196_000)];
+    expect(growthOf(textOf)).toBeLessThan(8);
+  });
+
+  // Half of the text is one long piece, and the other half would have it read again and again.
+  it.each<[string, number, (long: string, many: (piece: string) => string) => string]>([
+    ['one css name', 6_000, (long, many) => `<style>-${long}(${many('""')}</style>`],
+    ['a style', 6_000, (long, many) => `<p><b style="${long}">${many('<p>x</p>')}</b></p>`],
+    [
+      'an address',
+      6_000,
+      (long, many) =>
+        `<svg><g id="g"><use href="#${long.replace(/a{7}/g, '%41%ff-')}"/></g>${many(
+          '<use href="#g"/>',
+        )}</svg>`,
+    ],
+    ['a table', 49_000, (_long, many) => `<table>${many('<br>x')}${many('<br>y')}</table>`],
+    ['a page', 6_000, (_long, many) => many('<body a1>') + many('<body b1>')],
+  ])('takes time only in step with the length of %s', (_name, size, make) => {
+    const textOf = (length: number) => {
+      const many = (piece: string) =>
+        Array.from({ length: Math.floor(length / 2 / (piece.length + 3)) }, (_, at) =>
+          piece.replace(/1/, String(at)),
+        ).join('');
+      return board('b1', make('a'.repeat(length / 2), many));
+    };
+    expect(growthOf(textOf, size)).toBeLessThan(8);
+  });
+
+  const growthOf = (textOf: (length: number) => string, size = 49_000) => {
+    const texts = [textOf(size), textOf(4 * size)];
     const least = [Infinity, Infinity];
     // Four times the text: 4 when the time is in step, 16 when each part is compared with all the others.
     const growth = () => least[1] / least[0];
     // Other work on the machine only adds time, so the least of a few tries counts.
-    for (let turn = 0; turn < 12 && (turn < 2 || growth() > 8); turn += 1)
+    for (let turn = 0; turn < 12 && (turn < 1 || growth() > 8); turn += 1)
       texts.forEach((text, at) => {
         const from = performance.now();
         readDesign(text);
         least[at] = Math.min(least[at], performance.now() - from);
       });
-    expect(growth()).toBeLessThan(8);
-  });
+    return growth();
+  };
 
   it('stops at formatting that would be made again in every paragraph', () => {
     const [open, close] = [SIXTY, '</i>'.repeat(60)];

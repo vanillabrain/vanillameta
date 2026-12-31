@@ -199,6 +199,17 @@ it('puts back what is let go where no board is', async () => {
   expect(aiArtifactService.update).not.toHaveBeenCalled();
 });
 
+it('saves nothing when what is put back keeps an empty style, as in Chrome', async () => {
+  await open();
+  const title = pageOf(0).querySelector('h1');
+  title.removeAttribute = () => title.setAttribute('style', '');
+  await dragTitle({ clientX: 20, clientY: 2000 });
+  expect(title.getAttribute('style')).toBe('');
+  expect((button('aiArtifact.slides.undo') as HTMLButtonElement).disabled).toBe(true);
+  await done();
+  expect(aiArtifactService.update).not.toHaveBeenCalled();
+});
+
 it('changes the size from one px on, and not by a mere click on a handle', async () => {
   await open();
   const title = pageOf(0).querySelector('h1');

@@ -1694,5 +1694,239 @@
         "board": "b1"
       }
     ]
+  },
+  {
+    "name": "shapes with Korean and dotted names that are drawn again",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><symbol id=\"아이콘_1.a-b\"><path d=\"M0 0\"/></symbol><use href=\"#아이콘_1.a-b\"/></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "tag: <use> with a control character at the end of its address",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><g id=\"g0\"><path d=\"M0 0\"/></g><g id=\"g1\"><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/><use href=\"#g0&#1;\"/></g><g id=\"g2\"><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/><use href=\"#g1&#1;\"/></g><g id=\"g3\"><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/><use href=\"#g2&#1;\"/></g><g id=\"g4\"><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/><use href=\"#g3&#1;\"/></g><g id=\"g5\"><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/><use href=\"#g4&#1;\"/></g></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> with a space that does not break in its address",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><g id=\"g0&nbsp;\"><path d=\"M0 0\"/></g><g id=\"g1&nbsp;\"><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/><use href=\"#g0&nbsp;\"/></g><g id=\"g2&nbsp;\"><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/><use href=\"#g1&nbsp;\"/></g><g id=\"g3&nbsp;\"><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/><use href=\"#g2&nbsp;\"/></g><g id=\"g4&nbsp;\"><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/><use href=\"#g3&nbsp;\"/></g><g id=\"g5&nbsp;\"><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/><use href=\"#g4&nbsp;\"/></g></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> with a % sign that means nothing",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><g id=\"g0ÿ\"><path d=\"M0 0\"/></g><g id=\"g1ÿ\"><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/><use href=\"#g0%ff\"/></g><g id=\"g2ÿ\"><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/><use href=\"#g1%ff\"/></g><g id=\"g3ÿ\"><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/><use href=\"#g2%ff\"/></g><g id=\"g4ÿ\"><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/><use href=\"#g3%ff\"/></g><g id=\"g5ÿ\"><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/><use href=\"#g4%ff\"/></g></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> with a very long address",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><use href=\"#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"/></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "drawings in addresses",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><style>.a{background:url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxwYXRoIGQ9Ik0wIDBoOXY5IiBmaWxsPSIjZmZmIi8+PHRleHQ+dXNlPC90ZXh0Pjwvc3ZnPg==\")}</style><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cpath%20d%3D%22M0%200h9v9%22%20fill%3D%22%23fff%22/%3E%3Ctext%3Euse%3C/text%3E%3C/svg%3E\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "tag: <use> in a picture",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cg%20id%3D%22a%22/%3E%3Cuse%20href%3D%22%23a%22/%3E%3C/svg%3E\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> in a picture in base64",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciPjxnIGlkPSJhIi8+PHVzZSBocmVmPSIjYSIvPjwvc3ZnPg==\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> in a picture in UTF-16",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml;base64,//48AHMAdgBnACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdwAzAC4AbwByAGcALwAyADAAMAAwAC8AcwB2AGcAIgA+ADwAZwAgAGkAZAA9ACIAYQAiAC8APgA8AHUAcwBlACAAaAByAGUAZgA9ACIAIwBhACIALwA+ADwALwBzAHYAZwA+AA==\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> in a picture of an svg",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><svg><image href=\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cg%20id%3D%22a%22/%3E%3Cuse%20href%3D%22%23a%22/%3E%3C/svg%3E\"/></svg></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> in a css address",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><style>.a{background:url(\"data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cg%20id%3D%22a%22/%3E%3Cuse%20href%3D%22%23a%22/%3E%3C/svg%3E\")}</style></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> in the css address of a style",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><p style=\"background:url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cg%20id%3D%22a%22/%3E%3Cuse%20href%3D%22%23a%22/%3E%3C/svg%3E')\">글</p></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: <use> behind an entity in a picture",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><img src=\"data:image/svg+xml,%3C%21DOCTYPE%20svg%20%5B%3C%21ENTITY%20a%20%22%26%2360%3Buse/%3E%22%3E%5D%3E%3Csvg/%3E\" alt=\"\"></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "A안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "tag: a long style that is made again in every paragraph",
+    "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"390\" data-height=\"844\"><p><b style=\"a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;a:b;\"><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p><p>x</p></b></p></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "tag"
+      }
+    ]
   }
 ]

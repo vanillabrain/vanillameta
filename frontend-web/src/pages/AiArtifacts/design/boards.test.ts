@@ -101,6 +101,23 @@ describe('a name that every form or page has a property of', () => {
   });
 });
 
+it('gives the new name of a field to every rule that calls it by its name', () => {
+  const was = (name: string) =>
+    `label[for="${name}"]{top:0}[ id = '${name}' ]{top:0}[name = "${name}"]{top:0}[NAME=${name}]{top:0}[name~="${name}" i]{top:0}`;
+  const { html } = read(`<style>${was('title')}[name="titles"]{top:0}</style><form><input id="title" name="title"></form>`);
+  expect(html).toContain(`<style>${was('title_')}[name="titles"]{top:0}</style>`);
+});
+
+it('takes an empty style for none', () => {
+  expect(read('<p style="">글</p><svg style=""></svg>').html).toBe(section('<p>글</p><svg></svg>'));
+});
+
+it('leaves out only the shape whose address nobody can count', () => {
+  const plain = '<use href="#a"></use>';
+  const both = `<svg><g id="a"></g>${plain}<use href="#a%62"></use></svg>`;
+  expect(readDeck(`<section>${both}</section>`).slides).toEqual([`<section><svg><g id="a"></g>${plain}</svg></section>`]);
+});
+
 it('leaves out shapes that are drawn again without end', () => {
   const again = '<svg><g id="a"><use href="#a"></use></g></svg>';
   expect(read(again).html).toBe(section('<svg><g id="a"></g></svg>'));
