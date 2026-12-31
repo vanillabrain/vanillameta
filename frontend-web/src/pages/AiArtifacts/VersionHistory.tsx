@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 type Outcome = { kind: 'restored'; revision: number } | { kind: 'restoreConflict' | 'restoreFailed' | 'restoreUnconfirmed' };
 type History = ReturnType<typeof useVersionHistory>;
 
-/** The owner's earlier revisions: the list, the one on screen and a restore. */
+/** The earlier revisions that this person may see: the list, the one on screen and a restore. */
 export function useVersionHistory({
   id,
   revision,
@@ -132,11 +132,18 @@ export function EarlierVersion({
   );
 }
 
-export function VersionList({ history: { versions, viewing, restoring, view } }: { history: History }) {
+export function VersionList({
+  history: { versions, viewing, restoring, view },
+  owned,
+}: {
+  history: History;
+  owned: boolean;
+}) {
   const { t, i18n } = useTranslation();
   return (
     <section aria-label={t('aiArtifact.versions.title')} className="flex flex-col gap-3">
       <h2 className="pr-10 text-base leading-8 font-semibold">{t('aiArtifact.versions.title')}</h2>
+      {!owned && <p className="text-sm text-muted-foreground">{t('aiArtifact.versions.sinceShared')}</p>}
       {versions.isError && <p role="alert">{t('aiArtifact.versions.loadFailed')}</p>}
       {versions.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.versions.none')}</p>}
       {!!versions.data?.items.length && (

@@ -24,6 +24,8 @@ type Props = {
   onReload: () => Promise<unknown>;
   onSaved?: (saved: Saved) => void;
   onClose: () => void;
+  /** Hears what is on the page, a moment after it changes. */
+  onText?: (markdown: string) => void;
 };
 
 const DOCUMENT: Form = {
@@ -33,8 +35,11 @@ const DOCUMENT: Form = {
   limit: 200_000,
 };
 
+/** Every letter would make the screen find the places of all comments again. */
+const TOLD_MS = 500;
+
 /** A document written as it will be read, or as Markdown, and saved as one goes. */
-export default function DocumentEditor({ artifact, keepAs, actions, onReload, onSaved, onClose }: Props) {
+export default function DocumentEditor({ artifact, keepAs, actions, onReload, onSaved, onClose, onText }: Props) {
   const { t } = useTranslation();
   const [earlier] = useState(() => {
     const draft = keptDraft(keepAs);
@@ -77,8 +82,15 @@ export default function DocumentEditor({ artifact, keepAs, actions, onReload, on
     });
   }, [mode]);
 
+  const telling = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    onText?.(written.current.text);
+    return () => clearTimeout(telling.current);
+  }, []);
   const write = (change: Partial<typeof written.current>, added?: AttachedImage[]) => {
     written.current = { ...written.current, ...change };
+    clearTimeout(telling.current);
+    telling.current = setTimeout(() => onText?.(written.current.text), TOLD_MS);
     setRefused(null);
     save.write(written.current, added);
   };

@@ -435,6 +435,15 @@ export default {
         '이 브라우저에서는 페이지의 버튼과 차트가 동작하지 않습니다. PC나 Android의 최신 Chrome 또는 Edge에서 열면 동작합니다.',
     },
     comments: {
+      onMarked: '선택한 부분에 댓글',
+      newOnPassage: '선택한 부분에 새 댓글',
+      wholeInstead: '선택한 부분 빼고 전체에 댓글 달기',
+      lost: '이 문장은 지금 본문에 없습니다',
+      unclear: '같은 문장이 여러 곳에 있습니다',
+      tooLong: '한 번에 2,000자까지 고를 수 있습니다.',
+      markAgain: '이 부분의 자리를 찾지 못했습니다. 앞뒤 글까지 넉넉히 골라 주세요.',
+      passageGone:
+        '고른 문장이 저장된 본문에 없습니다. 저장이 끝난 뒤 다시 보내거나 다시 골라 주세요. 입력은 그대로 두었습니다.',
       title: '댓글',
       count: '댓글, 열린 대화 {{count}}개',
       audience:
@@ -457,6 +466,7 @@ export default {
     },
     versions: {
       title: '버전 기록',
+      sinceShared: '공유받은 뒤에 저장된 버전만 보입니다.',
       none: '아직 이전 버전이 없습니다. 수정하면 바뀌기 전 내용이 여기에 남습니다.',
       kept: '최근 {{limit}}개까지 보관합니다. 넘으면 오래된 것부터 지워집니다.',
       item: '버전 {{revision}}',

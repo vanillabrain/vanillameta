@@ -21,6 +21,8 @@ const author = { kind: 'user', userId: 'mate', clientName: null };
 const thread = (n: number, overrides: Record<string, unknown> = {}) => ({
   id: uuid(100 + n),
   artifactRevision: 3,
+  anchor: { kind: 'whole' },
+  location: { status: 'exact' },
   status: 'open',
   statusVersion: 0,
   createdAt: '2026-12-17T00:00:00Z',
@@ -208,4 +210,23 @@ it('sends nothing after someone else signed in from another tab', async () => {
   write('앞 사람이 쓴 글');
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
   expect(api.post).not.toHaveBeenCalled();
+});
+
+it('shows the words a comment is about, and says when they are gone', async () => {
+  const anchor = { kind: 'text', start: 0, end: 8, quote: '**목표**를', prefix: '', suffix: '' };
+  api.get.mockResolvedValue({
+    data: {
+      revision: 9,
+      threads: [
+        thread(1, { anchor, location: { status: 'exact', start: 0, end: 8 } }),
+        thread(2, { anchor, location: { status: 'detached' } }),
+        thread(3, { anchor: { ...anchor, quote: '' }, location: { status: 'detached' } }),
+      ],
+    },
+  });
+  show();
+  await screen.findByText('본문 1');
+  expect(screen.getAllByText('목표를')).toHaveLength(2);
+  expect(screen.getAllByText('aiArtifact.comments.lost')).toHaveLength(2);
+  expect(screen.queryByText('aiArtifact.comments.older')).toBeNull();
 });

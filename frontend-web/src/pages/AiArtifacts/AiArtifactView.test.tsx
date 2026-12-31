@@ -851,6 +851,40 @@ it('makes an empty document and opens it to write in', async () => {
   expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'aiArtifact.document.untitled', { markdown: '' });
 });
 
+it('comments on the marked words of a document, and shows the comment there again', async () => {
+  const markdown = '# Plan\n\nSales were **above** the goal.';
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, content: { markdown } });
+  vi.mocked(artifactCommentApi.createThread).mockResolvedValue({} as never);
+  show('/ai-artifacts/' + id);
+  const word = await screen.findByText('above');
+  const range = document.createRange();
+  range.selectNodeContents(word);
+  document.getSelection()?.removeAllRanges();
+  document.getSelection()?.addRange(range);
+  document.dispatchEvent(new Event('selectionchange'));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.comments.onMarked' }));
+
+  const box = await screen.findByLabelText('aiArtifact.comments.newOnPassage');
+  fireEvent.change(box, { target: { value: 'By how much?' } });
+  click('aiArtifact.comments.send');
+  await waitFor(() =>
+    expect(artifactCommentApi.createThread).toHaveBeenCalledWith(
+      id,
+      expect.objectContaining({
+        body: 'By how much?',
+        anchor: {
+          kind: 'text',
+          start: markdown.indexOf('above'),
+          end: markdown.indexOf('above') + 5,
+          quote: 'above',
+          prefix: '# Plan\n\nSales were **',
+          suffix: '** the goal.',
+        },
+      }),
+    ),
+  );
+});
+
 it('makes a chart from typed numbers and shows it while typing', async () => {
   vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, kind: 'chart' });
   vi.mocked(aiArtifactService.detail).mockResolvedValue(briefing);
@@ -1156,7 +1190,8 @@ it('lets a recipient with edit rights edit and ask the AI, and shows who changed
   expect(screen.getByRole('button', { name: 'aiArtifact.edit.action' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'aiArtifact.ai.open' })).toBeTruthy();
   expect(screen.getByText('aiArtifact.writtenBy')).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'aiArtifact.versions.title' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'aiArtifact.versions.title' })).toBeTruthy();
+  expect(screen.getByText('aiArtifact.versions.sinceShared')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'aiArtifact.share.title' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'aiArtifact.delete.action' })).toBeNull();
 });

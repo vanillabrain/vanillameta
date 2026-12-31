@@ -442,6 +442,15 @@ export default {
         'Buttons and charts on this page do not work in this browser. Open it in a current Chrome or Edge on a PC or Android to use them.',
     },
     comments: {
+      onMarked: 'Comment on selection',
+      newOnPassage: 'New comment on the selection',
+      wholeInstead: 'Comment on everything instead',
+      lost: 'These words are no longer in the document',
+      unclear: 'These words are in several places',
+      tooLong: 'Up to 2,000 characters can be selected.',
+      markAgain: 'Its place was not found. Select some of the words around it, too.',
+      passageGone:
+        'The selected words are not in the saved document. Send it again once it is saved, or select them again. Your text is still here.',
       title: 'Comments',
       count: 'Comments, {{count}} open',
       audience:
@@ -464,6 +473,7 @@ export default {
     },
     versions: {
       title: 'Version history',
+      sinceShared: 'You see only the versions saved after it was shared with you.',
       none: 'No earlier versions yet. Each update keeps what it replaced here.',
       kept: 'The latest {{limit}} earlier versions are kept; older ones are removed.',
       item: 'Version {{revision}}',

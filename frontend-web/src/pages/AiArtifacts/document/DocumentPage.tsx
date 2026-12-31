@@ -6,6 +6,7 @@ import 'prosemirror-view/style/prosemirror.css';
 import { EditorView } from 'prosemirror-view';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { DocumentFrame } from '../ArtifactBody';
 import { LOOK } from '../documentLook';
 import { pastedImages } from '../files/attachedImage';
 import { imageAt, ShownImages } from '../shownImages';
@@ -62,7 +63,7 @@ const DocumentPage = forwardRef<PageHandle, Props>(function DocumentPage(props, 
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': t('aiArtifact.document.body'),
-        class: cn(LOOK.page, 'min-h-[50dvh] pb-24 whitespace-pre-wrap outline-none'),
+        class: cn(LOOK.page, 'min-h-[50dvh] whitespace-pre-wrap outline-none'),
       },
       nodeViews: {
         ...nodeViews,
@@ -135,13 +136,17 @@ const DocumentPage = forwardRef<PageHandle, Props>(function DocumentPage(props, 
   return (
     <>
       {bar && createPortal(<DocumentBar state={state} run={run} onImage={onPickImage} busy={busy} />, bar)}
-      <div className="relative mx-auto w-full min-w-0 max-w-[1280px] p-3 sm:p-6">
-        {isBlank(state) && (
-          <p aria-hidden className="pointer-events-none absolute text-[15px] leading-7 text-muted-foreground">
-            {t('aiArtifact.document.placeholder')}
-          </p>
-        )}
-        <div ref={place} />
+      <div className="mx-auto w-full min-w-0 max-w-[1280px] p-3 sm:p-6">
+        <DocumentFrame>
+          <div className="relative">
+            {isBlank(state) && (
+              <p aria-hidden className="pointer-events-none absolute text-[15px] leading-7 text-muted-foreground">
+                {t('aiArtifact.document.placeholder')}
+              </p>
+            )}
+            <div ref={place} />
+          </div>
+        </DocumentFrame>
       </div>
     </>
   );
