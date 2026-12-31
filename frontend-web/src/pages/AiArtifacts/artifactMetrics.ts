@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { get, post } from '@/helpers/apiHelper';
@@ -27,6 +27,10 @@ const valuesSchema = z.object({
   /** By date in a company database only. */
   timeZone: z.string().optional(),
   timeZoneSet: z.boolean().optional(),
+  /** The name of the running period, with `per` only. */
+  current: z.string().optional(),
+  /** When the calculation of the metric last changed. */
+  calculationChangedAt: z.string().nullable().optional(),
 });
 const sourceSchema = z.object({ id: z.number().int().positive(), name: z.string() });
 
@@ -71,42 +75,95 @@ type Reason =
   | 'notNumber';
 export type MetricAnswer = { data: Values } | { reason: Reason };
 
+export function reasonOf(cause: unknown): Reason {
+  const { status, code } = commentFailure(cause);
+  return REASONS[status ?? 0] ?? DATABASE_REASONS[code ?? ''] ?? 'failed';
+}
+
+/** One thing that a page or a sheet asked. `dated`: `by` is a date column; null when the answer does not show it. */
+export type AskedMetric = {
+  id: number;
+  by?: string;
+  dated: boolean | null;
+  label?: string;
+  changedAt?: string | null;
+};
+/** What a page or a sheet has asked so far, and the reader it asks through. */
+export type MetricReads = { asked: AskedMetric[]; reader: MetricReader };
+
+const DATE = /^\d{4}-\d{2}-\d{2}(?:[ T]|$)/;
+function datedBy({ by, per }: Question, answer: MetricAnswer): boolean | null {
+  if ('reason' in answer && ['invalid', 'tooMany'].includes(answer.reason)) return null;
+  const data = 'data' in answer ? answer.data : undefined;
+  if (by === undefined) return false;
+  if (per !== undefined || data?.timeZone !== undefined) return true;
+  const names = (data?.rows ?? []).flatMap(({ name }) => name ?? []);
+  return names.length ? names.some(name => DATE.test(name)) : null;
+}
+
+/** `known` with one more question. The same metric by the same column is there once. */
+export function withAsked(known: AskedMetric[], question: Question, answer: MetricAnswer): AskedMetric[] {
+  const data = 'data' in answer ? answer.data : undefined;
+  const { id, by } = question;
+  const at = known.findIndex(one => one.id === id && one.by === by);
+  if (at < 0 && known.length >= MAX_ASKED) return known;
+  const before = known[at];
+  const now: AskedMetric = {
+    id,
+    by,
+    dated: datedBy(question, answer) ?? before?.dated ?? null,
+    label: data?.label ?? before?.label,
+    changedAt: data?.calculationChangedAt ?? before?.changedAt,
+  };
+  if (JSON.stringify(now) === JSON.stringify(before)) return known;
+  return before ? known.map((one, index) => (index === at ? now : one)) : [...known, now];
+}
+
 /** Reads for one artifact on the screen: each thing once, a few at a time, and not without end. */
 export function metricReader() {
   const asked = new Map<string, Promise<Values>>();
   const lanes: Promise<unknown>[] = Array.from({ length: AT_ONCE }, () => Promise.resolve());
   let count = 0;
+  let turn = 0;
   const reader = {
     closed: false,
-    async read(asking: unknown): Promise<MetricAnswer> {
+    /** Runs what computes a metric on the server when its turn comes. */
+    inLane<T>(task: () => Promise<T>): Promise<T> {
+      const lane = turn % AT_ONCE;
+      turn += 1;
+      const done = lanes[lane].then(task);
+      lanes[lane] = done.catch(() => undefined);
+      return done;
+    },
+    /** `own`: the app asks and not the page, whose number of questions is limited. `fresh`: not what was read before. */
+    async read(asking: unknown, { own = false, fresh = false } = {}): Promise<MetricAnswer> {
       const known = questionSchema.safeParse(asking);
       if (!known.success) return { reason: 'invalid' };
       const { id, by, per } = known.data;
       const key = JSON.stringify([id, by, per]);
-      if (!asked.has(key)) {
-        if (count >= MAX_ASKED) return { reason: 'tooMany' };
-        const lane = count % AT_ONCE;
-        count += 1;
-        const values = lanes[lane].then(() => {
+      let values = fresh ? undefined : asked.get(key);
+      if (!values) {
+        if (!own && count >= MAX_ASKED) return { reason: 'tooMany' };
+        if (!own) count += 1;
+        values = reader.inLane(async () => {
           if (reader.closed) throw new Error('The artifact was closed.');
           return valuesOf(known.data);
         });
-        lanes[lane] = values.catch(() => undefined);
         asked.set(key, values);
       }
       try {
-        return { data: await (asked.get(key) as Promise<Values>) };
+        return { data: await values };
       } catch (cause) {
-        const { status, code } = commentFailure(cause);
-        const reason = REASONS[status ?? 0];
+        const reason = reasonOf(cause);
         // It may be asked again for what only failed.
-        if (!reason) asked.delete(key);
-        return { reason: reason ?? DATABASE_REASONS[code ?? ''] ?? 'failed' };
+        if (!['invalid', 'denied'].includes(reason) && asked.get(key) === values) asked.delete(key);
+        return { reason };
       }
     },
   };
   return reader;
 }
+export type MetricReader = ReturnType<typeof metricReader>;
 
 /**
  * Answers what an html artifact asks through vanillameta.metric. The page is not trusted: it can ask for any
@@ -118,8 +175,9 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
   const { t } = useTranslation();
   const [read, setRead] = useState<string[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
+  const [asked, setAsked] = useState<AskedMetric[]>([]);
   const header = useRef<Promise<boolean>>();
-  const reader = useRef<ReturnType<typeof metricReader>>();
+  const reader = useRef<MetricReader>();
   reader.current ??= metricReader();
   useEffect(() => {
     const { current } = reader;
@@ -130,6 +188,10 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
     };
   }, []);
   const add = (value: string) => (known: string[]) => known.includes(value) ? known : [...known, value];
+  const note = (question: unknown, answer: MetricAnswer) => {
+    const checked = questionSchema.safeParse(question);
+    if (checked.success) setAsked(known => withAsked(known, checked.data, answer));
+  };
 
   const reasonNot = async (sealed: unknown) => {
     if (!signedIn) return 'public';
@@ -146,13 +208,18 @@ export function useArtifactMetrics(signedIn: boolean, allowlisted: () => Promise
       return { ask, error };
     };
     const withheld = await reasonNot(message.sealed);
-    if (withheld) return refuse(withheld);
-    const found = await (reader.current as ReturnType<typeof metricReader>).read(rest);
+    if (withheld) {
+      if (signedIn) note(rest, { reason: 'failed' });
+      return refuse(withheld);
+    }
+    const found = await (reader.current as MetricReader).read(rest);
+    note(rest, found);
     if ('reason' in found) return refuse(found.reason);
     const { label, rows } = found.data;
     setRead(add(label));
     if (rows.some(({ value }) => isNotNumber(value))) setProblems(add(t('aiArtifact.metrics.notNumberIn', { label })));
     return { ask, data: found.data };
   };
-  return { answer, read, problems };
+  const reads = useMemo<MetricReads>(() => ({ asked, reader: reader.current as MetricReader }), [asked]);
+  return { answer, read, problems, reads };
 }

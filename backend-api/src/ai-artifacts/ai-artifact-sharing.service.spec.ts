@@ -351,6 +351,7 @@ describe('AI artifact sharing', () => {
       ownership: 'received',
       ownerName: 'owner',
       canShare: false,
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     await expect(sharing.view(owner, artifactId)).resolves.toMatchObject({
       ownership: 'owned',

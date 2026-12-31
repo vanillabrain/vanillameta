@@ -317,6 +317,7 @@ export class AiArtifactSharingService {
       kind: row.kind,
       title: row.title,
       revision: row.revision,
+      createdAt: row.createdAt,
       updatedAt: row.updatedAt,
       content: row.content,
       images: await imagesFor(manager, row.id, row.content),
