@@ -1,5 +1,6 @@
 import { Node, parse } from 'acorn';
 
+/** `up` is the node around it. */
 type Tree = Node & Record<string, any>;
 
 const ATTRIBUTES = String.raw`((?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])|[^=>])*)`;
@@ -12,14 +13,16 @@ const HANDLER = /[\s"'/]on\w+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/gi;
 /** Code that a script writes as text, such as a button with onclick. */
 const CALL_IN_TEXT = /vanillameta\s*(?:\?\.|\.)\s*metric\s*\(/;
 
-function scriptsOf(html: string): { text: string; module?: boolean }[] {
-  return [...html.matchAll(MARKUP)].flatMap(([, attributes, text, others]) => {
+type Script = { text: string; module?: boolean; handler?: boolean };
+function scriptsOf(html: string): Script[] {
+  return [...html.matchAll(MARKUP)].flatMap<Script>(([, attributes, text, others]) => {
     if (text !== undefined)
       return /\btype\s*=\s*["']?[^"'\s=]*json/i.test(attributes)
         ? []
         : [{ text, module: /\btype\s*=\s*["']?module/i.test(attributes) }];
     return [...(others ?? '').matchAll(HANDLER)].map(([, double, single, bare]) => ({
       text: double ?? single ?? bare,
+      handler: true,
     }));
   });
 }
@@ -33,66 +36,210 @@ function nameOf(key: Tree, computed: boolean): string | undefined {
 
 /** What reads an array of numbers and leaves it as it is. */
 const EACH = ['map', 'forEach', 'flatMap'];
-const DECLARES = ['VariableDeclarator', 'FunctionDeclaration', 'ClassDeclaration'];
-const isFunction = ({ type }: Tree) =>
-  ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(type);
+const FUNCTIONS = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'];
+const isFunction = ({ type }: Tree) => FUNCTIONS.includes(type);
+const VAR_SCOPES = [...FUNCTIONS, 'StaticBlock', 'Program'];
+const THIS_SCOPES = [...VAR_SCOPES, 'PropertyDefinition'];
+/** What holds a let, a const or a class. */
+const SCOPES = /^(Program|StaticBlock|BlockStatement|For\w*Statement|SwitchStatement)$/;
+const WINDOWS = ['window', 'globalThis', 'self', 'top', 'parent', 'frames'];
+
+/** What takes the value of a node: a?.b stands in a wrapper of its own. */
+const outer = (node: Tree): Tree => (node.up.type === 'ChainExpression' ? node.up : node);
+/** Whether the value is only tested, as in if (window.vanillameta). */
+const isTested = (node: Tree): boolean => {
+  const parent = node.up;
+  if (parent.type === 'LogicalExpression')
+    return (parent.operator === '&&' && parent.left === node) || isTested(parent);
+  return ['UnaryExpression', 'BinaryExpression'].includes(parent.type) || parent.test === node;
+};
+/** A name after a dot or before a colon. */
+const isKey = (node: Tree) => {
+  const { type, property, key, computed } = node.up;
+  return !computed && (type === 'MemberExpression' ? property : key) === node;
+};
+/** Whether a pattern hands what it takes apart on to this part of it, as {a: [b = 1, ...c]} does to b and c. */
+const isPart = (node: Tree, pattern: Tree) =>
+  /^(Object|Array)Pattern$|^RestElement$/.test(pattern.type) ||
+  (pattern.type === 'AssignmentPattern' && pattern.left === node) ||
+  (pattern.type === 'Property' && pattern.value === node && pattern.up.type === 'ObjectPattern');
+
+/** A name of one scope: where it is declared, and what else stands for it. */
+type Binding = {
+  places: Tree[];
+  uses: Tree[];
+  /** Something else than one plain declaration gives it a value. */
+  isChanged: boolean;
+  /** All scripts of the page see it. */
+  isShared: boolean;
+  isConst: boolean;
+  /** It is a property of window too. */
+  onWindow: boolean;
+};
+
+/** Finds what a name stands for by the scopes of JavaScript. */
+function bindingsOf(nodes: Tree[], page: Tree) {
+  const named = new Map<string, Tree[]>();
+  for (const node of nodes)
+    if (node.type === 'Identifier' && !isKey(node)) {
+      const same = named.get(node.name);
+      if (same) same.push(node);
+      else named.set(node.name, [node]);
+    }
+  const scopeOf = (node: Tree, isScope: (type: string) => boolean): Tree => {
+    let scope = node.up;
+    while (!isScope(scope.type)) scope = scope.up;
+    return scope.type === 'Program' && scope.isShared ? page : scope;
+  };
+  const found = new Map<string, Map<Tree, Binding>>();
+  /** What each identifier of this name stands for. One that no script declares is not in it. */
+  const resolve = (name: string): Map<Tree, Binding> => {
+    const known = found.get(name);
+    if (known) return known;
+    const resolved = new Map<Tree, Binding>();
+    found.set(name, resolved);
+    const scopes = new Map<Tree, Binding>();
+    const uses: Tree[] = [];
+    for (const node of named.get(name) ?? []) {
+      let part = node;
+      while (isPart(part, part.up)) part = part.up;
+      const parent: Tree = part.up;
+      const { type } = parent;
+      const isNamed = parent.id === part;
+      const kind: string = parent.up?.kind;
+      const isVar = type === 'VariableDeclarator' && kind === 'var';
+      let scope: Tree;
+      if (parent.params?.includes(part) || (type === 'FunctionExpression' && isNamed))
+        scope = parent;
+      else if (type === 'CatchClause' && parent.param === part) scope = parent;
+      else if (isNamed && (isVar || type === 'FunctionDeclaration'))
+        scope = scopeOf(parent, one => VAR_SCOPES.includes(one));
+      else if (isNamed || (type.startsWith('Import') && parent.local === part))
+        scope = scopeOf(parent, one => SCOPES.test(one));
+      if (!scope) {
+        uses.push(node);
+        continue;
+      }
+      const isShared = scope === page;
+      const binding = scopes.get(scope) ?? {
+        places: [],
+        uses: [],
+        isChanged: false,
+        isShared,
+        isConst: kind === 'const',
+        onWindow: isShared && (isVar || type === 'FunctionDeclaration'),
+      };
+      scopes.set(scope, binding);
+      // Its own block sees a function too, before the function around it does.
+      if (type === 'FunctionDeclaration' && isNamed)
+        scopes.set(
+          scopeOf(parent, one => SCOPES.test(one)),
+          binding,
+        );
+      binding.places.push(node);
+      if (part !== node || /^(Class|Catch|Import)/.test(type)) binding.isChanged = true;
+      resolved.set(node, binding);
+    }
+    for (const node of uses) {
+      let isInHandler = false;
+      let scope: Tree = node.up;
+      while (scope && !scopes.has(scope)) {
+        isInHandler ||= !!scope.isHandler;
+        scope = scope.up;
+      }
+      if (!scope) continue;
+      const binding = scopes.get(scope);
+      binding.uses.push(node);
+      const { type, left } = node.up;
+      if (
+        isPart(node, node.up) ||
+        type === 'UpdateExpression' ||
+        (left === node && /^(Assignment|ForIn|ForOf)/.test(type))
+      )
+        binding.isChanged = true;
+      // In onclick="show(id)" id can be the one of the button.
+      if (!isInHandler) resolved.set(node, binding);
+    }
+    return resolved;
+  };
+  return (node: Tree): Binding | undefined => resolve(node.name).get(node);
+}
+
+/** What the scripts of a page can do to names without writing them as names. */
+function hiddenChanges(nodes: Tree[], bindingOf: (node: Tree) => Binding | undefined) {
+  const properties = new Set<string>();
+  const texts: string[] = [];
+  let anyName = false;
+  let anyOfWindow = false;
+  /** Whether window is used for anything but one of its properties by name. */
+  const isPassedOn = (node: Tree): boolean => {
+    const value = outer(node);
+    const parent = value.up;
+    if (isTested(value)) return false;
+    if (parent.type !== 'MemberExpression' || parent.object !== value) return true;
+    const name = nameOf(parent.property, parent.computed);
+    return name === undefined || (WINDOWS.includes(name) && isPassedOn(parent));
+  };
+  /** Whether this can be window: not in a class, nor in the onclick of an element. */
+  const isWindow = (node: Tree) => {
+    let owner = node.up;
+    while (owner.type === 'ArrowFunctionExpression' || !THIS_SCOPES.includes(owner.type))
+      owner = owner.up;
+    return owner.type === 'Program'
+      ? !owner.isHandler
+      : isFunction(owner) && owner.up.type !== 'MethodDefinition';
+  };
+  for (const node of nodes) {
+    const text = node.value?.cooked ?? node.value;
+    if (typeof text === 'string') texts.push(text);
+    if (node.type === 'WithStatement') anyName = true;
+    else if (node.type === 'MemberExpression') properties.add(nameOf(node.property, node.computed));
+    else if (node.type === 'ThisExpression') anyOfWindow ||= isWindow(node) && isPassedOn(node);
+    else if (node.type === 'Identifier' && !isKey(node)) {
+      if (['eval', 'Function', 'arguments'].includes(node.name)) anyName = true;
+      else if (WINDOWS.includes(node.name) && !bindingOf(node)) anyOfWindow ||= isPassedOn(node);
+    }
+  }
+  if (properties.has('eval') || properties.has('Function')) anyName = true;
+  if (properties.has('defaultView')) anyOfWindow = true;
+  const allText = texts.join('\n');
+  return ({ isShared, isConst, onWindow, places: [{ name }] }: Binding): boolean => {
+    if (anyName || (onWindow && (anyOfWindow || properties.has(name)))) return true;
+    // Such as a script that writes onclick="load(1)".
+    const written = String.raw`(?<![\w$.])${name.replace(/\$/g, '\\$&')}(\(|\[|\.\w${
+      isConst ? '' : String.raw`|\s*([-+*/%&|^?]*=|\+\+|--)`
+    })`;
+    return isShared && new RegExp(written).test(allText);
+  };
+}
 
 /**
  * The numbers that an id can be: a constant, each of a list that is gone through, or what the calls of a helper give
- * it. null for anything else, and where a name is declared twice or changed somewhere: that is not followed.
+ * it. null for anything else, and where the name is declared twice in its scope or could be changed: that is not
+ * followed.
  */
-function numbersOf(nodes: Tree[], parents: Map<Tree, Tree>) {
-  const named = new Map<string, Tree[]>();
-  const properties = new Set<string>();
-  const texts: string[] = [];
-  for (const node of nodes) {
-    if (node.type === 'Identifier') {
-      if (!named.has(node.name)) named.set(node.name, []);
-      named.get(node.name).push(node);
-    }
-    if (node.type === 'MemberExpression') properties.add(nameOf(node.property, node.computed));
-    const text = node.value?.cooked ?? node.value;
-    if (typeof text === 'string') texts.push(text);
-  }
-  const isKey = (node: Tree) => {
-    const { type, property, key, computed } = parents.get(node);
-    return !computed && (type === 'MemberExpression' ? property : key) === node;
-  };
+function numbersOf(nodes: Tree[], bindingOf: (node: Tree) => Binding | undefined) {
+  let isHidden: ReturnType<typeof hiddenChanges>;
+  const followed = new Map<Binding, boolean>();
   /** The one place that declares a name, and its uses. null when anything else could give it a value. */
-  const known = (name: string): { place: Tree; uses: Tree[] } | null => {
-    // Only what is written as a name is followed: neither window.load nor onclick="load(1)" in a text.
-    if (properties.has(name) || named.has('arguments')) return null;
-    if (texts.some(text => text.includes(name + '('))) return null;
-    const all = named.get(name).filter(node => !isKey(node));
-    const isPlace = (node: Tree) => {
-      const parent = parents.get(node);
-      return (
-        (DECLARES.includes(parent.type) && parent.id === node) || !!parent.params?.includes(node)
+  const known = (node: Tree): { place: Tree; uses: Tree[] } | null => {
+    const binding = bindingOf(node);
+    if (!binding) return null;
+    if (!followed.has(binding)) {
+      isHidden ??= hiddenChanges(nodes, bindingOf);
+      followed.set(
+        binding,
+        binding.places.length === 1 && !binding.isChanged && !isHidden(binding),
       );
-    };
-    const places = all.filter(isPlace);
-    const uses = all.filter(node => !isPlace(node));
-    const isChanged = uses.some(node => {
-      const parent = parents.get(node);
-      return (
-        (parent.left === node &&
-          parent.type !== 'BinaryExpression' &&
-          parent.type !== 'LogicalExpression') ||
-        parent.id === node ||
-        parent.param === node ||
-        parent.local === node ||
-        /^(Update|Rest|Assignment)|Pattern$/.test(parent.type) ||
-        parents.get(parent)?.type === 'ObjectPattern'
-      );
-    });
-    return places.length === 1 && !isChanged ? { place: places[0], uses } : null;
+    }
+    return followed.get(binding) ? { place: binding.places[0], uses: binding.uses } : null;
   };
   const joined = (parts: (number[] | null)[]) =>
-    parts.length && parts.every(Boolean) ? parts.flat() : null;
+    parts.length && parts.every(Boolean) ? [...new Set(parts.flat())] : null;
 
   /** The list that a function goes through. */
   const listOf = (callback: Tree): Tree | null => {
-    const call = parents.get(callback);
+    const call = callback.up;
     const { type, callee } = call;
     return type === 'CallExpression' &&
       call.arguments[0] === callback &&
@@ -104,70 +251,77 @@ function numbersOf(nodes: Tree[], parents: Map<Tree, Tree>) {
   /** A list also hands itself to the function, as the third argument, and could be changed through it. */
   const isHarmless = (callback?: Tree) => {
     if (!callback || callback.type === 'SpreadElement') return false;
-    const place = callback.type === 'Identifier' && known(callback.name)?.place;
-    const declared = place && parents.get(place);
+    const declared = callback.type === 'Identifier' && known(callback)?.place.up;
     const called = declared ? declared.init ?? declared : callback;
-    return isFunction(called) && called.params.length < 3;
+    return (
+      isFunction(called) &&
+      called.params.length < 3 &&
+      called.params.every(({ type }) => type !== 'RestElement')
+    );
   };
-  const itemsOf = (list: Tree, seen: Tree[]): number[] | null => {
+  const itemsOf = (list: Tree): number[] | null => {
     if (list.type === 'ArrayExpression')
-      return joined(list.elements.map((item: Tree | null) => item && numbers(item, seen)));
-    if (list.type !== 'Identifier' || !named.has(list.name)) return null;
-    const { place, uses } = known(list.name) ?? {};
-    const declared = place && parents.get(place);
+      return joined(list.elements.map((item: Tree | null) => item && numbers(item)));
+    if (list.type !== 'Identifier') return null;
+    const { place, uses } = known(list) ?? {};
     const isOnlyRead = uses?.every(use => {
-      const parent = parents.get(use);
+      const parent = use.up;
       if (parent.type === 'ForOfStatement') return parent.right === use;
-      const call = parents.get(parent);
+      const call = parent.up;
       return parent.type === 'MemberExpression' && call.type === 'CallExpression'
         ? call.callee === parent &&
             isHarmless(call.arguments[0]) &&
             listOf(call.arguments[0]) === use
         : false;
     });
-    return isOnlyRead && declared.init?.type === 'ArrayExpression'
-      ? itemsOf(declared.init, seen)
-      : null;
+    return isOnlyRead && place.up.init?.type === 'ArrayExpression' ? itemsOf(place.up.init) : null;
   };
   /** What the calls of a function give its parameter. */
-  const givenTo = (called: Tree, index: number, seen: Tree[]): number[] | null => {
+  const givenTo = (called: Tree, index: number): number[] | null => {
     const fromList = (callback: Tree) => {
       const list = index === 0 && listOf(callback);
-      return list ? itemsOf(list, seen) : null;
+      return list ? itemsOf(list) : null;
     };
     const isDeclared = called.type === 'FunctionDeclaration';
-    const parent = parents.get(called);
+    // By the name of its own, which only it sees, such a function calls itself.
+    if (!isDeclared && called.id && bindingOf(called.id).uses.length) return null;
+    const parent = called.up;
     if (!isDeclared && parent.type !== 'VariableDeclarator') return fromList(called);
     const id = isDeclared ? called.id : parent.id;
-    const uses = id?.type === 'Identifier' ? known(id.name)?.uses : undefined;
+    const uses = id?.type === 'Identifier' ? known(id)?.uses : undefined;
     if (!uses) return null;
     return joined(
       uses.map(use => {
-        const call = parents.get(use);
+        const call = use.up;
         if (call.type !== 'CallExpression' || call.callee !== use) return fromList(use);
         const before: Tree[] = call.arguments.slice(0, index + 1);
         return before.length > index && before.every(({ type }) => type !== 'SpreadElement')
-          ? numbers(before[index], seen)
+          ? numbers(before[index])
           : null;
       }),
     );
   };
-  const numbers = (node: Tree, seen: Tree[] = []): number[] | null => {
+  const values = new Map<Tree, number[] | null>();
+  const numbers = (node: Tree): number[] | null => {
     if (typeof node.value === 'number') return [node.value];
-    if (node.type !== 'Identifier' || !named.has(node.name)) return null;
-    const { place } = known(node.name) ?? {};
-    // A helper that calls itself.
-    if (!place || seen.includes(place)) return null;
-    const next = [...seen, place];
-    const parent = parents.get(place);
+    if (node.type !== 'Identifier') return null;
+    const { place } = known(node) ?? {};
+    if (!place) return null;
+    if (!values.has(place)) {
+      // What a helper that calls itself finds here.
+      values.set(place, null);
+      values.set(place, valuesAt(place));
+    }
+    return values.get(place);
+  };
+  const valuesAt = (place: Tree): number[] | null => {
+    const parent = place.up;
     if (isFunction(parent))
-      return parent.id === place ? null : givenTo(parent, parent.params.indexOf(place), next);
+      return parent.id === place ? null : givenTo(parent, parent.params.indexOf(place));
     if (parent.type !== 'VariableDeclarator') return null;
-    const loop = parents.get(parents.get(parent));
-    if (parent.init) return numbers(parent.init, next);
-    return loop?.type === 'ForOfStatement' && loop.left === parents.get(parent)
-      ? itemsOf(loop.right, next)
-      : null;
+    if (parent.init) return numbers(parent.init);
+    const loop = parent.up.up;
+    return loop.type === 'ForOfStatement' && loop.left === parent.up ? itemsOf(loop.right) : null;
   };
   return numbers;
 }
@@ -181,42 +335,41 @@ export function metricReads(html: string): (number | null)[] {
   if (!html.includes('vanillameta')) return [];
   const reads: (number | null)[] = [];
   const nodes: Tree[] = [];
-  for (const { text, module } of scriptsOf(html))
+  const page = { type: 'Page' } as Tree;
+  for (const { text, module, handler } of scriptsOf(html))
     try {
+      const program: Tree = parse(text, {
+        ecmaVersion: 'latest',
+        sourceType: module ? 'module' : 'script',
+        allowReturnOutsideFunction: true,
+      });
       nodes.push(
-        parse(text, {
-          ecmaVersion: 'latest',
-          sourceType: module ? 'module' : 'script',
-          allowReturnOutsideFunction: true,
-        }),
+        Object.assign(program, { up: page, isShared: !module && !handler, isHandler: handler }),
       );
     } catch {
       if (text.includes('vanillameta')) reads.push(null);
     }
-  const parents = new Map<Tree, Tree>();
+  const add = (child: any, up: Tree) => {
+    if (typeof child?.type !== 'string') return;
+    child.up = up;
+    nodes.push(child);
+  };
   for (const node of nodes)
-    for (const child of Object.values(node).flat())
-      if (typeof child?.type === 'string') {
-        parents.set(child, node);
-        nodes.push(child);
+    for (const key in node)
+      if (key !== 'up') {
+        const child = node[key];
+        if (Array.isArray(child)) for (const one of child) add(one, node);
+        else if (typeof child === 'object') add(child, node);
       }
 
-  const numbers = numbersOf(nodes, parents);
+  const bindingOf = bindingsOf(nodes, page);
+  const numbers = numbersOf(nodes, bindingOf);
 
-  /** What takes the value of a node: a?.b stands in a wrapper of its own. */
-  const outer = (node: Tree): Tree =>
-    parents.get(node).type === 'ChainExpression' ? parents.get(node) : node;
-  /** Whether the value is only tested, as in if (window.vanillameta). */
-  const isTested = (node: Tree): boolean => {
-    const parent = parents.get(node);
-    if (parent.type === 'LogicalExpression')
-      return (parent.operator === '&&' && parent.left === node) || isTested(parent);
-    return ['UnaryExpression', 'BinaryExpression'].includes(parent.type) || parent.test === node;
-  };
-  // The names that hold vanillameta. A name found on the way is looked up in turn.
-  const names = new Set(['vanillameta']);
+  // The other names of vanillameta. A name found on the way is looked up in turn.
+  const names = new Set<Binding>();
   const give = (target: Tree) => {
-    if (target.type === 'Identifier') names.add(target.name);
+    const binding = target.type === 'Identifier' && bindingOf(target);
+    if (binding) names.add(binding);
     else if (
       target.type !== 'ObjectPattern' ||
       target.properties.some(
@@ -226,18 +379,14 @@ export function metricReads(html: string): (number | null)[] {
       reads.push(null);
   };
   /** Whether a name stands for its value here, and is not a key or the place that declares it. */
-  const isValue = (node: Tree) => {
-    const parent = parents.get(node);
-    return !(
-      (!parent.computed && (parent.property === node || parent.key === node)) ||
-      parent.id === node ||
-      parent.params?.includes(node) ||
-      (parent.type === 'Property' && parents.get(parent).type === 'ObjectPattern')
-    );
-  };
+  const isValue = (node: Tree) =>
+    !isKey(node) &&
+    node.up.id !== node &&
+    !node.up.params?.includes(node) &&
+    node.up.up?.type !== 'ObjectPattern';
   const use = (object: Tree) => {
     const value = outer(object);
-    const parent = parents.get(value);
+    const parent = value.up;
     if (isTested(value)) return;
     if (parent.type === 'VariableDeclarator') {
       give(parent.id);
@@ -247,7 +396,7 @@ export function metricReads(html: string): (number | null)[] {
     const name = ofMember ? nameOf(parent.property, parent.computed) : undefined;
     const member = outer(parent);
     if (name !== undefined && (name !== 'metric' || isTested(member))) return;
-    const call = parents.get(member);
+    const call = member.up;
     const id =
       name && call.type === 'CallExpression' && call.callee === member && call.arguments[0];
     reads.push(...((id && numbers(id)) || [null]));
@@ -258,11 +407,10 @@ export function metricReads(html: string): (number | null)[] {
     } else if (node.type === 'ObjectPattern') {
       for (const { key, computed, value } of node.properties)
         if (key && nameOf(key, computed) === 'vanillameta') give(value);
+    } else if (node.type === 'Identifier') {
+      if (node.name === 'vanillameta' && isValue(node)) use(node);
     } else if (CALL_IN_TEXT.test(node.value?.cooked ?? node.value)) reads.push(null);
   }
-  const values = nodes.filter(node => node.type === 'Identifier' && isValue(node));
-  const named = new Map<string, Tree[]>(values.map(node => [node.name, []]));
-  for (const node of values) named.get(node.name).push(node);
-  for (const name of names) named.get(name)?.forEach(use);
+  for (const { uses } of names) uses.forEach(use);
   return reads;
 }

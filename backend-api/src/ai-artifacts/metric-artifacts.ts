@@ -39,6 +39,8 @@ async function readsOf(manager: EntityManager, artifacts: AiArtifact[]) {
       const named = metricsNamedBy(artifact.kind, artifact.content);
       reads.set(artifact.id, named);
       known.set(keyOf(artifact), named);
+      // Other requests take their turn in between.
+      await new Promise(setImmediate);
     }
   }
   for (const key of known.keys()) {

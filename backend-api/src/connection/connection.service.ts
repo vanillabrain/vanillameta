@@ -47,6 +47,7 @@ import {
   databaseFailure,
   databaseTurn,
   hasNoTls,
+  needsTls,
   metricTimeoutMs,
   mysqlSettings,
   NO_TLS,
@@ -779,6 +780,12 @@ export class ConnectionService {
 
       returnObj = hasNoTls(e)
         ? { status: ResponseStatus.ERROR, ...NO_TLS }
+        : needsTls(e)
+        ? {
+            status: ResponseStatus.ERROR,
+            code: 'DATABASE_NEEDS_TLS',
+            message: '데이터베이스 서버가 암호화(TLS) 연결만 받습니다.',
+          }
         : { status: ResponseStatus.ERROR, message: safeErrorMessage };
     } finally {
       await _knex.destroy();
@@ -1073,7 +1080,7 @@ export class ConnectionService {
       // 타임아웃 에러 감지 및 사용자 친화적 메시지 제공
       const timeoutMessage = this.detectTimeoutError(e, executionTime);
       if (hasNoTls(e)) {
-        resultObj.message = NO_TLS.message;
+        Object.assign(resultObj, NO_TLS);
       } else if (timeoutMessage) {
         resultObj.message = timeoutMessage;
       } else {

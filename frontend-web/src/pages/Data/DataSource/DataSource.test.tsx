@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
+  removeAll: vi.fn(),
 }));
 vi.mock('@/api/databaseService', () => ({
   default: {
@@ -24,7 +25,9 @@ vi.mock('@/api/databaseService', () => ({
     updateDatabase: mocks.update,
   },
 }));
-vi.mock('react-alert', () => ({ useAlert: () => ({ error: mocks.error, success: mocks.success }) }));
+vi.mock('react-alert', () => ({
+  useAlert: () => ({ error: mocks.error, success: mocks.success, removeAll: mocks.removeAll }),
+}));
 
 const MYSQL = { id: 1, type: 'mysql', engine: 'mysql2', title: 'MySQL' };
 const SQLITE = { id: 2, type: 'sqlite', engine: 'sqlite3', title: 'SQLite' };
@@ -38,6 +41,7 @@ beforeEach(() => {
   mocks.update.mockReset().mockResolvedValue({ data: { status: 'SUCCESS' } });
   mocks.error.mockReset();
   mocks.success.mockReset();
+  mocks.removeAll.mockReset();
   mocks.types.mockResolvedValue({ data: { data: [MYSQL] } });
 });
 
@@ -94,6 +98,35 @@ it('shows the generic connection failure for other request errors', async () => 
   await submitMysql();
   await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1));
   expect(mocks.error).toHaveBeenCalledWith('dataSource.connectFail');
+});
+
+it('says so when the server only takes encrypted connections', async () => {
+  mocks.test.mockResolvedValue({ data: { status: 'ERROR', code: 'DATABASE_NEEDS_TLS' } });
+  await submitMysql();
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledWith('dataSource.needsTls'));
+});
+
+it('takes the last answer away when a new test starts', async () => {
+  let shown: string[] = [];
+  for (const kind of [mocks.error, mocks.success]) kind.mockImplementation(text => shown.push(text));
+  mocks.removeAll.mockImplementation(() => (shown = []));
+  mocks.test.mockResolvedValueOnce({ data: { status: 'ERROR', code: 'DATABASE_NO_TLS' } });
+  await submitMysql();
+  await waitFor(() => expect(shown).toEqual(['dataSource.noTls']));
+  mocks.test.mockResolvedValueOnce({ data: { status: 'SUCCESS' } });
+  fillAndTest();
+  await waitFor(() => expect(shown).toEqual(['dataSource.connectOk']));
+});
+
+it('writes nothing of a connection to the console', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  mocks.test.mockResolvedValue({ data: { status: 'SUCCESS' } });
+  await submitMysql();
+  await waitFor(() => expect(saveButton().disabled).toBe(false));
+  save();
+  await waitFor(() => expect(mocks.success).toHaveBeenCalledWith('dataSource.created'));
+  expect(log).not.toHaveBeenCalled();
+  log.mockRestore();
 });
 
 it('explains why a saved source whose type the environment no longer lists cannot be edited', async () => {

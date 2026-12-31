@@ -454,6 +454,29 @@ describe('changing a metric', () => {
     expect(screen.queryByText('metric.change.missing')).toBeNull();
   });
 
+  it('says that a page split by a column of the old table fails, only while another table is chosen', async () => {
+    const tables = ['orders', 'refunds'].map(tableName => ({ schemaName: 'public', tableName }));
+    await open({ definition: { ...definition, ...tables[0] } });
+    const answers = api.get.getMockImplementation();
+    api.get.mockImplementation(async (path, ...rest) =>
+      path === '/bi/sources/4/metric-making'
+        ? response({ name: '매장', owner: 'kim', supported: true, canMake: true, columns: null })
+        : path === '/bi/sources/4/tables'
+        ? response(tables)
+        : path === '/bi/sources/4/tables/columns'
+        ? response({ columns: [{ name: '__', numeric: true, temporal: false }] })
+        : answers(path, ...rest),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'metric.form.cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'metric.change.openNamed 매출' }));
+    await screen.findByText('public.refunds');
+    expect(screen.queryByText('metric.change.otherTable')).toBeNull();
+    choose(/company.table/, '1');
+    expect(screen.getByText('metric.change.otherTable')).toBeTruthy();
+    choose(/company.table/, '0');
+    expect(screen.queryByText('metric.change.otherTable')).toBeNull();
+  });
+
   it('says first what the change reaches', async () => {
     await open({
       dependencies: kinds.map(kind => ({ kind, count: kind === 'dashboardDefinitions' ? 1 : 0 })),

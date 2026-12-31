@@ -239,7 +239,24 @@ describe('AI artifact sharing', () => {
       ['const ids = [7]; for (const id of ids) vanillameta.metric(id)', 'all'],
       ['const load = id => vanillameta.metric(id); [7, 8].map(load)', 'partly'],
       ['let id = 7; id = other(); vanillameta.metric(id)', 'unchecked'],
-      ['const id = 7; { const id = 8; vanillameta.metric(id) }', 'unchecked'],
+      ['const id = 7; { const id = 8; vanillameta.metric(id) }', 'none'],
+      [
+        'const a = async (id, box) => vanillameta.metric(id); async function b(id) { vanillameta.metric(id) } a(7); b(8)',
+        'partly',
+      ],
+      ['const load = id => vanillameta.metric(id); [7].forEach(id => load(id))', 'all'],
+      ['const id = 7; row.id = 8; vanillameta.metric(id)', 'all'],
+      ['const v = vanillameta; const draw = v => v + 1; draw(8); v.metric(7)', 'all'],
+      ['{ function load(id) { vanillameta.metric(id) } load(7) } load(8)', 'partly'],
+      ['var id = 7; var id = 8; vanillameta.metric(id)', 'unchecked'],
+      ['let id = 7; eval(code); vanillameta.metric(id)', 'unchecked'],
+      ['const id = 7; with (row) vanillameta.metric(id)', 'unchecked'],
+      ['var id = 7; window[name] = 8; vanillameta.metric(id)', 'unchecked'],
+      ['var id = 7; window.id = 8; vanillameta.metric(id)', 'unchecked'],
+      ['var id = 7; Object.assign(window, { id: 8 }); vanillameta.metric(id)', 'unchecked'],
+      ['var id = 7; this[name] = 8; vanillameta.metric(id)', 'unchecked'],
+      ['let id = 7; [id] = [8]; vanillameta.metric(id)', 'unchecked'],
+      ['const go = function next(id) { vanillameta.metric(id); next(id + 1) }; go(7)', 'unchecked'],
       ['const id = 7; try { go() } catch (id) { vanillameta.metric(id) }', 'unchecked'],
       ['const ids = [7]; ids.push(8); ids.map(id => vanillameta.metric(id))', 'unchecked'],
       [
@@ -291,6 +308,17 @@ describe('AI artifact sharing', () => {
 
       expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
         metrics: 'none',
+      });
+    });
+
+    it('does not take a name in a button for the one of the scripts: it can be the id of the button', async () => {
+      const { id } = await page(
+        '<script>const id = 7</script><button id="8" onclick="vanillameta.metric(id)">Show</button>',
+      );
+      rights = new Set([`7:${owner}`, `7:${mate}`]);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'unchecked',
       });
     });
 

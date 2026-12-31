@@ -21,6 +21,8 @@ import OracleDatabaseForm from '@/pages/Data/DataSource/form/OracleDatabaseForm'
 
 const stepTitleClassName = 'mb-4 block text-base font-semibold text-foreground sm:text-lg';
 
+const REASONS = { DATABASE_NO_TLS: 'dataSource.noTls', DATABASE_NEEDS_TLS: 'dataSource.needsTls' };
+
 const buildFormData = databaseInfo => {
   const temp: any = {
     name: databaseInfo.name,
@@ -150,6 +152,8 @@ function DataSource() {
   useEffect(() => setIsConnected(false), [formData.default]);
 
   const testConnect = item => {
+    // On a phone the last answer would lie over the next one.
+    snackbar.removeAll();
     showLoading();
     const param = {
       name: item.name,
@@ -159,13 +163,12 @@ function DataSource() {
     };
     DatabaseService.testConnection(param)
       .then(response => {
-        console.log(response);
         if (response.data.status === STATUS.SUCCESS) {
           setIsConnected(true);
           snackbar.success(t('dataSource.connectOk'));
         } else {
           setIsConnected(false);
-          snackbar.error(t(response.data.code === 'DATABASE_NO_TLS' ? 'dataSource.noTls' : 'dataSource.connectFail'));
+          snackbar.error(t(REASONS[response.data.code] ?? 'dataSource.connectFail'));
         }
       })
       .catch(error => {
@@ -223,9 +226,7 @@ function DataSource() {
             if (isModifyMode) {
               DatabaseService.updateDatabase(sourceId, param)
                 .then(response => {
-                  console.log(response.data);
                   if (response.data.status === STATUS.SUCCESS) {
-                    console.log('데이터베이스 저장', param);
                     navigate('/data');
                     snackbar.success(t('dataSource.modified'));
                   } else {
@@ -239,7 +240,6 @@ function DataSource() {
               DatabaseService.createDatabase(param)
                 .then(response => {
                   if (response.data.status === STATUS.SUCCESS) {
-                    console.log('데이터베이스 저장', param);
                     navigate('/data');
                     snackbar.success(t('dataSource.created'));
                   } else {

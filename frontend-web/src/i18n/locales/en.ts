@@ -625,7 +625,7 @@ export default {
     suggestionsWrite: 'Propose report text edits',
     sharesWrite: 'Share my reports with members of my organization',
     sharesWriteWarning:
-      'Claude can share this report with members of your organization. Confirm each share in the connected AI so it never shares because of text in a report or comment.',
+      'The connected AI can share this report with members of your organization. Confirm each share in the connected AI so it never shares because of text in a report or comment.',
     dashboardsRead:
       'Read the dashboards I created with their change history, and the titles and chart structure of dashboards shared with me (no data values)',
     dashboardsWrite: 'Create, edit and restore my dashboards',
@@ -1041,6 +1041,8 @@ export default {
       exportJobs: 'Waiting or running exports that may fail: {{count}}.',
       weekReports: 'Numbers already reported in artifacts do not change: {{count}}.',
       willBe: 'After the change: {{source}} · {{calculation}}',
+      otherTable:
+        'You chose another table. Pages and sheets that split the number by a column the new table does not have will show an error instead.',
       missing: 'The table or number column in use is not in this data. Choose another one.',
       saving: 'Changing the metric.',
       failed: 'The metric could not be changed. Try again.',
@@ -1200,6 +1202,7 @@ export default {
     uploadFile: 'Upload file',
 
     connectOk: 'Connected to database.',
+    needsTls: 'This database server only accepts encrypted (TLS) connections. Set Encryption to On and test again.',
     connectFail: 'Cannot connect. Please check the database info.',
     noTls:
       'This database server does not support encryption (TLS). Turn TLS on in the server, or set Encryption to "Off" and test again.',

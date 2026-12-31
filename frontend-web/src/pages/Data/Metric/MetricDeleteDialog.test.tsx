@@ -65,7 +65,10 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   await ready();
   expect(screen.getByRole('dialog', { name: '지표 삭제 영향' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
-  expect(api.get).toHaveBeenCalledWith('/metric/7/delete-impact', undefined, { signal: expect.anything() });
+  expect(api.get).toHaveBeenCalledWith('/metric/7/delete-impact', undefined, {
+    signal: expect.anything(),
+    timeout: 60_000,
+  });
   expect(api.del).not.toHaveBeenCalled();
   click('지표 삭제');
   await waitFor(() => expect(deleted).toHaveBeenCalledOnce());
@@ -305,6 +308,9 @@ it('hides stale impact on a read failure and never renders backend title or SQL 
   await screen.findByText(/사용처를 확인하지 못했습니다/);
   expect(screen.queryByText('대시보드 정의')).toBeNull();
   expect(button('지표 삭제').disabled).toBe(true);
+  click('사용처 다시 읽기');
+  await ready();
+  expect(button('지표 삭제').disabled).toBe(false);
 });
 
 it('allows ordinary pre-delete cancellation and a fresh impact for a different target without any DELETE', async () => {
@@ -318,7 +324,10 @@ it('allows ordinary pre-delete cancellation and a fresh impact for a different t
   await ready();
   expect(screen.getByText(/Next ordinary target/)).toBeTruthy();
   expect(button('지표 삭제').disabled).toBe(false);
-  expect(api.get).toHaveBeenLastCalledWith('/metric/8/delete-impact', undefined, { signal: expect.anything() });
+  expect(api.get).toHaveBeenLastCalledWith('/metric/8/delete-impact', undefined, {
+    signal: expect.anything(),
+    timeout: 60_000,
+  });
   expect(api.del).not.toHaveBeenCalled();
 });
 

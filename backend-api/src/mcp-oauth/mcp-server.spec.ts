@@ -65,6 +65,7 @@ import { McpReadService } from './mcp-read.service';
 import { McpReportService, REPORT_PAGE_UNITS } from './mcp-report.service';
 import { buildMcpServer, MCP_INSTRUCTIONS, mcpError, McpServerDeps } from './mcp-server';
 import { McpController } from './mcp.controller';
+import { databaseFailure } from '../connection/database-read';
 
 const api = 'http://127.0.0.1:4444/v1';
 const web = 'http://127.0.0.1:3333';
@@ -488,6 +489,27 @@ describe('remote MCP tools/list per scope', () => {
     const words = (name: string) => tools.find(tool => tool.name === name).description;
     expect(words('vm_describe_source')).toContain('see vm_propose_metric');
     expect(words('vm_propose_metric')).toContain('makes and stores nothing');
+  });
+
+  it('gives the reason of a company database, and keeps that of any other failure to itself', async () => {
+    const describeSource = jest.fn();
+    const deps = { ...stub, webBase: 'https://app.test', read: { describe: describeSource } };
+    const session = await connect(principal(['sources:read']), deps);
+    const answerTo = async (failure: unknown) => {
+      describeSource.mockRejectedValueOnce(failure);
+      const result: any = await session.client.callTool({
+        name: 'vm_describe_source',
+        arguments: { sourceId: 3 },
+      });
+      return result.content[0].text;
+    };
+    const noTls = await answerTo(databaseFailure({ code: 'HANDSHAKE_NO_SSL_SUPPORT' }, false));
+    const off = await answerTo(databaseFailure({ code: 'ECONNREFUSED' }, false));
+    const other = await answerTo(new Error('password=hunter2'));
+    await session.close();
+    expect(noTls).toMatch(/암호화\(TLS\)를 지원하지 않아.*사용 안 함/);
+    expect(off).toContain('DB가 꺼져 있거나 연결 정보가 바뀌었을 수 있습니다');
+    expect(other).toBe('The read could not be completed right now. Try again shortly.');
   });
 
   it('tells the AI that an html artifact runs scripts and what it cannot reach', async () => {
