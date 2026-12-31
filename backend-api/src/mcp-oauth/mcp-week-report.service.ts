@@ -2,6 +2,7 @@ import { ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/c
 import { DataSource } from 'typeorm';
 import {
   AiArtifactWeekReportService,
+  parseWeek,
   ReportedMetric,
 } from '../ai-artifacts/ai-artifact-week-report.service';
 import { externalAiMayReadReportedNumbers } from '../enterprise/company-time';
@@ -33,7 +34,8 @@ export class McpWeekReportService {
     await this.auth.runAuthorized(principal, manager =>
       assertGradeAllows(manager, principal, MCP_SCOPE_POLICY[WRITE].capability),
     );
-    const week = input.week ?? (await this.reports.weeks()).previous;
+    const week =
+      input.week === undefined ? (await this.reports.weeks()).previous : parseWeek(input.week);
     const metrics: Awaited<ReturnType<typeof this.reportOne>>[] = [];
     for (const metric of input.metrics) {
       // Once a number is kept, a refusal of the whole call would say that nothing changed.

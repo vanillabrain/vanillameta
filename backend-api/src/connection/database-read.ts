@@ -93,13 +93,17 @@ export function databaseConnection(knex: Knex): Promise<any> {
   });
 }
 
-const reads = new Map<string, Promise<unknown>>();
+type Shared<T> = { answer: T; startedAt: Date };
+const reads = new Map<string, Promise<Shared<unknown>>>();
 
 /** Whoever asks for the same while it is being read gets that answer. Callers check the rights of each. */
-export function sharedRead<T>(key: string, read: () => Promise<T>): Promise<T> {
-  const running = reads.get(key) as Promise<T> | undefined;
+export function sharedRead<T>(key: string, read: () => Promise<T>): Promise<Shared<T>> {
+  const running = reads.get(key) as Promise<Shared<T>> | undefined;
   if (running) return running;
-  const started = read().finally(() => reads.delete(key));
+  const startedAt = new Date();
+  const started = read()
+    .then(answer => ({ answer, startedAt }))
+    .finally(() => reads.delete(key));
   reads.set(key, started);
   return started;
 }
