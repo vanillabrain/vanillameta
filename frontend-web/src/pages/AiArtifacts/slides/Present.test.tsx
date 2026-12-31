@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { withoutNotes } from './deck';
 import { lasted } from './PresenterView';
 import SlidesView from './SlidesView';
 
@@ -69,6 +70,8 @@ it('never shows the audience the notes', () => {
   render(<SlidesView html={three} />);
   withNotes();
   expect(audience().textContent).not.toContain('메모');
+  // A rule of the deck can show what the page hides, so the notes are not in the frame at all.
+  expect(withoutNotes(slide('s1', '하나', '메모 하나'))).toBe('<section id="s1"><h1>하나</h1><aside></aside></section>');
 });
 
 it('shows a version saved during the talk only when the presenter takes it, at the same slide', () => {
@@ -156,6 +159,32 @@ it('says that the browser blocked the window, and starts no talk', () => {
   withNotes();
   expect(screen.getByRole('alert').textContent).toBe('aiArtifact.slides.blocked');
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('says it over the slides when the window is blocked during a talk', () => {
+  render(<SlidesView html={three} />);
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.slides.present' }));
+  vi.mocked(window.open).mockReturnValue(null);
+  fireEvent.click(within(audience()).getByRole('button', { name: 'aiArtifact.slides.openPresenter' }));
+  expect(within(audience()).getByRole('alert').textContent).toBe('aiArtifact.slides.blocked');
+});
+
+it('comes back to the slide that was shown, wherever it stands in a version that was not taken', () => {
+  const { rerender } = render(<SlidesView html={three} />);
+  withNotes();
+  key('ArrowRight');
+  rerender(<SlidesView html={`${slide('s0', '영')}\n${three}`} />);
+  key('Escape');
+  expect(screen.getByRole('button', { name: 'aiArtifact.slides.slide 3' }).getAttribute('aria-current')).toBe('true');
+});
+
+it('goes on when a slide is drawn for a window that was closed a moment ago', () => {
+  render(<SlidesView html={three} />);
+  withNotes();
+  key('End');
+  Object.defineProperty(second.document, 'defaultView', { configurable: true, value: null });
+  fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+  expect(place()).toBe('aiArtifact.slides.position 2/3');
 });
 
 it('counts the time from the clock, and stops and starts again', () => {

@@ -38,7 +38,10 @@ export default function SlideFrame({ style, slide, images, title, open, classNam
     const measure = () => setScale((place.current?.clientWidth ?? 0) / SLIDE.width);
     measure();
     // The one of the window that it stands in, which may be the second one.
-    const watcher = new (place.current.ownerDocument.defaultView as typeof globalThis).ResizeObserver(measure);
+    const view = place.current?.ownerDocument.defaultView as typeof globalThis | null | undefined;
+    // A window that was closed a moment ago has none.
+    if (!view) return undefined;
+    const watcher = new view.ResizeObserver(measure);
     watcher.observe(place.current);
     return () => watcher.disconnect();
   }, []);

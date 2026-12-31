@@ -33,10 +33,21 @@ export function usePresenterWindow(onKey: (event: KeyboardEvent) => void) {
     };
   }, []);
 
+  const drawInto = (made: Window, title: string) => {
+    dress(made.document);
+    made.document.title = title;
+    // Before the page gets it, which stops the ones it handles.
+    made.addEventListener('keydown', event => key.current(event), true);
+    setPage(made.document);
+  };
+
   useEffect(() => {
     if (!page) return undefined;
-    // No event tells reliably that a window was closed.
-    const timer = setInterval(() => own.current?.closed && setPage(null), 500);
+    // No event tells reliably that a window was closed. After a reload it is there, with an empty page.
+    const timer = setInterval(() => {
+      if (!own.current || own.current.closed) setPage(null);
+      else if (own.current.document !== page) drawInto(own.current, page.title);
+    }, 500);
     return () => clearInterval(timer);
   }, [page]);
 
@@ -49,11 +60,7 @@ export function usePresenterWindow(onKey: (event: KeyboardEvent) => void) {
     const made = window.open('', '_blank', 'popup,width=1100,height=720');
     if (!made) return false;
     own.current = made;
-    dress(made.document);
-    made.document.title = title;
-    // Before the page gets it, which stops the ones it handles.
-    made.addEventListener('keydown', event => key.current(event), true);
-    setPage(made.document);
+    drawInto(made, title);
     return true;
   };
 

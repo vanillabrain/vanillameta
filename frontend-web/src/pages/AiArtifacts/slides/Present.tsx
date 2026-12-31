@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Maximize, MonitorPlay, Play, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { ShownImages } from '../shownImages';
-import { Deck, isSkipped, readSlide } from './deck';
+import { Deck, isSkipped, readSlide, withoutNotes } from './deck';
 import PresenterView, { startedNow } from './PresenterView';
 import SlideFrame from './SlideFrame';
 import { usePresenterWindow } from './usePresenterWindow';
@@ -46,6 +46,7 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
   const { t } = useTranslation();
   const [playing, setPlaying] = useState(() => startAt(deck, images, from));
   const { order, step } = playing;
+  const shown = useMemo(() => withoutNotes(playing.deck.slides[order[step]]), [playing]);
   // Kept here, so that it goes on while the presenter window is closed.
   const [time, setTime] = useState(startedNow);
   const [whole, setWhole] = useState(false);
@@ -54,7 +55,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
   const at = useRef(order[step]);
   at.current = order[step];
   const leave = useRef(() => undefined);
-  leave.current = () => void onClose(at.current);
+  // Its place in the slides as they are now, when a newer version was not taken.
+  leave.current = () => void onClose(placeIn(deck, playing.deck.slides[at.current], at.current));
   const hasPresenter = useRef(false);
   hasPresenter.current = !!presenter.page;
 
@@ -136,7 +138,7 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
           <div className="w-[min(100vw,177.78vh)]">
             <SlideFrame
               style={playing.deck.style}
-              slide={playing.deck.slides[order[step]]}
+              slide={shown}
               images={playing.images}
               title={t('aiArtifact.slides.slide', { number: order[step] + 1 })}
             />
@@ -174,6 +176,11 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
               <X />
             </Button>
           </div>
+          {presenter.blocked && (
+            <p role="alert" className="absolute bottom-6 max-w-xl rounded-lg bg-background p-3 text-sm text-destructive">
+              {t('aiArtifact.slides.blocked')}
+            </p>
+          )}
           <p role="status" className="sr-only">
             {t('aiArtifact.slides.position', { at: step + 1, total: order.length })}
           </p>
@@ -213,6 +220,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
 type PresenterWindow = {
   page: Document | null;
   open: () => void;
+  /** The browser refused to open it. */
+  blocked: boolean;
   /** What a key pressed in that window does. */
   key: React.MutableRefObject<(event: KeyboardEvent) => void>;
 };
@@ -266,7 +275,7 @@ export default function Present({
       >
         <MonitorPlay />
       </Button>
-      {blocked && (
+      {blocked && !presenting && (
         <p role="alert" className="basis-full text-sm text-destructive">
           {t('aiArtifact.slides.blocked')}
         </p>
@@ -274,9 +283,10 @@ export default function Present({
       {presenting && (
         <Presentation
           {...talk}
-          presenter={{ page, key, open: openPresenter }}
+          presenter={{ page, key, blocked, open: openPresenter }}
           onClose={at => {
             close();
+            setBlocked(false);
             setPresenting(false);
             onClose(at);
           }}
