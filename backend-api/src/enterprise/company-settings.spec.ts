@@ -1,6 +1,6 @@
 import { DataSource } from 'typeorm';
 import { User } from '../user/entities/user.entity';
-import { companyTimeZone } from './company-time';
+import { companyTimeZone, externalAiMayReadReportedNumbers } from './company-time';
 import { EnterpriseService } from './enterprise.service';
 import { CompanySettings } from './entities/company-settings.entity';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
@@ -80,6 +80,25 @@ describe('company settings', () => {
 
     await save(2, { timeZone: null, mcpReportedNumbers: true, expectedVersion: 3 });
     expect(await companyTimeZone(db.manager)).toEqual({ timeZone: 'UTC', set: false });
+  });
+
+  it('lets external AIs read reported numbers only while it is on and an admin can turn it off', async () => {
+    const allowed = () => externalAiMayReadReportedNumbers(db.manager);
+    expect(await allowed()).toBe(false);
+    await save(1, { mcpReportedNumbers: true });
+    expect(await allowed()).toBe(true);
+
+    await db.getRepository(EnterpriseOrganization).insert({ id: 8, name: '다른 회사' });
+    expect(await allowed()).toBe(false);
+    await db.getRepository(EnterpriseOrganization).delete({ id: 8 });
+    expect(await allowed()).toBe(true);
+
+    delete process.env.BOOTSTRAP_ADMIN_USER_ID;
+    expect(await allowed()).toBe(false);
+    process.env.BOOTSTRAP_ADMIN_USER_ID = 'admin-1';
+
+    await save(1, { mcpReportedNumbers: false, expectedVersion: 2 });
+    expect(await allowed()).toBe(false);
   });
 
   it('refuses the later of two admins who started from the same settings', async () => {

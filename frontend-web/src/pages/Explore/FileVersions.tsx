@@ -216,6 +216,7 @@ export default function FileVersions({
             setReload(value => value + 1);
             if (!result.unchanged) onChanged();
           }}
+          onCancelled={() => setReload(value => value + 1)}
         />
       ) : !durableRefresh ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

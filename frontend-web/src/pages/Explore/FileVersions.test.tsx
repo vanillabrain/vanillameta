@@ -518,3 +518,41 @@ it('hands the version to delete to a durable refresh', async () => {
   expect(screen.getByRole('region', { name: '지워질 버전 확인' }).textContent).toContain('「old-1.csv」');
   expect(api.postForm).not.toHaveBeenCalled();
 });
+
+it('names the version that goes now after a replacement refused for an older list is cancelled', async () => {
+  await i18n.changeLanguage('ko');
+  sessionStorage.clear();
+  const job = (requestId: string, status: string) => ({
+    id: '11111111-1111-4111-8111-111111111111',
+    requestId,
+    sourceId: 1,
+    originalname: 'new.csv',
+    status,
+    attempts: 1,
+    ...(status === 'failed' ? { error: { code: 'FILE_VERSION_DROP_UNCONFIRMED', message: '서버 문구' } } : {}),
+  });
+  let drop = 'old-1';
+  let latest: unknown = null;
+  api.get.mockImplementation(async (url: string) => success(url.endsWith('/file-versions') ? full(drop) : latest));
+  api.postForm.mockImplementation(async (_url: string, form: FormData) =>
+    success((latest = job(form.get('requestId') as string, 'failed'))),
+  );
+  api.post.mockImplementation(async (url: string) => success((latest = job(url.split('/').at(-2), 'cancelled'))));
+  const replace = async () => {
+    await waitFor(() => expect(disabled('파일 선택')).toBe(false));
+    selectFile('new.csv');
+    fireEvent.click(button('검증 후 파일 교체'));
+    return screen.getByRole('region', { name: '지워질 버전 확인' });
+  };
+  render(<FileVersions sourceId={1} onChanged={api.changed} durableRefresh />);
+  expect((await replace()).textContent).toContain('「old-1.csv」');
+  drop = 'old-2';
+  fireEvent.click(button('지우고 교체'));
+  fireEvent.click(await screen.findByRole('button', { name: '활성화 취소' }));
+  await screen.findByText(/취소됨/);
+
+  expect((await replace()).textContent).toContain('「old-2.csv」');
+  fireEvent.click(button('지우고 교체'));
+  await waitFor(() => expect(api.postForm).toHaveBeenCalledTimes(2));
+  expect(api.postForm.mock.calls[1][1].get('dropVersionId')).toBe('old-2');
+});

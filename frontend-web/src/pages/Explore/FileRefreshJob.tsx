@@ -112,6 +112,7 @@ export default function FileRefreshJob({
   revision,
   disabled,
   onCompleted,
+  onCancelled,
   onLockedChange,
   columns = [],
   allowCorrection = false,
@@ -124,6 +125,7 @@ export default function FileRefreshJob({
   allowCorrection?: boolean;
   dropVersion?: { id: string; preview: string };
   onCompleted: (result: any) => void;
+  onCancelled: () => void;
   onLockedChange: (value: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -208,6 +210,7 @@ export default function FileRefreshJob({
     if (next.status === 'cancelled') {
       setFile(null);
       if (input.current) input.current.value = '';
+      if (job && job.status !== 'cancelled') onCancelled();
     }
     if (next.status === 'succeeded' && notify && delivered.current !== next.id) {
       delivered.current = next.id;

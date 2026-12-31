@@ -14,6 +14,7 @@ import { User } from '../user/entities/user.entity';
 import { EnterpriseOrganization } from './entities/enterprise-organization.entity';
 import { EnterpriseMembership } from './entities/enterprise-membership.entity';
 import { isManagedMode, mayCreateOrganization } from './organization-mode';
+import { managesOneOrganization } from './company-time';
 import { isMemberRole, mayPublish, normalizeRole, StoredRole } from './role-capabilities';
 import { closeOwnerLinks, openOwnerLinks } from './owner-links';
 import { EnterpriseAuditEvent } from './entities/enterprise-audit-event.entity';
@@ -211,7 +212,7 @@ export class EnterpriseService {
   /** These settings hold for the whole server, so an admin of one of several organizations has no say. */
   private async settingsScope(actor: number, manager = this.db.manager) {
     const { organization } = await this.scope(actor, manager, true);
-    if (!isManagedMode() || (await manager.count(EnterpriseOrganization)) !== 1)
+    if (!(await managesOneOrganization(manager)))
       throw new ForbiddenException('회사 설정은 조직 하나를 관리하는 서버에서만 쓸 수 있습니다.');
     return organization;
   }
