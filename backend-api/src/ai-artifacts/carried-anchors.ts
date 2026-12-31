@@ -36,16 +36,25 @@ const keyOf = (line: string) =>
     .replace(/-{2,}/g, '-')
     .replace(/[\s*_~`]+/g, '');
 
+/** 1 to 6 for a heading, 7 for a line that is all bold, which people write as one, and 0 for any other line. */
+function headingLevel(line: string, below = ''): number {
+  const marks = /^ {0,3}(#{1,6})\s/.exec(line);
+  if (marks) return marks[1].length;
+  if (/^\s*(\*\*|__)[^*_]+\1\s*:?\s*$/.test(line)) return 7;
+  if (!line.trim() || /^\s*([-*+>|]|\d+[.)])/.test(line)) return 0;
+  return /^ {0,3}=+\s*$/.test(below) ? 1 : /^ {0,3}-{2,}\s*$/.test(below) ? 2 : 0;
+}
+
 function linesOf(text: string): Line[] {
   const lines: Line[] = [];
   let start = 0;
-  text.split('\n').forEach(line => {
+  text.split('\n').forEach((line, index, all) => {
     const key = keyOf(line);
     if (key) {
-      const heading = /^ {0,3}(#{1,6})\s/.exec(line);
+      const heading = headingLevel(line, all[index + 1]);
       const isPlain = !heading && !/^[\s>]*(?:[-*+]\s|\d+[.)]\s|\|)/.test(line);
       const indent = (/^\s*/.exec(line) as RegExpExecArray)[0].replace(/\t/g, '    ').length;
-      const level = heading ? heading[1].length : 10 + 2 * indent + (isPlain ? 0 : 1);
+      const level = heading || 10 + 2 * indent + (isPlain ? 0 : 1);
       lines.push({ start, end: start + line.length, key, level, isPlain });
     }
     start += line.length + 1;
@@ -80,35 +89,17 @@ type SameLines = {
   to: number[];
   /** For each line of the new text, whether an old line is there. */
   taken: boolean[];
-  /** Old lines whose words now stand under something else. */
-  strayed: boolean[];
+  /** Whether what an old line stands under can be what a new line stands under. */
+  isUnderTheSame: (from: number, there: number) => boolean;
 };
 
 function sameLines(old: Line[], now: Line[]): SameLines {
   const to = old.map(() => -1);
   const taken = now.map(() => false);
-  const strayed = old.map(() => false);
   const match = (from: number, there: number) => {
     to[from] = there;
     taken[there] = true;
   };
-  const shorter = Math.min(old.length, now.length);
-  let head = 0;
-  while (head < shorter && old[head].key === now[head].key) head += 1;
-  let tail = 0;
-  while (tail < shorter - head && old[old.length - 1 - tail].key === now[now.length - 1 - tail].key)
-    tail += 1;
-  if (head + tail === shorter) {
-    // Lines were only added, or only taken away.
-    for (let index = 0; index < head; index += 1) match(index, index);
-    for (let left = tail; left > 0; left -= 1) match(old.length - left, now.length - left);
-    return { to, taken, strayed };
-  }
-  const [before, after] = [placesOf(old), placesOf(now)];
-  before.forEach((from, key) => {
-    const there = after.get(key);
-    if (from >= 0 && there !== undefined && there >= 0) match(from, there);
-  });
   const [under, nowUnder] = [parentsOf(old), parentsOf(now)];
   /** `late` may be the only late row in both texts, and still be the state of another project. */
   const isUnderTheSame = (from: number, there: number) => {
@@ -120,6 +111,31 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     if (parent >= 0 && to[parent] >= 0) return to[parent] === nowParent;
     return nowParent < 0 || !taken[nowParent];
   };
+  const shorter = Math.min(old.length, now.length);
+  let head = 0;
+  while (head < shorter && old[head].key === now[head].key) head += 1;
+  let tail = 0;
+  while (tail < shorter - head && old[old.length - 1 - tail].key === now[now.length - 1 - tail].key)
+    tail += 1;
+  if (head + tail === shorter) {
+    // Lines were only added, or only taken away.
+    for (let index = 0; index < head; index += 1) match(index, index);
+    for (let left = tail; left > 0; left -= 1) match(old.length - left, now.length - left);
+    // A section put in between may end like the one before it.
+    to.forEach((there, from) => {
+      if (there < 0 || isUnderTheSame(from, there)) return;
+      const [parent, nowParent] = [under[from], nowUnder[there]];
+      if (parent >= 0 && nowParent >= 0 && old[parent].key === now[nowParent].key) return;
+      to[from] = -1;
+      taken[there] = false;
+    });
+    return { to, taken, isUnderTheSame };
+  }
+  const [before, after] = [placesOf(old), placesOf(now)];
+  before.forEach((from, key) => {
+    const there = after.get(key);
+    if (from >= 0 && there !== undefined && there >= 0) match(from, there);
+  });
   const found = to.slice();
   const isInOrder = found.map(() => true);
   let [highest, lowest] = [-1, now.length];
@@ -141,7 +157,6 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     if (tells && isUnderTheSame(from, there)) return;
     to[from] = -1;
     taken[there] = false;
-    strayed[from] = true;
   });
   // A line that stands in several places belongs to what is above it: a heading, or the name of a list.
   for (let index = 1; index < old.length; index += 1) {
@@ -150,7 +165,7 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     if (goesOn && old[index].key === now[there].key && isUnderTheSame(index, there))
       match(index, there);
   }
-  return { to, taken, strayed };
+  return { to, taken, isUnderTheSame };
 }
 
 /** How many letters two texts have in common at the start and at the end. */
@@ -193,6 +208,11 @@ function rangeByWords(old: string, now: string, [start, end]: Range): Range | nu
     if (isOne && wordsIn(words) - wordsIn(old.slice(start, end)) >= AROUND)
       return [at + start - from, at + end - from];
   }
+  // Words this long hardly ever stand for something else in the same line.
+  const quote = old.slice(start, end);
+  const at = now.indexOf(quote);
+  const isOnlyOne = old.indexOf(quote) === old.lastIndexOf(quote) && at === now.lastIndexOf(quote);
+  if (at >= 0 && isOnlyOne && wordsIn(quote) >= 5) return [at, at + end - start];
   return null;
 }
 
@@ -214,52 +234,79 @@ function rangeInLine(old: string, now: string, range: Range): Range | null {
   return rangeByEnds(old, now, range) ?? rangeByWords(old, now, range);
 }
 
-type Part = Letters & { words: Map<string, number>; count: number; name: string };
-/** How many letters of the old line the new one still has: at its ends, or word by word. */
-function kept(old: Part, now: Part): number {
-  const [head, tail] = ends(old.text, now.text);
-  let inWords = 0;
-  old.words.forEach((times, word) => {
-    inWords += word.length * Math.min(times, now.words.get(word) ?? 0);
+/** The words of a line, how often each is there, and with which two letters they start. */
+type Words = { times: Map<string, number>; stems: Set<string>; count: number };
+/** A number at the start of a word is often the place of a row, and says less about which row it is. */
+const weightOf = (word: string) => (/^[0-9]/.test(word) ? word.length / 2 : word.length);
+
+function wordsWithout(line: string, quote: string): Words {
+  const times = new Map<string, number>();
+  const stems = new Set<string>();
+  let count = 0;
+  const plain = line.replace(/[*_~`]/g, '');
+  (quote ? plain.split(quote).join(' ') : plain)
+    .split(/[^0-9A-Za-z\u00c0-\uffff]+/)
+    .filter(Boolean)
+    .forEach(word => {
+      times.set(word, (times.get(word) ?? 0) + 1);
+      stems.add(word.slice(0, 2));
+      count += weightOf(word);
+    });
+  return { times, stems, count };
+}
+
+/** How much of one line another one has: its words, or at least how they start. */
+function likeness(mine: Words, other: Words): number {
+  let same = 0;
+  mine.times.forEach((times, word) => {
+    const both = Math.min(times, other.times.get(word) ?? 0);
+    same += both * weightOf(word);
+    if (!both && word.length > 1 && other.stems.has(word.slice(0, 2)))
+      same += weightOf(word.slice(0, 2));
   });
-  return Math.max(
-    inWords,
-    wordsIn(old.text.slice(0, head)) + wordsIn(old.text.slice(old.text.length - tail)),
-  );
+  return same;
 }
 
 /** More changed lines than this at one place are not compared with each other. */
 const MOST_CHANGED = 100;
 /** What changed between two lines that are the same in both texts. */
 type Change = {
+  olds: number[];
+  news: number[];
   /** All of it, when letters were only added or only taken away: also when one line became two. */
   whole: [Letters, Letters] | null;
-  /** For each old line in it the new line that it became, or -1. */
-  became: Map<number, number>;
 };
 
 function textMap(oldText: string, nowText: string) {
   const [old, now] = [linesOf(oldText), linesOf(nowText)];
-  const { to, taken, strayed } = sameLines(old, now);
-  const read = (text: string, lines: Line[]) => {
-    const known = new Map<number, Letters>();
-    return (index: number): Letters => {
-      const found = known.get(index) ?? lettersOf(text, lines[index].start, lines[index].end);
-      known.set(index, found);
-      return found;
+  const { to, taken, isUnderTheSame } = sameLines(old, now);
+  const reader = (text: string, lines: Line[]) => {
+    const letters = new Map<number, Letters>();
+    const words = new Map<string, Words>();
+    return {
+      letters(index: number): Letters {
+        const { start, end } = lines[index];
+        const found = letters.get(index) ?? lettersOf(text, start, end);
+        letters.set(index, found);
+        return found;
+      },
+      words(index: number, quote: string): Words {
+        const { start, end } = lines[index];
+        const key = `${index} ${quote}`;
+        const found = words.get(key) ?? wordsWithout(text.slice(start, end), quote);
+        words.set(key, found);
+        return found;
+      },
     };
   };
-  const [oldLetters, nowLetters] = [read(oldText, old), read(nowText, now)];
-  const partOf = (text: string, line: Line, letters: Letters): Part => {
-    const words = new Map<string, number>();
-    const all = text
-      .slice(line.start, line.end)
-      .split(/[^0-9A-Za-z\u00c0-\uffff]+/)
-      .filter(Boolean);
-    all.forEach(word => words.set(word, (words.get(word) ?? 0) + 1));
-    return { ...letters, words, count: wordsIn(letters.text), name: all[0] ?? '' };
-  };
+  const [before, after] = [reader(oldText, old), reader(nowText, now)];
 
+  const without = (lines: Line[], isSame: (index: number) => boolean) =>
+    lines.map((_, index) => index).filter(index => !isSame(index));
+  const goneOlds = without(old, index => to[index] >= 0);
+  const newNews = without(now, index => taken[index]);
+  // A row may also have moved past rows that stayed.
+  const isFew = goneOlds.length <= MOST_CHANGED && newNews.length <= MOST_CHANGED;
   const changes = new Map<number, Change>();
   const changeAround = (index: number): Change => {
     let [first, last] = [index, index];
@@ -267,7 +314,7 @@ function textMap(oldText: string, nowText: string) {
     const known = changes.get(first);
     if (known) return known;
     while (last < old.length - 1 && to[last + 1] < 0) last += 1;
-    const change: Change = { whole: null, became: new Map() };
+    const change: Change = { olds: [], news: [], whole: null };
     changes.set(first, change);
     const from = first > 0 ? to[first - 1] + 1 : 0;
     const until = last < old.length - 1 ? to[last + 1] : now.length;
@@ -277,35 +324,45 @@ function textMap(oldText: string, nowText: string) {
     const [head, tail] = ends(all.text, there.text);
     if (head + tail === Math.min(all.at.length, there.at.length)) change.whole = [all, there];
     if (last - first >= MOST_CHANGED || until - from > MOST_CHANGED) return change;
-    // Two lines are the same one when each is more like the other than like any other line.
-    const olds = old
-      .slice(first, last + 1)
-      .map((line, at) => partOf(oldText, line, oldLetters(first + at)));
-    const news = now
-      .slice(from, until)
-      .map((line, at) => partOf(nowText, line, nowLetters(from + at)));
-    // A row that kept its name is that row, whatever else is alike.
-    const named = olds.map(({ name }) => {
-      const same = (line: Part) => line.name === name;
-      return name && olds.filter(same).length === 1 && news.filter(same).length === 1
-        ? news.findIndex(same)
-        : -1;
-    });
-    const alike = olds.map((line, mine) =>
-      news.map((other, at) => (named[mine] < 0 && named.indexOf(at) >= 0 ? 0 : kept(line, other))),
-    );
-    alike.forEach((row, mine) => {
-      const most = Math.max(...row);
-      const best = named[mine] < 0 ? row.indexOf(most) : named[mine];
-      const isTheOne =
-        named[mine] >= 0 ||
-        (most * 2 > olds[mine].count &&
-          row.lastIndexOf(most) === best &&
-          alike.every((other, at) => at === mine || other[best] < most));
-      const hasStrayed = strayed[first + mine] && old[first + mine].key === now[from + best].key;
-      if (isTheOne && !hasStrayed) change.became.set(first + mine, from + best);
-    });
+    for (let line = first; line <= last; line += 1) change.olds.push(line);
+    for (let line = from; line < until; line += 1) change.news.push(line);
     return change;
+  };
+
+  const wholeLikeness = new Map<string, number>();
+  /** At least `least`, or less than that and not exact: most lines are not near, and lines may be long. */
+  const likenessOf = (from: number, there: number, quote: string, least: number): number => {
+    const key = `${from} ${there}`;
+    const whole =
+      wholeLikeness.get(key) ?? likeness(before.words(from, ''), after.words(there, ''));
+    wholeLikeness.set(key, whole);
+    return whole < least ? whole : likeness(before.words(from, quote), after.words(there, quote));
+  };
+  /**
+   * The new line that an old one became, or -1. What the comment is about is left out: `late` moves from row to row,
+   * and the rest of a row says which row it is.
+   */
+  const lineNow = (index: number, { olds, news }: Change, quote: string): number => {
+    const mine = before.words(index, quote);
+    const near = (isFew ? newNews : news).filter(line => isUnderTheSame(index, line));
+    let most = 0;
+    const alike = near.map(line => {
+      const same = likenessOf(index, line, quote, most);
+      most = Math.max(most, same);
+      return same;
+    });
+    // One line in the place of one line is that line, unless another one is more like it.
+    const isInPlace = olds.length === 1 && news.length === 1 && near.indexOf(news[0]) >= 0;
+    const inPlace = isInPlace && alike[near.indexOf(news[0])] === most;
+    const best = inPlace ? news[0] : near[alike.indexOf(most)];
+    const isAlone = alike.filter(same => same === most).length === 1;
+    if (!inPlace && (!most || most * 2 < mine.count || !isAlone)) return -1;
+    const isOther = (line: number) => {
+      if (line === index || !isUnderTheSame(line, best)) return false;
+      const same = likenessOf(line, best, quote, most);
+      return inPlace ? same > most : same >= most;
+    };
+    return (isFew ? goneOlds : olds).some(isOther) ? -1 : best;
   };
 
   /** Where letters stand that are all in one line of the old text. */
@@ -315,20 +372,23 @@ function textMap(oldText: string, nowText: string) {
       const found = (isLine ? rangeInLine : rangeByEnds)(mine.text, there.text, range);
       return found && [there.at[found[0]], there.at[found[1] - 1]];
     };
-    if (to[index] >= 0) return place(oldLetters(index), nowLetters(to[index]), true);
-    const { whole, became } = changeAround(index);
-    const there = became.get(index);
-    const inIt = there === undefined ? null : place(oldLetters(index), nowLetters(there), true);
-    if (inIt || !whole) return inIt;
-    const found = place(whole[0], whole[1], false);
+    if (to[index] >= 0) return place(before.letters(index), after.letters(to[index]), true);
+    const change = changeAround(index);
+    const quote = oldText.slice(start, end + 1).replace(/[*_~`]/g, '');
+    const there = lineNow(index, change, quote);
+    const inIt = there < 0 ? null : place(before.letters(index), after.letters(there), true);
+    // One line may have become two.
+    if (inIt || (there >= 0 && change.olds.length > 1)) return inIt;
+    const found = change.whole && place(change.whole[0], change.whole[1], false);
     if (!found) return null;
+    const line = now.findIndex(other => found[0] >= other.start && found[0] < other.end);
+    if (!isUnderTheSame(index, line)) return null;
     // The end of a row that was deleted may be the end of the row above it.
-    const before = lettersOf(oldText, old[index].start, start).text.slice(-AROUND);
-    const line = now.find(other => found[0] >= other.start && found[0] < other.end) as Line;
-    const nowBefore = lettersOf(nowText, line.start, found[0]).text;
-    return !nowBefore || nowBefore.slice(nowBefore.length - before.length) === before
-      ? found
-      : null;
+    const lead = lettersOf(oldText, old[index].start, start).text.slice(-AROUND);
+    const nowLead = lettersOf(nowText, now[line].start, found[0]).text;
+    const shared = Math.min(lead.length, nowLead.length);
+    const isSameLead = lead.slice(lead.length - shared) === nowLead.slice(nowLead.length - shared);
+    return isSameLead ? found : null;
   };
 
   /** The first and the last letter in the new text, for the first and the last letter in the old one. */

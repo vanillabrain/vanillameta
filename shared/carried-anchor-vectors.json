@@ -263,5 +263,55 @@
     "name": "another row renamed so that it looks alike",
     "was": "- 대구 매출은 지연 상태\n- 대전시 매출은 «없음» 상태\n",
     "now": "- 대구시 매출은 없음 상태\n- 대전시 매출은 지연 상태\n"
+  },
+  {
+    "name": "numbered rows, one added on top",
+    "was": "| 1 | 보고서 쓰기 | «지연» |\n| 2 | 발표 자료 | 지연 |\n",
+    "now": "| 1 | 예산 승인 | 지연 |\n| 2 | 보고서 쓰기 | «지연» |\n| 3 | 발표 자료 | 지연 |\n"
+  },
+  {
+    "name": "numbered rows, the first deleted",
+    "was": "| 번호 | 할 일 | 담당 | 상태 |\n|---|---|---|---|\n| 1 | 보고서 초안 쓰기 | 김철수 | 완료 |\n| 2 | 발표 자료 만들기 | 이영희 | «지연» |\n| 3 | 계약서 보내기 | 박민수 | 지연 |\n",
+    "now": "| 번호 | 할 일 | 담당 | 상태 |\n|---|---|---|---|\n| 1 | 발표 자료 만들기 | 이영희 | «지연» |\n| 2 | 계약서 보내기 | 박민수 | 지연 |\n"
+  },
+  {
+    "name": "the state stands first and moves on",
+    "was": "- [진행] 보고서 초안 쓰기 (담당: «김철수»)\n- [예정] 발표 자료 만들기 (담당: 김철수)\n",
+    "now": "- [완료] 보고서 초안 쓰기 (담당: «김철수»)\n- [진행] 발표 자료 만들기 (담당: 김철수)\n"
+  },
+  {
+    "name": "ranks trade places",
+    "was": "1위 서울 «지연»\n\n2위 부산 지연\n",
+    "now": "1위 부산 지연\n\n2위 서울 «지연»\n"
+  },
+  {
+    "name": "values trade places in one list",
+    "was": "1. 서울 매출 «검토 필요» 상태\n2. 제주 매출 지연 상태\n",
+    "now": "1. 서울 매출 지연 상태\n2. 제주 매출 검토 필요 상태\n"
+  },
+  {
+    "name": "values trade places under underlined headings",
+    "was": "서울\n---\n\n«지연»\n\n부산\n---\n\n완료\n",
+    "now": "서울\n---\n\n완료\n\n부산\n---\n\n지연\n"
+  },
+  {
+    "name": "rows trade places around one that stays",
+    "was": "| 1 | 광주 매출 | 지연 |\n| 2 | 인천 매출 | 지연 |\n| 3 | 서울 매출 | «지연» |\n",
+    "now": "| 1 | 서울 매출 | «지연» |\n| 2 | 인천 매출 | 지연 |\n| 3 | 광주 매출 | 지연 |\n"
+  },
+  {
+    "name": "the same paragraph added again above the list",
+    "was": "새 문단입니다.\n\n- 광주: 완료\n- 부산: «지연»\n",
+    "now": "새 문단입니다.\n\n새 문단입니다.\n\n- 광주: 완료\n- 부산: «지연»\n"
+  },
+  {
+    "name": "value changed, and a section with the old value added after it",
+    "was": "- 부산\n  - 상태: 완료\n- 광주\n  - 상태: «지연»\n",
+    "now": "- 부산\n  - 상태: 완료\n- 광주\n  - 상태: 없음\n- 세종\n  - 상태: 지연\n"
+  },
+  {
+    "name": "both sides changed close to the words",
+    "was": "서울 매출은 «목표를 넘었고» 비용은 줄었다.\n",
+    "now": "부산 매출은 «목표를 넘었고» 비용은 늘었다.\n"
   }
 ]
