@@ -95,7 +95,8 @@ export function cellOf(element: Element | null, table: Element | undefined): HTM
 }
 
 const WRITTEN = /["'].*[^\s"'!-/:-@[-`{-~\u2000-\u2bff].*["']/;
-export type Blocked = 'field' | 'drawing' | 'generated' | 'loose';
+/** `outside` is not about words: what was let go where no board is. */
+export type Blocked = 'field' | 'drawing' | 'generated' | 'loose' | 'outside';
 /** Why nobody can type at the place that was pressed. Null where there are no words that someone could mean. */
 export function blockedAt(element: Element | null): Blocked | null {
   if (!element) return null;
@@ -104,6 +105,10 @@ export function blockedAt(element: Element | null): Blocked | null {
   const isWritten = (part: string) => WRITTEN.test(viewOf(element).getComputedStyle(element, part).content);
   return isWritten('::before') || isWritten('::after') ? 'generated' : null;
 }
+
+/** A field that shows words, with or without something filled in. */
+export const isWordsField = (element: Element) =>
+  element.matches('select, textarea, input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file])');
 
 /** Everything on the slide that can be picked, one after the other. What holds several is reached from inside. */
 export function objectsOf(section: Element): HTMLElement[] {
@@ -204,6 +209,8 @@ type Size = { width: number; height: number };
 
 function setSize(element: HTMLElement | SVGElement, from: Size, to: Size) {
   outOfLine(element);
+  const table = element.tagName === 'TABLE' && (element as unknown as HTMLTableElement);
+  const scaleColumns = table && from.width && columnsOf(table);
   const own = computed(element);
   const around = computed(element.parentElement);
   const wide = Math.abs(to.width - from.width) > 0.05;
@@ -221,7 +228,25 @@ function setSize(element: HTMLElement | SVGElement, from: Size, to: Size) {
   const height = Math.max(0, to.height - captionHeight(element));
   if (high) dress(element, { height: `${round(height)}px`, minHeight: '0', maxHeight: 'none' });
   else if (least !== null) dress(element, { minHeight: `${round(least)}px` });
-  if (high && element.tagName === 'TABLE') tighten(element as unknown as HTMLTableElement, to.height);
+  if (wide && scaleColumns) scaleColumns(to.width / from.width, to.width);
+  if (high && table) tighten(table, to.height);
+}
+
+/** Columns with a width of their own keep a table from getting narrower, so they change along with it. */
+function columnsOf(table: HTMLTableElement) {
+  // The style of a column does not tell its width in Safari. One <col> may stand for several.
+  const wideAs = (item: HTMLElement) => ({ item, width: item.offsetWidth / ((item as HTMLTableColElement).span || 1) });
+  const groups = Array.from(table.children).filter(({ tagName }) => tagName === 'COLGROUP');
+  const columns = groups.flatMap(group => Array.from(group.children) as HTMLElement[]).map(wideAs);
+  const cells = Array.from(table.rows[0]?.cells ?? []).map(wideAs);
+  return (by: number, width: number) => {
+    // Together never wider than the table: what is left over is shared out among them.
+    const scale = (items: typeof cells) =>
+      items.forEach(({ item, width: was }) => dress(item, { boxSizing: 'border-box', width: `${Math.floor(was * by)}px` }));
+    scale(columns);
+    // Without such columns the cells of the first row can hold it.
+    if (shapeOf(table).width - width > 0.5) scale(cells);
+  };
 }
 
 /** The room inside the cells keeps a table from getting lower, so that room gets smaller first. */
@@ -244,7 +269,7 @@ function tighten(table: HTMLTableElement, height: number) {
 
 /** Remembers how an element is written, for a drag that changes it again and again from where it started. */
 export function writtenOf(element: Element) {
-  const items = [element, ...(element.tagName === 'TABLE' ? Array.from(element.querySelectorAll('td, th')) : [])];
+  const items = [element, ...(element.tagName === 'TABLE' ? Array.from(element.querySelectorAll('col, td, th')) : [])];
   const styles = items.map(item => item.getAttribute('style'));
   return () =>
     items.forEach((item, index) => {
@@ -292,6 +317,10 @@ export const isSeenOn = (item: Element, { width, height }: BoardSize, from: Poin
     return box.width && box.height && x + box.width >= 1 && y + box.height >= 1 && x <= width - 1 && y <= height - 1;
   });
 
+/** A middle at which something of this size lies as a whole on the board. */
+const whole = (middle: number, size: number, board: number) =>
+  Math.max(Math.min(middle, board - size / 2), Math.min(size, board) / 2);
+
 /**
  * Something copied, put on this board as it looked. `look` when the rules of this board do not reach it. `exact` puts it
  * just at `at`, and otherwise it lies a step beside that and as a whole on the board.
@@ -313,13 +342,11 @@ export function pasteOnBoard(section: HTMLElement, html: string, at: Shape, look
     return copy;
   }
   const { width, height } = surfaceOf(section);
-  const within = (value: number, size: number, whole: number) =>
-    Math.max(Math.min(value, whole - size / 2), Math.min(size, whole) / 2);
   const step = copyStep(section);
   pinShape(copy, {
     ...at,
-    x: within(at.x + step, at.width, width),
-    y: within(at.y + step, at.height, height),
+    x: whole(at.x + step, at.width, width),
+    y: whole(at.y + step, at.height, height),
   });
   return copy;
 }
@@ -333,10 +360,9 @@ export function toLayer(element: HTMLElement | SVGElement, end: 'front' | 'back'
 }
 
 const COPY_OFFSET = 32;
-const copyStep = (section: HTMLElement) => {
-  const { width, height } = surfaceOf(section);
-  return Math.max(8, Math.round((COPY_OFFSET * Math.min(width, height)) / SLIDE.height));
-};
+const stepOn = ({ width, height }: BoardSize) =>
+  Math.max(8, Math.round((COPY_OFFSET * Math.min(width, height)) / SLIDE.height));
+const copyStep = (section: HTMLElement) => stepOn(surfaceOf(section));
 
 /** Fixed at a place of the slide, out of the layout. */
 function pin(element: HTMLElement, at: Box) {
@@ -379,6 +405,38 @@ export function duplicate(element: HTMLElement) {
   return copy;
 }
 
+const middleOf = ({ x, y, width, height }: Box): Point => ({ x: x + width / 2, y: y + height / 2 });
+/** So many steps lead from the middle of what is seen of a board to its edge. */
+const STEPS = 16;
+
+/** On a board: in the middle of what is seen of it, and a step further as long as something has its middle there. */
+function putInSight(section: HTMLElement, element: HTMLElement, seen: Box) {
+  const surface = surfaceOf(section);
+  const box = boxOf(element);
+  const step = Math.min(stepOn(seen), Math.min(seen.width, seen.height) / 2 / STEPS);
+  const from = middleOf(seen);
+  const taken = Array.from(section.children)
+    .filter(child => child !== element)
+    .map(boxOf)
+    // What fills the board, such as a background, is there to put things on.
+    .filter(({ width, height }) => width && height && (width < surface.width * 0.9 || height < surface.height * 0.9))
+    .map(middleOf);
+  let at = from;
+  for (let steps = 0; steps <= STEPS; steps += 1) {
+    at = {
+      x: whole(from.x + steps * step, box.width, surface.width),
+      y: whole(from.y + steps * step, box.height, surface.height),
+    };
+    const { x, y } = at;
+    if (!taken.some(other => Math.max(Math.abs(other.x - x), Math.abs(other.y - y)) < step / 2)) break;
+  }
+  const now = middleOf(box);
+  dress(element, {
+    left: `${Math.round(parseFloat(element.style.left) + at.x - now.x)}px`,
+    top: `${Math.round(parseFloat(element.style.top) + at.y - now.y)}px`,
+  });
+}
+
 export type NewObject = 'text' | 'rect' | 'ellipse' | 'line' | 'table' | 'image';
 
 export function insert(
@@ -390,9 +448,12 @@ export function insert(
     alt = '',
     width = 0,
     height = 0,
+    seen,
   }: Partial<Record<'words' | 'src' | 'alt', string>> & {
     width?: number;
     height?: number;
+    /** What is seen of a board. */
+    seen?: Box;
   } = {},
 ) {
   const page = section.ownerDocument;
@@ -450,12 +511,13 @@ export function insert(
     const { left, top } = (child as HTMLElement).style ?? {};
     return left === element.style.left && top === element.style.top;
   };
-  while (Array.from(section.children).some(taken))
+  while (!isBoard(section) && Array.from(section.children).some(taken))
     for (const side of ['left', 'top'] as const)
       element.style[side] = `${parseFloat(element.style[side]) + copyStep(section)}px`;
   section.insertBefore(element, notesIn(section));
   keepDressed(element);
   overAll(section, element);
+  if (isBoard(section)) putInSight(section, element, seen ?? { x: 0, y: 0, ...surface });
   return element;
 }
 

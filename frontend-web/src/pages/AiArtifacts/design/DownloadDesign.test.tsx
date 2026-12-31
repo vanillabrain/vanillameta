@@ -4,7 +4,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
 import { saveFile } from '../exportFile';
-import { boardPng, FontMissing, pngProblem, shadowsMayTurn, TooLarge } from './boardPng';
+import { boardPng, FontMissing, pngProblem, TooLarge } from './boardPng';
 import { cutOff } from './cutOff';
 import DownloadDesign from './DownloadDesign';
 import { openBoard } from './hiddenBoard';
@@ -14,7 +14,6 @@ vi.mock('./boardPng', async original => ({
   ...(await original<object>()),
   boardPng: vi.fn(),
   pngProblem: vi.fn(),
-  shadowsMayTurn: vi.fn(),
 }));
 vi.mock('./cutOff', () => ({ cutOff: vi.fn() }));
 vi.mock('./hiddenBoard', () => ({ openBoard: vi.fn() }));
@@ -37,7 +36,6 @@ beforeEach(async () => {
   });
   vi.mocked(cutOff).mockReturnValue([]);
   vi.mocked(pngProblem).mockReturnValue(null);
-  vi.mocked(shadowsMayTurn).mockReturnValue(false);
   vi.mocked(boardPng).mockImplementation(async () => new Blob([PNG]));
 });
 afterEach(() => {
@@ -160,13 +158,10 @@ it('saves nothing after the dialog was closed', async () => {
   expect(boardPng).toHaveBeenCalledTimes(1);
 });
 
-it('says before the download that shadows can differ, while a board with one is chosen', async () => {
-  vi.mocked(shadowsMayTurn).mockImplementation(page => page.title === 'b1');
-  await openDialog(THREE.slice(0, 2));
-  const warning = /그림자의 방향이 화면과 다를 수 있습니다.*Chrome이나 Edge/;
-  expect(screen.getByText(warning)).toBeTruthy();
-  fireEvent.click(screen.getAllByRole('checkbox')[0]);
-  expect(screen.queryByText(warning)).toBeNull();
+it('names a file without marks that show it in another order', async () => {
+  await openDialog([board('b1', 'A\u202egnp.\u202c안')], '봄\u200f 행사');
+  press('PNG 받기');
+  expect((await saved()).name).toBe('봄 행사 - Agnp.안@2x.png');
 });
 
 it('says that a newer version stopped the work', async () => {

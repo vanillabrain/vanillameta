@@ -522,10 +522,11 @@ export default {
         copy: 'Copy',
         remove: 'Delete',
         blocked: {
-          field: 'Text in a field cannot be changed here. Ask the AI to change it.',
+          field: 'Text in a field and its color cannot be changed here. Ask the AI to change them.',
           drawing: 'Text in a drawing cannot be changed here. Ask the AI to change it.',
           generated: 'Text that is part of the styling cannot be changed here. Ask the AI to change it.',
           loose: 'Text that stands on the board itself cannot be changed here. Ask the AI to change it.',
+          outside: 'You let it go outside the drafts, so it went back to its place.',
         },
         done: 'Done',
       },
@@ -545,8 +546,6 @@ export default {
         times: '{{scale}}x',
         zip: 'Several PNGs come as one zip file.',
         pdfWords: 'The text in the PDF is a picture, so it cannot be selected or searched.',
-        shadows:
-          'In this browser, shadows in the file can point another way than on screen. Chrome or Edge on a computer draws them right.',
         changed: 'A newer version arrived, so making the file stopped. Press again.',
         checking: 'Checking whether anything is cut off.',
         making: 'Making {{at}} of {{count}}.',

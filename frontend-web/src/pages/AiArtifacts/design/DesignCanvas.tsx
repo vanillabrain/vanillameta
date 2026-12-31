@@ -8,8 +8,9 @@ import type { Board } from './boards';
 const GAP = 80;
 const LEAST_GAP = 24;
 const ZOOM = { min: 0.05, max: 4, step: 1.25 };
-/** Narrower than this, one board fills the width at first. */
+/** Narrower than this, one board fills the width at first, and the edge of the next one tells that there are more. */
 const NARROW = 640;
+const PEEK = 20;
 /** Screen px around the boards, and above each for its name. */
 const EDGE = 32;
 const NARROW_EDGE = 12;
@@ -98,7 +99,11 @@ const DesignCanvas = forwardRef<CanvasHandle, CanvasProps>(function DesignCanvas
   const edge = isNarrow ? NARROW_EDGE : EDGE;
   const oneWide = mode === 'start' && isNarrow;
   let zoom = typeof mode === 'number' ? mode : wholeRow(boards, room, edge);
-  if (oneWide) zoom = within((room.width - 2 * edge) / current.width);
+  if (oneWide && boards.length < 2) zoom = within((room.width - 2 * edge) / current.width);
+  else if (oneWide) {
+    const wide = room.width - edge - PEEK;
+    zoom = within(Math.min((wide - LEAST_GAP) / current.width, wide / (current.width + GAP)));
+  }
   /** Several turns of a wheel may come before one is drawn. */
   const latest = useRef(zoom);
   latest.current = zoom;

@@ -16,6 +16,7 @@ import {
   insert,
   isBoard,
   isSeenOn,
+  isWordsField,
   moveBy,
   NewObject,
   notesIn,
@@ -64,6 +65,8 @@ type Drag = {
 
 /** Screen px before a press becomes a move. */
 const STILL = 4;
+/** One px for a handle on a board, where few of them make up something small. A whole px can be measured a hair short. */
+const HANDLE_STILL = 0.99;
 const SMALLEST = 8;
 /** Screen px from which a guide pulls on a board, which may be shown at any size. */
 const NEAR = 6;
@@ -194,10 +197,35 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     commit();
   };
 
+  /** What the window and what the board scrolls in show of it. */
+  const inSight = (): Box | undefined => {
+    const own = overlay.current.getBoundingClientRect();
+    let [left, top, right, bottom] = [
+      Math.max(own.left, 0),
+      Math.max(own.top, 0),
+      Math.min(own.right, window.innerWidth),
+      Math.min(own.bottom, window.innerHeight),
+    ];
+    for (let up = overlay.current.parentElement; up && up !== document.body; up = up.parentElement) {
+      if (/^(|visible)$/.test(getComputedStyle(up).overflowX)) continue; // eslint-disable-line no-continue
+      const box = up.getBoundingClientRect();
+      [left, top] = [Math.max(left, box.left), Math.max(top, box.top)];
+      [right, bottom] = [Math.min(right, box.right), Math.min(bottom, box.bottom)];
+    }
+    if (right <= left || bottom <= top) return undefined;
+    const scale = own.width / surface.width;
+    return {
+      x: (left - own.left) / scale,
+      y: (top - own.top) / scale,
+      width: (right - left) / scale,
+      height: (bottom - top) / scale,
+    };
+  };
+
   const add = (kind: NewObject, options?: Parameters<typeof insert>[2]) => {
     if (!section) return;
     stopTyping();
-    const element = insert(section, kind, options);
+    const element = insert(section, kind, board ? { ...options, seen: inSight() } : options);
     commit();
     if (kind === 'text') type(element);
     else {
@@ -318,6 +346,9 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     else if (board) blocked(blockedAt(seen) ?? (hasWordsAt(section, point) ? 'loose' : null));
   };
 
+  /** The tools have no colour for the words in a field, and it says so when one is picked. */
+  const tellOf = (item: HTMLElement | null) => board && item && isWordsField(item) && blocked('field');
+
   const begin = (event: React.PointerEvent, handle?: Handle) => {
     if (event.button !== 0 || !section) return;
     stopTyping();
@@ -373,7 +404,9 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     let dx = point.x - now.from.x;
     let dy = point.y - now.from.y;
     const scale = overlay.current.getBoundingClientRect().width / surface.width;
-    if (!now.moved && Math.hypot(dx, dy) * scale < STILL) return;
+    // A finger is never as still as a mouse, and would change the size by a tap.
+    const still = board && now.handle && event.pointerType !== 'touch' ? HANDLE_STILL : STILL;
+    if (!now.moved && Math.hypot(dx, dy) * scale < still) return;
     if (board && !now.moved && !now.handle) {
       selected.forEach(outOfLine);
       now.start = selected.map(boxOf);
@@ -450,6 +483,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     const tag = `${ACROSS}${event.timeStamp}`;
     commit(taken.length ? tag : undefined);
     if (taken.length) other.take(pieces, tag);
+    if (event.type === 'pointerup' && gone.length > taken.length) blocked('outside');
   };
 
   const end = (event: React.PointerEvent) => {
@@ -460,6 +494,7 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
       const hit = objectOf(tapped, section);
       select(hit ? [hit] : []);
       setMarked(cellOf(tapped, hit ?? undefined));
+      tellOf(hit);
       focus();
     }
     // Not every browser makes a double click of two taps.
@@ -478,7 +513,10 @@ export function useStage({ skipped, images, onChange, onImages, onBlocked, onFon
     setGuides([]);
     if (now?.moved && board && !now.handle) letGo(now, event);
     else if (now?.moved) commit();
-    else if (now?.inner) select([now.inner]);
+    else if (now?.inner) {
+      select([now.inner]);
+      tellOf(now.inner);
+    } else if (now && !now.handle) tellOf(selected[0]);
   };
 
   const onKeyDown = (event: React.KeyboardEvent) => {
