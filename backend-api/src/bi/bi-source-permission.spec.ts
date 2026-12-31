@@ -342,6 +342,15 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     expect(await bi.canReadMetric(1, GRANTEE)).toBe(false);
   });
 
+  it.each([{ useYn: 'N' }, { definition: null }])(
+    'says that nobody may read a metric that a read refuses: %j',
+    async change => {
+      await db.getRepository(Metric).update(1, change);
+      await expect(bi.metricValues(1, {}, OWNER, 0)).rejects.toBeInstanceOf(BadRequestException);
+      expect(await bi.canReadMetric(1, OWNER)).toBe(false);
+    },
+  );
+
   it('groups by what the catalog declares: a date that is a category there comes largest first', async () => {
     const read = await catalog.read({ sourceId: 1 }, OWNER);
     await catalog.save(

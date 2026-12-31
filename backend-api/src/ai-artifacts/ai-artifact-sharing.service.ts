@@ -123,9 +123,22 @@ export class AiArtifactSharingService {
   /**
    * What each recipient may see of the metrics the artifact reads, with their rights now; null when it reads none.
    * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
-   * such a metric reaches the owner. Many reads, so call it after the transaction that locks the artifact.
+   * such a metric reaches the owner. A check that fails gives it too, so that sharing and revoking go on.
+   * Many reads, so call it after the transaction that locks the artifact.
    */
   async metricReach(
+    artifact: AiArtifact,
+    recipientIds: number[],
+  ): Promise<Map<number, MetricReach> | null> {
+    try {
+      return await this.checkMetricReach(artifact, recipientIds);
+    } catch (error) {
+      this.logger.warn(`metric rights of ${artifact.id} not checked: ${error.message}`);
+      return new Map(recipientIds.map(id => [id, 'unchecked']));
+    }
+  }
+
+  private async checkMetricReach(
     artifact: AiArtifact,
     recipientIds: number[],
   ): Promise<Map<number, MetricReach> | null> {

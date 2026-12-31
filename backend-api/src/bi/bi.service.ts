@@ -63,6 +63,9 @@ import {
   LayoutSize,
 } from '../ai/responsive-layout';
 
+/** A deleted metric keeps its row, and one without a definition cannot be computed. */
+const isSaved = ({ definition, useYn }: Metric) => !!definition && useYn === 'Y';
+
 /**
  * UC-013~UC-016 AI editor response. `editMode` discriminates: a batch carries the
  * validated whole preview plus per-target changes, the single modes carry one item.
@@ -655,7 +658,7 @@ export class BiService {
     const row = await this.db
       .getRepository(Metric)
       .findOne({ where: { id: this.access.id(body.metricId) } });
-    if (!row.definition || row.useYn !== 'Y' || row.databaseId !== profile.sourceId)
+    if (!isSaved(row) || row.databaseId !== profile.sourceId)
       throw new BadRequestException('이 소스의 저장 지표를 선택해 주세요.');
     const definition = JSON.parse(row.definition);
     if (
@@ -844,10 +847,10 @@ export class BiService {
       complete: rows.length <= METRIC_ROWS,
     };
   }
-  /** Whether `actor` may read a saved metric's values now: the two checks a read of them makes. */
+  /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
   async canReadMetric(metricId: number, actor: number) {
     const metric = await this.db.manager.findOne(Metric, { where: { id: metricId } });
-    if (!metric) return false;
+    if (!metric || !isSaved(metric)) return false;
     try {
       await this.access.assert('database', metric.databaseId, actor, 'read');
       await this.access.assert('metric', metricId, actor, 'read');
