@@ -439,6 +439,24 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       expect(await read({ by: 'paid_at', per: 'week' })).toEqual(weeks);
     });
 
+    it('fall in the same weeks when they come from a JSON file', async () => {
+      const orders = WEEK_BOUNDARIES.map(({ at }) => ({ amount: 1.5, paid_at: at }));
+      const { filename } = await worker.importFile({
+        originalname: 'orders.json',
+        buffer: Buffer.from(JSON.stringify(orders)),
+      });
+      await db.getRepository(Database).update(1, {
+        connectionConfig: JSON.stringify({ client: 'duckdb', connection: { filename } }),
+      });
+      await companyZone('Asia/Seoul');
+      const weeks = Object.entries(weeksIn('seoul')).map(([week, count]) => [week, count * 1.5]);
+      expect(await read({ by: 'paid_at', per: 'week' })).toEqual({
+        rows: Object.fromEntries(weeks),
+        timeZone: 'Asia/Seoul',
+        timeZoneSet: true,
+      });
+    });
+
     it('are counted in UTC until an admin sets a zone, and the answer says so', async () => {
       const inUtc = { rows: weeksIn('utc'), timeZone: 'UTC', timeZoneSet: false };
       expect(await read({ by: 'paid_at', per: 'week' })).toEqual(inUtc);

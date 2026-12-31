@@ -109,6 +109,56 @@ describe('file version replacement', () => {
     expect(await sum()).toBe(10);
     expect(restored.versions).toHaveLength(2);
   });
+  describe('times with a zone in JSON', () => {
+    const orders = (...times: (string | null)[]) => ({
+      originalname: 'orders.json',
+      buffer: Buffer.from(JSON.stringify(times.map(time => ({ 'paid at': time, amount: 1 })))),
+    });
+    const upload = async (json: ReturnType<typeof orders>) => {
+      id = (await service.uploadFile(json, 7, 0)).data.id;
+    };
+    const replace = async (json: ReturnType<typeof orders>) =>
+      service.replaceFile(id, json, (await service.fileVersions(id, 7)).data.revision, 7, 0);
+    const times = async () => {
+      const { datas } = await worker.query(
+        (
+          await config()
+        ).connection.filename,
+        'SELECT typeof(paid_at) AS type, CAST(paid_at AS VARCHAR) AS at FROM uploaded_data',
+      );
+      return { type: datas[0].type, at: datas.map(({ at }) => at) };
+    };
+
+    it.each([
+      ['2026-12-27T15:30:00Z', '2026-12-27 15:30:00+00'],
+      ['2026-12-28T00:30:00.5+09:00', '2026-12-27 15:30:00.5+00'],
+      ['2026-12-28T00:30:00+0900', '2026-12-27 15:30:00+00'],
+    ])('keep the zone of %s, in the next file too', async (written, at) => {
+      await upload(orders(written, null));
+      expect(await times()).toEqual({ type: 'TIMESTAMP WITH TIME ZONE', at: [at, null] });
+      await replace(orders(written, written));
+      expect(await times()).toEqual({ type: 'TIMESTAMP WITH TIME ZONE', at: [at, at] });
+    });
+
+    it('leave a time without a zone and a date as they are written', async () => {
+      await upload(orders('2026-12-28T00:30:00'));
+      expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-28 00:30:00'] });
+      await upload(orders('2026-12-28'));
+      expect(await times()).toEqual({ type: 'DATE', at: ['2026-12-28'] });
+    });
+
+    it('stay in UTC in a source that was made without the zone, which still takes its next file', async () => {
+      const importFile = worker.importFile.bind(worker);
+      const spy = jest
+        .spyOn(worker, 'importFile')
+        .mockImplementationOnce(json => importFile(json, ['paid_at']));
+      await upload(orders('2026-12-21T00:30:00+09:00'));
+      spy.mockRestore();
+      expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-20 15:30:00'] });
+      await replace(orders('2026-12-28T00:30:00+09:00'));
+      expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-27 15:30:00'] });
+    });
+  });
   it('same raw file is a no-op even when renamed', async () => {
     const before = (await service.fileVersions(id, 7)).data;
     const importSpy = jest.spyOn(worker, 'importFile');
@@ -500,7 +550,7 @@ describe('file version replacement', () => {
     const original = worker.query.bind(worker);
     let describes = 0;
     const querySpy = jest.spyOn(worker, 'query').mockImplementation((filename, sql, bindings) => {
-      if (sql === 'DESCRIBE uploaded_data' && ++describes === 2)
+      if (sql === 'DESCRIBE uploaded_data' && ++describes === 3)
         return Promise.reject(new ServiceUnavailableException('analysis worker busy; retry later'));
       return original(filename, sql, bindings);
     });
@@ -545,7 +595,7 @@ describe('file version replacement', () => {
     const spy = jest.spyOn(worker, 'query').mockImplementation(async (filename, sql, bindings) => {
       expect(db.createQueryRunner().isTransactionActive).toBe(false);
       const result = await original(filename, sql, bindings);
-      if (sql === 'DESCRIBE uploaded_data' && ++describes === 2)
+      if (sql === 'DESCRIBE uploaded_data' && ++describes === 3)
         await db.manager.delete(Database, id);
       return result;
     });
