@@ -31,7 +31,12 @@ export default function SlidesView({
   onLookForNewer?: () => void;
 }) {
   const { t } = useTranslation();
-  const deck = useMemo(() => readDeck(html), [html]);
+  const newest = useMemo(() => readDeck(html), [html]);
+  const [talking, setTalking] = useState(false);
+  const readable = useRef(newest);
+  if (newest.slides.length) readable.current = newest;
+  // A version without a slide, saved by someone meanwhile, does not end a talk. After it, the reader hears of it.
+  const deck = talking ? readable.current : newest;
   const [chosen, setChosen] = useState(kept?.current ?? 0);
   const last = deck.slides.length - 1;
   const at = follow ? last : Math.min(chosen, last);
@@ -136,7 +141,17 @@ export default function SlidesView({
           {isSkipped(slide) && <span className="text-xs text-muted-foreground">{t('aiArtifact.slides.skipped')}</span>}
           {!follow && (
             <div className="ml-auto flex flex-wrap justify-end gap-1">
-              <Present deck={deck} images={images} from={at} onLookForNewer={onLookForNewer} onClose={go} />
+              <Present
+                deck={deck}
+                images={images}
+                from={at}
+                onLookForNewer={onLookForNewer}
+                onStart={() => setTalking(true)}
+                onClose={to => {
+                  setTalking(false);
+                  go(to);
+                }}
+              />
             </div>
           )}
         </div>

@@ -34,11 +34,11 @@ function startAt(deck: Deck, images: ShownImages | undefined, from: number) {
 const isSame = (one: Deck, other: Deck) =>
   one === other || (one.style === other.style && one.slides.join('\n') === other.slides.join('\n'));
 
-/** Where a slide stands after others were added or removed: by its id, or else at the same place. */
+/** Where a slide stands after others were added or removed: the nearest with its id, or else the same place. */
 function placeIn(deck: Deck, slide: string, at: number) {
   const { id } = readSlide(slide);
-  const found = id ? deck.slides.findIndex(item => readSlide(item).id === id) : -1;
-  return found < 0 ? at : found;
+  const same = deck.slides.map((_, index) => index).filter(index => id && readSlide(deck.slides[index]).id === id);
+  return same.reduce((best, index) => (Math.abs(index - at) < Math.abs(best - at) ? index : best), same[0] ?? at);
 }
 
 /** The slides alone on the whole screen, and in a second window what the person who speaks needs. */

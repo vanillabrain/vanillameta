@@ -69,6 +69,9 @@ it('moves both windows together, from either one', () => {
 it('never shows the audience the notes', () => {
   render(<SlidesView html={three} />);
   withNotes();
+  const shown = audience().querySelector('iframe');
+  fireEvent.load(shown);
+  expect(shown.contentDocument.body.textContent).toBe('하나');
   expect(audience().textContent).not.toContain('메모');
   // A rule of the deck can show what the page hides, so the notes are not in the frame at all.
   expect(withoutNotes(slide('s1', '하나', '메모 하나'))).toBe('<section id="s1"><h1>하나</h1><aside></aside></section>');
@@ -186,6 +189,27 @@ it('comes back to the last slide also when two slides have one id', () => {
   key('End');
   key('Escape');
   expect(screen.getByRole('button', { name: 'aiArtifact.slides.slide 3' }).getAttribute('aria-current')).toBe('true');
+});
+
+it('stays near the same slide in a newer version when two slides have one id', () => {
+  const deck = (last: string) => [slide('s1', '하나'), slide('s2', '둘'), slide('s1', last)].join('\n');
+  const { rerender } = render(<SlidesView html={deck('셋')} />);
+  withNotes();
+  key('End');
+  rerender(<SlidesView html={deck('새 셋')} />);
+  fireEvent.click(presenter().getByRole('button', { name: 'aiArtifact.slides.takeNewerNow' }));
+  expect(place()).toBe('aiArtifact.slides.position 3/3');
+});
+
+it('goes on when a version without any slide is saved during the talk', () => {
+  const { rerender } = render(<SlidesView html={three} />);
+  withNotes();
+  key('ArrowRight');
+  rerender(<SlidesView html="<textarea><section>둘</section></textarea>" />);
+  expect(place()).toBe('aiArtifact.slides.position 2/3');
+  key('ArrowRight');
+  expect(place()).toBe('aiArtifact.slides.position 3/3');
+  expect(presenter().queryByText('aiArtifact.slides.newer')).toBeNull();
 });
 
 it('lets go of a window that went to another site, and can open one again', () => {
