@@ -130,7 +130,7 @@ export class McpArtifactService {
       recipients: recipients.map(({ recipientId, userId, outcome }) => ({
         userId,
         outcome,
-        ...(reach ? { metrics: reach.get(recipientId) } : {}),
+        ...(reach ? { metrics: reach.get(recipientId).metrics } : {}),
       })),
     };
   }

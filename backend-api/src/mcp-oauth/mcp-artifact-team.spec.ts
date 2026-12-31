@@ -22,7 +22,10 @@ import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { AiArtifact } from '../ai-artifacts/ai-artifact.entity';
 import { AiArtifactsService } from '../ai-artifacts/ai-artifacts.service';
 import { metadataTransaction } from '../common/metadata-work';
+import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import { Metric } from '../metric/entities/metric.entity';
 import { User } from '../user/entities/user.entity';
 import { MCP_SCOPES, McpScope } from './config';
 import { McpArtifactService } from './mcp-artifact.service';
@@ -167,6 +170,9 @@ describe('AI artifacts shared through MCP', () => {
       entities: [
         User,
         EnterpriseMembership,
+        EnterpriseResourceGrant,
+        Database,
+        Metric,
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
@@ -733,6 +739,47 @@ describe('AI artifacts shared through MCP', () => {
     });
     for (const tool of await mine.tools())
       expect(tool.description).toMatch(/all, partly, none or unchecked/);
+  });
+
+  it('says where the owner of the data gives the right to it when a teammate lacks it, and names no data', async () => {
+    const page = await artifacts.create({ actorId: owner }, ORG, {
+      kind: 'html',
+      title: 'Sales',
+      content: { html: '<script>vanillameta.metric(7)</script>' },
+    });
+    const { id: databaseId } = await db.getRepository(Database).save({
+      name: 'Secret orders',
+      ownerId: owner,
+      description: '',
+      engine: 'duckdb',
+      type: 'file',
+      connectionConfig: '{}',
+    });
+    await db.getRepository(Metric).insert({
+      id: 7,
+      databaseId,
+      name: 'orders',
+      tableName: 'uploaded_data',
+      aggregation: 'SUM' as any,
+      expression: 'amount',
+    });
+    metricRights = new Set([`7:${owner}`]);
+    const mine = await sharer();
+
+    const shared = await mine.call('vm_share_artifact', shareArgs({ id: page.id }));
+    const listed = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    for (const answer of [shared, listed]) {
+      expect(answer.json).toMatchObject({
+        recipients: [{ userId: 'mate', metrics: 'none' }],
+        dataRights: expect.stringMatching(/share panel of the artifact at url/),
+        url: expect.stringContaining(`/ai-artifacts/${page.id}`),
+      });
+      expect(answer.text).not.toContain('Secret orders');
+    }
+
+    metricRights.add(`7:${mate}`);
+    const all = await mine.call('vm_list_artifact_shares', { id: page.id, query: '' });
+    expect(all.json).not.toHaveProperty('dataRights');
   });
 
   it('tells the owner whether anyone with the link can open the artifact, without the token', async () => {

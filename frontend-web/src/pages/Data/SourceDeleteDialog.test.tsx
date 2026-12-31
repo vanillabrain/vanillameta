@@ -129,6 +129,29 @@ it.each(Object.keys(sourceDeletionDependencyLabels))('blocks %s without auto-sto
   expect(api.del).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
 });
+it('lets the owner take back the right that holds up the deletion, and reads the impact again', async () => {
+  const people = [{ recipientId: 20, userId: 'mate', active: true, version: 3, more: false }];
+  const blocked = deps().map(entry => (entry.kind === 'directPermissions' ? { ...entry, count: 1 } : entry));
+  api.get.mockImplementation(async (path: string) =>
+    path.endsWith('/readers')
+      ? { data: { sourceId: 7, people, groups: [] } }
+      : response(people.length ? impact({ canDelete: false, dependencies: blocked }) : impact()),
+  );
+  api.del.mockImplementationOnce(async () => {
+    people.pop();
+    return { data: {} };
+  });
+  render(<Harness />);
+  fireEvent.click(await screen.findByRole('button', { name: 'mate 회수' }));
+
+  await ready();
+  expect(api.del).toHaveBeenCalledWith(
+    '/enterprise/resources/source/7/readers',
+    expect.objectContaining({ data: { recipientId: 20, expectedVersion: 3 } }),
+  );
+  expect(button('소스 삭제').disabled).toBe(false);
+  expect(screen.queryByText('볼 수 있는 사람')).toBeNull();
+});
 it('requires explicit impact reload after 409 and uses a new frozen revision, actor and organization', async () => {
   render(<Harness />);
   await ready();

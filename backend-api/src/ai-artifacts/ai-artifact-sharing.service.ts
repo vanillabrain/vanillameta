@@ -16,7 +16,10 @@ import { deniedAccess } from '../auth/capability-policy';
 import { BiService } from '../bi/bi.service';
 import { metadataTransaction } from '../common/metadata-work';
 import { NotificationActor } from '../reports/comment-notification';
+import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import { Metric } from '../metric/entities/metric.entity';
 import { isMemberRole, normalizeRole, roleAllows } from '../enterprise/role-capabilities';
 import { isManagedMode } from '../enterprise/organization-mode';
 import { User } from '../user/entities/user.entity';
@@ -78,6 +81,16 @@ export type ShareStatus = 'active' | 'suspended';
 export type LinkStatus = 'active' | 'expired' | 'suspended';
 /** What a recipient can see of the company metrics an artifact reads: all, some, none, or not checkable. */
 export type MetricReach = 'all' | 'partly' | 'none' | 'unchecked';
+/** Data behind the numbers that a recipient has no right to read. Only the owner of the artifact sees this. */
+export type MissingData = { sourceId: number; name: string } & (
+  | {
+      mine: true;
+      /** Goes back with the change of the right, so that a newer change is not undone. */
+      version: number;
+    }
+  | { mine: false; ownerName: string }
+);
+export type MetricReading = { metrics: MetricReach; missing: MissingData[] };
 type ShareOutcome = 'shared' | 'already' | 'renewed';
 
 const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -121,7 +134,8 @@ export class AiArtifactSharingService {
   }
 
   /**
-   * What each recipient may see of the metrics the artifact reads, with their rights now; null when it reads none.
+   * What each recipient may see of the metrics the artifact reads, with their rights now, and the data they have no
+   * right to; null when it reads none.
    * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
    * such a metric reaches the owner. A check that fails gives it too, so that sharing and revoking go on.
    * Many reads, so call it after the transaction that locks the artifact.
@@ -129,47 +143,104 @@ export class AiArtifactSharingService {
   async metricReach(
     artifact: AiArtifact,
     recipientIds: number[],
-  ): Promise<Map<number, MetricReach> | null> {
+  ): Promise<Map<number, MetricReading> | null> {
     try {
       return await this.checkMetricReach(artifact, recipientIds);
     } catch (error) {
       this.logger.warn(`metric rights of ${artifact.id} not checked: ${error.message}`);
-      return new Map(recipientIds.map(id => [id, 'unchecked']));
+      return new Map(recipientIds.map(id => [id, { metrics: 'unchecked', missing: [] }]));
     }
   }
 
   private async checkMetricReach(
     artifact: AiArtifact,
     recipientIds: number[],
-  ): Promise<Map<number, MetricReach> | null> {
+  ): Promise<Map<number, MetricReading> | null> {
     const named = metricsNamedBy(artifact.kind, artifact.content);
     if (!named) return null;
     const { ids, unknown } = named;
-    const reach = new Map<number, MetricReach>();
-    const checkable =
-      recipientIds.length > 0 &&
-      !unknown &&
-      (await this.countReadable(artifact.ownerId, ids)) === ids.length;
-    for (const recipientId of recipientIds) {
-      const reads = checkable ? await this.countReadable(recipientId, ids) : null;
-      reach.set(
-        recipientId,
-        reads === null
-          ? 'unchecked'
-          : reads === ids.length
-          ? 'all'
-          : reads === 0
-          ? 'none'
-          : 'partly',
-      );
-    }
-    return reach;
+    const seen = recipientIds.length && !unknown ? await this.readable(artifact.ownerId, ids) : [];
+    const reads = new Map<number, number[]>();
+    for (const recipientId of recipientIds)
+      reads.set(recipientId, seen.length ? await this.readable(recipientId, seen) : []);
+    const missing = await this.missingData(artifact, seen, reads);
+    return new Map(
+      recipientIds.map(id => {
+        const count = reads.get(id).length;
+        const metrics =
+          unknown || seen.length < ids.length
+            ? 'unchecked'
+            : count === ids.length
+            ? 'all'
+            : count === 0
+            ? 'none'
+            : 'partly';
+        return [id, { metrics, missing: missing.get(id) }];
+      }),
+    );
   }
 
-  private async countReadable(actorId: number, ids: number[]) {
-    let count = 0;
-    for (const id of ids) if (await this.bi.canReadMetric(id, actorId)) count += 1;
-    return count;
+  /** `seen` are metrics that the owner of the artifact can read, so the names of their data are no news to them. */
+  private async missingData(
+    { ownerId, organizationId }: AiArtifact,
+    seen: number[],
+    reads: Map<number, number[]>,
+  ): Promise<Map<number, MissingData[]>> {
+    const unread = new Map(
+      [...reads].map(([id, read]) => [id, seen.filter(metric => !read.includes(metric))]),
+    );
+    const named = [...new Set([...unread.values()].flat())];
+    if (!named.length) return new Map([...reads.keys()].map(id => [id, []]));
+    const { manager } = this;
+    const metrics = await manager.find(Metric, {
+      where: { id: In(named) },
+      select: { id: true, databaseId: true },
+    });
+    const sourceOf = new Map(metrics.map(({ id, databaseId }) => [id, databaseId]));
+    const sources = await manager.find(Database, {
+      where: { id: In([...sourceOf.values()]) },
+      select: { id: true, name: true, ownerId: true },
+      order: { id: 'ASC' },
+    });
+    const owners = await manager.find(User, {
+      where: { id: In(sources.map(source => source.ownerId)) },
+      select: { id: true, userId: true },
+    });
+    const grants = await manager.find(EnterpriseResourceGrant, {
+      where: {
+        resourceKind: 'source',
+        resourceId: In(sources.map(({ id }) => id)),
+        recipientId: In([...reads.keys()]),
+        ownerId,
+        organizationId,
+      },
+    });
+    return new Map(
+      [...unread].map(([recipientId, ids]) => {
+        const behind = new Set(ids.map(id => sourceOf.get(id)));
+        return [
+          recipientId,
+          sources
+            .filter(({ id }) => behind.has(id))
+            .map(({ id, name, ownerId: holder }): MissingData => {
+              if (holder !== ownerId) {
+                const ownerName = owners.find(owner => owner.id === holder)?.userId ?? '';
+                return { sourceId: id, name, mine: false, ownerName };
+              }
+              const grant = grants.find(
+                row => row.resourceId === id && row.recipientId === recipientId,
+              );
+              return { sourceId: id, name, mine: true, version: grant?.version ?? 0 };
+            }),
+        ];
+      }),
+    );
+  }
+
+  private async readable(actorId: number, ids: number[]) {
+    const read: number[] = [];
+    for (const id of ids) if (await this.bi.canReadMetric(id, actorId)) read.push(id);
+    return read;
   }
 
   private async openKeys(manager: EntityManager, artifactIds: string[]): Promise<Set<string>> {
@@ -569,7 +640,7 @@ export class AiArtifactSharingService {
         status: (open.has(`${artifact.id}:${row.recipientId}`)
           ? 'active'
           : 'suspended') as ShareStatus,
-        ...(reach ? { metrics: reach.get(row.recipientId) } : {}),
+        ...reach?.get(row.recipientId),
       })),
       link: link
         ? {
@@ -768,7 +839,7 @@ export class AiArtifactSharingService {
       team: shared.team,
       permission: shared.permission,
       status: 'active' as ShareStatus,
-      ...(reach ? { metrics: reach.get(recipientId) } : {}),
+      ...reach?.get(recipientId),
     };
   }
 

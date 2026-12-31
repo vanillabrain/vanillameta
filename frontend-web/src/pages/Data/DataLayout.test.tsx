@@ -271,3 +271,25 @@ it('does not alert on an intentionally cancelled source detail request', async (
   await act(async () => Promise.resolve());
   expect(api.error).not.toHaveBeenCalled();
 });
+it('shows who can see a source from its card, only where there is an organization', async () => {
+  const { unmount } = setup();
+  await screen.findByText(source.name);
+  await waitFor(() => expect(api.get.mock.calls.some(([path]) => path === '/enterprise/context')).toBe(true));
+  expect(screen.queryByRole('button', { name: `sourceReaders.open ${source.name}` })).toBeNull();
+  unmount();
+
+  const answer = api.get.getMockImplementation();
+  const context = {
+    organization: { id: 3, name: 'Team', version: 1 },
+    membership: { userId: 19, role: 'editor', team: '' },
+  };
+  const people = [{ recipientId: 20, userId: 'mate', active: true, version: 1, more: false }];
+  api.get.mockImplementation(async path => {
+    if (path === '/enterprise/context') return { data: context };
+    if (path === '/enterprise/resources/source/7/readers') return { data: { sourceId: 7, people, groups: [] } };
+    return answer(path);
+  });
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: `sourceReaders.open ${source.name}` }));
+  expect(await screen.findByText('mate')).toBeTruthy();
+});

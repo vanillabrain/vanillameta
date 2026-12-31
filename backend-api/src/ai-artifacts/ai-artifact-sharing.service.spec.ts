@@ -17,7 +17,10 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { Database } from '../database/entities/database.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
+import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
+import { Metric } from '../metric/entities/metric.entity';
 import { User } from '../user/entities/user.entity';
 import {
   ArtifactCommentNotification,
@@ -69,6 +72,9 @@ describe('AI artifact sharing', () => {
       entities: [
         User,
         EnterpriseMembership,
+        EnterpriseResourceGrant,
+        Database,
+        Metric,
         AiArtifact,
         AiArtifactLink,
         AiArtifactShare,
@@ -144,6 +150,81 @@ describe('AI artifact sharing', () => {
       expect(await sharing.shares(owner, id)).toMatchObject({
         items: [{ userId: 'peer', metrics: 'none' }],
       });
+    });
+
+    const source = async (metricId: number, name: string, ownerId: number) => {
+      const { id } = await db.getRepository(Database).save({
+        name,
+        ownerId,
+        description: '',
+        engine: 'duckdb',
+        type: 'file',
+        connectionConfig: '{}',
+      });
+      await db.getRepository(Metric).insert({
+        id: metricId,
+        databaseId: id,
+        name: `metric-${metricId}`,
+        tableName: 'uploaded_data',
+        aggregation: 'SUM' as any,
+        expression: 'amount',
+      });
+      return id;
+    };
+    const grant = (resourceId: number, patch: Partial<EnterpriseResourceGrant> = {}) =>
+      db.getRepository(EnterpriseResourceGrant).insert({
+        resourceKind: 'source',
+        resourceId,
+        recipientId: mate,
+        organizationId: ORG,
+        ownerId: owner,
+        version: 4,
+        ...patch,
+      });
+
+    it('names the data a recipient has no right to: what the sharer can give, and whose the rest is', async () => {
+      const { id } = await page(
+        '<script>vanillameta.metric(7); vanillameta.metric(8); vanillameta.metric(9)</script>',
+      );
+      const orders = await source(7, 'Orders', owner);
+      const costs = await source(8, 'Costs', peer);
+      await source(9, 'Visits', owner);
+      await grant(orders);
+      rights = new Set([`7:${owner}`, `8:${owner}`, `9:${owner}`, `9:${mate}`]);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'partly',
+        missing: [
+          { sourceId: orders, name: 'Orders', mine: true, version: 4 },
+          { sourceId: costs, name: 'Costs', mine: false, ownerName: 'peer' },
+        ],
+      });
+
+      rights = new Set([7, 8, 9].flatMap(metric => [`${metric}:${owner}`, `${metric}:${mate}`]));
+      expect((await sharing.shares(owner, id)).items).toMatchObject([
+        { metrics: 'all', missing: [] },
+      ]);
+    });
+
+    it('starts from version 0 when the right was of an owner before', async () => {
+      const { id } = await page('<script>vanillameta.metric(7)</script>');
+      await grant(await source(7, 'Orders', owner), { ownerId: peer });
+      rights = new Set([`7:${owner}`]);
+
+      expect((await sharing.share(owner, id, { recipientId: mate })).missing).toMatchObject([
+        { mine: true, version: 0 },
+      ]);
+    });
+
+    it('names no data that the sharer cannot read', async () => {
+      const { id } = await page('<script>vanillameta.metric(7); vanillameta.metric(8)</script>');
+      await source(7, 'Orders', owner);
+      await source(8, 'Salaries', peer);
+      rights = new Set([`7:${owner}`]);
+
+      const shared = await sharing.share(owner, id, { recipientId: mate });
+      expect(shared).toMatchObject({ metrics: 'unchecked', missing: [{ name: 'Orders' }] });
+      expect(JSON.stringify(shared)).not.toContain('Salaries');
     });
 
     it('does not tell the sharer about a metric they cannot read, nor about a computed id: it could not be checked', async () => {

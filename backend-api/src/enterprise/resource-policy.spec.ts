@@ -1558,4 +1558,191 @@ describe('EnterpriseResourcePolicyService resource grant contract', () => {
       expect(await mayShare(72, 6)).toBe(false);
     });
   });
+
+  describe('the owner of a source lets a colleague read it', () => {
+    const OWNER = 2;
+    const MATE = 3;
+    const give = (recipientId = MATE, expectedVersion = 0, actor = OWNER) =>
+      policy.giveRead(103, actor, { recipientId, expectedVersion });
+    const take = (expectedVersion: number, recipientId = MATE, actor = OWNER) =>
+      policy.takeRead(103, actor, { recipientId, expectedVersion });
+    const setRole = (userId: number, role: StoredRole) => memberships.update({ userId }, { role });
+    /** What an administrator gives. */
+    const byAdmin = (granted: Rights, expectedVersion = 0) =>
+      policy.set('source', 103, 1, {
+        recipientId: MATE,
+        expectedVersion,
+        rights: rights(granted),
+      });
+    const group = async (active = true) => {
+      const { id } = await db.manager.save(EnterpriseGroup, {
+        organizationId: 1,
+        name: 'Sales',
+        nameKey: 'sales',
+        active,
+        version: 1,
+      });
+      await db.manager.save(EnterpriseGroupMember, { groupId: id, userId: MATE });
+      await policy.setGroupPolicy('source', 103, 1, {
+        groupId: id,
+        expectedVersion: 0,
+        expectedGroupVersion: 1,
+        rights: rights({ read: true, export: true }),
+      });
+      return id;
+    };
+
+    beforeEach(async () => {
+      await db.manager.clear(EnterpriseGroup);
+      await db.manager.clear(EnterpriseGroupMember);
+      await db.manager.clear(EnterpriseGroupGrant);
+      await sources.save(source(103, OWNER, 'Orders'));
+      await setRole(OWNER, 'editor');
+      await setRole(MATE, 'viewer');
+    });
+
+    it('opens reading and nothing else, tells the colleague, and closes it at the next request', async () => {
+      await expect(access.assert('database', 103, MATE, 'read')).rejects.toThrow(
+        ForbiddenException,
+      );
+
+      expect(await give()).toMatchObject({ version: 1, rights: rights({ read: true }) });
+      await expect(access.assert('database', 103, MATE, 'read')).resolves.toBeUndefined();
+      for (const action of ['edit', 'publish', 'export'] as const)
+        await expect(policy.assert('source', 103, MATE, action)).rejects.toThrow(
+          ForbiddenException,
+        );
+      await expect(access.assert('database', 103, MATE)).rejects.toThrow(ForbiddenException);
+      expect(await access.readableSourceIds(MATE)).toEqual([103]);
+      expect((await new EnterpriseNotificationService(db).list(MATE)).entries).toMatchObject([
+        { resourceId: 103, version: 1 },
+      ]);
+
+      expect(await take(1)).toMatchObject({ version: 2, rights: rights() });
+      await expect(access.assert('database', 103, MATE, 'read')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(await access.readableSourceIds(MATE)).toEqual([]);
+      expect((await audits.find()).map(event => [event.actorId, event.subjectId])).toEqual([
+        [OWNER, MATE],
+        [OWNER, MATE],
+      ]);
+    });
+
+    it('keeps what an administrator gave besides, and brings nothing back that had ended', async () => {
+      await byAdmin({ read: true, edit: true, export: true });
+      expect((await give(MATE, 1)).rights).toEqual(
+        rights({ read: true, edit: true, export: true }),
+      );
+
+      // Rights of the owner before: they ended with that owner.
+      await sources.update(103, { ownerId: 1 });
+      expect(
+        (await policy.giveRead(103, 1, { recipientId: MATE, expectedVersion: 0 })).rights,
+      ).toEqual(rights({ read: true }));
+    });
+
+    it('leaves the right that comes from a group', async () => {
+      const groupId = await group();
+      await give();
+      await take(1);
+
+      await expect(policy.assert('source', 103, MATE, 'export')).resolves.not.toThrow();
+      expect(await policy.readers(103, OWNER)).toEqual({
+        sourceId: 103,
+        people: [],
+        groups: [{ groupId, name: 'Sales', active: true, members: ['account-3'] }],
+      });
+    });
+
+    it.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
+      ['someone who does not own it', async () => undefined, () => give(MATE, 0, 1)],
+      ['a reader of it', () => give(), () => give(1, 0, MATE)],
+      ['an owner whose grade may not share', () => setRole(OWNER, 'contributor'), () => give()],
+      ['an owner who only views', () => setRole(OWNER, 'viewer'), () => give()],
+      ['an owner whose account is off', () => users.update(OWNER, { active: false }), () => give()],
+      ['an owner without an organization', () => memberships.delete(OWNER), () => give()],
+    ])('refuses %s', async (_who, prepare, act) => {
+      await prepare();
+      const before = await grants.find();
+      await expect(act()).rejects.toThrow(ForbiddenException);
+      expect(await grants.find()).toEqual(before);
+    });
+
+    it.each<[string, number, () => Promise<unknown>]>([
+      ['a member of another organization', 5, async () => undefined],
+      ['an account without an organization', 6, async () => undefined],
+      ['a colleague whose account is off', MATE, () => users.update(MATE, { active: false })],
+      ['a colleague who left', MATE, () => memberships.delete(MATE)],
+      ['an account that does not exist', 99, async () => undefined],
+    ])('gives nothing to %s', async (_who, recipient, prepare) => {
+      await prepare();
+      await expect(give(recipient)).rejects.toThrow(ForbiddenException);
+      expect(await grants.count()).toBe(0);
+      expect(await audits.count()).toBe(0);
+    });
+
+    it('refuses the owner as recipient, an unknown field and a wrong version', async () => {
+      await expect(give(OWNER)).rejects.toThrow(BadRequestException);
+      await expect(
+        policy.giveRead(103, OWNER, { recipientId: MATE, expectedVersion: 0, rights: {} }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(policy.giveRead(103, OWNER, undefined)).rejects.toThrow(BadRequestException);
+      await expect(take(0)).rejects.toThrow(BadRequestException);
+      expect(await grants.count()).toBe(0);
+
+      await give();
+      await expect(give()).rejects.toThrow(ConflictException);
+      await expect(take(2)).rejects.toThrow(ConflictException);
+      await expect(take(1, MATE, 1)).rejects.toThrow(ForbiddenException);
+      await expect(access.assert('database', 103, MATE, 'read')).resolves.toBeUndefined();
+    });
+
+    it('shows the owner alone who may read it, and lets any grade take it back, also from someone gone', async () => {
+      await byAdmin({ read: true, export: true });
+      expect((await policy.readers(103, OWNER)).people).toEqual([
+        { recipientId: MATE, userId: 'account-3', active: true, version: 1, more: true },
+      ]);
+      for (const other of [1, MATE, 4, 6])
+        await expect(policy.readers(103, other)).rejects.toThrow(ForbiddenException);
+
+      await memberships.delete(MATE);
+      await setRole(OWNER, 'viewer');
+      expect((await policy.readers(103, OWNER)).people).toEqual([
+        { recipientId: MATE, userId: null, active: false, version: 1, more: true },
+      ]);
+      await take(1);
+      expect((await policy.readers(103, OWNER)).people).toEqual([]);
+    });
+
+    it('answers an owner without an organization with nobody', async () => {
+      await sources.save(source(104, 6, 'Solo'));
+      expect(await policy.readers(104, 6)).toEqual({ sourceId: 104, people: [], groups: [] });
+    });
+
+    it('lists it for an administrator with whose it is once somebody may read it, and lets them take that back', async () => {
+      const listed = async (actor = 1) =>
+        (await policy.resources(actor)).entries.filter(entry => entry.id === 103);
+      expect(await listed()).toEqual([]);
+
+      await give();
+      expect(await listed()).toEqual([
+        { kind: 'source', id: 103, label: 'Orders', ownerName: 'account-2' },
+      ]);
+      expect(await listed(4)).toEqual([]);
+      // The name and the rights, not the data.
+      await expect(access.assert('database', 103, 1, 'read')).rejects.toThrow(ForbiddenException);
+      expect((await policy.policies('source', 103, 1)).entries).toContainEqual(
+        expect.objectContaining({ recipientId: MATE, rights: rights({ read: true }) }),
+      );
+
+      await byAdmin({}, 1);
+      await expect(access.assert('database', 103, MATE, 'read')).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(await listed()).toEqual([]);
+      await group();
+      expect(await listed()).toHaveLength(1);
+    });
+  });
 });

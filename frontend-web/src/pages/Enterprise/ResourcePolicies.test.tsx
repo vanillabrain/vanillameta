@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import i18n from '@/i18n';
 import ResourcePolicies from './ResourcePolicies';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }));
@@ -518,4 +519,19 @@ it('offers dashboard lifecycle alongside source lifecycle without reading until 
     sessionStorage.clear();
     vi.unstubAllGlobals();
   }
+});
+
+it('shows whose a source of another member is, opens its rights, and leaves its lifecycle to the owner', async () => {
+  await i18n.changeLanguage('ko');
+  const theirs = { ...resource('source', 9, '주문 소스'), ownerName: 'maker' };
+  api.get.mockResolvedValueOnce(raw(resourcePage([theirs])));
+  api.get.mockResolvedValueOnce(raw(policyList('source', 9, [grant(9, 'mate', 1, rights(true))])));
+  render(<ResourcePolicies organizationId={7} />);
+  openPanel();
+  expect(await screen.findByText('maker 님의 데이터')).toBeTruthy();
+
+  fireEvent.click(resourceButton('데이터 소스', '주문 소스', 9));
+  await screen.findByText('로그인 ID mate');
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('region', { name: '소스 활성 상태' })).toBeNull();
 });

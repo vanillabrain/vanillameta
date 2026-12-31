@@ -2,12 +2,14 @@ import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { aiArtifactService, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
+import { sourceReadersService } from '@/api/sourceReadersService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
+import MissingData, { OwnData } from './MissingData';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
 const DAY = 24 * 60 * 60 * 1000;
@@ -34,7 +36,7 @@ export default function SharePanel({
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<'share.failed' | 'link.changed' | null>(null);
+  const [failed, setFailed] = useState<'share.failed' | 'link.changed' | 'share.data.changed' | null>(null);
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
@@ -66,6 +68,15 @@ export default function SharePanel({
         await write();
       } finally {
         await shares.refetch();
+      }
+    });
+  const giveData = (recipientId: number, own: OwnData[]) =>
+    change(async () => {
+      try {
+        for (const { sourceId, version } of own) await sourceReadersService.give(sourceId, recipientId, version);
+      } catch (error) {
+        if (commentFailure(error).status !== 409) throw error;
+        setFailed('share.data.changed');
       }
     });
   const search = (text: string, afterId: number) =>
@@ -141,9 +152,6 @@ export default function SharePanel({
               {item.userId}
               {item.team ? ` · ${item.team}` : ''}
             </span>
-            {item.status === 'active' && item.metrics && (
-              <span className="text-sm text-muted-foreground">{t(`aiArtifact.share.metrics.${item.metrics}`)}</span>
-            )}
             {item.status === 'active' &&
               grantChoice(
                 `${item.userId} ${t('aiArtifact.share.grant')}`,
@@ -167,6 +175,18 @@ export default function SharePanel({
             >
               {t('aiArtifact.share.revoke')}
             </Button>
+            {item.status === 'active' && item.metrics && (
+              <p className="w-full text-sm text-muted-foreground">{t(`aiArtifact.share.metrics.${item.metrics}`)}</p>
+            )}
+            {item.status === 'active' && (
+              <MissingData
+                userId={item.userId}
+                missing={item.missing}
+                canShare={canShare}
+                busy={busy}
+                onGive={own => giveData(item.recipientId, own)}
+              />
+            )}
           </li>
         ))}
       </ul>

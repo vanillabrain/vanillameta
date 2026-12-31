@@ -8,7 +8,13 @@ export type ResourceKind = 'source' | 'dashboard';
 /** The four independent booleans of one grant; edit/publish/export require read and only a dashboard publishes. */
 export type ResourceRights = { read: boolean; edit: boolean; publish: boolean; export: boolean };
 
-export type ResourcePolicyResource = { kind: ResourceKind; id: number; label: string };
+export type ResourcePolicyResource = {
+  kind: ResourceKind;
+  id: number;
+  label: string;
+  /** Only on a data source of another member: whose it is. */
+  ownerName?: string;
+};
 
 export type ResourcePolicyEntry = {
   /** Internal positive id of the recipient account; never a login string. */
@@ -59,7 +65,8 @@ const resourceShape = (value: any): value is ResourcePolicyResource =>
   kindShape(value.kind) &&
   positiveInteger(value.id) &&
   typeof value.label === 'string' &&
-  value.label.length <= MAX_RESOURCE_LABEL_LENGTH;
+  value.label.length <= MAX_RESOURCE_LABEL_LENGTH &&
+  (value.ownerName === undefined || typeof value.ownerName === 'string');
 
 const pageShape = (input: any): input is ResourcePolicyPage =>
   !!input &&
