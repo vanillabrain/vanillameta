@@ -428,7 +428,16 @@ export class DatabaseService {
       // again here would count the staged copy and the new version as two files. Checked after the
       // cheap rejections above so a stale revision or an unchanged file keeps its own answer.
       if (!commit) await this.assertUploadWithinLimits(ownerId, await this.incomingBytes(file));
-      imported = await this.duckdbService.importFile(file);
+      const columns = async (filename: string) =>
+        (await this.duckdbService.query(filename, 'DESCRIBE uploaded_data')).datas.map(c => ({
+          name: c.column_name,
+          type: c.column_type,
+        }));
+      const currentColumns = await columns(state.config.connection.filename);
+      imported = await this.duckdbService.importFile(
+        file,
+        currentColumns.filter(({ type }) => type === 'TIMESTAMP').map(({ name }) => name),
+      );
       // The converted import (source file plus DuckDB file) is what the version really costs. This
       // check is not under the actor lock: concurrent replacements by one user can overshoot by one.
       if (!commit)
@@ -436,15 +445,7 @@ export class DatabaseService {
           ownerId,
           await this.duckdbService.directoryBytes(path.dirname(imported.filename)),
         );
-      const columns = async (filename: string) =>
-        (await this.duckdbService.query(filename, 'DESCRIBE uploaded_data')).datas.map(c => ({
-          name: c.column_name,
-          type: c.column_type,
-        }));
-      const schemaDiff = diffFileSchema(
-        await columns(state.config.connection.filename),
-        await columns(imported.filename),
-      );
+      const schemaDiff = diffFileSchema(currentColumns, await columns(imported.filename));
       if (schemaDiff.changed)
         throw new BadRequestException({
           code: 'FILE_SCHEMA_CHANGED',

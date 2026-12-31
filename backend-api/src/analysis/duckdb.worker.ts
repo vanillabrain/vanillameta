@@ -23,6 +23,21 @@ const normalize = (value: any): any => {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalize(item)]));
 };
 
+const JSON_OPTIONS = "format='array', maximum_object_size=16777216";
+const WITH_ZONE = String.raw`:\d\d(\.\d+)?(Z|[+-]\d\d(:?\d\d)?)$`;
+/** The reader turns a JSON time with a zone into a TIMESTAMP in UTC, so whether it had one is read from the text. */
+async function columnsWithZone(connection: DuckDBConnection, source: string, names: string[]) {
+  if (!names.length) return new Set<string>();
+  const texts = names.map(name => `${identifier(name)}: 'VARCHAR'`);
+  const found = names.map(name => `bool_or(regexp_matches(${identifier(name)}, '${WITH_ZONE}'))`);
+  const reader = await connection.runAndReadAll(
+    `SELECT ${found.join(', ')}
+     FROM read_json(${source}, ${JSON_OPTIONS}, columns={${texts.join(', ')}})`,
+  );
+  const [row] = reader.getRows();
+  return new Set(names.filter((_, index) => row[index] === true));
+}
+
 let runningConnection: DuckDBConnection;
 let cancellationRequested = false;
 let interrupting: NodeJS.Timeout;
@@ -137,7 +152,7 @@ parentPort.on('message', async task => {
         task.extension === '.parquet'
           ? `read_parquet(${source})`
           : task.extension === '.json'
-          ? `read_json_auto(${source}, format='array', maximum_object_size=16777216)`
+          ? `read_json_auto(${source}, ${JSON_OPTIONS})`
           : `read_csv(${source}, header=true, sample_size=-1, strict_mode=true)`;
       if (task.extension === '.json') {
         const invalid = await connection.runAndReadAll(
@@ -149,7 +164,14 @@ parentPort.on('message', async task => {
       await connection.run(`CREATE VIEW imported AS SELECT * FROM ${reader}`);
       const schema = await connection.runAndReadAll('DESCRIBE imported');
       const seen = new Set<string>();
-      const projection = schema.getRowObjects().map((column: any, index) => {
+      const columns = schema.getRowObjects();
+      const times = columns.filter(column => column.column_type === 'TIMESTAMP');
+      const zoned = await columnsWithZone(
+        connection,
+        source,
+        task.extension === '.json' ? times.map(column => String(column.column_name)) : [],
+      );
+      const projection = columns.map((column: any, index) => {
         const name = String(column.column_name);
         let safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
         if (/^[0-9]/.test(safe)) safe = `_${safe}`;
@@ -158,6 +180,8 @@ parentPort.on('message', async task => {
         const type = String(column.column_type);
         const expression = /STRUCT|MAP|\[/.test(type)
           ? `to_json(${identifier(name)})`
+          : zoned.has(name) && !task.withoutZone.includes(safe)
+          ? `CAST(${identifier(name)} AS TIMESTAMP WITH TIME ZONE)`
           : identifier(name);
         return `${expression} AS ${identifier(safe)}`;
       });

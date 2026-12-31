@@ -94,15 +94,18 @@ describe('numbers reported for a week in an artifact', () => {
       } as never as Metric)
     ).id;
   const values = (value: number | string | null, week = LAST_WEEK, complete = true) => ({
-    label: 'x',
-    unit: null,
-    decimalPlaces: 0,
-    rows: [
-      { name: '2026-12-14', value: 1 },
-      { name: week, value },
-    ],
-    complete,
-    calculationChangedAt: null,
+    values: {
+      label: 'x',
+      unit: null,
+      decimalPlaces: 0,
+      rows: [
+        { name: '2026-12-14', value: 1 },
+        { name: week, value },
+      ],
+      complete,
+      calculationChangedAt: null,
+    },
+    readAt: new Date(),
   });
   const report = (actor = maker, patch: { metricId?: number; week?: string } = {}) =>
     reports.report(
@@ -218,7 +221,7 @@ describe('numbers reported for a week in an artifact', () => {
       {} as never,
       {} as never,
     );
-    answers = jest.spyOn(bi, 'metricValues').mockResolvedValue(values(SECRET));
+    answers = jest.spyOn(bi, 'readMetricValues').mockResolvedValue(values(SECRET));
     reports = new AiArtifactWeekReportService(db, bi);
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), bi);
@@ -317,6 +320,21 @@ describe('numbers reported for a week in an artifact', () => {
     ]);
   });
 
+  it('refuses a day that is not a Monday and names the Monday that is meant', async () => {
+    await report(maker, { week: THIS_WEEK });
+    const refusal = {
+      status: 400,
+      message: expect.stringMatching(/2026-12-30.* 2026-12-28/),
+    };
+    await expect(report(maker, { week: '2026-12-30' })).rejects.toMatchObject(refusal);
+    await expect(reports.list(id, as(maker), { week: '2026-12-30' })).rejects.toMatchObject(
+      refusal,
+    );
+    for (const week of ['2026-02-30', '2026-13-01'])
+      await expect(report(maker, { week })).rejects.toMatchObject({ status: 400 });
+    expect(await kept()).toHaveLength(1);
+  });
+
   it('keeps the number that was read last when an earlier read finishes later', async () => {
     let finish: (value: unknown) => void;
     answers.mockReturnValueOnce(new Promise(resolve => (finish = resolve)));
@@ -326,7 +344,7 @@ describe('numbers reported for a week in an artifact', () => {
     jest.setSystemTime(NOW.getTime() + 5000);
     answers.mockResolvedValue(values(2));
     expect(await report()).toMatchObject({ kept: 'this', report: { value: 2 } });
-    finish(values(1));
+    finish({ ...values(1), readAt: NOW });
     expect(await early).toMatchObject({ kept: 'newer', report: { value: 2 } });
     expect(await kept()).toEqual([expect.objectContaining({ value: '2' })]);
   });
@@ -568,6 +586,21 @@ describe('numbers reported for a week in an artifact', () => {
 
       await letExternalAiRead(false);
       expect((await call('vm_read_week_reports', { id })).text).not.toMatch(/987654321|매출/);
+    });
+
+    it('refuses a day that is not a Monday, for a report and for a read, and names the Monday', async () => {
+      await letExternalAiRead(true);
+      await report(maker, { week: THIS_WEEK });
+      const call = await connect(maker, ['week-reports:write', 'week-reports:read']);
+      for (const [tool, args] of [
+        ['vm_report_week', { id, week: '2026-12-30', metrics: metrics() }],
+        ['vm_read_week_reports', { id, week: '2026-12-30' }],
+      ] as const)
+        expect((await call(tool, args)).json.error).toMatchObject({
+          code: 'INVALID',
+          detail: expect.stringContaining(THIS_WEEK),
+        });
+      expect(await kept()).toHaveLength(1);
     });
 
     it('gives the AI of a person the same as that person sees', async () => {

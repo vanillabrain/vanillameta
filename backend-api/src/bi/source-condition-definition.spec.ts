@@ -330,10 +330,10 @@ describe('UC052 actual DuckDB and independent row oracle', () => {
     process.env.FILE_UPLOAD_DIR = root;
     worker = new DuckDBService();
     filename = (
-      await worker.importFile({
-        originalname: 'conditions.json',
-        buffer: Buffer.from(JSON.stringify(rows)),
-      })
+      await worker.importFile(
+        { originalname: 'conditions.json', buffer: Buffer.from(JSON.stringify(rows)) },
+        ['instant'],
+      )
     ).filename;
     // Imports sanitize column names. Restore an adversarial identifier only in this owned fixture.
     const instance = await DuckDBInstance.create(filename, { access_mode: 'READ_WRITE' });

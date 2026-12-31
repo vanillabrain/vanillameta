@@ -987,10 +987,19 @@ export class BiService {
    */
   async metricValues(
     id: unknown,
-    { by, per }: { by?: unknown; per?: unknown },
+    group: { by?: unknown; per?: unknown },
     actor: number,
     authVersion?: number,
   ): Promise<MetricValues> {
+    return (await this.readMetricValues(id, group, actor, authVersion)).values;
+  }
+  /** With the time just before the read began, which can be before this call: people share a running read. */
+  async readMetricValues(
+    id: unknown,
+    { by, per }: { by?: unknown; per?: unknown },
+    actor: number,
+    authVersion?: number,
+  ): Promise<{ values: MetricValues; readAt: Date }> {
     const metricId = this.access.id(id);
     if (by !== undefined && (typeof by !== 'string' || !by))
       throw new BadRequestException('by: a column name is needed');
@@ -1013,15 +1022,16 @@ export class BiService {
     if (isDatabaseMetric(stored)) {
       if (saved.useYn !== 'Y')
         throw new BadRequestException('이 소스의 저장 지표를 선택해 주세요.');
-      const { values, isInstant } = await this.databaseValues(
+      const { values, isInstant, readAt } = await this.databaseValues(
         metricId,
         stored,
         { ...group, timeZone },
         actor,
         authVersion,
       );
-      return answer(values, isInstant);
+      return { values: answer(values, isInstant), readAt };
     }
+    const readAt = new Date();
     const { columns } = await this.metricColumns(sourceId, actor);
     const column = columns.find(({ name }) => name === by);
     const dated = !!column?.temporal;
@@ -1039,7 +1049,7 @@ export class BiService {
     const values = this.valuesOf(metric, rows, dated, by !== undefined, value =>
       value === null ? null : Number(value),
     );
-    return answer(values, dated && countsInZone(column, group.per));
+    return { values: answer(values, dated && countsInZone(column, group.per)), readAt };
   }
   private valuesOf(
     metric: { label: string; unit: string; decimalPlaces: number },
@@ -1074,15 +1084,15 @@ export class BiService {
     group: { by?: string; per?: MetricPeriod; timeZone: string },
     actor: number,
     authVersion?: number,
-  ): Promise<{ values: ValuesRead; isInstant: boolean }> {
+  ): Promise<{ values: ValuesRead; isInstant: boolean; readAt: Date }> {
     const authority = await catalogActorContext(this.db.manager, actor, authVersion);
     const source = await this.databaseSource(metric.sourceId);
-    let read: Awaited<ReturnType<typeof readMetric>>, queryError: unknown;
+    let read: Awaited<ReturnType<typeof readMetric>>, readAt: Date, queryError: unknown;
     try {
-      read = await sharedRead(
+      ({ answer: read, startedAt: readAt } = await sharedRead(
         JSON.stringify([source.id, connectionOf(source), metric, group]),
         () => this.connection.readDatabase(source.id, query => readMetric(query, metric, group)),
-      );
+      ));
     } catch (error) {
       queryError = error;
     }
@@ -1098,7 +1108,7 @@ export class BiService {
     const values = this.valuesOf(metric, read.rows, read.dated, group.by !== undefined, value =>
       exactValue(value, metric.decimalPlaces),
     );
-    return { values, isInstant: !!read.isInstant };
+    return { values, isInstant: !!read.isInstant, readAt };
   }
   /** Whether `actor` may read a saved metric's values now, with the checks a read of them makes. */
   async canReadMetric(metricId: number, actor: number, manager = this.db.manager) {

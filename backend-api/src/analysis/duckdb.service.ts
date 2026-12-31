@@ -114,7 +114,11 @@ export class DuckDBService implements OnModuleDestroy {
     }
   }
 
-  async importFile(file: AnalysisUpload): Promise<AnalysisImport> {
+  /**
+   * `withoutZone`: date and time columns of the data that this file replaces. They stay TIMESTAMP, in UTC, so that a
+   * source from before JSON times kept their zone still takes its next file and its metrics keep their days.
+   */
+  async importFile(file: AnalysisUpload, withoutZone: string[] = []): Promise<AnalysisImport> {
     const extension = path.extname(file?.originalname || '').toLowerCase();
     if (!['.csv', '.json', '.parquet'].includes(extension)) {
       if (file?.path) await fs.rm(file.path, { force: true });
@@ -143,6 +147,7 @@ export class DuckDBService implements OnModuleDestroy {
         filename,
         sourcePath,
         extension,
+        withoutZone,
         maxStorageBytes: positive(process.env.ANALYSIS_MAX_STORAGE_BYTES, 2 * 1024 * 1024 * 1024),
       };
       await this.checkImportStorage(task);

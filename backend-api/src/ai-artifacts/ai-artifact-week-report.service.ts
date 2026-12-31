@@ -26,7 +26,7 @@ import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { lockArtifact } from './ai-artifacts.service';
 
-export const weekSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const weekSchema = z.string().date();
 export const reportedMetricSchema = z
   .object({
     metricId: z.number().int().positive().max(2_147_483_647),
@@ -63,6 +63,18 @@ function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): 
   const parsed = schema.safeParse(input);
   if (!parsed.success) throw new BadRequestException('보고할 지표와 주를 확인해 주세요.');
   return parsed.data;
+}
+
+/** Another day of the week is refused rather than read as a week without reports. */
+export function parseWeek(input: unknown): string {
+  const day = parse(weekSchema, input);
+  const monday = weekOf(new Date(`${day}T00:00:00Z`), 'UTC');
+  if (day !== monday)
+    throw new BadRequestException({
+      code: 'WEEK_NOT_MONDAY',
+      message: `주는 월요일 날짜로 적어 주세요. ${day}이 들어 있는 주는 ${monday}입니다.`,
+    });
+  return day;
 }
 
 function weekBefore(week: string) {
@@ -102,7 +114,7 @@ export class AiArtifactWeekReportService {
     const { manager } = this.db;
     // The rights are read after the numbers, so that nothing saved after they ended gets out.
     const rows = await manager.find(AiArtifactWeekReport, {
-      where: { artifactId: id, ...(week === undefined ? {} : { week: parse(weekSchema, week) }) },
+      where: { artifactId: id, ...(week === undefined ? {} : { week: parseWeek(week) }) },
       order: { week: 'DESC', metricId: 'ASC', dateColumn: 'ASC' },
     });
     await this.assertOpen(manager, id, actor.id, { expectedOrganizationId });
@@ -138,7 +150,7 @@ export class AiArtifactWeekReportService {
     options: WeekReportOptions = {},
   ): Promise<{ report: WeekReport; kept: 'this' | 'newer' }> {
     const id = parse(reportId, rawId);
-    const week = parse(weekSchema, rawWeek);
+    const week = parseWeek(rawWeek);
     const { metricId, dateColumn } = parse(reportedMetricSchema, input);
     const { manager } = this.db;
     await this.assertOpen(manager, id, actor.id, options, 'edit');
@@ -146,14 +158,13 @@ export class AiArtifactWeekReportService {
     const { timeZone } = await companyTimeZone(manager);
     const before = await manager.findOneBy(Metric, { id: metricId });
 
-    const now = new Date();
-    const current = weekOf(now, timeZone);
+    const current = weekOf(new Date(), timeZone);
     if (week !== current && week !== weekBefore(current))
       throw new BadRequestException({
         code: 'WEEK_CLOSED',
         message: '이번 주와 지난주만 보고할 수 있습니다. 화면을 새로 고쳐 주세요.',
       });
-    const value = await this.read(metricId, dateColumn, week, actor);
+    const { value, readAt } = await this.read(metricId, dateColumn, week, actor);
 
     return sourceWriteTransaction(this.db, async transaction => {
       // The connection, the account, the source, the metric and then the artifact, as every other writer does.
@@ -180,10 +191,11 @@ export class AiArtifactWeekReportService {
         value: value === null ? null : JSON.stringify(value),
         definitionVersion: versionOf(metric),
         timeZone,
-        readAt: now.toISOString(),
+        readAt: readAt.toISOString(),
         reportedBy: actor.id,
       };
-      const isNewest = !kept || kept.readAt < row.readAt;
+      // Two people who shared one read have the same time and the same number.
+      const isNewest = !kept || kept.readAt <= row.readAt;
       if (isNewest) {
         await transaction.save(AiArtifactWeekReport, { ...row });
         await this.recordDelivery(transaction, id);
@@ -206,12 +218,13 @@ export class AiArtifactWeekReportService {
   }
 
   private async read(metricId: number, dateColumn: string, week: string, actor: ReportActor) {
-    const { rows, complete } = await this.bi.metricValues(
+    const { values, readAt } = await this.bi.readMetricValues(
       metricId,
       { by: dateColumn, per: 'week' },
       actor.id,
       actor.authVersion,
     );
+    const { rows, complete } = values;
     const found = rows.find(({ name }) => name === week);
     if (!found && !complete)
       throw new ConflictException({
@@ -220,7 +233,7 @@ export class AiArtifactWeekReportService {
       });
     const value = found?.value ?? null;
     if (typeof value === 'number' ? !Number.isFinite(value) : isNotNumber(value)) throw notNumber();
-    return value;
+    return { value, readAt };
   }
 
   /** Not shared, deleted, missing and another organization all answer the same 404. */

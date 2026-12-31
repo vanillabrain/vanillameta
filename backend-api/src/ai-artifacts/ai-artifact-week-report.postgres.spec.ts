@@ -103,13 +103,16 @@ suite('numbers reported for a week, on PostgreSQL', () => {
         content: { html: '<p>x</p>' },
       })
     ).id;
-  const answer = (value: number | null) => ({
-    label: '',
-    unit: null,
-    decimalPlaces: 0,
-    rows: [{ name: week, value }],
-    complete: true,
-    calculationChangedAt: null,
+  const answer = (value: number | null, readAt = new Date()) => ({
+    values: {
+      label: '',
+      unit: null,
+      decimalPlaces: 0,
+      rows: [{ name: week, value }],
+      complete: true,
+      calculationChangedAt: null,
+    },
+    readAt,
   });
   const report = (actor = mate, artifactId = id) =>
     reports.report(artifactId, week, { metricId, dateColumn: 'ordered_on' }, as(actor));
@@ -250,17 +253,41 @@ suite('numbers reported for a week, on PostgreSQL', () => {
     expect((await reports.list(id, as(maker))).reports).toEqual([made]);
   });
 
+  it('gives a report that joins a running read the time at which that read began', async () => {
+    let start: () => void;
+    const gate = new Promise<void>(resolve => (start = resolve));
+    const readDatabase = connections.readDatabase.bind(connections);
+    const read = jest.spyOn(connections, 'readDatabase').mockImplementation(async (source, run) => {
+      const answer = await readDatabase(source, run);
+      await gate;
+      return answer;
+    });
+    const first = report();
+    while (!read.mock.calls.length) await new Promise(resolve => setTimeout(resolve, 5));
+    const running = new Date().toISOString();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const second = report(maker);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    start();
+    const [one, two] = await Promise.all([first, second]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(one.report.reportedAt <= running).toBe(true);
+    expect(two.report.reportedAt).toBe(one.report.reportedAt);
+    expect([one.kept, two.kept]).toEqual(['this', 'this']);
+  });
+
   it('keeps the number read last when two reports save in the reverse order', async () => {
     let finish: (value: unknown) => void;
+    const begun = new Date();
     const read = jest
-      .spyOn(bi, 'metricValues')
+      .spyOn(bi, 'readMetricValues')
       .mockReturnValueOnce(new Promise(resolve => (finish = resolve)) as never)
-      .mockResolvedValueOnce(answer(2));
+      .mockImplementationOnce(async () => answer(2));
     const early = report();
     while (!read.mock.calls.length) await new Promise(resolve => setTimeout(resolve, 5));
     await new Promise(resolve => setTimeout(resolve, 5));
     expect(await report(maker)).toMatchObject({ kept: 'this', report: { value: 2 } });
-    finish(answer(1));
+    finish(answer(1, begun));
     expect(await early).toMatchObject({
       kept: 'newer',
       report: { value: 2, reportedBy: 'maker' },
@@ -271,8 +298,8 @@ suite('numbers reported for a week, on PostgreSQL', () => {
   it('keeps the number read last when two saves meet at the same artifact', async () => {
     const release = await holding(lockTheArtifact);
     jest
-      .spyOn(bi, 'metricValues')
-      .mockResolvedValueOnce(answer(1))
+      .spyOn(bi, 'readMetricValues')
+      .mockResolvedValueOnce(answer(1, new Date(Date.now() - 1000)))
       .mockResolvedValueOnce(answer(2));
     const first = report();
     await waiting(1);
@@ -290,7 +317,7 @@ suite('numbers reported for a week, on PostgreSQL', () => {
     isChangeFirst: boolean,
     actor = mate,
   ) => {
-    jest.spyOn(bi, 'metricValues').mockResolvedValue(answer(1));
+    jest.spyOn(bi, 'readMetricValues').mockResolvedValue(answer(1));
     const release = await holding(lock);
     const start = [() => outcome(change()), () => outcome(report(actor))];
     if (!isChangeFirst) start.reverse();

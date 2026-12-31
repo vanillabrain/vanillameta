@@ -21,6 +21,8 @@ export type SourceDeleteImpact = {
   canDelete: boolean;
   managedFileCount: number;
   dependencies: Array<{ kind: DeletionDependencyKind; count: number }>;
+  /** Numbers reported in artifacts. They are deleted with the source. */
+  weekReports: number;
 };
 export type SourceDeleteRequest = {
   requestId: string;
@@ -56,6 +58,7 @@ export async function fetchSourceDeleteImpact(id: number, signal?: AbortSignal):
     !(data.organizationId === null || positive(data.organizationId)) ||
     !revision(data.revision) ||
     !nonnegative(data.managedFileCount) ||
+    !nonnegative(data.weekReports) ||
     typeof data.canDelete !== 'boolean' ||
     !Array.isArray(data.dependencies) ||
     data.dependencies.length !== kinds.length ||

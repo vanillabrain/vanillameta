@@ -46,6 +46,7 @@ const impact = {
   canDelete: true,
   managedFileCount: 2,
   dependencies: Object.keys(sourceDeletionDependencyLabels).map(kind => ({ kind, count: 0 })),
+  weekReports: 0,
 };
 const deferred = () => {
   let resolve!: (value: any) => void;
