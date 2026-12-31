@@ -999,6 +999,12 @@ export default {
     titleCreate: 'Create dataset',
     titleModify: 'Edit dataset',
   },
+  fileVersions: {
+    dropTitle: 'Confirm the version to delete',
+    dropPreview:
+      'Only five versions are kept. Replacing deletes "{{name}}", uploaded {{uploaded}}. You cannot restore a deleted version.',
+    dropConfirm: 'Delete and replace',
+  },
   dataSource: {
     accessUnavailable:
       'This data source is unavailable. Check that it belongs to you, or ask your administrator to migrate legacy ownership.',

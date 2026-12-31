@@ -1,3 +1,4 @@
+import DropVersionConfirm from './DropVersionConfirm';
 import FileRefreshJob from './FileRefreshJob';
 import FileSchemaChange from './FileSchemaChange';
 import React, { useEffect, useRef, useState } from 'react';
@@ -5,12 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { get, post, postForm } from '@/helpers/apiHelper';
+import { useTranslation } from 'react-i18next';
 
 type Version = { id: string; originalname: string; rows: number; uploadedAt: string; current: boolean };
 type Versions = {
   sourceId: number;
   revision: string;
   currentVersionId: string;
+  dropVersionId?: string | null;
   limit: 5;
   versions: Version[];
   unchanged?: boolean;
@@ -64,12 +67,14 @@ export default function FileVersions({
   const [versions, setVersions] = useState<Versions | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [dropConfirm, setDropConfirm] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [schemaChanges, setSchemaChanges] = useState<unknown>(null);
   const [notice, setNotice] = useState('');
   const [reload, setReload] = useState(0);
   const [refreshLocked, setRefreshLocked] = useState(false);
+  const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
@@ -85,6 +90,7 @@ export default function FileVersions({
     setFile(null);
     if (input.current) input.current.value = '';
     setConfirmId(null);
+    setDropConfirm(false);
     setError('');
     setSchemaChanges(null);
     setNotice('');
@@ -116,6 +122,13 @@ export default function FileVersions({
   const current = versions?.sourceId === sourceId ? versions : null;
   const confirmVersion = current?.versions.find(version => version.id === confirmId && !version.current);
   const locked = disabled || !!busy || refreshLocked;
+  const dropVersion = current?.dropVersionId ? current.versions.find(v => v.id === current.dropVersionId) : undefined;
+  const dropPreview =
+    dropVersion &&
+    t('fileVersions.dropPreview', {
+      name: dropVersion.originalname,
+      uploaded: Object.values(timestamp(dropVersion.uploadedAt)).join(' '),
+    });
   const change = async (versionId?: string) => {
     if (pending.current || disabled || !current || (!versionId && !file)) return;
     if (versionId && (confirmId !== versionId || !current.versions.some(v => v.id === versionId && !v.current))) return;
@@ -140,6 +153,7 @@ export default function FileVersions({
         const form = new FormData();
         form.append('file', file);
         form.append('expectedRevision', current.revision);
+        if (current.dropVersionId) form.append('dropVersionId', current.dropVersionId);
         response = await postForm(`/database/${sourceId}/file-replacement`, form, { signal: abort.signal, timeout: 360000 });
       }
       const fresh = unwrap(response, sourceId);
@@ -148,6 +162,7 @@ export default function FileVersions({
       setFile(null);
       if (input.current) input.current.value = '';
       setConfirmId(null);
+      setDropConfirm(false);
       const unchanged = fresh.unchanged === true || response.data.unchanged === true;
       setNotice(
         unchanged
@@ -161,6 +176,7 @@ export default function FileVersions({
       if (token === generation.current && !abort.signal.aborted) {
         setError(serverError(e, '파일 변경에 실패했습니다. 파일과 최신 버전을 확인한 뒤 다시 시도해 주세요.'));
         setSchemaChanges((e as any)?.response?.data);
+        setDropConfirm(false);
       }
     } finally {
       if (token === generation.current && !abort.signal.aborted) {
@@ -191,6 +207,7 @@ export default function FileVersions({
           columns={columns}
           allowCorrection={current.supportsCorrection === true}
           revision={current.revision}
+          dropVersion={dropVersion && { id: dropVersion.id, preview: dropPreview }}
           disabled={disabled || !!busy}
           onLockedChange={setRefreshLocked}
           onCompleted={result => {
@@ -212,6 +229,7 @@ export default function FileVersions({
             onChange={event => {
               setFile(event.target.files?.[0] ?? null);
               setConfirmId(null);
+              setDropConfirm(false);
               setError('');
               setSchemaChanges(null);
               setNotice('');
@@ -223,11 +241,22 @@ export default function FileVersions({
           <p className="min-w-0 flex-1 break-words text-sm" aria-live="polite">
             {file ? `선택한 파일: ${file.name}` : '선택한 파일 없음'}
           </p>
-          <Button disabled={locked || !current || !file} onClick={() => void change()}>
+          <Button
+            disabled={locked || !current || !file}
+            onClick={() => (dropVersion ? setDropConfirm(true) : void change())}
+          >
             검증 후 파일 교체
           </Button>
         </div>
       ) : null}
+      {dropConfirm && dropVersion && file && (
+        <DropVersionConfirm
+          preview={dropPreview}
+          disabled={locked}
+          onConfirm={() => void change()}
+          onCancel={() => setDropConfirm(false)}
+        />
+      )}
       <p role="status" aria-live="polite" className="my-2">
         {busy || notice}
       </p>
