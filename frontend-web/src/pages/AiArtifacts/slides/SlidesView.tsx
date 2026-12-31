@@ -102,6 +102,7 @@ export default function SlidesView({
         <SlideFrame
           open={!!onSelect}
           style={deck.style}
+          ahead={deck.slides}
           slide={slide}
           images={images}
           title={t('aiArtifact.slides.slide', { number: at + 1 })}

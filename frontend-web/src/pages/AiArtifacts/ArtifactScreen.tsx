@@ -25,6 +25,7 @@ import type { Saved } from './autosave';
 import type { SeenSheet } from './sheet/seenSheet';
 import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
+import { swapDrawn } from './slides/swapDrawn';
 import type { TextAnchor } from '../Reports/reportAnchor';
 import { carryAnchors } from './carriedAnchors';
 import { useCommentPlaces } from './useCommentPlaces';
@@ -272,7 +273,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     open || undefined,
   );
 
-  const editor = { artifact, keepAs, actions: commentsButton, onClose: () => setEditing(false) };
+  const editor = { artifact, keepAs, actions: commentsButton, onClose: () => swapDrawn(() => setEditing(false)) };
   const autosaved = { ...editor, onReload, onSaved };
   const form = () => <EditArtifact {...editor} onReload={async () => (await onReload()).data} />;
   const editors: Record<AiArtifactKind, () => React.ReactNode> = {
@@ -375,7 +376,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   onClick={() => {
                     history.view(null);
                     setPanel(current => (current === 'comments' ? current : null));
-                    setEditing(true);
+                    swapDrawn(() => setEditing(true));
                   }}
                 >
                   <Pencil />
