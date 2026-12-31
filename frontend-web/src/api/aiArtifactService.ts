@@ -21,6 +21,7 @@ const detailSchema = summarySchema.extend({
   content: z.record(z.unknown()),
   images: imagesSchema,
   ownership: z.enum(['owned', 'received']),
+  createdAt: z.string().optional(),
   ownerName: z.string(),
   writer: writerSchema,
   canEdit: z.boolean(),

@@ -89,6 +89,7 @@ export default {
       clearFailed: '지웠는지 확인하지 못했습니다. 화면을 새로 고쳐 확인해 주세요.',
     },
     metrics: {
+      calculationChanged: '지표 «{{label}}»의 계산법이 {{date}}에 바뀌었습니다. 이 화면의 값은 새 계산법으로 계산했습니다.',
       readAt: '사내 지표를 {{at}}에 내 권한으로 읽었습니다: {{names}}.',
       noValue: '지표 «{{label}}»에 «{{name}}»의 값이 없습니다.',
       notAmong: '지표 «{{label}}»의 항목이 많아 «{{name}}»의 값을 찾지 못했습니다.',

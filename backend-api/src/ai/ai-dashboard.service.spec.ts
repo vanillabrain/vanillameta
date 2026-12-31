@@ -960,10 +960,9 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
     const after = (await service.analysis(saved.data.id, 7)).data;
     expect(after.widgets[0].sql).toContain('AVG("amount")');
     expect(after.widgets[1]).toEqual(before.widgets[1]);
-    expect(
-      JSON.parse((await db.manager.findOne(Metric, { where: { id: metric.id } })).definition)
-        .definitionVersion,
-    ).toBe(2);
+    const changed = await db.manager.findOne(Metric, { where: { id: metric.id } });
+    expect(JSON.parse(changed.definition).definitionVersion).toBe(2);
+    expect(Date.now() - Date.parse(changed.calculationChangedAt)).toBeLessThan(60_000);
     expect(
       (await service.metricChoices(1, 7)).data.find(m => m.id === metric.id).definitionVersion,
     ).toBe(2);
@@ -1139,10 +1138,9 @@ describe('AI dashboards: actual DuckDB and transactional metadata', () => {
     );
     const result = await service.metricBatchSave(body, 7);
     expect(result.data.updatedAnalyses).toEqual([primary.data.id, other.data.id]);
-    expect(
-      JSON.parse((await db.manager.findOne(Metric, { where: { id: metric.id } })).definition)
-        .definitionVersion,
-    ).toBe(2);
+    const changed = await db.manager.findOne(Metric, { where: { id: metric.id } });
+    expect(JSON.parse(changed.definition).definitionVersion).toBe(2);
+    expect(Date.now() - Date.parse(changed.calculationChangedAt)).toBeLessThan(60_000);
     for (const id of result.data.updatedAnalyses)
       expect((await service.analysis(id, 7)).data.widgets[0].sql).toContain('AVG("amount")');
     expect((await service.analysis(unlinked.data.id, 7)).data.widgets[0].sql).toContain(

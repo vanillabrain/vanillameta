@@ -39,6 +39,8 @@ vi.mock('@/api/aiArtifactService', () => ({
     turns: vi.fn(async () => []),
   },
 }));
+const post = vi.hoisted(() => vi.fn());
+vi.mock('@/helpers/apiHelper', async importOriginal => ({ ...(await importOriginal<object>()), post }));
 vi.mock('./artifactCommentApi', () => ({ artifactCommentApi: { list: vi.fn(), createThread: vi.fn() } }));
 const session = vi.hoisted(() => ({ scope: 'session-a' }));
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session.scope }));
@@ -238,6 +240,29 @@ it('keeps revocation available to an owner who may no longer share', async () =>
   await screen.findByRole('button', { name: 'mate aiArtifact.share.revoke' });
   expect(screen.getByText('aiArtifact.share.suspended')).toBeTruthy();
   expect(screen.queryByLabelText('aiArtifact.share.search')).toBeNull();
+});
+
+it('says over a sheet that a metric in it got another calculation after the sheet was made', async () => {
+  post.mockResolvedValue({
+    data: {
+      data: {
+        label: '매출',
+        unit: null,
+        decimalPlaces: 0,
+        rows: [{ value: 70 }],
+        complete: true,
+        calculationChangedAt: '2026-12-20T00:00:00.000Z',
+      },
+    },
+  });
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'sheet',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    content: { columns: ['a'], rows: [['=METRIC(7)']] },
+  });
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByText('aiArtifact.metrics.calculationChanged')).toBeTruthy();
 });
 
 const link = (status: 'active' | 'expired' | 'suspended', expiresAt: string | null = null, revision = 2) => ({
