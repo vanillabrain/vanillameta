@@ -1181,6 +1181,27 @@ export class BiService {
       }[],
     };
   }
+  /** Saved metrics with what people call their column. One whose source cannot be read now goes without. */
+  async withColumnLabels<T extends { databaseId: number; expression: string }>(
+    metrics: T[],
+    actor: number,
+  ): Promise<(T & { columnLabel?: string })[]> {
+    const known = new Map<number, { name: string; label?: string }[]>();
+    for (const { databaseId } of metrics)
+      if (!known.has(databaseId))
+        known.set(
+          databaseId,
+          await this.metricColumns(databaseId, actor).then(
+            ({ columns }) => columns,
+            () => [],
+          ),
+        );
+    return metrics.map(metric => ({
+      ...metric,
+      columnLabel: known.get(metric.databaseId).find(({ name }) => name === metric.expression)
+        ?.label,
+    }));
+  }
   /**
    * Whether this person may make a metric on a source, as createMetric and its route check it, and whom to ask
    * otherwise. `columns` are those of a file; null for a company database, which has tables. Not `supported`

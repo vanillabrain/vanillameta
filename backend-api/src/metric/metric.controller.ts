@@ -2,6 +2,7 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { SourceOwnershipGuard } from '../ownership/source-ownership.guard';
 import { Body, Controller, Get, Param, Post, Put, UseGuards, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { BiService } from '../bi/bi.service';
 import { JwtAuthGuard } from 'src/auth/guards/jwt-auth.guard';
 import { CreateMetricDto, UpdateMetricDto } from './dto/metric.dto';
 import { MetricService } from './metric.service';
@@ -13,6 +14,7 @@ export class MetricController {
   constructor(
     private readonly metricService: MetricService,
     private readonly access: SourceAccessService,
+    private readonly bi: BiService,
   ) {}
 
   /**
@@ -20,11 +22,13 @@ export class MetricController {
    */
   @Get()
   async findAll(@Req() req) {
-    return this.access.filterResults(
+    const actor = this.access.actor(req.user.accessKeyData.id);
+    const found = await this.access.filterResults(
       'metric',
-      this.access.actor(req.user.accessKeyData.id),
+      actor,
       await this.metricService.findAll(),
     );
+    return { ...found, data: await this.bi.withColumnLabels(found.data, actor) };
   }
 
   @Get(':id')

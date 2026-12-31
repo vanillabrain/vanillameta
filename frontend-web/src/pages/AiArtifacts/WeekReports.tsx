@@ -261,7 +261,14 @@ export default function WeekReports({ id, reads }: { id: string; reads: MetricRe
     void report(asking.week, ready);
   };
 
-  const undated = Array.from(new Set(asked.flatMap(({ dated, label }) => (dated === false && label ? [label] : []))));
+  const readByDate = new Set(asked.filter(one => one.dated).map(one => one.id));
+  const undated = Array.from(
+    new Set(
+      asked.flatMap(({ id: metricId, dated, label }) =>
+        dated === false && label && !readByDate.has(metricId) ? [label] : [],
+      ),
+    ),
+  );
   const outcomes = Object.values(results);
   const total = outcomes.length;
   const lost = outcomes.filter(result => typeof result === 'object' && 'problem' in result).length;

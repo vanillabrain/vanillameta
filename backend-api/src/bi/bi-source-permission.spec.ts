@@ -29,6 +29,8 @@ import { EnterpriseMembership } from '../enterprise/entities/enterprise-membersh
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
 import { EnterpriseResourcePolicyService } from '../enterprise/resource-policy.service';
 import { Metric } from '../metric/entities/metric.entity';
+import { MetricController } from '../metric/metric.controller';
+import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
 import { BiExploreService } from './bi-explore.service';
@@ -371,6 +373,40 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       ['___s__', '할인율'],
       ['plain', 'plain'],
     ]);
+  });
+
+  it('lists the saved metrics with the header of their column, to who has the source, also while a file is gone', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from('금액,수량\n1.5,2\n'),
+    });
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
+    await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
+    const saved = await bi.createMetric({ ...metricBody(), column: '__' }, OWNER, 0);
+    await bi.createMetric({ ...metricBody(), sourceId: 2 }, GRANTEE, 0);
+    const lost = JSON.stringify({ client: 'duckdb', connection: { filename: filename + '.gone' } });
+    await db.getRepository(Database).save({
+      ...(await db.getRepository(Database).findOneByOrFail({ id: 1 })),
+      id: 3,
+      connectionConfig: lost,
+    });
+    await db.getRepository(Metric).update({ id: 1 }, { databaseId: 3 });
+    const list = async (id: number) => {
+      const access = new SourceAccessService(db, policy);
+      const metrics = new MetricService(db.getRepository(Metric), {} as any);
+      const request = { user: { accessKeyData: { id } } };
+      const { data } = await new MetricController(metrics, access, bi).findAll(request);
+      return data.map(({ id: metric, expression, columnLabel }) => [
+        metric,
+        expression,
+        columnLabel,
+      ]);
+    };
+    expect(await list(OWNER)).toEqual([
+      [1, 'amount', undefined],
+      [saved.id, '__', '금액'],
+    ]);
+    expect(await list(OUTSIDER)).toEqual([]);
   });
 
   it('lets nobody make a metric on a source that no metric can be saved on', async () => {

@@ -27,8 +27,11 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { ConnectionService } from '../connection/connection.service';
 import { MetricService } from './metric.service';
 import { MetricController } from './metric.controller';
+import { BiService } from '../bi/bi.service';
 import { MetricDeletionController } from './metric-deletion.controller';
 import { AddMetricDeleteReceipts1792540000000 } from '../migrations/1792540000000-add-metric-delete-receipts';
+
+jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
 
 describe('UC055 current metric references and protected logical deletion', () => {
   let db: DataSource, service: MetricDeletionService, root: string;
@@ -539,6 +542,7 @@ describe('UC055 current metric references and protected logical deletion', () =>
           useValue: new MetricService(db.getRepository(Metric), {} as ConnectionService),
         },
         { provide: SourceAccessService, useValue: new SourceAccessService(db) },
+        { provide: BiService, useValue: {} },
         { provide: DataSource, useValue: db },
         { provide: JwtService, useValue: jwt },
       ],
