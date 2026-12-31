@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -18,6 +18,7 @@ export default function SlidesView({
   at: kept,
   follow,
   onSelect,
+  onLookForNewer,
 }: {
   html: string;
   images?: ShownImages;
@@ -26,11 +27,17 @@ export default function SlidesView({
   /** Shows the newest slide, while an answer is written. */
   follow?: boolean;
   onSelect?: (part: SelectedPart | null) => void;
+  /** Called again and again during a talk, to read the version that someone saves meanwhile. */
+  onLookForNewer?: () => void;
 }) {
   const { t } = useTranslation();
-  const deck = useMemo(() => readDeck(html), [html]);
+  const newest = useMemo(() => readDeck(html), [html]);
+  const [talking, setTalking] = useState(false);
+  const readable = useRef({ deck: newest, images });
+  if (newest.slides.length) readable.current = { deck: newest, images };
+  // A version without a slide, saved by someone meanwhile, does not end a talk. After it, the reader hears of it.
+  const { deck, images: pictures } = talking ? readable.current : { deck: newest, images };
   const [chosen, setChosen] = useState(kept?.current ?? 0);
-  const [presenting, setPresenting] = useState(false);
   const last = deck.slides.length - 1;
   const at = follow ? last : Math.min(chosen, last);
   const slide = deck.slides[at];
@@ -133,10 +140,19 @@ export default function SlidesView({
           </Button>
           {isSkipped(slide) && <span className="text-xs text-muted-foreground">{t('aiArtifact.slides.skipped')}</span>}
           {!follow && (
-            <Button variant="outline" className="ml-auto" onClick={() => setPresenting(true)}>
-              <Play />
-              {t('aiArtifact.slides.present')}
-            </Button>
+            <div className="ml-auto flex flex-wrap justify-end gap-1">
+              <Present
+                deck={deck}
+                images={pictures}
+                from={at}
+                onLookForNewer={onLookForNewer}
+                onStart={() => setTalking(true)}
+                onClose={to => {
+                  setTalking(false);
+                  go(to);
+                }}
+              />
+            </div>
           )}
         </div>
         {notes && (
@@ -146,17 +162,6 @@ export default function SlidesView({
           </div>
         )}
       </div>
-      {presenting && (
-        <Present
-          deck={deck}
-          images={images}
-          from={at}
-          onClose={to => {
-            setPresenting(false);
-            go(to);
-          }}
-        />
-      )}
     </section>
   );
 }
