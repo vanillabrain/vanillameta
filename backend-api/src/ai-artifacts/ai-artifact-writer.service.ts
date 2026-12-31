@@ -27,7 +27,7 @@ import {
   replyOf,
   takeProposal,
 } from './ai-artifact-answer';
-import { assertMayWrite } from './ai-artifact-access';
+import { assertMayWrite, openShares } from './ai-artifact-access';
 import { copyArtifact } from './ai-artifact-copy';
 import { AiArtifactTurnView, addTurn, conversationFor, ownTurns } from './ai-artifact-conversation';
 import {
@@ -38,7 +38,7 @@ import {
 } from './ai-artifact-prompts';
 import { AttachedFile, asWritten, filesOf } from './ai-artifact-files';
 import { SentImage, imageLabel, imagesOf } from './ai-artifact-images';
-import { metricsBlock, metricsNamedBy } from './ai-artifact-metrics';
+import { MAX_ASKED, metricsBlock, metricsNamedBy } from './ai-artifact-metrics';
 import { keptPart, selectionOf } from './ai-artifact-selection';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
@@ -326,8 +326,8 @@ export class AiArtifactWriterService {
 
   /**
    * The person's own conversation about an artifact they may edit, and the data that it reads its numbers from: the
-   * form picks that, because without it the model is not told the columns. The owner has to be able to read it too, so
-   * that an id someone wrote into a page never picks data they have no right to.
+   * form picks that, because without it the model is not told the columns. Everyone who may write in the artifact has
+   * to be able to read it, so that nobody learns of columns by writing the id of a metric they have no right to.
    */
   async turns(
     actorId: number,
@@ -338,9 +338,16 @@ export class AiArtifactWriterService {
     return {
       items: await ownTurns(this.db.manager, { artifactId: current.id, userId: actorId }),
       metricSource: named
-        ? await this.bi.sharedSourceOf(named.ids, [actorId, current.ownerId])
+        ? await this.bi.sharedSourceOf(named.ids.slice(0, MAX_ASKED), await this.writersOf(current))
         : null,
     };
+  }
+
+  private async writersOf({ id, ownerId }: { id: string; ownerId: number }): Promise<number[]> {
+    const editors = await openShares(this.db.manager)
+      .andWhere('s.artifactId = :id AND s.permission = :edit', { id, edit: 'edit' })
+      .getMany();
+    return [ownerId, ...editors.map(({ recipientId }) => recipientId)];
   }
 
   /**

@@ -22,7 +22,7 @@ export const METRIC_CALL = [
 ].join(' ');
 
 /** In step with MAX_ASKED in the web app's artifactMetrics.ts: a page gets no more than this. */
-const MAX_ASKED = 30;
+export const MAX_ASKED = 30;
 /** The largest id the metadata databases can hold. */
 const MAX_ID = 2_147_483_647;
 /** In step with ANY_CALL and CALLS in the web app's metricCells.ts: texts come first, so nothing in them is a call. */

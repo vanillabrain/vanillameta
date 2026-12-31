@@ -80,7 +80,7 @@ const turnSchema = z.object({
 const conversationSchema = z.object({
   items: z.array(turnSchema),
   /** The data that the artifact reads its numbers from. */
-  metricSource: z.number().int().positive().nullable(),
+  metricSource: z.number().int().positive().nullish(),
 });
 /** The AI may have made a kind that this page does not know. It is saved, and opening it says so. */
 const answeredSchema = summarySchema.extend({ kind: z.string(), turn: turnSchema });

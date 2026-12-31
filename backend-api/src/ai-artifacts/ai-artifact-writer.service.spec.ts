@@ -145,7 +145,7 @@ describe('AI artifact writer', () => {
     const { id } = await writer.create(owner, '대시보드');
     bi.sharedSourceOf.mockResolvedValue(7);
     expect((await writer.turns(1, id)).metricSource).toBe(7);
-    expect(bi.sharedSourceOf).toHaveBeenCalledWith([12], [1, 1]);
+    expect(bi.sharedSourceOf).toHaveBeenCalledWith([12], [1]);
   });
 
   it('creates the artifact the answer describes, for the signed-in owner', async () => {
@@ -1041,6 +1041,18 @@ describe('AI artifact writer', () => {
           content: { html: PAGE },
         })
       ).id;
+    });
+
+    it('picks the data of a page by what each of its writers may read, also for the owner', async () => {
+      const live = "<script>vanillameta.metric(12, {by: '지역'})</script>";
+      answer(answerOf('html', '매출', PAGE + live));
+      ({ id: page } = await writer.create(owner, '대시보드'));
+      await shareTo('view');
+      await writer.turns(1, page);
+      expect(bi.sharedSourceOf).toHaveBeenLastCalledWith([12], [1]);
+      await shareTo('edit');
+      await writer.turns(1, page);
+      expect(bi.sharedSourceOf).toHaveBeenLastCalledWith([12], [1, 3]);
     });
 
     it('saves the AI answer of a recipient with edit rights as their own revision', async () => {
