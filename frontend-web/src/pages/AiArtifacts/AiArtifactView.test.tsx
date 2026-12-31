@@ -1894,6 +1894,29 @@ it('opens new slides in the editor, and comes back to what was saved on the way 
   vi.unstubAllGlobals();
 });
 
+it('makes a design at once, and shows its board while editing and after', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let made: any;
+  vi.mocked(aiArtifactService.create).mockImplementation(async (kind, title, content) => {
+    made = { ...briefing, kind, title, content, revision: 1 };
+    return made;
+  });
+  vi.mocked(aiArtifactService.detail).mockImplementation(async () => made);
+  show('/ai-artifacts/new');
+  fireEvent.click(await screen.findByRole('button', { name: /aiArtifact.new.design/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.design.edit.done' }));
+  await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
+  expect(screen.getByRole('button', { name: /1080 × 1350/ })).toBeTruthy();
+  expect(made).toMatchObject({ kind: 'design', title: 'aiArtifact.design.untitled' });
+  vi.unstubAllGlobals();
+});
+
 it('makes a sheet at once and opens it for typing', async () => {
   const made = { ...briefing, kind: 'sheet', revision: 1, content: { columns: ['a'], rows: [[null]] } } as any;
   vi.mocked(aiArtifactService.create).mockResolvedValue(made);

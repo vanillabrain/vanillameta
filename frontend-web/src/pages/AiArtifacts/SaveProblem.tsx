@@ -5,7 +5,7 @@ import { STUCK, useAutosave } from './autosave';
 
 type Props = {
   save: ReturnType<typeof useAutosave>;
-  kind: 'slides' | 'sheet' | 'document';
+  kind: 'slides' | 'sheet' | 'document' | 'design';
   /** Reads what is saved and leaves the editor. */
   onLeave: () => Promise<void>;
   /** Something else to say while saving goes well. */

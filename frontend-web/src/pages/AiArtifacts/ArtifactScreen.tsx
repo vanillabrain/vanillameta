@@ -11,6 +11,8 @@ import ArtifactComments, { useArtifactComments, useThreadLink } from './Artifact
 import CopyArtifact from './CopyArtifact';
 import ArtifactToolbar from './ArtifactToolbar';
 import { useAnswerDraft } from './answerDraft';
+import { readDesign } from './design/boards';
+import DesignEditor from './design/DesignEditor';
 import DeleteArtifact from './DeleteArtifact';
 import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
@@ -70,6 +72,13 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     if (arrived?.editing) navigate(location, { replace: true });
   }, []);
   const slideAt = useRef(0);
+  const [board, setBoard] = useState<string | null>(null);
+  const boards = useMemo(
+    () => (artifact.kind === 'design' ? readDesign(`${artifact.content.html}`).boards : []),
+    [artifact.kind, artifact.content],
+  );
+  // The board that was looked at may be gone in a newer version.
+  const lookedAt = boards.find(({ id: known }) => known === board) ?? boards[0] ?? null;
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
   const openAi = arrived?.aiPanel === true;
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
@@ -251,6 +260,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     html: form,
     chart: form,
     slides: () => <SlidesEditor {...autosaved} at={slideAt} />,
+    design: () => <DesignEditor {...autosaved} board={lookedAt?.id ?? null} onBoard={setBoard} />,
     sheet: () => <SheetEditor {...autosaved} />,
     document: () => (
       <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
@@ -328,7 +338,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} seen={seen} />}
+              {history.viewing === null && (
+                <ExportArtifact artifact={artifact} disabled={!!preview} seen={seen} board={lookedAt?.id ?? null} />
+              )}
               {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
                 button(
@@ -352,7 +364,12 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                 </Button>
               )}
             </ArtifactToolbar>
-            <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
+            <div
+              className={cn(
+                'mx-auto flex w-full min-w-0 flex-col gap-4 p-3 sm:p-6',
+                artifact.kind !== 'design' && 'max-w-[1280px]',
+              )}
+            >
               <VersionOutcome history={history} />
               {history.viewing === null ? (
                 <>
@@ -373,6 +390,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       entries={{ id, owned }}
                       madeAt={artifact.createdAt}
                       slideAt={slideAt}
+                      board={lookedAt?.id}
+                      onBoard={setBoard}
                       onLookForNewer={lookForNewer}
                     />
                   </div>
@@ -466,6 +485,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               onAboutRemove={() => setAbout(null)}
               proposal={proposal}
               writing={!!draft}
+              board={lookedAt && { id: lookedAt.id, name: lookedAt.name, others: boards.length - 1 }}
+              onBoard={setBoard}
             />
           </div>
         )}

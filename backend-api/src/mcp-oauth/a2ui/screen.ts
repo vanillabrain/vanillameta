@@ -36,6 +36,7 @@ const KIND_LABEL: Record<AiArtifactKind, string> = {
   sheet: '시트',
   chart: '차트',
   slides: '슬라이드',
+  design: '디자인',
 };
 /** The page can be older than the server that sends it the list. */
 const labelOf = (kind: string) =>

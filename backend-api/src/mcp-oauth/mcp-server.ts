@@ -8,6 +8,7 @@ import {
   NAMED_KINDS,
   TEXT_KINDS,
 } from '../ai-artifacts/ai-artifact-kinds';
+import { DESIGN_RULES } from '../ai-artifacts/ai-artifact-design';
 import { SLIDES_RULES } from '../ai-artifacts/ai-artifact-slides';
 import { SHEET_FORMULAS, sheetValues } from '../ai-artifacts/sheet-values';
 import { EditRightsException } from '../ai-artifacts/ai-artifact-week-report.service';
@@ -913,12 +914,13 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
         description:
           'Create an artifact owned by the caller. kind is ' +
           listed(NAMED_KINDS, 'or') +
-          '. Use slides for a presentation. content must match the kind: ' +
+          '. Use slides for a presentation, and design for a poster, a banner or a mock-up of a screen. content must match the kind: ' +
           NAMED_KINDS.map(kind => `${kind} ${KIND_FACTS[kind].content}`).join(', ') +
           '. A document may use GitHub-style markdown: headings, lists, tables, links, quotes and code blocks, but not raw HTML, and images only at a vm-image: address. Returns the id and the browser URL. An html page runs its inline <script> blocks, inline event handlers and form submit handlers, so put all CSS, JS and data in the one page. A submit handler must call preventDefault, or the page may reload and lose what it shows. Outside requests, external libraries, fonts and images do not work (data: images do), and neither do eval, iframes, blob: URLs, javascript: links, document.write, browser storage and cookies, alert/confirm/prompt, popups and downloads. Links to other sites and mailto links do not open, so write the address as text; links to a section of the page (#id) work. When links to other sites must open, use a document; links to its sections do not work there. People without an account may open the page by a link its owner makes in the browser. For them scripts run only in a current Chrome or Edge, so write the main content as HTML and not only from a script. html is at most 200,000 characters. ' +
           `Rules for slides: ${SLIDES_RULES.join(
             ' ',
           )} In the browser people edit slides by hand, present them and save them as PowerPoint. ` +
+          `Rules for design: ${DESIGN_RULES.join(' ')} ` +
           `Formulas in a sheet: ${SHEET_FORMULAS} ` +
           METRIC_CALL +
           ' vm_describe_source lists the ids and columns; per works with its dateColumns, or those of the table of the metric. Add up rows only when the aggregation is SUM or COUNT. ' +
@@ -948,7 +950,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_update_artifact',
       {
         description:
-          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most). Keep the list names and keys that the page passes to vanillameta.save, or what people saved no longer shows. An address like vm-image:... is a picture that was added on the screen or with vm_add_artifact_image: keep it as it is, and never make one up. For slides send the whole deck again. Read it first: people move and retype things by hand, so keep every style attribute, id, <aside> and hidden that the request is not about.',
+          'Update one of your own artifacts. Everyone it is shared with sees the update at once. Its public link keeps showing the revision that the owner published, until the owner publishes again on the screen. expectedRevision must equal the current revision; a mismatch is rejected. html content follows the vm_create_artifact rules (scripts run, 200,000 characters at most). Keep the list names and keys that the page passes to vanillameta.save, or what people saved no longer shows. An address like vm-image:... is a picture that was added on the screen or with vm_add_artifact_image: keep it as it is, and never make one up. For slides send the whole deck again, and for a design all of its boards. Read it first: people move and retype things by hand, so keep every style attribute, id, <aside> and hidden that the request is not about.',
         inputSchema: z
           .object({
             id: uuid(),

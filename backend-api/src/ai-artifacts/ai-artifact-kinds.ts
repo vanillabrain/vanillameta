@@ -90,6 +90,17 @@ export const KIND_FACTS = {
     body: 'html',
     wholeHas: /<\/section>/i,
   },
+  design: {
+    noun: 'design',
+    use: 'something to look at and take as a picture, such as an event poster, a banner, a card or a mock-up of a screen',
+    answer: 'one <section> a board, as in the design rules below, not escaped.',
+    content: '{html}',
+    showsImages: true,
+    readsMetrics: null,
+    commentsOnText: false,
+    body: 'html',
+    wholeHas: /<\/section>/i,
+  },
 } satisfies Record<string, KindFacts>;
 
 /** A stored artifact can be of a kind that is not here, when the server went back to an older version. */

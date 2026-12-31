@@ -1,7 +1,17 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { FileText, File, FileType2, LayoutDashboard, LucideIcon, Presentation, RotateCw, Sheet } from 'lucide-react';
+import {
+  FileText,
+  File,
+  FileType2,
+  LayoutDashboard,
+  LucideIcon,
+  Palette,
+  Presentation,
+  RotateCw,
+  Sheet,
+} from 'lucide-react';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import BoardItem from '@/components/BoardItem';
 import { ReportLibraryItem } from '../Reports/reportSharingApi';
@@ -50,6 +60,7 @@ export const AI_KINDS: Record<AiArtifactKind, { icon: LucideIcon; label: string 
   sheet: { icon: Sheet, label: 'artifact.aiSheet' },
   chart: { icon: LayoutDashboard, label: 'artifact.aiChart' },
   slides: { icon: Presentation, label: 'artifact.aiSlides' },
+  design: { icon: Palette, label: 'artifact.aiDesign' },
 };
 
 const iconFor = (row: Row) => {

@@ -23,6 +23,7 @@ export default {
       example2: 'Turn this week’s meeting notes into a document',
       example3: 'Make a table of sales by region',
       example4: 'Make 6 slides that introduce a new product',
+      example5: 'Make a poster for a company event',
       sentTo: 'What you type is sent to {{model}}.',
       sentToWithFiles: 'What you type, the text of the attached files and the images are sent to {{model}}.',
       attached: 'Attached: {{names}}',
@@ -293,11 +294,13 @@ export default {
     writerLeft: 'A person who left',
     new: {
       manual: 'Make it yourself',
-      menu: 'Slides, document, sheet, chart, web page',
+      menu: 'Slides, design, document, sheet, chart, web page',
       title: 'New artifact',
       choose: 'What do you want to make?',
       slides: 'Slides',
       slidesHint: 'Change a presentation right on the slide, and save it as PowerPoint.',
+      design: 'Design',
+      designHint: 'Put drafts of a poster or a screen side by side and change them in place. Save them as PNG or PDF.',
       document: 'Document',
       documentHint: 'Write text with headings, lists and tables.',
       sheet: 'Sheet',
@@ -468,6 +471,37 @@ export default {
         value: 'Value',
         quote: '“Type a quote”',
         source: 'Who said it',
+      },
+    },
+    design: {
+      untitled: 'Untitled design',
+      notMade: 'The design could not be made. Try again in a moment.',
+      first: { title: 'Event title', place: '[date] [place]' },
+      state: {
+        conflictWhy:
+          'This design was changed somewhere else meanwhile. If you save yours, the other change stays in the versions.',
+        refusedWhy: 'You may not save this. What you changed is still on the screen.',
+        noTitleWhy: 'Enter a title. The design is saved once it has one.',
+        tooLongWhy: 'This is too long. All drafts together can have up to 200,000 characters.',
+        imagesTooLargeWhy: 'The new images are too large. Take some out and the design will be saved.',
+        rejectedWhy:
+          'The design was not saved. If you added many images, take some out. What you changed is still on the screen.',
+      },
+      view: {
+        board: 'Draft {{name}}',
+        fontMissing: 'Some fonts could not be loaded, so others are shown: {{names}}',
+      },
+      edit: {
+        stage: 'Edit the design',
+        done: 'Done',
+      },
+      download: {
+        title: 'Download',
+        close: 'Close',
+      },
+      ai: {
+        lookingAt: 'Draft you are looking at: {{name}}',
+        removed: 'Removed: {{names}}',
       },
     },
     copy: {
@@ -823,6 +857,7 @@ export default {
     aiSheet: 'Sheet',
     aiChart: 'Chart',
     aiSlides: 'Slides',
+    aiDesign: 'Design',
     aiHtml: 'Web page',
     html: 'HTML',
     pdf: 'PDF',
