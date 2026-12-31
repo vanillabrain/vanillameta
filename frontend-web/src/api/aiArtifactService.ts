@@ -73,6 +73,7 @@ const turnSchema = z.object({
       added: z.array(boardNameSchema),
       removed: z.array(boardNameSchema),
       kept: z.number().int().nonnegative(),
+      reordered: z.boolean(),
     })
     .nullish(),
 });

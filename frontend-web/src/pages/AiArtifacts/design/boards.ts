@@ -2,12 +2,13 @@ import { cleanSection, finishedSlides, parsed, readSlide } from '../slides/deck'
 import {
   attributeProblems,
   cssProblems,
+  DESIGN_ID,
   DESIGN_LIMITS,
   DESIGN_TAGS,
   DesignProblem,
   DesignProblemCode,
   FoundProblem,
-  isUnclosed,
+  openProblems,
 } from './rules';
 
 export type BoardSize = { width: number; height: number };
@@ -15,7 +16,6 @@ export type BoardSize = { width: number; height: number };
 export type Board = BoardSize & { id: string; name: string; html: string };
 
 const TAGS = new Set(DESIGN_TAGS.toLowerCase().split(' '));
-const ID = /^[A-Za-z][\w-]{0,39}$/;
 
 /** The second lock, as for a slide. Fields and an <aside> are a part of what is drawn. */
 export function cleanBoard(section: Element) {
@@ -71,6 +71,9 @@ const sideOf = (text: string | null) => {
 /** The same answer as design-boards.ts on the server; shared/design-board-cases.json holds both to it. */
 export function readDesign(html: string): { boards: Board[]; problems: DesignProblem[] } {
   if (html.length > DESIGN_LIMITS.characters) return { boards: [], problems: [{ code: 'too-long' }] };
+  // With an element left open a parser makes other boards than were written.
+  const open = openProblems(html);
+  if (open.length) return { boards: [], problems: open };
   const page = parsed(html);
   const sections = Array.from(page.body?.children ?? []).filter(({ tagName }) => tagName === 'SECTION');
   const problems = new Map<string, DesignProblem>();
@@ -80,7 +83,6 @@ export function readDesign(html: string): { boards: Board[]; problems: DesignPro
   if (!sections.length) add('no-board');
   if (sections.length > DESIGN_LIMITS.boards) add('too-many', String(sections.length));
   outsideOf(page).forEach(({ code, detail }) => add(code, detail));
-  if (isUnclosed(html)) add('unclosed');
   const boards: Board[] = [];
   const used = new Set<string>();
   sections.forEach((section, index) => {
@@ -88,13 +90,14 @@ export function readDesign(html: string): { boards: Board[]; problems: DesignPro
     const name = (section.getAttribute('data-name') ?? '').trim();
     const width = sideOf(section.getAttribute('data-width'));
     const height = sideOf(section.getAttribute('data-height'));
-    const hasId = ID.test(id);
+    const hasId = DESIGN_ID.test(id);
     const hasName = !!name && name.length <= DESIGN_LIMITS.name;
     const known = hasId ? id : undefined;
     if (!hasId) add('id', `board ${index + 1}`);
     if (used.has(id)) add('same-id', undefined, known);
     if (!hasName) add('name', undefined, known);
     if (!width || !height) add('size', undefined, known);
+    if (section.hasAttribute('data-remove')) add('attribute', 'data-remove', known);
     contentOf(section).forEach(({ code, detail }) => add(code, detail, known));
     if (hasId && !used.has(id) && hasName && width && height)
       boards.push({ id, name, width, height, html: cleanBoard(section).outerHTML });
@@ -150,3 +153,12 @@ export function firstDesign({ title, place }: { title: string; place: string }):
 
 /** An answer that is still being written, up to the last board that is finished. */
 export const finishedBoards = finishedSlides;
+
+/** A design while an answer to an edit is written: each finished board takes its place, and the others stay. */
+export function withFinished(html: string, answer: string) {
+  const written = new Map(readDesign(finishedBoards(answer) ?? '').boards.map(board => [board.id, board]));
+  if (!written.size) return html;
+  const { boards } = readDesign(html);
+  const added = Array.from(written.values()).filter(({ id }) => !boards.some(board => board.id === id));
+  return designText([...boards.map(board => written.get(board.id) ?? board), ...added]);
+}

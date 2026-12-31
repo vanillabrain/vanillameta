@@ -1305,6 +1305,61 @@ it('shows the draft in place of the artifact, and brings the artifact back when 
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
 });
 
+it('keeps the boards of a design on screen while the AI writes, and puts the finished one in its place', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const part = (at: number, words: string) =>
+    `<section id="b${at}" data-name="B${at}" data-width="390" data-height="844"><h1>${words}</h1></section>`;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'design',
+    content: { html: [part(1, 'one'), part(2, 'two'), part(3, 'three')].join('\n') },
+  } as never);
+  let write: (text: string) => void = () => undefined;
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    write = text => options?.onDraft?.({ kind: 'design', title: 'New title', text });
+    return new Promise((_, reject) => (refuse = reject));
+  });
+  const frames = () => Array.from(document.querySelectorAll('iframe'));
+  const drawn = () => frames().map(frame => frame.contentDocument?.querySelector('h1')?.textContent);
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+
+  act(() => write('<section id="b2" data-name="B2"'));
+  expect(await screen.findByText('aiArtifact.ai.draftHint')).toBeInTheDocument();
+  // jsdom does not write the page into a frame, and may empty the frame once after that was done by hand.
+  await waitFor(() => {
+    if (!drawn()[0])
+      act(() =>
+        frames().forEach(frame => {
+          const page = frame.contentDocument as Document;
+          page.open();
+          page.write(frame.srcdoc);
+          page.close();
+          fireEvent.load(frame);
+        }),
+      );
+    expect(drawn()).toEqual(['one', 'two', 'three']);
+  });
+  act(() => write(part(2, 'new')));
+  await waitFor(() => expect(drawn()).toEqual(['one', 'new', 'three']));
+
+  act(() => refuse(refusal(400)));
+  await waitFor(() => expect(drawn()).toEqual(['one', 'two', 'three']));
+  expect(screen.queryByText('aiArtifact.ai.draftHint')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
 it.each([
   ['a page is written again', { kind: 'html' as const, title: 'New title', text: '<p>being written</p>' }],
   ['only parts of a document change', { kind: 'document' as const, title: 'New title', text: '' }],

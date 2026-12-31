@@ -2,12 +2,13 @@ import { defaultTreeAdapter as tree, DefaultTreeAdapterTypes as Dom, parse } fro
 import {
   attributeProblems,
   cssProblems,
+  DESIGN_ID,
   DESIGN_LIMITS,
   DESIGN_TAGS,
   DesignProblem,
   DesignProblemCode,
   FoundProblem,
-  isUnclosed,
+  openProblems,
 } from './design-rules';
 
 /** `start` and `end`: where the section stands in the html. */
@@ -21,7 +22,6 @@ export type BoardPlace = {
 };
 
 const TAGS = new Set(DESIGN_TAGS.toLowerCase().split(' '));
-const ID = /^[A-Za-z][\w-]{0,39}$/;
 
 const nameOf = ({ prefix, name }: Dom.Element['attrs'][number]) =>
   (prefix ? `${prefix}:${name}` : name).toLowerCase();
@@ -95,7 +95,7 @@ class TooMuch extends Error {
 }
 
 /**
- * A formatting tag that is left open is made again in every paragraph after it. On a text with many of
+ * A formatting tag that a paragraph cuts off is made again in every paragraph after it. On a text with many of
  * them that would fill the memory, so this stops with the reason as soon as there is one.
  */
 function parsed(html: string) {
@@ -109,7 +109,7 @@ function parsed(html: string) {
       createElement: (...given) => {
         made += 1;
         if (made > 100 && made > html.length / 2)
-          throw new TooMuch({ code: 'unclosed', detail: 'a tag such as <b>' });
+          throw new TooMuch({ code: 'tag', detail: 'a <b> or <i> in a <p> around many other <p>' });
         return tree.createElement(...given);
       },
       onItemPush: () => {
@@ -131,6 +131,9 @@ function parsed(html: string) {
 export function readDesign(html: string): { boards: BoardPlace[]; problems: DesignProblem[] } {
   if (html.length > DESIGN_LIMITS.characters)
     return { boards: [], problems: [{ code: 'too-long' }] };
+  // With an element left open a parser makes other boards than were written.
+  const open = openProblems(html);
+  if (open.length) return { boards: [], problems: open };
   let page: Dom.Document;
   try {
     page = parsed(html);
@@ -154,7 +157,6 @@ export function readDesign(html: string): { boards: BoardPlace[]; problems: Desi
   if (!sections.length) add('no-board');
   if (sections.length > DESIGN_LIMITS.boards) add('too-many', String(sections.length));
   outsideOf(page).forEach(({ code, detail }) => add(code, detail));
-  if (isUnclosed(html)) add('unclosed');
   const boards: BoardPlace[] = [];
   const used = new Set<string>();
   sections.forEach((section, index) => {
@@ -162,13 +164,15 @@ export function readDesign(html: string): { boards: BoardPlace[]; problems: Desi
     const name = valueOf(section, 'data-name').trim();
     const width = sideOf(valueOf(section, 'data-width'));
     const height = sideOf(valueOf(section, 'data-height'));
-    const hasId = ID.test(id);
+    const hasId = DESIGN_ID.test(id);
     const hasName = !!name && name.length <= DESIGN_LIMITS.name;
     const known = hasId ? id : undefined;
     if (!hasId) add('id', `board ${index + 1}`);
     if (used.has(id)) add('same-id', undefined, known);
     if (!hasName) add('name', undefined, known);
     if (!width || !height) add('size', undefined, known);
+    if (section.attrs.some(({ name: given }) => given === 'data-remove'))
+      add('attribute', 'data-remove', known);
     contentOf(section).forEach(({ code, detail }) => add(code, detail, known));
     if (hasId && !used.has(id) && hasName && width && height) {
       const { startOffset: start, endOffset: end } = section.sourceCodeLocation;
@@ -186,7 +190,7 @@ const REASONS: Record<DesignProblemCode, (detail: string) => string> = {
   'too-many': count => `${count} boards, at most ${MOST}`,
   outside: what => `${what} stands outside the <section> boards`,
   nested: () => 'a <section> inside a board',
-  unclosed: what => `${what || 'a <section>'} is not closed`,
+  unclosed: what => `${what} is not closed before the element around it`,
   id: which => `${which} needs an id: a letter, then letters, digits, - or _`,
   'same-id': () => 'two boards have this id',
   name: () => `data-name needs 1 to ${NAME_LENGTH} characters`,
@@ -194,7 +198,10 @@ const REASONS: Record<DesignProblemCode, (detail: string) => string> = {
   tag: tag => `${tag} is not allowed`,
   script: what => `${what}: scripts do not run`,
   address: what => `${what}: only vm-image: and data:image/ addresses, and links to #`,
-  attribute: name => `attribute ${name} is not allowed`,
+  attribute: name =>
+    name === 'data-remove'
+      ? 'a <section> with data-remove must be empty'
+      : `attribute ${name} is not allowed`,
   motion: rule => `${rule}: nothing moves on a board`,
   depth: () => `more than ${DEPTH} elements inside one another`,
 };
@@ -274,6 +281,8 @@ export type BoardChanges = {
   added: BoardName[];
   removed: BoardName[];
   kept: number;
+  /** Whether the boards that were there before stand in another order. */
+  reordered: boolean;
 };
 
 /** What became of each board, from the texts themselves. */
@@ -288,11 +297,13 @@ export function boardChanges(before: string, after: string): BoardChanges {
   const named = ({ id, name }: BoardName) => ({ id, name });
   const was = new Map(old.map(({ id, text }) => [id, text]));
   const stays = now.filter(({ id }) => was.has(id));
+  const stood = old.filter(({ id }) => stays.some(board => board.id === id));
   const changed = stays.filter(({ id, text }) => was.get(id) !== text);
   return {
     changed: changed.map(named),
     added: now.filter(({ id }) => !was.has(id)).map(named),
     removed: old.filter(({ id }) => !now.some(board => board.id === id)).map(named),
     kept: stays.length - changed.length,
+    reordered: stays.map(({ id }) => id).join() !== stood.map(({ id }) => id).join(),
   };
 }

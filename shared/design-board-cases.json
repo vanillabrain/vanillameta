@@ -377,37 +377,21 @@
   {
     "name": "a board left open",
     "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"1080\" data-height=\"1350\"><p>글</p>",
-    "boards": [
-      {
-        "id": "b1",
-        "name": "A안",
-        "width": 1080,
-        "height": 1350
-      }
-    ],
+    "boards": [],
     "problems": [
       {
-        "code": "unclosed"
+        "code": "unclosed",
+        "board": "b1"
       }
     ]
   },
   {
     "name": "a board left open before another",
     "html": "<section id=\"b1\" data-name=\"A안\" data-width=\"1080\" data-height=\"1350\"><p>글</p><section id=\"b2\" data-name=\"A안\" data-width=\"1080\" data-height=\"1350\">글</section>",
-    "boards": [
-      {
-        "id": "b1",
-        "name": "A안",
-        "width": 1080,
-        "height": 1350
-      }
-    ],
+    "boards": [],
     "problems": [
       {
-        "code": "unclosed"
-      },
-      {
-        "code": "nested",
+        "code": "unclosed",
         "board": "b1"
       }
     ]
@@ -1098,6 +1082,271 @@
       {
         "code": "depth",
         "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "end tags that html lets leave out",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p>하나<p>둘<ul><li>가<li>나</ul><dl><dt>날<dd>[날짜]</dl><table><caption>표<colgroup><col><thead><tr><th>층<tbody><tr><td>1<td>2<tr><td>3</table><select><optgroup label=\"층\"><option>1층<option>2층</select><ruby>漢<rt>한</ruby><br><hr><img src=\"data:image/png;base64,AA==\"><input></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "b1안",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "id": "b2",
+        "name": "b2안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "text, quotes and an extra end tag that change nothing",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p title=\"a > b\" data-x='</b>'>1 < 2, it's \"3\" --> 4</p></div><!-- <b> --><svg viewBox=\"0 0 1 1\"/><svg><title>그림</title><style>.a{fill:red}</style><a href=\"#x\"><path d=\"M0 0\"/></a></svg><style>/* <b> */</style><textarea><b></textarea></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "b1안",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "id": "b2",
+        "name": "b2안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "left open: select",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p>신청</p><select><option>서울</section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: table",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><table><tr><td>1</section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: b in a heading",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><h1><b>봄</h1></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: form",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><form><p>x</p></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: div written like jsx",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><div class=\"a\"/><p>x</p></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: a quote up to the next board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p title=\"x>글</p></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: a comment up to the next board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><!-- 메모</section><section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><!-- 끝 -->글</section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: a style up to the next board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><style>h1{color:red}</section><section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><style>p{top:0}</style>글</section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "left open: a comment after a board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\">글</section><!-- 다음 <section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\">글</section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed"
+      }
+    ]
+  },
+  {
+    "name": "left open: only one board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><b>글</section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "closed in the wrong order",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><b><i>글</b></i></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "a cell that keeps a link open",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><table><a><div><td>1</div></a></table></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "unclosed",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "an html tag in an svg",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><svg><b/></svg></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "a tag in a select",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><select><p>1</p></select></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "a frameset",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\">글<frameset></frameset></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "tag",
+        "board": "b1"
+      }
+    ]
+  },
+  {
+    "name": "an extra end of a board",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\">글</section></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "outside"
+      }
+    ]
+  },
+  {
+    "name": "a board to remove that is not empty",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\">글</section><section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\" data-remove>글</section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "b1안",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "id": "b2",
+        "name": "b2안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": [
+      {
+        "code": "attribute",
+        "board": "b2"
+      }
+    ]
+  },
+  {
+    "name": "a link that a block cuts, around the title of an svg",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p><a><div><svg><title>그림</title></svg></div></a></p></section>\n\n<section id=\"b2\" data-name=\"b2안\" data-width=\"390\" data-height=\"844\"><form style=\"color:red\"><h1>둘</h1></form></section>",
+    "boards": [
+      {
+        "id": "b1",
+        "name": "b1안",
+        "width": 390,
+        "height": 844
+      },
+      {
+        "id": "b2",
+        "name": "b2안",
+        "width": 390,
+        "height": 844
+      }
+    ],
+    "problems": []
+  },
+  {
+    "name": "more attributes than a tag needs",
+    "html": "<section id=\"b1\" data-name=\"b1안\" data-width=\"390\" data-height=\"844\"><p a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24 a25 a26 a27 a28 a29 a30 a31 a32 a33 a34 a35 a36 a37 a38 a39 a40 a41 a42 a43 a44 a45 a46 a47 a48 a49 a50 a51 a52 a53 a54 a55 a56 a57 a58 a59 a60 a61 a62 a63 a64 a65 a66 a67 a68 a69 a70 a71 a72 a73 a74 a75 a76 a77 a78 a79 a80 a81 a82 a83 a84 a85 a86 a87 a88 a89 a90 a91 a92 a93 a94 a95 a96 a97 a98 a99 a100 a101 a102 a103 a104 a105 a106 a107 a108 a109 a110 a111 a112 a113 a114 a115 a116 a117 a118 a119 a120 a121 a122 a123 a124 a125 a126 a127 a128 a129 a130 a131 a132 a133 a134 a135 a136 a137 a138 a139 a140 a141 a142 a143 a144 a145 a146 a147 a148 a149 a150 a151 a152 a153 a154 a155 a156 a157 a158 a159 a160 a161 a162 a163 a164 a165 a166 a167 a168 a169 a170 a171 a172 a173 a174 a175 a176 a177 a178 a179 a180 a181 a182 a183 a184 a185 a186 a187 a188 a189 a190 a191 a192 a193 a194 a195 a196 a197 a198 a199 a200>글</p></section>",
+    "boards": [],
+    "problems": [
+      {
+        "code": "attribute"
       }
     ]
   }

@@ -110,6 +110,7 @@ describe('a design over MCP', () => {
       added: [named('b4')],
       removed: [named('b1')],
       kept: 2,
+      reordered: false,
     });
     expect((await read(id)).boards).toEqual(listOf('b4', 'b2', 'b3'));
   });
@@ -120,6 +121,17 @@ describe('a design over MCP', () => {
     expect((await update(id, { content: { html } })).boards).toMatchObject({
       changed: [named('b3')],
       kept: 2,
+    });
+  });
+
+  it('says that only the order changed', async () => {
+    const id = await create();
+    expect((await update(id, { boards: { order: ['b3', 'b1', 'b2'] } })).boards).toEqual({
+      changed: [],
+      added: [],
+      removed: [],
+      kept: 3,
+      reordered: true,
     });
   });
 
@@ -148,6 +160,16 @@ describe('a design over MCP', () => {
       'a tag that is not allowed',
       { boards: { put: board('b2', '<video></video>') } },
       /b2: <video> is not allowed/,
+    ],
+    [
+      'a board that would swallow the others',
+      { boards: { put: board('b1', '<p>신청</p><select><option>서울') } },
+      /b1: <select> is not closed/,
+    ],
+    [
+      'a whole design with such a board',
+      { content: { html: three.replace('<h1>b1</h1>', '<table>') } },
+      /b1: <table> is not closed/,
     ],
     ['a board that is not there', { boards: { remove: ['b9'] } }, /no board b9, only b1, b2, b3/],
     ['nothing in boards', { boards: {} }, /put, remove or order is needed/],

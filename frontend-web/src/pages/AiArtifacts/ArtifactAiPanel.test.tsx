@@ -332,7 +332,7 @@ it('lets the person take the marked part out of the request', () => {
 
 describe('a design with several boards', () => {
   const [a, b, c] = ['A안', 'B안', 'C안'].map((name, at) => ({ id: `b${at + 1}`, name }));
-  const none = { changed: [], added: [], removed: [], kept: 0 };
+  const none = { changed: [], added: [], removed: [], kept: 0, reordered: false };
   const said = (boards: Partial<NonNullable<AiArtifactTurn['boards']>>) => ({
     ...turn(1, '제목', 3),
     boards: { at: b, ...none, ...boards },
@@ -369,6 +369,18 @@ describe('a design with several boards', () => {
     service.turns.mockResolvedValue([said({ kept: 3 })]);
     show({ board });
     expect(await screen.findByText('aiArtifact.design.ai.none')).toBeInTheDocument();
+  });
+
+  it('says that the order changed, alone and beside another change', async () => {
+    service.turns.mockResolvedValue([
+      said({ kept: 3, reordered: true }),
+      { ...said({ changed: [b], kept: 2, reordered: true }), id: 2 },
+    ]);
+    show({ board });
+    expect(await screen.findByText('aiArtifact.design.ai.reordered aiArtifact.design.ai.none')).toBeInTheDocument();
+    expect(
+      screen.getByText('aiArtifact.design.ai.changed B안 aiArtifact.design.ai.kept 2 aiArtifact.design.ai.reordered'),
+    ).toBeInTheDocument();
   });
 
   it('sends the board that a part was marked on, also after another one is looked at', async () => {

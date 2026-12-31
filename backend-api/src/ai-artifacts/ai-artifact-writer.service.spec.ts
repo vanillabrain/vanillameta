@@ -430,7 +430,14 @@ describe('AI artifact writer', () => {
       expect(await htmlOf(id)).toBe(
         [board('b1'), board('b2', '<h1>새</h1>'), board('b3')].join('\n\n'),
       );
-      const told = { at: name('b2'), changed: [name('b2')], added: [], removed: [], kept: 2 };
+      const told = {
+        at: name('b2'),
+        changed: [name('b2')],
+        added: [],
+        removed: [],
+        kept: 2,
+        reordered: false,
+      };
       expect(turn.boards).toEqual(told);
       expect((await writer.turns(1, id)).items.map(({ boards }) => boards)).toEqual([null, told]);
     });
@@ -497,6 +504,26 @@ describe('AI artifact writer', () => {
       await expect(again).rejects.toMatchObject({ response: { error: 'AI_ANSWER_INVALID' } });
       expect(generate).toHaveBeenCalledTimes(2);
       expect((await artifacts.get(owner, id)).revision).toBe(2);
+    });
+
+    it.each([
+      ['a complete board', () => answerOf('design', '포스터', board('b1', '<select><option>서울'))],
+      [
+        'a change block',
+        () => swap('<h1>b1</h1>', '<select><option>서울').replace('kind: html', 'kind: design'),
+      ],
+    ])('loses no board to an element that %s leaves open', async (_name, bad) => {
+      const id = await make(board('b1'), board('b2'), board('b3'));
+      answer(bad());
+      await expect(edit(id, 'b1')).rejects.toMatchObject({
+        response: { error: 'AI_ANSWER_INVALID' },
+      });
+      expect(prompts()[1]).toContain('<refused>\nb1: <select> is not closed');
+      expect(await htmlOf(id)).toBe([board('b1'), board('b2'), board('b3')].join('\n\n'));
+
+      generate.mockReset().mockResolvedValueOnce(bad());
+      answer(answerOf('design', '포스터', board('b1', '<h1>새</h1>')));
+      expect((await edit(id, 'b1')).turn.boards).toMatchObject({ changed: [name('b1')], kept: 2 });
     });
 
     it('keeps no turn when the answer twice removes a board that is not there', async () => {

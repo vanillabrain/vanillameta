@@ -171,17 +171,19 @@ export default function ArtifactAiPanel({
     return undone ? t('aiArtifact.ai.undone', { revision: saved - 1 }) : t('aiArtifact.ai.saved', { revision: saved });
   };
 
-  const boardsOf = ({ at, changed, added, removed, kept }: NonNullable<AiArtifactTurn['boards']>) => {
+  const boardsOf = ({ at, changed, added, removed, kept, reordered }: NonNullable<AiArtifactTurn['boards']>) => {
     const say = (key: string, boards: { name?: string }[]) =>
       boards.length ? [t(`aiArtifact.design.ai.${key}`, { names: boards.map(({ name }) => name).join(', ') })] : [];
-    if (!changed.length && !added.length && !removed.length) return t('aiArtifact.design.ai.none');
-    if (changed.length === 1 && changed[0].id === at.id && !added.length && !removed.length)
+    const order = reordered ? [t('aiArtifact.design.ai.reordered')] : [];
+    if (!changed.length && !added.length && !removed.length) return [...order, t('aiArtifact.design.ai.none')].join(' ');
+    if (!reordered && changed.length === 1 && changed[0].id === at.id && !added.length && !removed.length)
       return t('aiArtifact.design.ai.only', { name: changed[0].name, count: kept });
     return [
       ...say('changed', changed),
       ...say('added', added),
       ...say('removed', removed),
       ...(kept ? [t('aiArtifact.design.ai.kept', { count: kept })] : []),
+      ...order,
     ].join(' ');
   };
 

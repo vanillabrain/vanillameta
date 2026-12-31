@@ -11,7 +11,7 @@ export const DESIGN_RULES = [
     'en',
   )} characters in all. data-width and data-height are whole px from ${side.min} to ${
     side.max
-  }. Every id is different, starts with a letter and stays when a board changes. data-name is the short name people see, at most ${name} characters. No <section> inside a board.`,
+  }. Every id is different, starts with a letter and stays when a board changes. data-name is the short name people see, at most ${name} characters. No <section> inside a board. Close every element inside its own board, inner ones first: only end tags that HTML lets you leave out, such as </li>, </p> and </td>, may be missing.`,
   'Without a number in the request make one board, and offer more drafts in your reply. Several drafts of one thing differ in idea and layout, not only in colour.',
   'The <style> stands inside its section and reaches only that board. Each board stands alone. In its CSS write section for the board itself.',
   'Sizes, unless the person asks for another: poster 1080 x 1350, A4 794 x 1123, A3 1123 x 1587, phone screen 390 x 844, web screen 1440 x 900.',

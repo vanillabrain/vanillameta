@@ -495,6 +495,7 @@ export default {
         kept: '나머지 {{count}}개는 그대로입니다.',
         none: '시안의 내용은 모두 그대로입니다.',
         removed: '지운 시안: {{names}}.',
+        reordered: '시안의 순서를 바꿨습니다.',
       },
     },
     copy: {

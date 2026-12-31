@@ -507,6 +507,7 @@ export default {
         kept: 'Left as they were: {{count}}.',
         none: 'The contents of all drafts are as they were.',
         removed: 'Removed: {{names}}.',
+        reordered: 'The order of the drafts was changed.',
       },
     },
     copy: {

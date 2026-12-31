@@ -43,4 +43,4 @@ Open `$VM_WEB_URL/ai-artifacts/<id>` as the person: three drafts stand in a row,
 - `boards` together with `content`, or on another kind, is refused with the reason, and nothing is saved.
 - `order` names every board that is left, the new ones too.
 - A refusal gives the first three reasons in at most 300 characters.
-- `kept` counts the boards whose text is the same. A new order alone changes no board, so it answers with nothing changed.
+- `kept` counts the boards whose text is the same. A new order alone changes no board: it answers with nothing changed and `reordered: true`.

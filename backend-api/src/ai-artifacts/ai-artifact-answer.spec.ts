@@ -51,6 +51,8 @@ describe('an answer that changes a design', () => {
 
   it('gives the reason when a board cannot be used, and nothing for a remark', () => {
     expect(() => edit(board('b2', '<video></video>'))).toThrow('b2: <video> is not allowed');
+    const full = board('b2').replace('<section', '<section data-remove');
+    expect(() => edit(full)).toThrow('b2: a <section> with data-remove must be empty');
     expect(edit('제목만 바꿨습니다.')).toBeUndefined();
   });
 });

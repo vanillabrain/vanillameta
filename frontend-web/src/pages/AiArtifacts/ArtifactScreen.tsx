@@ -11,7 +11,7 @@ import ArtifactComments, { useArtifactComments, useThreadLink } from './Artifact
 import CopyArtifact from './CopyArtifact';
 import ArtifactToolbar from './ArtifactToolbar';
 import { useAnswerDraft } from './answerDraft';
-import { readDesign } from './design/boards';
+import { readDesign, withFinished } from './design/boards';
 import DesignEditor from './design/DesignEditor';
 import DeleteArtifact from './DeleteArtifact';
 import DraftPreview from './DraftPreview';
@@ -111,7 +111,16 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
-  const preview = draft && draft.kind !== 'html' && draft.text ? draft : null;
+  const written = draft && draft.kind !== 'html' && draft.text ? draft : null;
+  // Of a design only the changed boards are written, so the present ones stay in sight.
+  const isDesign = artifact.kind === 'design';
+  const preview = isDesign ? null : written;
+  const drawn = isDesign && written ? withFinished(`${artifact.content.html}`, written.text) : null;
+  const sent = written?.images;
+  const shown = useMemo(
+    () => (drawn === null ? artifact : { ...artifact, content: { html: drawn }, images: { ...artifact.images, ...sent } }),
+    [artifact, drawn, sent],
+  );
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -339,7 +348,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                 )}
               {commentsButton}
               {history.viewing === null && (
-                <ExportArtifact artifact={artifact} disabled={!!preview} seen={seen} board={lookedAt?.id ?? null} />
+                <ExportArtifact artifact={artifact} disabled={!!written} seen={seen} board={lookedAt?.id ?? null} />
               )}
               {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
@@ -374,11 +383,16 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               {history.viewing === null ? (
                 <>
                   {preview && <DraftPreview draft={preview} images={artifact.images} />}
+                  {drawn !== null && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {t('aiArtifact.ai.draftHint')}
+                    </p>
+                  )}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
                   <div ref={setPage} className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody
-                      artifact={artifact}
+                      artifact={shown}
                       reader="member"
                       title={artifact.title}
                       onSeen={setSeen}
