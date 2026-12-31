@@ -60,6 +60,9 @@ function limit(tree: Root) {
   if (elements > MAX_ELEMENTS) throw new Error('The document is too large to draw');
 }
 
+/** The Markdown tree, for the editor. A document that opened in the page is known to be small enough. */
+export const markdownTree = (markdown: string): Root => processor.parse(markdown);
+
 export function parseMarkdown(markdown: string) {
   const tree = processor.parse(markdown);
   limit(tree);
