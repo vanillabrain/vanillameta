@@ -16,7 +16,7 @@ function inlineNodes(children: PhrasingContent[], marks: readonly Mark[] = []): 
     switch (child.type) {
       case 'text': {
         // A line that goes on in the next one is one line on the page.
-        const text = child.value.replace(/[ \t]*\n[ \t]*/g, ' ');
+        const text = child.value.replace(/[ \t]*(?:\r\n|\n|\r)[ \t]*/g, ' ');
         return text ? [...all, schema.text(text, marks)] : all;
       }
       case 'inlineCode':
@@ -81,7 +81,10 @@ function blockNode(node: Nodes): DocNode {
       );
     }
     case 'code':
-      return nodes.code.create({ lang: node.lang, meta: node.meta }, node.value ? schema.text(node.value) : null);
+      return nodes.code.create(
+        { lang: node.lang, meta: node.meta },
+        node.value ? schema.text(node.value.replace(/\r\n?/g, '\n')) : null,
+      );
     case 'thematicBreak':
       return nodes.thematicBreak.create();
     default:
@@ -92,16 +95,22 @@ function blockNode(node: Nodes): DocNode {
 type Piece = { text?: string; node?: DocNode; marks: readonly Mark[] };
 const markOf = (piece: Piece, name: string) => piece.marks.find(mark => mark.type.name === name);
 
-/** Who reads the document sees a link here, also where nobody made one. Hangul that follows is no part of it. */
+/**
+ * Who reads the document sees a link here, also where nobody made one. Hangul that follows is no part of it.
+ * The same words must be a link for the reader: `react@18.2.0` and `가www.a.com` are none.
+ */
 const ADDRESS = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
 function withLinks(text: string, marks: readonly Mark[]): Piece[] {
   const pieces: Piece[] = [];
   let end = 0;
   text.replace(ADDRESS, (found, at: number) => {
-    if (/\w/.test(text.charAt(at - 1))) return found;
+    const previous = text.charAt(at - 1);
+    const isWeb = /^(?:www|http)/i.test(found) && !/^[^/]*@/.test(found);
+    if (/\w/.test(previous) || (/^www/i.test(found) && isWeb && /[\u3131-\uD7A3]/.test(previous))) return found;
+    if (!isWeb && /[\d\-_]$/.test(found)) return found;
     let address = found.replace(/[.,:;!?'"*_~\]”’]+$/, '');
     if (address.endsWith(')') && !address.includes('(')) address = address.replace(/[).,:;!?'"*_~\]”’]+$/, '');
-    const url = (/^www/i.test(address) ? 'http://' : /^http/i.test(address) ? '' : 'mailto:') + address;
+    const url = (!isWeb ? 'mailto:' : /^www/i.test(address) ? 'http://' : '') + address;
     pieces.push({ text: text.slice(end, at), marks });
     pieces.push({ text: address, marks: schema.marks.link.create({ url }).addToSet(marks) });
     end = at + address.length;
@@ -269,6 +278,8 @@ const styleOf = (source: string): Style => {
   const bullet = /^\s*([-*+])\s/.exec(source)?.[1] as Style['bullet'] | undefined;
   return { bullet: bullet ?? '-', ordered: /^\s*\d+\)/.test(source) ? ')' : '.' };
 };
+/** An address that is a link by itself, but not between `<` and `>`: a part of its domain has a sign there. */
+const ODD_MAIL = /@(?:[\w-]+\.)*(?:-[\w-]*|[\w-]*_[\w-]*|[\w-]*-)(?:\.|$|[^\w-])/;
 const write = (node: DocNode, { bullet, ordered }: Style) =>
   toMarkdown(treeOf(node) as RootContent, {
     // The second also writes the boxes of a task list, which the first would drop.
@@ -278,6 +289,7 @@ const write = (node: DocNode, { bullet, ordered }: Style) =>
     bulletOrdered: ordered,
     rule: '-',
     listItemIndent: 'one',
+    resourceLink: ODD_MAIL.test(node.textContent),
   }).replace(/\n$/, '');
 
 type Origin = { source: string; gap: string; node: DocNode };
@@ -289,7 +301,9 @@ export function openDocument(markdown: string): Opened {
   const origins: Origin[] = [];
   let end = 0;
   children.forEach((child, index) => {
-    const [from, to] = [child.position?.start.offset ?? 0, child.position?.end.offset ?? 0];
+    const [start, to] = [child.position?.start.offset ?? 0, child.position?.end.offset ?? 0];
+    // An underlined heading below a definition is said to start where the definition does.
+    const from = start < end ? end + (/^\s*/.exec(markdown.slice(end, to))?.[0].length ?? 0) : start;
     const [source, gap] = [markdown.slice(from, to), markdown.slice(end, from)];
     end = to;
     const id = { id: index + 1 };
@@ -330,9 +344,24 @@ export function readsBack(node: DocNode): boolean {
   return same;
 }
 
+const closed = new WeakMap<DocNode, boolean>();
+/** Whether what is written below stays outside: a fence or a comment nobody closed takes in all that follows. */
+function endsAlone(node: DocNode, source: string): boolean {
+  const before = closed.get(node);
+  if (before !== undefined) return before;
+  const ends = markdownTree(`${source}\n\nx`).children.length === 2;
+  closed.set(node, ends);
+  return ends;
+}
+
 /** Whether all of it can be saved as it looks. */
 export function canSave(doc: DocNode): boolean {
-  return childrenOf(doc).every(readsBack);
+  const blocks = childrenOf(doc).filter(node => !isEmpty(node));
+  return blocks.every(
+    (node, index) =>
+      readsBack(node) &&
+      (node.type !== schema.nodes.source || index === blocks.length - 1 || endsAlone(node, node.attrs.text)),
+  );
 }
 
 const BLANK_LINE = /\n[ \t]*\r?\n/;
@@ -341,12 +370,15 @@ const BLANK_LINE = /\n[ \t]*\r?\n/;
 export function saveDocument(doc: DocNode, { origins, tail, newline }: Opened): string {
   let text = '';
   let before: { node: DocNode; text: string; asOpened: boolean; style: Style } | null = null;
-  childrenOf(doc).forEach(node => {
-    if (isEmpty(node)) return;
+  const blocks = childrenOf(doc).filter(node => !isEmpty(node));
+  blocks.forEach((node, index) => {
     const origin: Origin | undefined = origins[node.attrs.id - 1];
     let asOpened = node.type === schema.nodes.source || (!!origin && node.eq(origin.node));
     const source = node.type === schema.nodes.source ? node.attrs.text : origin?.source ?? '';
     const follows = !!origin && (before ? before.node.attrs.id === node.attrs.id - 1 : node.attrs.id === 1);
+    const isLast = index === blocks.length - 1;
+    // Written again, the code gets the end of its fence.
+    if (asOpened && node.type === schema.nodes.code && !isLast && !endsAlone(node, source)) asOpened = false;
     const style = styleOf(source);
     const isList = node.type === schema.nodes.list;
     if (before?.node.type === schema.nodes.list && !(follows && asOpened && before.asOpened)) {
@@ -361,7 +393,7 @@ export function saveDocument(doc: DocNode, { origins, tail, newline }: Opened): 
       } else if (node.type === schema.nodes.code && /^(\t| {4})/.test(origin?.gap.split('\n').pop() + source))
         asOpened = false;
     }
-    const written = asOpened ? source : write(node, style).replace(/\n/g, newline);
+    const written = asOpened ? source : write(node, style).replace(/\r?\n/g, newline);
     let gap = before ? newline + newline : '';
     if (follows && origin) {
       const close = !!before && !BLANK_LINE.test(origin.gap) && !(asOpened && before.asOpened);

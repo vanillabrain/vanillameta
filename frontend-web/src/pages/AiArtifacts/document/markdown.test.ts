@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { EditorState } from 'prosemirror-state';
-import { openDocument, readsBack, saveDocument } from './markdown';
+import { canSave, openDocument, readsBack, saveDocument } from './markdown';
 import { DocNode, schema } from './schema';
 
 const TEXT = `---
@@ -55,6 +55,9 @@ it.each([
   ['as it is', TEXT],
   ['with Windows line ends', TEXT.replace(/\n/g, '\r\n')],
   ['without a last line end', TEXT.trimEnd()],
+  ['a definition right above an underlined heading', '[ref]: https://a.com\n제목\n===\n\n본문 [ref]\n'],
+  ['a definition right above a line', '[ref]: https://a.com\n본문 [ref]\n'],
+  ['a fence nobody closed', '글\n\n```js\nconst a = 1;\n'],
   ['empty', ''],
   ['only spaces', '\n  \n'],
 ])('saves a document nobody touched letter by letter: %s', (_name, text) => {
@@ -113,4 +116,60 @@ it('keeps two lists apart that come to stand together', () => {
   const from = doc.child(0).nodeSize;
   const next = EditorState.create({ doc }).tr.delete(from, from + doc.child(1).nodeSize).doc;
   expect(openDocument(saveDocument(next, opened)).doc.childCount).toBe(2);
+});
+
+const withLast = (markdown: string, text: string) => {
+  const opened = openDocument(markdown);
+  const last = schema.nodes.paragraph.create(null, schema.text(text));
+  const { doc } = EditorState.create({ doc: opened.doc }).tr.insert(opened.doc.content.size, last);
+  return { doc, saved: saveDocument(doc, opened) };
+};
+
+it('closes a fence that was left open before writing below it', () => {
+  const { doc, saved } = withLast('글\n\n```js\nconst a = 1;\n', '새 문단');
+  expect(canSave(doc)).toBe(true);
+  expect(saved).toBe('글\n\n```js\nconst a = 1;\n```\n\n새 문단');
+});
+
+it('writes nothing below a comment that was left open', () => {
+  expect(canSave(withLast('글\n\n<!-- 메모', '새 문단').doc)).toBe(false);
+  expect(canSave(withLast('글\n\n<!-- 메모 -->', '새 문단').doc)).toBe(true);
+});
+
+const linksOf = (markdown: string) => {
+  const found: string[] = [];
+  openDocument(markdown).doc.descendants(({ marks }) => {
+    marks.forEach(({ attrs }) => attrs.url && found.push(attrs.url));
+  });
+  return found;
+};
+it.each([
+  ['kim@mail.my-company.co.kr', ['mailto:kim@mail.my-company.co.kr']],
+  ['x@y_z.com', ['mailto:x@y_z.com']],
+  ['a@b.c-', []],
+  ['react@18.2.0 설치', []],
+  ['@types/node@18.2', []],
+  ['한글www.a.com', []],
+  ['주소는 www.a.com', ['http://www.a.com']],
+  ['www.a.com/@kim', ['http://www.a.com/@kim']],
+])('can save %s after every letter, with the links its reader sees', (text, links) => {
+  for (let length = 1; length <= text.length; length += 1)
+    expect([text.slice(0, length), canSave(withLast('글\n', text.slice(0, length)).doc)]).toEqual([
+      text.slice(0, length),
+      true,
+    ]);
+  expect(linksOf(withLast('글\n', text).saved)).toEqual(links);
+  expect(linksOf(text)).toEqual(links);
+});
+
+it('keeps signs that were written as they are', () => {
+  const text = '*x* `c` ~~s~~ _y_ [a](b)';
+  expect(openDocument(withLast('글\n', text).saved).doc.lastChild?.textContent).toBe(text);
+});
+
+it('writes on in a paragraph and in code with Windows line ends', () => {
+  const opened = openDocument('문단 하나\r\n이어짐\r\n\r\n```\r\n가\r\n나\r\n```\r\n');
+  const { tr } = EditorState.create({ doc: opened.doc });
+  const next = tr.insertText('Z', opened.doc.content.size - 1).insertText('Z', 1).doc;
+  expect(saveDocument(next, opened)).toBe('Z문단 하나 이어짐\r\n\r\n```\r\n가\r\n나Z\r\n```\r\n');
 });
