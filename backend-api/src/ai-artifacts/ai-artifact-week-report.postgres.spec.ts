@@ -100,7 +100,7 @@ suite('numbers reported for a week, on PostgreSQL', () => {
       await artifacts.create({ actorId: ownerId }, ORG, {
         kind: 'html',
         title: 'Weekly',
-        content: { html: '<p>x</p>' },
+        content: { html: '<script>vanillameta.metric(pick())</script>' },
       })
     ).id;
   const answer = (value: number | null, readAt = new Date()) => ({
@@ -111,6 +111,7 @@ suite('numbers reported for a week, on PostgreSQL', () => {
       rows: [{ name: week, value }],
       complete: true,
       calculationChangedAt: null,
+      companyTimeZone: 'Asia/Seoul',
     },
     readAt,
   });

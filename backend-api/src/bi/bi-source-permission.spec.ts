@@ -483,6 +483,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       rows: [{ value: 311 }],
       complete: true,
       calculationChangedAt: null,
+      companyTimeZone: 'UTC',
     });
     const { rows: byRegion, byDate } = await ask(GRANTEE, { by: 'region' });
     expect(byDate).toBe(false);
@@ -606,7 +607,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       return { rows: byName, timeZone, timeZoneSet };
     };
     /** As the source catalog does it when somebody says that the column is a date. */
-    const declareDate = async () => {
+    const declareDate = async (labels: Record<string, string> = {}) => {
       const known = await catalog.read({ sourceId: 1 }, OWNER);
       await catalog.save(
         {
@@ -617,7 +618,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
           description: '',
           columns: known.columns.map(({ column }: any) => ({
             column,
-            label: column,
+            label: labels[column] ?? column,
             description: '',
             unit: '',
             ...(column === 'paid_at' ? { businessType: 'date', dateFormat: 'native' } : {}),
@@ -633,6 +634,31 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       expect(await read({ by: 'paid_at', per: 'week' })).toEqual(weeks);
       await declareDate();
       expect(await read({ by: 'paid_at', per: 'week' })).toEqual(weeks);
+    });
+
+    it('are found by what people call the column', async () => {
+      await declareDate({ paid_at: '접수일' });
+      const { byName, byLabel, companyTimeZone, rows } = await bi.metricValues(
+        1,
+        { by: '접수일', per: 'week' },
+        OWNER,
+        0,
+      );
+      expect({ byName, byLabel, companyTimeZone }).toEqual({
+        byName: 'paid_at',
+        byLabel: '접수일',
+        companyTimeZone: 'UTC',
+      });
+      const own = await bi.metricValues(1, { by: 'paid_at', per: 'week' }, OWNER, 0);
+      expect(own.rows).toEqual(rows);
+      expect(own).not.toHaveProperty('byName');
+      await expect(bi.metricValues(1, { by: '없는 열' }, OWNER, 0)).rejects.toMatchObject({
+        status: 400,
+        response: {
+          code: 'COLUMN_UNKNOWN',
+          columns: expect.arrayContaining(['접수일', 'wall', 'day']),
+        },
+      });
     });
 
     it('fall in the same weeks when they come from a JSON file', async () => {

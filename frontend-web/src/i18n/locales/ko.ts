@@ -96,6 +96,7 @@ export default {
     metrics: {
       calculationChanged: '지표 «{{label}}»의 계산법이 {{date}}에 바뀌었습니다. 이 화면의 값은 새 계산법으로 계산했습니다.',
       readAt: '사내 지표를 {{at}}에 내 권한으로 읽었습니다: {{names}}.',
+      today: '이 시트의 오늘 날짜는 {{zone}} 시간대로 정합니다.',
       noValue: '지표 «{{label}}»에 «{{name}}»의 값이 없습니다.',
       notAmong: '지표 «{{label}}»의 항목이 많아 «{{name}}»의 값을 찾지 못했습니다.',
       read: '사내 지표를 내 권한으로 읽었습니다: {{names}}.',
@@ -115,6 +116,7 @@ export default {
       notNumberIn: '지표 «{{label}}»의 일부 항목은 표에 NaN이나 무한대가 있어 계산할 수 없습니다.',
       tooLong: '지표 «{{label}}»의 값 {{value}}은 자릿수가 많아 시트에서 정확히 계산할 수 없습니다.',
       invalid: '여기에서 요청한 지표나 열을 찾을 수 없습니다. 내용을 고쳐야 합니다.',
+      column: '이름이 «{{by}}»인 열을 하나로 정할 수 없습니다. 쓸 수 있는 이름: {{columns}}.',
       tooMany: '한 번에 요청할 수 있는 지표 수를 넘었습니다.',
       browser: '이 브라우저에서는 사내 지표를 보여 드리지 않습니다. PC나 Android의 최신 Chrome 또는 Edge에서 여세요.',
       public: '사내 지표는 로그인한 구성원에게만 보입니다.',

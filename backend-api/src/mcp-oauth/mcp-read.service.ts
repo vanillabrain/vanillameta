@@ -6,8 +6,15 @@ import { SourceAccessService } from '../ownership/source-access.service';
 import { BiService } from '../bi/bi.service';
 import { isDatabaseMetric, metricTable } from '../bi/database-metric';
 import { givenLabel, isMeasure, metricProposal, proposalPath } from '../bi/metric-proposal';
+import { isSourceEngineAllowed } from '../connection/source-type-policy';
 import { DocumentsService } from '../documents/documents.service';
 import { McpOAuthService } from './mcp-oauth.service';
+
+const DATABASE =
+  'A company database. Its saved metrics work in artifacts, not in dashboards, and tables lists only the tables that these metrics use.';
+/** Its tables are not named: a person decides which one an AI may know of. */
+const FIRST_METRIC =
+  'No table of it can be listed yet. A person has to make a metric in the app first, on the page 데이터 > 메트릭, and you cannot do or propose that. Tell the user, and describe the source again after that.';
 
 export type McpPrincipal = Awaited<ReturnType<McpOAuthService['authenticateBearer']>>;
 @Injectable()
@@ -68,13 +75,16 @@ export class McpReadService {
       ? await this.bi.metricTables(id, principal.actorId)
       : [];
     await this.source(principal, id);
+    const ofDatabase = 'databaseMetrics' in profile && isSourceEngineAllowed(profile.engine);
+    const supported = ofDatabase || profile.supported === true;
     const labels = new Map(declared.map(column => [column.name, givenLabel(column)]));
     return {
       sourceId: id,
       name: profile.name,
       engine: profile.engine,
-      supported: profile.supported === true,
-      status: profile.supported === true ? 'ready' : 'unsupported',
+      supported,
+      status: supported ? 'ready' : 'unsupported',
+      ...(ofDatabase ? { note: metrics.length ? DATABASE : `${DATABASE} ${FIRST_METRIC}` } : {}),
       // `numeric` and `temporal` are what a chart by this column needs (a line chart needs a temporal one);
       // the app may declare other business types, and then the server's own answer decides.
       columns: profile.columns.map(column => ({

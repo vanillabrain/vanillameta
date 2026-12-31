@@ -97,6 +97,7 @@ export default {
     metrics: {
       calculationChanged: 'The calculation of the metric "{{label}}" changed on {{date}}. The values here use the new one.',
       readAt: 'Company metrics read with your access at {{at}}: {{names}}.',
+      today: 'Today in this sheet is the date in the time zone {{zone}}.',
       noValue: 'The metric "{{label}}" has no value for "{{name}}".',
       notAmong: 'The metric "{{label}}" has too many entries to find "{{name}}".',
       read: 'Company metrics read with your access: {{names}}.',
@@ -117,6 +118,7 @@ export default {
         'Some entries of the metric "{{label}}" cannot be calculated, because the table holds NaN or infinity there.',
       tooLong: 'The value {{value}} of the metric "{{label}}" has too many digits to calculate with exactly in a sheet.',
       invalid: 'The metric or column asked for here was not found. The content has to be changed.',
+      column: 'No single column goes by the name "{{by}}". Names that work: {{columns}}.',
       tooMany: 'This asks for more metrics than is possible at once.',
       browser:
         'Company metrics are not shown in this browser. Open the page in a current Chrome or Edge on a computer or Android.',

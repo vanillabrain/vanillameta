@@ -54,6 +54,7 @@ import {
   DatabaseTable,
   DatabaseTableColumns,
   changed,
+  columnNamed,
   exactValue,
   hasDatabaseMetrics,
   isDatabaseMetric,
@@ -121,6 +122,8 @@ export type MetricValues = {
   byDate?: boolean;
   /** With `by`: what people call that column, when it has such a name. */
   byLabel?: string;
+  /** With `by`: the name that the source has for that column, when it was asked for by its label. */
+  byName?: string;
   /** With `per`: the name of the period that is running now where the company is. It may have no row yet. */
   current?: string;
   /** When its calculation last changed, as an ISO time. */
@@ -128,10 +131,12 @@ export type MetricValues = {
   /** Only for days and periods of points in time: the zone they are counted in, and whether an admin set it. */
   timeZone?: string;
   timeZoneSet?: boolean;
+  /** The clock that `current` goes by, also when no value depends on a zone. */
+  companyTimeZone: string;
 };
 type ValuesRead = Pick<
   MetricValues,
-  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate' | 'byLabel'
+  'label' | 'unit' | 'decimalPlaces' | 'rows' | 'complete' | 'byDate' | 'byLabel' | 'byName'
 >;
 
 type LabelledColumn = {
@@ -1054,6 +1059,7 @@ export class BiService {
     const answer = (values: ValuesRead, inZone: boolean): MetricValues => ({
       ...values,
       calculationChangedAt: saved.calculationChangedAt,
+      companyTimeZone: timeZone,
       ...(group.per ? { current: periodOf(new Date(), group.per, timeZone) } : {}),
       ...(inZone ? { timeZone, timeZoneSet: set } : {}),
     });
@@ -1071,14 +1077,14 @@ export class BiService {
     }
     const readAt = new Date();
     const { columns } = await this.metricColumns(sourceId, actor);
-    const column = columns.find(({ name }) => name === by);
+    const column = group.by === undefined ? undefined : columnNamed(columns, group.by);
     const dated = !!column?.temporal;
     const chart = by === undefined ? 'number' : dated ? 'line' : 'bar';
     const { rows, metric } = await this.connection.withDuckDBSnapshot(
       this.access.id(sourceId),
       () =>
         this.previewSnapshot(
-          { sourceId, metricId, chart, dimension: by, title: 'metric' },
+          { sourceId, metricId, chart, dimension: column?.name, title: 'metric' },
           actor,
           authVersion,
           { per: group.per, timeZone },
@@ -1092,7 +1098,11 @@ export class BiService {
       return Number.isFinite(Number(value)) ? Number(value) : String(value);
     });
     const isInstant = dated && countsInZone(column, group.per);
-    return { values: answer({ ...values, byLabel: column?.label }, isInstant), readAt };
+    const named = {
+      byLabel: column?.label,
+      ...(column?.name === by ? {} : { byName: column.name }),
+    };
+    return { values: answer({ ...values, ...named }, isInstant), readAt };
   }
   private valuesOf(
     metric: { label: string; unit: string; decimalPlaces: number },

@@ -71,7 +71,7 @@ it('shows the unread count, opens the list and goes to the thread in the reader'
   expect(bells).toHaveLength(2);
   fireEvent.click(bells[0]);
   expect(await screen.findByText('보고서 1', { exact: false })).toBeTruthy();
-  expect(screen.getByText('Claude · Claude Code')).toBeTruthy();
+  expect(screen.getByText('AI · Claude Code')).toBeTruthy();
   expect(screen.getAllByText('읽지 않음')).toHaveLength(1);
   fireEvent.click(screen.getByText('보고서 1', { exact: false }).closest('button')!);
   expect(screen.getByTestId('where').textContent).toBe(`/reports/${uuid(100)}/read?thread=${uuid(201)}`);

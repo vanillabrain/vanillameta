@@ -157,6 +157,7 @@ describe('pictures from a connected AI', () => {
     artifacts = new AiArtifactsService(db.getRepository(AiArtifact));
     sharing = new AiArtifactSharingService(db.getRepository(AiArtifactShare), {
       canReadMetric: async () => false,
+      canReadKeptNumber: async () => false,
     });
     images = new McpArtifactImageService(auth, artifacts);
     const module = await Test.createTestingModule({

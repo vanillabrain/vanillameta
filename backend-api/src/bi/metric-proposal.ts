@@ -63,10 +63,18 @@ export function metricProposal(
   if (!read.success) return `${read.error.issues[0].path.join('.') || 'metric'}: not valid`;
   const { table: tableName, column, aggregation, ...shown } = read.data;
   const table = tables?.find(known => known.name === tableName);
+  if (tables && !tables.length)
+    return 'table: no table of this company database can be used here yet. A person has to make a metric on it in the app first, on the page 데이터 > 메트릭. Tell the user.';
   if (tables && !table) return 'table: one of the tables that vm_describe_source lists is needed';
-  const measures: NamedColumn[] = (table?.columns ?? columns).filter(isMeasure);
+  const all: NamedColumn[] = table?.columns ?? columns;
+  const measures = all.filter(isMeasure);
   const field = measures.find(known => known.name === column);
-  if (aggregation !== 'COUNT' && !field) return 'column: a number column of this source is needed';
+  if (aggregation !== 'COUNT' && !field) {
+    const labelled = measures.filter(({ label }) => label === column).map(({ name }) => name);
+    return labelled.length
+      ? `column: this is a label. Use the name, which is ${labelled.join(' or ')}`
+      : 'column: a number column of this source is needed';
+  }
   return {
     sourceId,
     ...(table && { schemaName: table.schemaName, tableName: table.tableName }),

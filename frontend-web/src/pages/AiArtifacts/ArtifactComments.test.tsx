@@ -84,7 +84,7 @@ it('says who sees the comments and shows every thread with its author', async ()
   expect(await screen.findByText('본문 1')).toBeTruthy();
   expect(screen.getByText('aiArtifact.comments.audience')).toBeTruthy();
   expect(screen.getByText('mate')).toBeTruthy();
-  expect(screen.getByText('Claude · Claude Code (owner)')).toBeTruthy();
+  expect(screen.getByText('AI · Claude Code (owner)')).toBeTruthy();
   expect(screen.getAllByText('aiArtifact.comments.older')).toHaveLength(1);
 });
 

@@ -113,7 +113,7 @@ export class AiArtifactSharingService {
 
   constructor(
     @InjectRepository(AiArtifactShare) private readonly repository: Repository<AiArtifactShare>,
-    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric'>,
+    @Inject(BiService) private readonly bi: Pick<BiService, 'canReadMetric' | 'canReadKeptNumber'>,
   ) {}
 
   private get manager() {
@@ -123,7 +123,7 @@ export class AiArtifactSharingService {
   /**
    * What each recipient may see of the metrics the artifact reads, with their rights now; null when it reads none.
    * A metric the owner cannot read, or an id the text does not show, gives 'unchecked': nothing about the rights on
-   * such a metric reaches the owner. A check that fails gives it too, so that sharing and revoking go on.
+   * such a metric reaches the owner. One that was deleted counts as a metric that nobody can see. A check that fails gives it too, so that sharing and revoking go on.
    * Many reads, so call it after the transaction that locks the artifact.
    */
   async metricReach(
@@ -147,9 +147,7 @@ export class AiArtifactSharingService {
     const { ids, unknown } = named;
     const reach = new Map<number, MetricReach>();
     const checkable =
-      recipientIds.length > 0 &&
-      !unknown &&
-      (await this.countReadable(artifact.ownerId, ids)) === ids.length;
+      recipientIds.length > 0 && !unknown && (await this.isKnownTo(artifact.ownerId, ids));
     for (const recipientId of recipientIds) {
       const reads = checkable ? await this.countReadable(recipientId, ids) : null;
       reach.set(
@@ -164,6 +162,11 @@ export class AiArtifactSharingService {
       );
     }
     return reach;
+  }
+
+  private async isKnownTo(ownerId: number, ids: number[]) {
+    for (const id of ids) if (!(await this.bi.canReadKeptNumber(id, ownerId))) return false;
+    return true;
   }
 
   private async countReadable(actorId: number, ids: number[]) {
