@@ -1,6 +1,6 @@
 import type { Cell } from '../artifactDraft';
 import { mapReferences, Reference, referencesIn, span, spanning } from './references';
-import { amountIn, FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
+import { amountIn, CALLS, FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 
 type Axis = 'row' | 'column';
 type At = { row: number; column: number };
@@ -65,21 +65,36 @@ export const removeColumn = ({ columns, rows }: SheetContent, index: number): Sh
 
 const TOTAL = /^\s*(총\s*)?(합계|총계|소계|누계|평균)|^\s*((grand\s+)?totals?|sub-?totals?|sum|average)\s*([:(].*)?$/i;
 
+/** A formula that gathers several rows above its own. One that builds on a single row may be a running balance. */
+function gathers(cell: Cell, row: number): boolean {
+  if (!isFormula(cell)) return false;
+  const above = referencesIn(cell).filter(reference => (span(reference, 'row')?.[1] ?? Infinity) < row);
+  return above.some(({ range }) => range) || new Set(above.map(({ from }) => from.row)).size > 1;
+}
+
 /** How many rows from the top are the list. The totals under it keep their place when it is sorted or filtered. */
 export function listLength(rows: Cell[][]): number {
-  const closes = (cells: Cell[], index: number) => {
+  const named = (cells: Cell[]) => {
     const label = cells.find(cell => cell !== null && cell !== '');
-    if (label === undefined || (typeof label === 'string' && TOTAL.test(label))) return true;
-    return cells.some(
+    return label === undefined || (typeof label === 'string' && TOTAL.test(label));
+  };
+  const looksUp = (cells: Cell[], index: number) =>
+    cells.some(
       cell =>
         isFormula(cell) &&
         referencesIn(cell).some(reference => (span(reference, 'row')?.[0] ?? Infinity) < FIRST_ROW + index),
     );
-  };
-  let length = rows.length;
-  while (length > 0 && closes(rows[length - 1], length - 1)) length -= 1;
-  // Every row builds on the one above, as in a running balance: then there is no total to tell apart.
-  return length || rows.length;
+  // The same formula in the row above or below, moved by one, belongs to a column and is no total.
+  const repeated = (index: number, column: number) =>
+    (index > 0 && copied(rows[index - 1][column], 1, 0) === rows[index][column]) ||
+    (index + 1 < rows.length && copied(rows[index][column], 1, 0) === rows[index + 1][column]);
+  const isTotal = (index: number) =>
+    named(rows[index]) || rows[index].some((cell, column) => gathers(cell, FIRST_ROW + index) && !repeated(index, column));
+  let first = rows.length;
+  while (first > 0 && (named(rows[first - 1]) || looksUp(rows[first - 1], first - 1))) first -= 1;
+  // What stands under the first total builds on it, such as a tax.
+  while (first < rows.length && !isTotal(first)) first += 1;
+  return first || rows.length;
 }
 
 /** A formula as it reads in a cell further down or to the right, where a copy of it goes. */
@@ -127,17 +142,50 @@ export function sortedPlaces({ rows }: SheetContent, values: Value[][], { column
   return [...list, ...rows.slice(length).map((_, index) => length + index)];
 }
 
+/** These come to something else when their own row or the rows around them move. */
+const BY_PLACE = /^(ROW|OFFSET|INDIRECT|CELL|FORMULATEXT)$/i;
+export const goesByPlace = (formula: string) => {
+  let found = false;
+  formula.replace(CALLS, (token, _text, name) => {
+    if (BY_PLACE.test(name ?? '')) found = true;
+    return token;
+  });
+  return found;
+};
+
+/** These come to the same for a range in any order. INDEX, MATCH, NPV or CONCAT do not. */
+const ANY_ORDER =
+  /^((SUM|COUNT|AVERAGE|MAX|MIN)(IFS?|A)?|COUNTBLANK|SUMPRODUCT|SUMSQ|PRODUCT|MEDIAN|(STDEV|VAR)(A|P|PA|\.P|\.S)?|LARGE|SMALL|RANK(\.EQ|\.AVG)?|PERCENTILE(\.INC|\.EXC)?|QUARTILE(\.INC|\.EXC)?|PERCENTRANK(\.INC|\.EXC)?|GEOMEAN|HARMEAN|AVEDEV|DEVSQ|ROWS|COLUMNS)$/i;
+const TOKEN = new RegExp(`${CALLS.source}|[^"'()]+?(?=["'()]|(?<![\\w.])[A-Z][\\w.]*\\s*\\(|$)`, 'gi');
+
+/** Whether each range stands only inside functions that do not mind the order of its rows. */
+function mindsNoOrder(formula: string): boolean {
+  const open: string[] = [];
+  let safe = true;
+  formula.replace(TOKEN, (token, _text, name) => {
+    if (/^["']/.test(token)) return token;
+    if (token === ')') open.pop();
+    else if (token.slice(-1) === '(') open.push(name ?? '');
+    else if (referencesIn(token).some(({ range }) => range)) {
+      const inside = open.filter(Boolean);
+      if (!inside.length || !inside.every(called => ANY_ORDER.test(called))) safe = false;
+    }
+    return token;
+  });
+  return safe;
+}
+
 /**
  * The rows put into another order so that every formula comes to what it did before: a reference to one row follows
- * the row, and a range over the whole list stays. Null when a range covers only a part of the list, because then no
- * range covers the same rows afterwards.
+ * the row, and a range over the whole list stays. Null when that cannot be: a range covers only a part of the list, so
+ * that no range covers the same rows afterwards, or a formula goes by the place or the order of the rows.
  */
 export function reordered({ columns, rows }: SheetContent, places: number[]): SheetContent | null {
   const moved = places.map((from, to) => (from === to ? -1 : to)).filter(to => to >= 0);
   if (!moved.length) return { columns, rows };
   const [top, bottom] = [FIRST_ROW + moved[0], FIRST_ROW + moved[moved.length - 1]];
   const newRow = new Map(places.map((from, to) => [FIRST_ROW + from, FIRST_ROW + to]));
-  let torn = false;
+  let torn = rows.some(row => row.some(cell => isFormula(cell) && (goesByPlace(cell) || !mindsNoOrder(cell))));
   const next = rewritten(rows, reference => {
     const cells = span(reference, 'row');
     if (!cells) return reference;

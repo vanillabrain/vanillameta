@@ -34,7 +34,9 @@ export default function SheetBody({ content, signedIn, onSeen }: Props) {
   // A new version keeps the look as long as it has the same columns.
   const of = JSON.stringify(columns);
   const [kept, setView] = useState<View>({ of, order: null, hidden: {} });
-  const view: View = kept.of === of ? kept : { of, order: null, hidden: {} };
+  // One object until the columns change, or every render would tell `onSeen` of a new sheet.
+  const untouched = useMemo<View>(() => ({ of, order: null, hidden: {} }), [of]);
+  const view = kept.of === of ? kept : untouched;
   const texts = useMemo(
     () =>
       columns.map((_, column) => {

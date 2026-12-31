@@ -49,17 +49,29 @@ function run({ columns, rows }: SheetContent, timezone: string): Value[][] {
     );
     model.resumeEvaluation();
     model.evaluate();
+    // Only its first value would show, while a total counts them all. As an error it counts nowhere.
+    for (let spilled = true; spilled; ) {
+      spilled = false;
+      rows.forEach((row, index) =>
+        row.forEach((cell, column) => {
+          if (!isFormula(cell)) return;
+          const at = [FIRST_ROW + index, column + 1] as const;
+          const { DynamicAnchor: [width, height] = [1, 1] } = Object(
+            model.getCellArrayStructure(0, ...at),
+          );
+          if (width * height <= 1) return;
+          model.setUserInput(0, ...at, '=#SPILL!');
+          spilled = true;
+        }),
+      );
+      if (spilled) model.evaluate();
+    }
     // A changed look needs no new calculation.
     model.pauseEvaluation();
     return rows.map((row, index) =>
       row.map((cell, column) => {
         if (!isFormula(cell)) return cell;
         const at = [FIRST_ROW + index, column + 1] as const;
-        // Only its first value would show, while a total counts them all.
-        const { DynamicAnchor: [width, height] = [1, 1] } = Object(
-          model.getCellArrayStructure(0, ...at),
-        );
-        if (width * height > 1) return { error: '#SPILL!' };
         const type = model.getCellType(0, ...at);
         if (type === NUMBER) return number(model, ...at);
         const text = model.getFormattedCellValue(0, ...at);

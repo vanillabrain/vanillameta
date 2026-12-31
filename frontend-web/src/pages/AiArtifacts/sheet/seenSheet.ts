@@ -1,17 +1,16 @@
 import type { Cell } from '../artifactDraft';
 import { readsMetric } from './metricCells';
-import { referencesIn } from './references';
+import { referencesIn, span } from './references';
 import { FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
-import { copied } from './sheetChanges';
-import { isError } from './shownSheet';
+import { copied, goesByPlace } from './sheetChanges';
 
-export type SeenSheet = SheetContent & { values: Value[][] | null };
-
-const plain = (value: Value): Cell => (isError(value) ? value.error : value);
+/** `live` tells which formulas come to the same in the file. The others go in as their value. */
+export type SeenSheet = SheetContent & { values: Value[][] | null; live?: boolean[][] };
 
 /**
- * The sheet as one person looks at it, for a file: the rows in `places`, in that order. A formula over other rows would
- * come to something else there, so it goes in as its value. So does a company metric, which Excel cannot read.
+ * The sheet as one person looks at it, for a file: the rows in `places`, in that order, with `notes` under them. A
+ * formula over other rows would come to something else there. So would one that counts the notes, and a company metric
+ * is nothing that Excel can read.
  */
 export function seenSheet(
   { columns, rows }: SheetContent,
@@ -21,19 +20,23 @@ export function seenSheet(
 ): SeenSheet {
   if (!values) return { columns, rows, values };
   const asSaved = places.length === rows.length && places.every((place, index) => place === index);
-  const cellAt = (place: number, column: number, index: number): Cell => {
-    const cell = rows[place][column];
-    if (!isFormula(cell)) return cell;
-    if (readsMetric(cell)) return plain(values[place][column]);
-    if (asSaved) return cell;
-    const own = referencesIn(cell).every(({ from, range }) => !range && from.row === place + FIRST_ROW && !from.fixedRow);
-    return own ? copied(cell, index - place, 0) : plain(values[place][column]);
+  const end = FIRST_ROW + rows.length;
+  const isLive = (cell: Cell, place: number) => {
+    if (!isFormula(cell) || readsMetric(cell)) return false;
+    if (asSaved && !notes.length) return true;
+    if (goesByPlace(cell)) return false;
+    if (asSaved) return referencesIn(cell).every(reference => (span(reference, 'row')?.[1] ?? Infinity) < end);
+    return referencesIn(cell).every(({ from, range }) => !range && from.row === place + FIRST_ROW && !from.fixedRow);
   };
   const line = (text: string | null) => columns.map((_, column) => (column === 0 ? text : null));
   const after = notes.length ? [line(null), ...notes.map(line)] : [];
   return {
     columns,
-    rows: [...places.map((place, index) => columns.map((_, column) => cellAt(place, column, index))), ...after],
+    rows: [...places.map((place, index) => rows[place].map(cell => copied(cell, index - place, 0))), ...after],
     values: [...places.map(place => values[place]), ...after],
+    live: [
+      ...places.map(place => rows[place].map(cell => isLive(cell, place))),
+      ...after.map(cells => cells.map(() => false)),
+    ],
   };
 }

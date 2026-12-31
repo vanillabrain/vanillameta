@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { numberIn, questionsIn, readsMetric, showsMetrics, withMetrics } from './metricCells';
 import { seenSheet } from './seenSheet';
+import { isFormula } from './sheetCells';
 
 const sheet = {
   columns: ['지점', '매출', '비고'],
@@ -43,13 +44,24 @@ it('makes the file of what one person sees: row formulas move, totals and metric
     [3, 4, 12],
     ['', 50, 14],
   ];
-  expect(seenSheet(costs, values, [0, 1, 2], []).rows[2]).toEqual(['', 50, '=SUM(C2:C3)']);
-  const seen = seenSheet(costs, values, [1, 2], ['읽은 때']);
-  expect(seen.rows).toEqual([
+  const files = (places: number[], notes: string[], sheet = costs) => {
+    const seen = seenSheet(sheet, values, places, notes);
+    return seen.rows.map((cells, row) =>
+      cells.map((cell, column) => (isFormula(cell) && !seen.live?.[row][column] ? seen.values?.[row][column] : cell)),
+    );
+  };
+  expect(files([0, 1, 2], [])[2]).toEqual(['', 50, '=SUM(C2:C3)']);
+  expect(files([1, 2], ['읽은 때'])).toEqual([
     [3, 4, '=A2*B2'],
     ['', 50, 14],
     [null, null, null],
     ['읽은 때', null, null],
   ]);
-  expect(seen.values?.slice(0, 2)).toEqual([values[1], values[2]]);
+  // The notes stand under the rows, so what reads a whole column would count them.
+  const counting = { ...costs, rows: [[1, '=COUNTA(A:A)', '=SUM(A2:A4)'], [3, '=ROW()', '=SUM(A2:A5)'], costs.rows[2]] };
+  expect(files([0, 1, 2], ['읽은 때'], counting).slice(0, 2)).toEqual([
+    [1, 2, '=SUM(A2:A4)'],
+    [3, 4, 12],
+  ]);
+  expect(files([1, 0, 2], [], counting)[0]).toEqual([3, 4, 12]);
 });

@@ -131,7 +131,8 @@ export default {
         'Nothing was sorted. The saved order would show which row has more to those who may not read the metric. You can sort for yourself in the reading view.',
       cellCut:
         'A cell holds {{cell}} characters and a column name {{name}}. The rest was cut off. Undo brings back what was there.',
-      sortTorn: 'A formula covers only a part of the list, so nothing was sorted. Sorting would change its value.',
+      sortTorn:
+        'A formula covers only a part of the list or goes by the place of a row, so nothing was sorted. Sorting would change its value.',
       columnBefore: 'Add a column to the left',
       columnAfter: 'Add a column to the right',
       removeColumn: 'Delete column',

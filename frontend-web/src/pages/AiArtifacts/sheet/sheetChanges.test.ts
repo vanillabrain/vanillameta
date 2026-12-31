@@ -98,8 +98,9 @@ it('changes no value when it changes the order, and refuses where it would', () 
         `=$A$${2 + random(length)}+A${row}`,
         `=SUM(A${row}:A${row})`,
         `=A${row}/A$${last + 1}`,
+        round % 5 ? `=B${row - 1}+A${row}` : [`=INDEX(A2:A${last},2)`, `=ROW()`, `=RANK(A${row},A$2:A$${last})`][random(3)],
         round % 3 ? 1 : `=SUM(A2:A${2 + random(length)})`,
-      ][random(6)];
+      ][random(7)];
     const rows = Array.from({ length }, (_, index) => [random(50), cell(index + 2), index]);
     const sheet: SheetContent = {
       columns: ['a', 'b', 'id'],
@@ -130,4 +131,62 @@ it('sorts amounts with a currency by the amount, and takes no company called Tot
     ]);
   expect(['Total Energy Ltd.', 'Average Joe', 'Summer'].map(last)).toEqual([3, 3, 3]);
   expect(['Total', 'Grand total:', 'Total (KRW)', '합계(원)', '총 합계'].map(last)).toEqual([2, 2, 2, 2, 2]);
+});
+
+it('refuses an order that would change what a formula comes to', () => {
+  const swapped = (formula: string) =>
+    reordered(
+      {
+        columns: ['a', 'b'],
+        rows: [
+          [2, formula],
+          [1, null],
+          ['합계', formula.replace(/A2:A3/, 'A2:A4')],
+        ],
+      },
+      [1, 0, 2],
+    );
+  const refused = [
+    '=ROW()',
+    '=INDEX(A2:A3,1)',
+    '=INDEX(A:A,2)',
+    '=SUM(INDEX(A2:A3,1))',
+    '=OFFSET(A2,1,0)',
+    '=MATCH(1,A2:A3,0)',
+  ];
+  expect(refused.map(swapped)).toEqual(refused.map(() => null));
+  const taken = ['=SUM(A2:A3)', '=ROUND(1,0)+SUMPRODUCT((A2:A3>1)*(A2:A3))', '=COUNTIF(A2:A3,"INDEX(A2:A3)")', '=A3*2'];
+  expect(taken.map(swapped)).not.toContain(null);
+});
+
+it('takes a running balance for rows of the list, and what gathers rows for a total', () => {
+  expect(
+    listLength([
+      ['b', 100],
+      ['a', '=B2+10'],
+      ['c', '=B3+20'],
+    ]),
+  ).toBe(3);
+  expect(
+    listLength([
+      ['b', 100],
+      ['a', '=B2+10'],
+      ['합계', '=B3'],
+    ]),
+  ).toBe(2);
+  expect(
+    listLength([
+      ['b', 1, null],
+      ['a', 2, '=SUM(B$2:B2)'],
+      ['c', 3, '=SUM(B$2:B3)'],
+    ]),
+  ).toBe(3);
+  expect(
+    listLength([
+      ['b', 1],
+      ['a', 2],
+      ['모두', '=B2+B3'],
+      ['세금', '=B4*0.1'],
+    ]),
+  ).toBe(2);
 });

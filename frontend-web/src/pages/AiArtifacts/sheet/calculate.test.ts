@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { initSync } from '@ironcalc/wasm';
 import { calculate } from './calculate';
+import { NEWER, OLDER } from './excelFormula';
 import { typedCell } from './sheetCells';
 
 beforeAll(() => {
@@ -183,4 +184,28 @@ it.each([
     [null, null, `=IF(COUNTIF(A2:A4,"<${to}")=2,"${to}","")`],
   ];
   expect(come(['due', 'cost', 'x'], rows).map(row => row[2])).toEqual([200, 1, found, to]);
+});
+
+it('counts nothing of a formula that would fill several cells', () => {
+  const sheet = {
+    columns: ['a', 'b', 'c'],
+    rows: [
+      ['=SEQUENCE(2)', '=SUM(A2:A3)', '=SUM(SEQUENCE(2))'],
+      [null, 1, '=B2'],
+    ],
+  };
+  const spill = { error: '#SPILL!' };
+  expect(calculate(sheet, 'UTC')).toEqual([
+    [spill, spill, 3],
+    [null, 1, spill],
+  ]);
+});
+
+it('sends to Excel only functions that the engine knows', () => {
+  const unknown = (name: string) => {
+    const [[value]] = calculate({ columns: ['a'], rows: [[`=${name}()`]] }, 'UTC');
+    return JSON.stringify(value) === '{"error":"#NAME?"}' || JSON.stringify(value) === '{"error":"#N/IMPL!"}';
+  };
+  expect([...OLDER, ...NEWER].filter(unknown)).toEqual([]);
+  expect(['WEBSERVICE', 'IMAGE', 'RTD', 'STOCKHISTORY'].every(unknown)).toBe(true);
 });

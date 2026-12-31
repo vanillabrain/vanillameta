@@ -3,7 +3,8 @@ import { AiArtifactDetail } from '@/api/aiArtifactService';
 import { chartSchema } from './chartOption';
 import { Cell, Grid } from './artifactDraft';
 import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
-import { amountIn, dayIn, hasFormula, isFormula, Value, withDays } from './sheet/sheetCells';
+import { amountIn, dayIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
+import { excelFormula } from './sheet/excelFormula';
 import { isError } from './sheet/shownSheet';
 import { sheetSchema } from './sheetSchema';
 
@@ -45,52 +46,28 @@ const escape = (text: string) => xmlEscape(xmlText(text).replace(/_(?=x[0-9a-f]{
 const letters = (column: number): string =>
   (column >= 26 ? letters(Math.floor(column / 26) - 1) : '') + String.fromCharCode(65 + (column % 26));
 
-/** Excel knows these only by a longer name in the file, and shows #NAME? for the short one. */
-const NEWER_NAMES = `
-  ACOT ACOTH AGGREGATE ANCHORARRAY ARABIC ARRAYTOTEXT BASE BETA.DIST BETA.INV BINOM.DIST BINOM.DIST.RANGE
-  BINOM.INV BITAND BITLSHIFT BITOR BITRSHIFT BITXOR BYCOL BYROW CEILING.MATH CEILING.PRECISE CHISQ.DIST
-  CHISQ.DIST.RT CHISQ.INV CHISQ.INV.RT CHISQ.TEST CHOOSECOLS CHOOSEROWS COMBINA CONCAT CONFIDENCE.NORM
-  CONFIDENCE.T COT COTH COVARIANCE.P COVARIANCE.S CSC CSCH DAYS DECIMAL DETECTLANGUAGE DROP ENCODEURL ERF.PRECISE
-  ERFC.PRECISE EXPAND EXPON.DIST F.DIST F.DIST.RT F.INV F.INV.RT F.TEST FILTERXML FLOOR.MATH FLOOR.PRECISE
-  FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.ETS.SEASONALITY FORECAST.ETS.STAT FORECAST.LINEAR FORMULATEXT GAMMA
-  GAMMA.DIST GAMMA.INV GAMMALN.PRECISE GAUSS GROUPBY HSTACK HYPGEOM.DIST IFNA IFS IMAGE IMCOSH IMCOT IMCSC IMCSCH
-  IMPORTCSV IMPORTTEXT IMSEC IMSECH IMSINH IMTAN ISFORMULA ISOMITTED ISOWEEKNUM LAMBDA LET LOGNORM.DIST
-  LOGNORM.INV MAKEARRAY MAP MAXIFS MINIFS MODE.MULT MODE.SNGL MUNIT NEGBINOM.DIST NORM.DIST NORM.INV NORM.S.DIST
-  NORM.S.INV NUMBERVALUE PDURATION PERCENTILE.EXC PERCENTILE.INC PERCENTOF PERCENTRANK.EXC PERCENTRANK.INC
-  PERMUTATIONA PHI PIVOTBY POISSON.DIST QUARTILE.EXC QUARTILE.INC QUERYSTRING RANDARRAY RANK.AVG RANK.EQ REDUCE
-  REGEXEXTRACT REGEXREPLACE REGEXTEST RRI SCAN SEC SECH SEQUENCE SHEET SHEETS SINGLE SKEW.P SORTBY STDEV.P STDEV.S
-  STOCKHISTORY SWITCH T.DIST T.DIST.2T T.DIST.RT T.INV T.INV.2T T.TEST TAKE TEXTAFTER TEXTBEFORE TEXTJOIN
-  TEXTSPLIT TOCOL TOROW TRANSLATE TRIMRANGE UNICHAR UNICODE UNIQUE VALUETOTEXT VAR.P VAR.S VSTACK WEBSERVICE
-  WEIBULL.DIST WRAPCOLS WRAPROWS XLOOKUP XMATCH XOR Z.TEST
-`;
-const NEWER = new RegExp(
-  String.raw`"(?:[^"]|"")*"|(?<![\w.])(?:(FILTER|SORT)|${NEWER_NAMES.trim()
-    .replace(/\./g, '\\.')
-    .split(/\s+/)
-    .join('|')})(?=\()`,
-  'gi',
-);
-const excelFormula = (formula: string) =>
-  withDays(formula)
-    .slice(1)
-    .replace(NEWER, (name, sheets) => (name[0] === '"' ? name : `_xlfn.${sheets ? '_xlws.' : ''}${name.toUpperCase()}`));
-const EXCEL_ERRORS = ['#DIV/0!', '#N/A', '#NUM!', '#REF!', '#VALUE!'];
+const EXCEL_ERRORS = ['#DIV/0!', '#N/A', '#NAME?', '#NUM!', '#REF!', '#VALUE!'];
 const DATE = /^\d{4}-\d\d-\d\d( \d\d:\d\d)?$/;
 
-/**
- * Only a formula that was calculated here goes in as one. What cannot be read would make Excel call the file broken,
- * and a function unknown here may be one that sends the cells of whoever opens the file to a server.
- */
-const formulaXml = (formula: string, value: Value, at: string) => {
-  const cell = (style: number, type: string, result: string) =>
-    `<c r="${at}" s="${style}"${type && ` t="${type}"`}><f>${xmlEscape(
-      xmlText(excelFormula(formula)),
-    )}</f><v>${result}</v></c>`;
-  if (isError(value)) return EXCEL_ERRORS.includes(value.error) ? cell(STYLE.plain, 'e', value.error) : null;
-  if (typeof value === 'number') return cell(isLong(value) ? STYLE.longNumber : STYLE.plain, '', String(value));
-  if (typeof value === 'boolean') return cell(STYLE.plain, 'b', value ? '1' : '0');
-  const [date, time] = DATE.exec(value ?? '') ?? [];
-  return cell(date ? (time ? STYLE.time : STYLE.date) : STYLE.plain, 'str', escape(value ?? ''));
+const cellOf = (at: string, style: number, type: string, inside: string) =>
+  `<c r="${at}" s="${style}"${type && ` t="${type}"`}>${inside}</c>`;
+
+/** What a formula comes to, with the formula, or alone when Excel would come to something else or may not run it. */
+const resultXml = (value: Value, at: string, formula: string | null) => {
+  const f = formula === null ? '' : `<f>${xmlEscape(xmlText(formula))}</f>`;
+  // An error stays one, or IFERROR in another cell would find a text. Excel knows no others by name.
+  if (isError(value))
+    return EXCEL_ERRORS.includes(value.error)
+      ? cellOf(at, STYLE.plain, 'e', `${f}<v>${value.error}</v>`)
+      : cellOf(at, STYLE.plain, 'e', '<v>#VALUE!</v>');
+  if (typeof value === 'number')
+    return cellOf(at, isLong(value) ? STYLE.longNumber : STYLE.plain, '', `${f}<v>${value}</v>`);
+  if (typeof value === 'boolean') return cellOf(at, STYLE.plain, 'b', `${f}<v>${value ? '1' : '0'}</v>`);
+  const text = value ?? '';
+  const [date, time] = DATE.exec(text) ?? [];
+  const day = date && formula === null ? dayIn(text) : null;
+  const style = date ? (time ? STYLE.time : STYLE.date) : STYLE.plain;
+  return day === null ? cellOf(at, style, 'str', `${f}<v>${escape(text)}</v>`) : cellOf(at, style, '', `<v>${day}</v>`);
 };
 
 /** Text is always written as text, so what starts with "=" shows its characters and never runs. */
@@ -122,15 +99,13 @@ const sheetName = (title: string) => {
 
 /**
  * A workbook with one sheet: a bold heading row that stays in sight, then the rows. With `values`, what the formulas
- * come to, they are formulas in the file too; without it they are texts.
+ * come to, they are formulas in the file too, except where `live` says no; without it they are texts.
  */
-export function excelFile(title: string, { columns, rows }: Grid, values: Value[][] | null = null) {
+export function excelFile(title: string, { columns, rows }: Grid, values: Value[][] | null = null, live?: boolean[][]) {
   const counted = !!values && hasFormula({ columns, rows });
   const written = (cell: Cell, row: number, column: number, at: string) => {
-    if (values && isFormula(cell)) {
-      const xml = formulaXml(cell, values[row][column], at);
-      if (xml) return xml;
-    }
+    if (values && isFormula(cell))
+      return resultXml(values[row][column], at, live?.[row][column] === false ? null : excelFormula(cell));
     // A total here counts "1.50". Excel would leave the text out, and come to another total.
     const amount = counted && typeof cell === 'string' ? amountIn(cell) : null;
     const sign = amount === null ? -1 : CURRENCIES.findIndex(mark => String(cell).includes(mark));
