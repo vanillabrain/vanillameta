@@ -197,6 +197,26 @@ suite('AI artifact sharing on PostgreSQL', () => {
     await expect(sharing.view(mates[0], id)).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('lists for an editor the versions saved since the share, and brings one back', async () => {
+    const id = await artifact();
+    const save = (expectedRevision: number, title: string) =>
+      artifacts.update({ actorId: owner }, { id, expectedRevision, title });
+    await save(1, 'before');
+    await sharing.share(owner, id, { recipientId: mates[0], permission: 'edit' });
+    await pause();
+    await save(2, 'after');
+    await save(3, 'last');
+
+    const { items } = await sharing.sharedVersions(mates[0], id);
+    expect(items.map(({ title }) => title)).toEqual(['after']);
+    const input = { id, revision: items[0].revision, expectedRevision: 4 };
+    await artifacts.restore({ actorId: mates[0] }, input, undefined, 'editor');
+    await expect(sharing.view(mates[0], id)).resolves.toMatchObject({ title: 'after' });
+    await expect(sharing.sharedVersion(mates[0], id, '1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
   it('does not share an artifact that is being deleted', async () => {
     const id = await artifact();
     const commit = await holding(runner =>
