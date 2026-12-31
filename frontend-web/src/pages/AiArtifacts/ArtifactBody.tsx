@@ -45,7 +45,7 @@ type FailureProps = {
   /** It failed on the screen of someone it is shared with. */
   failedForOthers?: boolean;
 };
-type HtmlProps = FailureProps & { reader: Reader; onSelect?: OnSelect; entries?: Entries };
+type HtmlProps = FailureProps & { reader: Reader; onSelect?: OnSelect; entries?: Entries; madeAt?: string };
 
 const FRAME = `${import.meta.env.BASE_URL}artifact-frame.html`;
 
@@ -75,6 +75,7 @@ function HtmlFrame({
   onFailed,
   failedForOthers,
   entries,
+  madeAt,
 }: HtmlProps & { html: string }) {
   const { t } = useTranslation();
   const frame = useRef<HTMLIFrameElement>(null);
@@ -83,7 +84,7 @@ function HtmlFrame({
   select.current = onSelect;
   const failed = useRef(onFailed);
   failed.current = onFailed;
-  const metrics = useArtifactMetrics(reader === 'member', allowlisted);
+  const metrics = useArtifactMetrics(reader === 'member', allowlisted, madeAt);
   const answer = useRef(metrics.answer);
   answer.current = metrics.answer;
   const saved = useArtifactEntries({ id: entries?.id, html, signedIn: reader === 'member', allowlisted });
@@ -167,7 +168,7 @@ function HtmlFrame({
           {onSelect && ` ${t('aiArtifact.metrics.noSelection')}`}
         </p>
       )}
-      {metrics.problems.map(problem => (
+      {[...metrics.changes, ...metrics.problems].map(problem => (
         <p key={problem} role="status" className="text-sm break-words text-muted-foreground">
           {problem}
         </p>
@@ -306,7 +307,7 @@ function Content({
     );
   if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
   if (artifact.kind === 'sheet')
-    return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} onSeen={onSeen} />;
+    return <SheetBody content={artifact.content} signedIn={rest.reader === 'member'} madeAt={rest.madeAt} onSeen={onSeen} />;
   return <ChartBody content={artifact.content} />;
 }
 
@@ -317,6 +318,7 @@ export default function ArtifactBody({
   title,
   onSelect,
   entries,
+  madeAt,
   slideAt,
   ...failing
 }: SlidesProps &
@@ -330,6 +332,8 @@ export default function ArtifactBody({
     onSelect?: OnSelect;
     /** Without it an html page can neither read nor save entries. */
     entries?: Entries;
+    /** When it was made. Without it nothing tells that a metric in it was calculated in another way then. */
+    madeAt?: string;
   }) {
   const { t } = useTranslation();
   const { markdown: source, rows } = artifact.content;
@@ -348,7 +352,15 @@ export default function ArtifactBody({
         </div>
       }
     >
-      <Content artifact={artifact} reader={reader} onSelect={onSelect} entries={entries} slideAt={slideAt} {...failing} />
+      <Content
+        artifact={artifact}
+        reader={reader}
+        onSelect={onSelect}
+        entries={entries}
+        madeAt={madeAt}
+        slideAt={slideAt}
+        {...failing}
+      />
     </ChartErrorBoundary>
   );
   // A frame prints only what is in sight. Slides have a print of their own.

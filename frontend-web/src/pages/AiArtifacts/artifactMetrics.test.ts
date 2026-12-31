@@ -35,8 +35,9 @@ it('gives the values the server allows, names the metric once, and reads the sam
   expect(result.current).toMatchObject({ read: ['매출'], problems: [] });
 });
 
-it('tells the page which zone the days of a company database are counted in, and that nobody set it', async () => {
-  const dated = { ...values, rows: [{ name: '2026-12-28', value: 3 }], timeZone: 'UTC', timeZoneSet: false };
+it('gives the page the zone the days are counted in, the period that runs now and when the calculation changed', async () => {
+  const told = { current: '2026-12-28', calculationChangedAt: '2026-12-20T01:02:03.000Z' };
+  const dated = { ...values, rows: [{ name: '2026-12-28', value: 3 }], timeZone: 'UTC', timeZoneSet: false, ...told };
   post.mockResolvedValue({ data: { data: dated } });
   const { ask } = page();
   expect(await ask({ ask: 1, id: 7, by: 'paid_at' })).toEqual({ ask: 1, data: dated });

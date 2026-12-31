@@ -1,4 +1,4 @@
-import { weekOf } from './company-time';
+import { periodOf, weekOf } from './company-time';
 
 describe('the week an instant falls in', () => {
   it.each([
@@ -22,4 +22,16 @@ describe('the week an instant falls in', () => {
   ])('%s in %s belongs to the week of %s', (instant, timeZone, monday) => {
     expect(weekOf(new Date(instant), timeZone)).toBe(monday);
   });
+});
+
+it.each([
+  ['day', '2027-01-01', '2026-12-31'],
+  ['week', '2026-12-28', '2026-12-28'],
+  ['month', '2027-01-01', '2026-12-01'],
+  ['quarter', '2027-01-01', '2026-10-01'],
+  ['year', '2027-01-01', '2026-01-01'],
+] as const)('the %s that is running is that of the zone', (per, seoul, utc) => {
+  const instant = new Date('2026-12-31T15:00:00Z');
+  expect(periodOf(instant, per, 'Asia/Seoul')).toBe(seoul);
+  expect(periodOf(instant, per, 'UTC')).toBe(utc);
 });

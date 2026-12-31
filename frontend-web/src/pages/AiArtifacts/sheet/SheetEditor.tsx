@@ -79,7 +79,7 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
   useEffect(() => grid.current?.focus(), []);
 
   const { sheet, at } = now;
-  const { values, failed, notes } = useCalculatedSheet(sheet, true);
+  const { values, failed, notes } = useCalculatedSheet(sheet, true, artifact.createdAt);
   // What the formulas came to last stays in sight until the new values are there.
   const before = useRef(values);
   if (values) before.current = values;

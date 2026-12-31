@@ -3,6 +3,7 @@ import { Entity, EntityManager, PrimaryColumn } from 'typeorm';
 /**
  * made_app: made on the screen. made_mcp: made through someone's own AI. shared: given to a teammate.
  * linked: published on a link. opened: read by someone it was shared with, or by their AI.
+ * Reporting the numbers of a week in an artifact that is shared or linked counts as shared or linked again.
  */
 export type ArtifactEvent = 'made_app' | 'made_mcp' | 'shared' | 'linked' | 'opened';
 

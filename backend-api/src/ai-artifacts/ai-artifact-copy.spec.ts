@@ -19,6 +19,7 @@ import { AiArtifactShare } from './ai-artifact-share.entity';
 import { AiArtifactSharingService } from './ai-artifact-sharing.service';
 import { AiArtifactTurn } from './ai-artifact-turn.entity';
 import { AiArtifactVersion } from './ai-artifact-version.entity';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactsService } from './ai-artifacts.service';
@@ -78,6 +79,7 @@ describe('copying an AI artifact', () => {
         AiArtifactEntry,
         AiArtifactImage,
         AiArtifactWeek,
+        AiArtifactWeekReport,
         ...REPORT_COMMENT_ENTITIES,
       ],
       synchronize: true,
@@ -143,6 +145,9 @@ describe('copying an AI artifact', () => {
     const seen = await sharing.view(mate, made.id);
     expect(seen.copiedFrom).toEqual({ title: '주간 보고', ownerName: 'minji' });
     expect(Object.keys(seen.images)).toEqual([shown.id]);
+    // A metric that changed before the copy was made is no news there.
+    const { createdAt } = await db.getRepository(AiArtifact).findOneByOrFail({ id: made.id });
+    expect(seen.createdAt).toBe(createdAt);
     await db.getRepository(EnterpriseMembership).delete({ userId: owner });
     await db.getRepository(User).delete(owner);
     expect((await sharing.view(mate, made.id)).copiedFrom).toEqual({

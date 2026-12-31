@@ -20,6 +20,10 @@ import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { DuckDBService } from '../analysis/duckdb.service';
 import { ConnectionService } from '../connection/connection.service';
 import { Database } from '../database/entities/database.entity';
+import {
+  COMPANY_SETTINGS_ID,
+  CompanySettings,
+} from '../enterprise/entities/company-settings.entity';
 import { EnterpriseAuditEvent } from '../enterprise/entities/enterprise-audit-event.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { EnterpriseResourceGrant } from '../enterprise/entities/enterprise-resource-grant.entity';
@@ -32,6 +36,7 @@ import { BiService } from './bi.service';
 import { metricProposal } from './metric-proposal';
 import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { SourceCatalogService } from './source-catalog.service';
+import { BOUNDARY_ZONES, WEEK_BOUNDARIES, weeksIn } from './week-boundary.fixture';
 
 /** Source owner, same-organization recipient and an unrelated-organization account. */
 const OWNER = 10;
@@ -178,6 +183,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
         EnterpriseDashboardDelivery,
         EnterpriseGroupDelivery,
         EnterpriseAuditEvent,
+        CompanySettings,
       ],
       synchronize: true,
     }).initialize();
@@ -351,6 +357,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       decimalPlaces: 0,
       rows: [{ value: 311 }],
       complete: true,
+      calculationChangedAt: null,
     });
     const byRegion = (await ask(GRANTEE, { by: 'region' })).rows;
     expect(byRegion).toHaveLength(5);
@@ -412,6 +419,127 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     await expect(bi.metricValues(1, { by: 'day', per: 'month' }, OWNER, 0)).rejects.toBeInstanceOf(
       BadRequestException,
     );
+  });
+
+  describe('points in time in a file', () => {
+    let timesFile: string;
+    beforeAll(async () => {
+      const rows = WEEK_BOUNDARIES.map(({ at }) => `(1, TIMESTAMPTZ '${at}')`);
+      timesFile = await writeSource(
+        `CREATE TABLE uploaded_data AS SELECT CAST(n AS DOUBLE) AS amount, paid_at,
+           paid_at AT TIME ZONE 'UTC' AS wall, CAST(paid_at AT TIME ZONE 'UTC' AS DATE) AS day
+         FROM (VALUES ${rows.join(', ')}) t(n, paid_at)`,
+      );
+    });
+    beforeEach(() =>
+      db.getRepository(Database).update(1, {
+        connectionConfig: JSON.stringify({
+          client: 'duckdb',
+          connection: { filename: timesFile },
+        }),
+      }),
+    );
+    const companyZone = (timeZone: string | null) =>
+      db.getRepository(CompanySettings).save({ id: COMPANY_SETTINGS_ID, timeZone });
+    const read = async (by: object) => {
+      const { rows, timeZone, timeZoneSet } = await bi.metricValues(1, by, OWNER, 0);
+      const byName = Object.fromEntries(rows.map(({ name, value }) => [name, value]));
+      return { rows: byName, timeZone, timeZoneSet };
+    };
+    /** As the source catalog does it when somebody says that the column is a date. */
+    const declareDate = async () => {
+      const known = await catalog.read({ sourceId: 1 }, OWNER);
+      await catalog.save(
+        {
+          sourceId: 1,
+          sourceRevision: known.sourceRevision,
+          version: known.version,
+          label: 'Orders',
+          description: '',
+          columns: known.columns.map(({ column }: any) => ({
+            column,
+            label: column,
+            description: '',
+            unit: '',
+            ...(column === 'paid_at' ? { businessType: 'date', dateFormat: 'native' } : {}),
+          })),
+        },
+        OWNER,
+      );
+    };
+
+    it.each(BOUNDARY_ZONES)('start their weeks on Monday 00:00 in %s', async (timeZone, zone) => {
+      await companyZone(timeZone);
+      const weeks = { rows: weeksIn(zone), timeZone, timeZoneSet: true };
+      expect(await read({ by: 'paid_at', per: 'week' })).toEqual(weeks);
+      await declareDate();
+      expect(await read({ by: 'paid_at', per: 'week' })).toEqual(weeks);
+    });
+
+    it('are counted in UTC until an admin sets a zone, and the answer says so', async () => {
+      const inUtc = { rows: weeksIn('utc'), timeZone: 'UTC', timeZoneSet: false };
+      expect(await read({ by: 'paid_at', per: 'week' })).toEqual(inUtc);
+    });
+
+    it('go by the day of the company where the catalog says that they are dates', async () => {
+      await declareDate();
+      await companyZone('Asia/Seoul');
+      const { rows, timeZone } = await read({ by: 'paid_at' });
+      expect(rows).toEqual({ '2026-03-02': 2, '2026-03-08': 1, '2026-03-09': 5, '2026-11-02': 2 });
+      expect(timeZone).toBe('Asia/Seoul');
+    });
+
+    it('leave dates and times without a zone as they are written, with no word of a zone', async () => {
+      const written = { rows: weeksIn('utc'), timeZone: undefined, timeZoneSet: undefined };
+      for (const timeZone of [null, 'Asia/Seoul']) {
+        await companyZone(timeZone);
+        for (const by of ['day', 'wall']) expect(await read({ by, per: 'week' })).toEqual(written);
+      }
+      // One row for each point in time, not for each day.
+      expect(await read({ by: 'paid_at' })).toMatchObject({ timeZone: undefined });
+    });
+
+    it('do not move in a dashboard block that is made from the same metric', async () => {
+      await declareDate();
+      const block = {
+        sourceId: 1,
+        metricId: 1,
+        chart: 'line',
+        dimension: 'paid_at',
+        title: 'Paid',
+      };
+      const before = [await bi.preview(block, OWNER, 0), (await bi.prepare(block, OWNER)).draft];
+      await companyZone('Asia/Seoul');
+      expect([await bi.preview(block, OWNER, 0), (await bi.prepare(block, OWNER)).draft]).toEqual(
+        before,
+      );
+    });
+  });
+
+  it('names the period that runs now where the company is, and only for a read by period', async () => {
+    const current = async (by: object) => (await bi.metricValues(1, by, OWNER, 0)).current;
+    // Monday 00:30 in Seoul.
+    jest.useFakeTimers({
+      now: new Date('2026-12-27T15:30:00Z'),
+      doNotFake: ['performance', 'nextTick', 'setImmediate', 'setTimeout'],
+    });
+    try {
+      expect(await current({ by: 'day', per: 'week' })).toBe('2026-12-21');
+      await db
+        .getRepository(CompanySettings)
+        .save({ id: COMPANY_SETTINGS_ID, timeZone: 'Asia/Seoul' });
+      expect(await current({ by: 'day', per: 'week' })).toBe('2026-12-28');
+      expect(await current({ by: 'day' })).toBeUndefined();
+      expect(await current({ by: 'region' })).toBeUndefined();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('tells when the calculation of a metric changed', async () => {
+    const calculationChangedAt = '2026-12-20T01:02:03.000Z';
+    await db.getRepository(Metric).update(1, { calculationChangedAt });
+    expect(await bi.metricValues(1, {}, OWNER, 0)).toMatchObject({ calculationChangedAt });
   });
 
   it('keeps the newest dates in order when there are too many, and says that others were cut off', async () => {

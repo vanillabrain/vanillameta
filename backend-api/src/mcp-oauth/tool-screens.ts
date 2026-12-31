@@ -23,6 +23,10 @@ const TEAM_ARTIFACT = {
   none: 'later',
   why: "A teammate's content is returned as text with its browser link; drawing it in the host is a later slice.",
 } as const;
+const WEEK_REPORT = {
+  none: 'text',
+  why: 'The reported numbers are for the AI to write about; a person sees them with the artifact in the browser.',
+} as const;
 const SOURCE = {
   none: 'text',
   why: 'Source metadata is for the AI to choose a query; a person gains nothing from a screen.',
@@ -49,6 +53,8 @@ export const TOOL_SCREENS: Record<string, ToolScreen> = {
   vm_add_artifact_comment: WRITE,
   vm_resolve_artifact_comment: WRITE,
   vm_reply_artifact_comment: WRITE,
+  vm_report_week: WRITE,
+  vm_read_week_reports: WEEK_REPORT,
 
   vm_list_sources: SOURCE,
   vm_describe_source: SOURCE,

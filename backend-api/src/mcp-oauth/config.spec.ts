@@ -118,7 +118,7 @@ describe('MCP canonical configuration', () => {
         MCP_OAUTH_CLIENTS_JSON: JSON.stringify(clients.map(c => ({ ...client, ...c }))),
       });
     // A client set up before the dashboard scopes existed keeps the list it was given.
-    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts):/.test(scope));
+    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts|week-reports):/.test(scope));
     const old = config({ id: 'old', scopes: [...seven] });
     expect(advertisedScopes(old)).toEqual(seven);
     expect(mcpAuthorizationMetadata(old).scopes_supported).toEqual(seven);
@@ -131,7 +131,7 @@ describe('MCP canonical configuration', () => {
   });
   it('keeps the fingerprint of a configuration made before the dashboard scopes existed', () => {
     const client = JSON.parse(env.MCP_OAUTH_CLIENTS_JSON)[0];
-    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts):/.test(scope));
+    const seven = MCP_SCOPES.filter(scope => !/^(dashboards|artifacts|week-reports):/.test(scope));
     // A fixed value, taken from the code as it was with seven scopes known: a new scope that is not in
     // a client's list leaves every existing connection valid. comments:resolve came later, so it is
     // left out of this list too.

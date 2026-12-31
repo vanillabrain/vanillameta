@@ -2,7 +2,6 @@ import {
   BadGatewayException,
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,9 +16,6 @@ import { aiChoicesNow, aiEnabled } from '../ai/providers/ai-resolve';
 import { BiService } from '../bi/bi.service';
 import { MetricPlaces, MetricProposal, metricProposal } from '../bi/metric-proposal';
 import { lockSourceActor, sourceWriteTransaction } from '../database/source-write-lock';
-import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
-import { roleAllows } from '../enterprise/role-capabilities';
-import { isManagedMode } from '../enterprise/organization-mode';
 import {
   ArtifactDraftEvent,
   ArtifactDraftReader,
@@ -31,6 +27,7 @@ import {
   replyOf,
   takeProposal,
 } from './ai-artifact-answer';
+import { assertMayWrite } from './ai-artifact-access';
 import { copyArtifact } from './ai-artifact-copy';
 import { AiArtifactTurnView, addTurn, conversationFor, ownTurns } from './ai-artifact-conversation';
 import {
@@ -108,13 +105,6 @@ function validAnswer(answer: ParsedArtifactAnswer | null): ParsedArtifactAnswer 
   if (!answer || !aiArtifactContentSchemas[answer.kind].safeParse(answer.content).success)
     throw invalidAnswer();
   return answer;
-}
-
-/** The grade was checked when the request came in; a change made while the model answered counts too. */
-async function assertMayWrite(manager: EntityManager, userId: number) {
-  const member = await manager.findOneBy(EnterpriseMembership, { userId });
-  if (member ? !roleAllows(member.role, 'write') : isManagedMode())
-    throw new ForbiddenException('현재 등급으로는 이 작업을 할 수 없습니다.');
 }
 
 const namesOf = (sent: { name: string }[]) => (sent.length ? sent.map(({ name }) => name) : null);

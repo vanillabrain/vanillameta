@@ -26,6 +26,7 @@ import { User } from '../user/entities/user.entity';
 import { encryptConnectionConfig } from '../utils/crypto.util';
 import { BiService } from './bi.service';
 import { metricProposal } from './metric-proposal';
+import { BOUNDARY_ZONES, WEEK_BOUNDARIES, weeksIn } from './week-boundary.fixture';
 
 // Opt-in against a throwaway PostgreSQL, same switches as artifacts.postgres.spec.ts.
 // METADATA_DB_TYPE=postgres VM_MIGRATE_PROD_POSTGRES_PORT=55432 VM_MIGRATE_PROD_POSTGRES_PASSWORD=... npm test -- database-metric.postgres
@@ -142,6 +143,9 @@ suite('saved metrics of a company PostgreSQL', () => {
     const oddColumn = `"${odd.replace(/"/g, '""')}"`;
     await admin.query(`CREATE TABLE "${shop}".${oddColumn} (${oddColumn} int, flag boolean)`);
     await admin.query(`INSERT INTO "${shop}".${oddColumn} VALUES (1, true), (2, true), (4, null)`);
+    await admin.query(`CREATE TABLE "${shop}".weeks (at timestamptz)`);
+    for (const { at } of WEEK_BOUNDARIES)
+      await admin.query(`INSERT INTO "${shop}".weeks VALUES ($1)`, [at]);
     await admin.query(`CREATE TABLE "${shop}".nothing (amount numeric, branch text)`);
     await admin.query(
       `CREATE TABLE "${shop}".strange (name text, amount float8, day date, at timestamptz)`,
@@ -247,10 +251,12 @@ suite('saved metrics of a company PostgreSQL', () => {
       schemaName.endsWith(tag),
     );
     expect(tables).toEqual(
-      ['many', 'nothing', odd, 'sales', 'slow1', 'slow3', 'slow8', 'strange'].map(tableName => ({
-        schemaName: shop,
-        tableName,
-      })),
+      ['many', 'nothing', odd, 'sales', 'slow1', 'slow3', 'slow8', 'strange', 'weeks'].map(
+        tableName => ({
+          schemaName: shop,
+          tableName,
+        }),
+      ),
     );
     const { columns } = await bi.databaseColumns(
       source,
@@ -291,6 +297,7 @@ suite('saved metrics of a company PostgreSQL', () => {
       decimalPlaces: 2,
       rows: [{ value: cents() }],
       complete: true,
+      calculationChangedAt: null,
     });
     expect(await rows(sum, { by: 'branch' })).toEqual([
       { name: null, value: cents(null) },
@@ -360,6 +367,15 @@ suite('saved metrics of a company PostgreSQL', () => {
     await companyZone(null);
   });
 
+  it.each(BOUNDARY_ZONES)('starts a week on Monday 00:00 in %s', async (timeZone, zone) => {
+    const count = await make({ tableName: 'weeks', aggregation: 'COUNT' });
+    await companyZone(timeZone);
+    expect(await byName(count, { by: 'at', per: 'week' })).toEqual(weeksIn(zone));
+    const { current } = await bi.metricValues(count, { by: 'at', per: 'week' }, OWNER, 0);
+    expect(current).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await companyZone(null);
+  });
+
   it('says which zone the days were counted in, and whether an admin set it', async () => {
     const count = await make({ aggregation: 'COUNT' });
     const week = { by: 'paid_at', per: 'week' };
@@ -370,8 +386,13 @@ suite('saved metrics of a company PostgreSQL', () => {
     expect(await zoneOf(week)).toEqual({ timeZone: 'UTC', timeZoneSet: false });
     await companyZone('Asia/Seoul');
     expect(await zoneOf(week)).toEqual({ timeZone: 'Asia/Seoul', timeZoneSet: true });
-    // Nothing is counted by day there.
-    expect(await zoneOf({ by: 'branch' })).toEqual({});
+    // Nothing is counted by day there, and a day that is written is the same in every zone.
+    for (const by of [
+      { by: 'branch' },
+      { by: 'ordered_on', per: 'week' },
+      { by: 'wall', per: 'week' },
+    ])
+      expect(await zoneOf(by)).toEqual({});
     await companyZone(null);
   });
 

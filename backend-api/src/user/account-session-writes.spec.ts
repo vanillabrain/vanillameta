@@ -18,6 +18,7 @@ import { AiArtifactTurn } from '../ai-artifacts/ai-artifact-turn.entity';
 import { AiArtifactVersion } from '../ai-artifacts/ai-artifact-version.entity';
 import { AiArtifactEntry } from '../ai-artifacts/ai-artifact-entry.entity';
 import { AiArtifactImage } from '../ai-artifacts/ai-artifact-image.entity';
+import { AiArtifactWeekReport } from '../ai-artifacts/ai-artifact-week-report.entity';
 import { AiArtifactWeek } from '../ai-artifacts/ai-artifact-week.entity';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { hashPassword } from '../utils/password.util';
@@ -48,6 +49,7 @@ const metadataSource = () =>
       AiArtifactEntry,
       AiArtifactImage,
       AiArtifactWeek,
+      AiArtifactWeekReport,
       ...REPORT_COMMENT_ENTITIES,
       ...ARTIFACT_ENTITIES,
       ...ACCOUNT_ROW_ENTITIES,

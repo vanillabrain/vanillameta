@@ -32,7 +32,7 @@ UNION ALL
 -- day the server was updated to a version that has it; what happened before is not in it.
 
 -- Of the people who made or handed over an artifact in the week, those who handed one over: a share with a
--- teammate, or a link made or published again.
+-- teammate, a link made or published again, or the numbers of a week reported in an artifact that has either.
 SELECT 'people_delivered',
        w.week,
        count(DISTINCT CASE WHEN w.event IN ('shared', 'linked') THEN a."ownerId" END),

@@ -15,6 +15,9 @@ import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
 import { AiArtifactEntryService } from './ai-artifact-entry.service';
 import { AiArtifactWeek } from './ai-artifact-week.entity';
+import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
+import { AiArtifactWeekReportService } from './ai-artifact-week-report.service';
+import { AiArtifactWeekReportsController } from './ai-artifact-week-reports.controller';
 import { AiArtifactWriterService } from './ai-artifact-writer.service';
 import { AiArtifact } from './ai-artifact.entity';
 import { AiArtifactLinkController, AiArtifactsController } from './ai-artifacts.controller';
@@ -33,6 +36,7 @@ import { AiArtifactsService } from './ai-artifacts.service';
       AiArtifactEntry,
       AiArtifactImage,
       AiArtifactWeek,
+      AiArtifactWeekReport,
     ]),
   ],
   controllers: [
@@ -40,15 +44,22 @@ import { AiArtifactsService } from './ai-artifacts.service';
     AiArtifactLinkController,
     AiArtifactCommentsController,
     AiArtifactEntriesController,
+    AiArtifactWeekReportsController,
   ],
   providers: [
     AiArtifactsService,
     AiArtifactSharingService,
     AiArtifactCommentService,
     AiArtifactEntryService,
+    AiArtifactWeekReportService,
     AiArtifactWriterService,
     JwtService,
   ],
-  exports: [AiArtifactsService, AiArtifactSharingService, AiArtifactCommentService],
+  exports: [
+    AiArtifactsService,
+    AiArtifactSharingService,
+    AiArtifactCommentService,
+    AiArtifactWeekReportService,
+  ],
 })
 export class AiArtifactsModule {}
