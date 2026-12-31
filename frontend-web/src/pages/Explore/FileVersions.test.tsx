@@ -1,3 +1,4 @@
+import i18n from '@/i18n';
 import { fetchBusinessBasis } from '@/api/businessBasis';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -446,4 +447,41 @@ it('shows bounded schema changes while preserving the active version and selecte
   expect(api.changed).not.toHaveBeenCalled();
   selectFile('next.csv');
   expect(screen.queryByRole('region', { name: '열 구성 변경 내역' })).toBeNull();
+});
+
+const full = (dropVersionId: string | null) => ({
+  sourceId: 1,
+  revision,
+  currentVersionId: 'filename-derived',
+  dropVersionId,
+  limit: 5,
+  versions: [version('old-1'), version('old-2'), version('old-3'), version('filename-derived', true), version('old-4')],
+});
+
+it('names the version a sixth replacement deletes and sends the id the person saw', async () => {
+  await i18n.changeLanguage('ko');
+  api.get.mockResolvedValueOnce(success(full('old-1')));
+  render(<FileVersions sourceId={1} onChanged={api.changed} />);
+  await screen.findByRole('rowheader', { name: /old-1.csv/ });
+  selectFile('new.csv');
+  fireEvent.click(button('검증 후 파일 교체'));
+  expect(screen.getByText(/「old-1.csv」 버전이 지워지며/)).not.toBeNull();
+  expect(api.postForm).not.toHaveBeenCalled();
+  api.postForm.mockResolvedValueOnce(success(snapshot()));
+  fireEvent.click(button('지우고 교체'));
+  await waitFor(() => expect(api.postForm).toHaveBeenCalledTimes(1));
+  expect(api.postForm.mock.calls[0][1].get('dropVersionId')).toBe('old-1');
+});
+
+it('reloads the version list when the version to delete changed meanwhile', async () => {
+  api.get.mockResolvedValueOnce(success(full('old-1'))).mockResolvedValueOnce(success(full('old-2')));
+  render(<FileVersions sourceId={1} onChanged={api.changed} />);
+  await screen.findByRole('rowheader', { name: /old-1.csv/ });
+  selectFile('new.csv');
+  fireEvent.click(button('검증 후 파일 교체'));
+  api.postForm.mockRejectedValueOnce(Object.assign(new Error('conflict'), { response: { status: 409, data: {} } }));
+  fireEvent.click(button('지우고 교체'));
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+  expect(api.postForm.mock.calls[0][1].get('dropVersionId')).toBe('old-1');
+  await screen.findByRole('rowheader', { name: /old-2.csv/ });
 });

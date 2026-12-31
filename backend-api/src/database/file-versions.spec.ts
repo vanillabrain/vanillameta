@@ -284,7 +284,7 @@ describe('file version replacement', () => {
     const before = (await service.fileVersions(id, 7)).data;
     expect(before.versions).toHaveLength(5);
     await expect(service.replaceFile(id, file(60), before.revision, 7, 0)).rejects.toBeInstanceOf(
-      BadRequestException,
+      ConflictException,
     );
     expect(await service.replaceFile(id, file(50), before.revision, 7, 0)).toMatchObject({
       unchanged: true,
@@ -296,6 +296,92 @@ describe('file version replacement', () => {
       0,
     );
     expect(await sum()).toBe(10);
+    expect(directories()).toHaveLength(5);
+  });
+  it('deletes the oldest version only when the person confirms the one they saw', async () => {
+    for (const n of [20, 30, 40, 50])
+      await service.replaceFile(
+        id,
+        file(n),
+        (
+          await service.fileVersions(id, 7)
+        ).data.revision,
+        7,
+        0,
+      );
+    const before = (await service.fileVersions(id, 7)).data;
+    const oldest = before.versions[0];
+    expect(before.dropVersionId).toBe(oldest.id);
+    await expect(
+      service.replaceFile(
+        id,
+        file(60),
+        before.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        before.versions[1].id,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(directories()).toHaveLength(5);
+    const after = (
+      await service.replaceFile(
+        id,
+        file(60),
+        before.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        oldest.id,
+      )
+    ).data;
+    expect(after.versions.map(v => v.id)).not.toContain(oldest.id);
+    expect(after.versions).toHaveLength(5);
+    expect(await sum()).toBe(60);
+    expect(directories()).toHaveLength(5);
+    expect(directories()).not.toContain(oldest.id);
+  });
+  it('never deletes the current version when choosing what a replacement drops', async () => {
+    for (const n of [20, 30, 40, 50])
+      await service.replaceFile(
+        id,
+        file(n),
+        (
+          await service.fileVersions(id, 7)
+        ).data.revision,
+        7,
+        0,
+      );
+    const oldest = (await service.fileVersions(id, 7)).data.versions[0];
+    const restored = (
+      await service.restoreFile(
+        id,
+        {
+          expectedRevision: (await service.fileVersions(id, 7)).data.revision,
+          versionId: oldest.id,
+        },
+        7,
+        0,
+      )
+    ).data;
+    expect(restored.currentVersionId).toBe(oldest.id);
+    expect(restored.dropVersionId).toBe(restored.versions[1].id);
+    const after = (
+      await service.replaceFile(
+        id,
+        file(60),
+        restored.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        restored.dropVersionId,
+      )
+    ).data;
+    expect(after.versions.map(v => v.id)).toContain(oldest.id);
+    expect(after.versions.map(v => v.id)).not.toContain(restored.versions[1].id);
     expect(directories()).toHaveLength(5);
   });
   it('denies foreign ownership before import and removes this incoming upload', async () => {

@@ -964,6 +964,10 @@ export default {
     titleCreate: '데이터셋 생성',
     titleModify: '데이터셋 수정',
   },
+  fileVersions: {
+    dropPreview: '보관 한도 5개를 넘습니다. 교체하면 「{{name}}」 버전이 지워지며, 지운 버전은 되돌릴 수 없습니다.',
+    dropConfirm: '지우고 교체',
+  },
   dataSource: {
     accessUnavailable:
       '이 데이터 소스에 접근할 수 없습니다. 본인 소스인지 확인하거나 기존 데이터 소유권 이관을 관리자에게 요청해 주세요.',

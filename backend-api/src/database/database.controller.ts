@@ -202,6 +202,7 @@ export class DatabaseController {
     @Param('id') id: string,
     @UploadedFile() file: AnalysisUpload,
     @Body('expectedRevision') expectedRevision: string,
+    @Body('dropVersionId') dropVersionId: string,
     @Req() req,
   ) {
     return this.databaseService.replaceFile(
@@ -210,6 +211,9 @@ export class DatabaseController {
       expectedRevision,
       this.access.actor(req.user.accessKeyData.id),
       req.user.accessKeyData.authVersion ?? 0,
+      undefined,
+      undefined,
+      dropVersionId,
     );
   }
 

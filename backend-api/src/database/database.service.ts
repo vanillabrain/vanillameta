@@ -248,6 +248,12 @@ export class DatabaseService {
     };
   }
 
+  /** With five kept, a new version deletes the oldest one that is not current. */
+  private versionToDrop(state: any) {
+    if (state.versions.length < 5) return undefined;
+    return state.versions.find(v => v.filename !== state.config.connection.filename);
+  }
+
   private publicVersions(state: any) {
     return {
       status: ResponseStatus.SUCCESS,
@@ -258,6 +264,7 @@ export class DatabaseService {
         revision: state.revision,
         limit: 5,
         currentVersionId: path.basename(path.dirname(state.config.connection.filename)),
+        dropVersionId: this.versionToDrop(state)?.id ?? null,
         versions: state.versions.map(v => ({
           id: v.id,
           originalname: v.originalname,
@@ -376,6 +383,7 @@ export class DatabaseService {
     epochOrCommit?: number | FileReplacementCommit,
     correction?: FileCorrection,
     refreshEpoch?: number,
+    dropVersionId?: unknown,
   ) {
     const commit = typeof epochOrCommit === 'function' ? epochOrCommit : undefined;
     const expectedEpoch = typeof epochOrCommit === 'number' ? epochOrCommit : refreshEpoch;
@@ -398,9 +406,10 @@ export class DatabaseService {
       ) {
         return this.confirmFileUnchanged(state, expectedRevision, ownerId, expectedEpoch, commit);
       }
-      if (!correction && state.versions.length >= 5)
-        throw new BadRequestException(
-          '최대 5개 파일 버전을 보관합니다. 추가 갱신은 보존 정책 정리 후 진행해 주세요.',
+      const dropped = this.versionToDrop(state);
+      if ((dropped?.id ?? null) !== (dropVersionId ?? null))
+        throw new ConflictException(
+          '보관 한도 때문에 지워질 버전이 바뀌었습니다. 최신 버전을 다시 불러와 주세요.',
         );
       // A refresh passes a commit callback and was checked when its input was staged; counting it
       // again here would count the staged copy and the new version as two files. Checked after the
@@ -452,10 +461,6 @@ export class DatabaseService {
           correctionStats,
         );
       if (correctionStats) imported.rows = correctionStats.rows;
-      if (state.versions.length >= 5)
-        throw new BadRequestException(
-          '최대 5개 파일 버전을 보관합니다. 추가 갱신은 보존 정책 정리 후 진행해 주세요.',
-        );
       const version = {
         id: path.basename(path.dirname(imported.filename)),
         filename: imported.filename,
@@ -475,7 +480,7 @@ export class DatabaseService {
       const result = await this.switchFile(
         state,
         version,
-        [...state.versions, version],
+        [...state.versions.filter(v => v !== dropped), version],
         ownerId,
         expectedEpoch,
         activate,
@@ -486,6 +491,8 @@ export class DatabaseService {
       } catch {
         this.logger.warn(`analysis manifest registration failed for database ${id}`);
       }
+      // The metadata no longer lists the dropped version, so its files go only after that commit.
+      if (dropped) await this.removeDroppedVersion(id, dropped);
       return correctionStats ? { ...result, data: { ...result.data, correctionStats } } : result;
     } finally {
       // Only discard this request's unregistered candidate, never an active or historical file.
@@ -509,6 +516,20 @@ export class DatabaseService {
             .catch(() => this.logger.warn('unregistered analysis candidate cleanup failed'));
       }
       if (file?.path) await fs.rm(file.path, { force: true });
+    }
+  }
+
+  /** A leftover directory after a failed removal is unlisted and can be cleaned later. */
+  private async removeDroppedVersion(id: number, version: any) {
+    try {
+      const proof = await this.duckdbService.validateDeletionImport(version.filename, id, {
+        allowUnregistered: true,
+        allowMissing: true,
+        allowEmpty: true,
+      });
+      await this.duckdbService.removeOwnedImport(version.filename, id, proof);
+    } catch {
+      this.logger.warn(`dropped file version cleanup deferred for database ${id}`);
     }
   }
 

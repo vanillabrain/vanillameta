@@ -984,6 +984,11 @@ export default {
     titleCreate: 'Create dataset',
     titleModify: 'Edit dataset',
   },
+  fileVersions: {
+    dropPreview:
+      'Five versions are kept. Replacing deletes the version "{{name}}", and a deleted version cannot be restored.',
+    dropConfirm: 'Delete and replace',
+  },
   dataSource: {
     accessUnavailable:
       'This data source is unavailable. Check that it belongs to you, or ask your administrator to migrate legacy ownership.',
