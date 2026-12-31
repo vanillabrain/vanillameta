@@ -68,6 +68,7 @@ export const ROUTE_CAPABILITIES: Readonly<Record<string, RouteCapability>> = {
   'AiController.textToSql': 'read',
   'AiSettingsController.addModel': 'manage',
   'AiSettingsController.clear': 'manage',
+  'AiSettingsController.modelOptions': 'manage',
   'AiSettingsController.removeModel': 'manage',
   'AiSettingsController.save': 'manage',
   'AiSettingsController.test': 'manage',

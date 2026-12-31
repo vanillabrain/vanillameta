@@ -15,6 +15,7 @@ vi.mock('@/api/aiSettingsService', async importOriginal => ({
   testAiSettings: vi.fn(),
   addAiModel: vi.fn(),
   removeAiModel: vi.fn(),
+  fetchAiModelOptions: vi.fn(),
 }));
 
 const empty: service.AiSettingsView = {
@@ -53,7 +54,14 @@ const refusal = (status: number, data: Record<string, unknown>) =>
 const refreshed = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@/api/aiStatus', () => ({ refreshAiStatus: refreshed }));
 
-const modelInput = () => screen.getByLabelText('adminAi.modelLabel') as HTMLInputElement;
+const modelInput = () => screen.getByLabelText('adminAi.modelLabel') as HTMLSelectElement;
+const optionsOf = (select: HTMLSelectElement) => Array.from(select.options).map(option => option.value);
+/** Waits for the list the entered key brings, then picks from it. */
+const pickModel = async (id: string, find = modelInput) => {
+  await waitFor(() => expect(optionsOf(find())).toContain(id), { timeout: 3000 });
+  fireEvent.change(find(), { target: { value: id } });
+};
+const TYPE_IT = 'type-it:'.padEnd(220, '-');
 const keyInput = () => screen.getByLabelText('adminAi.keyLabel') as HTMLInputElement;
 const limitInput = () => screen.getByLabelText('adminAi.limitLabel') as HTMLInputElement;
 
@@ -62,6 +70,16 @@ describe('AdminAiSettings', () => {
     vi.mocked(service.fetchAiSettings).mockReset();
     vi.mocked(service.saveAiSettings).mockReset();
     vi.mocked(service.testAiSettings).mockReset();
+    vi.mocked(service.fetchAiModelOptions)
+      .mockReset()
+      .mockResolvedValue({
+        ok: true,
+        models: [
+          { id: 'claude-next', name: 'Claude Next' },
+          { id: 'claude-test', name: 'Claude Test' },
+          { id: 'claude-s', name: 'Claude S' },
+        ],
+      });
   });
 
   it('shows a non-administrator only the refusal, with no form', async () => {
@@ -82,6 +100,9 @@ describe('AdminAiSettings', () => {
     render(<AdminAiSettings />);
     expect(await screen.findByText('adminAi.envReadOnly')).toBeTruthy();
     expect(modelInput().disabled).toBe(true);
+    expect(modelInput().value).toBe('gpt-env');
+    expect(limitInput().value).toBe('900');
+    expect(service.fetchAiModelOptions).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -90,6 +111,7 @@ describe('AdminAiSettings', () => {
     render(<AdminAiSettings />);
     expect(await screen.findByText('adminAi.envInvalid')).toBeTruthy();
     expect(screen.queryByText('adminAi.notConfigured')).toBeNull();
+    expect(limitInput().value).toBe('');
     expect((screen.getByRole('button', { name: 'adminAi.save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -106,7 +128,8 @@ describe('AdminAiSettings', () => {
     render(<AdminAiSettings />);
     await screen.findByText('adminAi.keyKeepHelper');
     expect(keyInput().value).toBe('');
-    fireEvent.change(modelInput(), { target: { value: 'claude-next' } });
+    await pickModel('claude-next');
+    expect(service.fetchAiModelOptions).toHaveBeenCalledWith({ provider: 'anthropic', baseUrl: null });
     fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
     await waitFor(() => expect(service.saveAiSettings).toHaveBeenCalledTimes(1));
     const sent = vi.mocked(service.saveAiSettings).mock.calls[0][0];
@@ -134,9 +157,10 @@ describe('AdminAiSettings', () => {
     );
     render(<AdminAiSettings />);
     await screen.findByText('adminAi.notConfigured');
-    fireEvent.change(modelInput(), { target: { value: 'claude-test' } });
     fireEvent.change(keyInput(), { target: { value: 'sk-typed-secret' } });
-    fireEvent.change(limitInput(), { target: { value: '0' } });
+    await pickModel('claude-test');
+    fireEvent.change(limitInput(), { target: { value: TYPE_IT } });
+    fireEvent.change(screen.getByLabelText('adminAi.limitTyped'), { target: { value: '0' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
     expect(await screen.findByText('adminAi.refusal.monthly_limit')).toBeTruthy();
     expect(document.body.textContent).not.toContain('sk-typed-secret');
@@ -161,11 +185,18 @@ describe('AdminAiSettings', () => {
     vi.mocked(service.testAiSettings).mockResolvedValue({ ok: false, category: 'auth' });
     render(<AdminAiSettings />);
     await screen.findByText('adminAi.notConfigured');
-    fireEvent.change(modelInput(), { target: { value: 'claude-test' } });
     fireEvent.change(keyInput(), { target: { value: 'sk-typed' } });
-    fireEvent.change(limitInput(), { target: { value: '10' } });
+    await pickModel('claude-test');
+    fireEvent.change(limitInput(), { target: { value: '2000000' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminAi.test' }));
     expect(await screen.findByText('adminAi.testCategory.auth')).toBeTruthy();
+    expect(service.testAiSettings).toHaveBeenCalledWith({
+      provider: 'anthropic',
+      model: 'claude-test',
+      baseUrl: null,
+      monthlyTokenLimit: 2000000,
+      apiKey: 'sk-typed',
+    });
   });
 
   it('adds an AI people can choose, with the key of the default when the provider is the same', async () => {
@@ -179,8 +210,10 @@ describe('AdminAiSettings', () => {
     expect(form.queryByText('adminAi.others.keyShared')).toBeNull();
     fireEvent.change(form.getByLabelText('adminAi.providerLabel'), { target: { value: 'anthropic' } });
     expect(form.getByText('adminAi.others.keyShared')).toBeInTheDocument();
-    fireEvent.change(form.getByLabelText('adminAi.others.name'), { target: { value: ' Sonnet ' } });
-    fireEvent.change(form.getByLabelText('adminAi.modelLabel'), { target: { value: 'claude-s' } });
+    await pickModel('claude-s', () => form.getByLabelText('adminAi.modelLabel') as HTMLSelectElement);
+    const name = form.getByLabelText('adminAi.others.name') as HTMLInputElement;
+    expect(name.value).toBe('Claude S');
+    fireEvent.change(name, { target: { value: ' Sonnet ' } });
     fireEvent.click(form.getByRole('button', { name: 'adminAi.others.add' }));
     expect(await screen.findByText('Sonnet', { selector: 'p' })).toBeInTheDocument();
     expect(service.addAiModel).toHaveBeenCalledWith({
@@ -196,5 +229,47 @@ describe('AdminAiSettings', () => {
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'adminAi.others.remove' }));
     await waitFor(() => expect(service.removeAiModel).toHaveBeenCalledWith('m1'));
     await waitFor(() => expect(screen.queryByText('Sonnet', { selector: 'p' })).toBeNull());
+  });
+
+  it('asks for no list before there is a key', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(empty);
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.notConfigured');
+    expect(modelInput().disabled).toBe(true);
+    expect(service.fetchAiModelOptions).not.toHaveBeenCalled();
+  });
+
+  it('lets a model be typed when it is not listed, or when there is no list', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(savedClaude);
+    const { unmount } = render(<AdminAiSettings />);
+    await screen.findByText('adminAi.keyKeepHelper');
+    await pickModel(TYPE_IT);
+    fireEvent.change(screen.getByLabelText('adminAi.modelTyped'), { target: { value: 'claude-unlisted' } });
+    fireEvent.click(screen.getByRole('button', { name: 'adminAi.save' }));
+    await waitFor(() =>
+      expect(service.saveAiSettings).toHaveBeenCalledWith(expect.objectContaining({ model: 'claude-unlisted' })),
+    );
+    unmount();
+
+    vi.mocked(service.fetchAiModelOptions).mockResolvedValue({ ok: false, category: 'not_found' });
+    render(<AdminAiSettings />);
+    const typed = await screen.findByText('adminAi.modelListFailed');
+    expect(typed).toBeTruthy();
+    expect(modelInput().tagName).toBe('INPUT');
+    expect(modelInput().value).toBe('claude-test');
+  });
+
+  it('drops the typed key when the address changes, so no half-typed address receives it', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(empty);
+    render(<AdminAiSettings />);
+    await screen.findByText('adminAi.notConfigured');
+    fireEvent.change(screen.getByLabelText('adminAi.providerLabel'), { target: { value: 'openai-compatible' } });
+    const address = screen.getByLabelText('adminAi.baseUrlLabel');
+    fireEvent.change(address, { target: { value: 'http://ai.internal/v1' } });
+    fireEvent.change(keyInput(), { target: { value: 'sk-typed' } });
+    fireEvent.change(address, { target: { value: 'http://ai.inter' } });
+    expect(keyInput().value).toBe('');
+    await new Promise(resolve => setTimeout(resolve, 800));
+    expect(service.fetchAiModelOptions).not.toHaveBeenCalled();
   });
 });

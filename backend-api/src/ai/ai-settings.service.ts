@@ -23,6 +23,7 @@ import {
   resolveAi,
   setSavedAiLoader,
 } from './providers/ai-resolve';
+import { ModelListError, ModelOption, listModels } from './providers/model-list';
 import { resolveLanguageModel } from './providers/provider-registry';
 
 const SINGLETON_ID = 1;
@@ -76,10 +77,15 @@ export interface AiSettingsView {
 }
 
 export function classifyAiFailure(error: unknown): AiTestCategory {
-  if (APICallError.isInstance(error)) {
+  const answered = APICallError.isInstance(error)
+    ? { status: error.statusCode }
+    : error instanceof ModelListError
+    ? { status: error.status }
+    : null;
+  if (answered) {
+    const { status } = answered;
     // The SDK wraps a refused connection or an unknown host too, with no status.
-    if (error.statusCode === undefined) return 'network';
-    const status = error.statusCode;
+    if (status === undefined) return 'network';
     if (status === 401 || status === 403) return 'auth';
     if (status === 404) return 'not_found';
     if (status === 429) return 'rate_limited';
@@ -330,7 +336,8 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
     return this.view();
   }
 
-  async test(body: unknown): Promise<{ ok: true } | { ok: false; category: AiTestCategory }> {
+  /** What a draft would call, with the saved key only for the address it was saved for. */
+  private async draftConfig(body: unknown): Promise<AiProviderConfig> {
     const existing = await this.repo.findOne({ where: { id: SINGLETON_ID } });
     const input = parseAiSettingsInput(
       body,
@@ -342,14 +349,31 @@ export class AiSettingsService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
     );
-    const apiKey = input.apiKey ?? decryptKey(existing?.apiKeyEncrypted ?? null);
-    const config: AiProviderConfig = {
+    return {
       provider: input.provider,
       model: input.model,
-      apiKey,
+      apiKey: input.apiKey ?? decryptKey(existing?.apiKeyEncrypted ?? null),
       ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
       noRedirects: true,
     };
+  }
+
+  /** The models a provider and key can call, for the screen to choose from before anything is saved. */
+  async modelOptions(
+    body: unknown,
+  ): Promise<{ ok: true; models: ModelOption[] } | { ok: false; category: AiTestCategory }> {
+    const fields = typeof body === 'object' && body !== null ? body : {};
+    // Neither is chosen yet, and the list does not depend on them.
+    const config = await this.draftConfig({ ...fields, model: 'any', monthlyTokenLimit: 1 });
+    try {
+      return { ok: true, models: await listModels(config, AbortSignal.timeout(TEST_TIMEOUT_MS)) };
+    } catch (error) {
+      return { ok: false, category: classifyAiFailure(error) };
+    }
+  }
+
+  async test(body: unknown): Promise<{ ok: true } | { ok: false; category: AiTestCategory }> {
+    const config = await this.draftConfig(body);
     try {
       await generateText({
         model: resolveLanguageModel(config),

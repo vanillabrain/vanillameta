@@ -22,8 +22,9 @@ import {
   removeAiModel,
   testAiSettings,
 } from '@/api/aiSettingsService';
+import { ModelPicker } from './pickers';
 
-const EMPTY = { name: '', provider: 'openai' as AiSettingsProvider, model: '', baseUrl: '', apiKey: '' };
+const EMPTY = { name: '', named: false, provider: 'openai' as AiSettingsProvider, model: '', baseUrl: '', apiKey: '' };
 
 /** The AIs people may pick besides the default: a list to remove from, and a form to add one. */
 export default function AddedAis({
@@ -143,18 +144,19 @@ export default function AddedAis({
           }}
         >
           <TextField
-            label={t('adminAi.others.name')}
-            helperText={t('adminAi.others.nameHelper')}
-            value={form.name}
-            disabled={busy !== null}
-            onChange={event => setForm({ ...form, name: event.target.value })}
-          />
-          <TextField
             select
             label={t('adminAi.providerLabel')}
             value={form.provider}
             disabled={busy !== null}
-            onChange={event => setForm({ ...form, provider: event.target.value as AiSettingsProvider, apiKey: '' })}
+            onChange={event =>
+              setForm({
+                ...form,
+                provider: event.target.value as AiSettingsProvider,
+                apiKey: '',
+                model: '',
+                name: form.named ? form.name : '',
+              })
+            }
           >
             {AI_PROVIDERS.map(provider => (
               <option key={provider} value={provider}>
@@ -162,20 +164,13 @@ export default function AddedAis({
               </option>
             ))}
           </TextField>
-          <TextField
-            label={t('adminAi.modelLabel')}
-            helperText={t('adminAi.others.modelHelper')}
-            value={form.model}
-            disabled={busy !== null}
-            onChange={event => setForm({ ...form, model: event.target.value })}
-          />
           {compatible && (
             <TextField
               label={t('adminAi.baseUrlLabel')}
               helperText={t('adminAi.baseUrlHelper')}
               value={form.baseUrl}
               disabled={busy !== null}
-              onChange={event => setForm({ ...form, baseUrl: event.target.value })}
+              onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
             />
           )}
           <TextField
@@ -186,6 +181,23 @@ export default function AddedAis({
             value={form.apiKey}
             disabled={busy !== null}
             onChange={event => setForm({ ...form, apiKey: event.target.value })}
+          />
+          <ModelPicker
+            provider={form.provider}
+            baseUrl={form.baseUrl}
+            apiKey={form.apiKey}
+            keySaved={saved.apiKeySaved && sharesKey}
+            value={form.model}
+            helperText={t('adminAi.others.modelHelper')}
+            disabled={busy !== null}
+            onChange={(model, name) => setForm(now => ({ ...now, model, name: now.named ? now.name : name }))}
+          />
+          <TextField
+            label={t('adminAi.others.name')}
+            helperText={t('adminAi.others.nameHelper')}
+            value={form.name}
+            disabled={busy !== null}
+            onChange={event => setForm({ ...form, name: event.target.value, named: event.target.value !== '' })}
           />
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void test()}>
