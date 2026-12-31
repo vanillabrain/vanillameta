@@ -9,7 +9,21 @@ const MARKUP = new RegExp(
   String.raw`<!--[\s\S]*?(?:-->|$)|<script\b${ATTRIBUTES}>([\s\S]*?)(?:<\/script|$)|<[a-z]${ATTRIBUTES}`,
   'gi',
 );
-const HANDLER = /[\s"'/]on\w+\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/gi;
+const HANDLER =
+  /[\s"'/](?:on\w+\s*=\s*|(?:href|action|formaction|src)\s*=\s*(?=["']?\s*javascript:))(?:"([^"]*)"|'([^']*)'|([^\s"']+))/gi;
+const ENTITIES: Record<string, string> = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>' };
+/** What the browser runs of an attribute: it reads &quot; as a quote. */
+const decoded = (attribute: string) =>
+  attribute
+    .replace(
+      /&(?:#x([\da-f]{1,6})|#(\d{1,7})|(quot|apos|amp|lt|gt));?/gi,
+      (all, hex, number, name) => {
+        if (name) return ENTITIES[name.toLowerCase()];
+        const code = hex ? parseInt(hex, 16) : Number(number);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : all;
+      },
+    )
+    .replace(/^\s*javascript:/i, '');
 /** Code that a script writes as text, such as a button with onclick. */
 const CALL_IN_TEXT = /vanillameta\s*(?:\?\.|\.)\s*metric\s*\(/;
 
@@ -21,7 +35,7 @@ function scriptsOf(html: string): Script[] {
         ? []
         : [{ text, module: /\btype\s*=\s*["']?module/i.test(attributes) }];
     return [...(others ?? '').matchAll(HANDLER)].map(([, double, single, bare]) => ({
-      text: double ?? single ?? bare,
+      text: decoded(double ?? single ?? bare),
       handler: true,
     }));
   });
@@ -64,12 +78,20 @@ const isPart = (node: Tree, pattern: Tree) =>
   (pattern.type === 'AssignmentPattern' && pattern.left === node) ||
   (pattern.type === 'Property' && pattern.value === node && pattern.up.type === 'ObjectPattern');
 
+const isWithin = (node: Tree, whole: Tree): boolean => {
+  let at = node;
+  while (at && at !== whole) at = at.up;
+  return !!at;
+};
+
 /** A name of one scope: where it is declared, and what else stands for it. */
 type Binding = {
   places: Tree[];
   uses: Tree[];
   /** Something else than one plain declaration gives it a value. */
   isChanged: boolean;
+  /** Some uses of the name may stand for this one or for another. */
+  isUnclear: boolean;
   /** All scripts of the page see it. */
   isShared: boolean;
   isConst: boolean;
@@ -100,6 +122,7 @@ function bindingsOf(nodes: Tree[], page: Tree) {
     found.set(name, resolved);
     const scopes = new Map<Tree, Binding>();
     const uses: Tree[] = [];
+    let isUnclear = false;
     for (const node of named.get(name) ?? []) {
       let part = node;
       while (isPart(part, part.up)) part = part.up;
@@ -125,28 +148,38 @@ function bindingsOf(nodes: Tree[], page: Tree) {
         places: [],
         uses: [],
         isChanged: false,
+        isUnclear: false,
         isShared,
         isConst: kind === 'const',
         onWindow: isShared && (isVar || type === 'FunctionDeclaration'),
       };
       scopes.set(scope, binding);
       // Its own block sees a function too, before the function around it does.
-      if (type === 'FunctionDeclaration' && isNamed)
-        scopes.set(
-          scopeOf(parent, one => SCOPES.test(one)),
-          binding,
-        );
+      if (type === 'FunctionDeclaration' && isNamed) {
+        const block = scopeOf(parent, one => SCOPES.test(one));
+        scopes.set(block, binding);
+        // In strict code only its own block does.
+        if (block !== scope && !(isFunction(block.up) && block.up.body === block)) isUnclear = true;
+      }
       binding.places.push(node);
       if (part !== node || /^(Class|Catch|Import)/.test(type)) binding.isChanged = true;
       resolved.set(node, binding);
     }
     for (const node of uses) {
       let isInHandler = false;
+      let from = node;
       let scope: Tree = node.up;
       while (scope && !scopes.has(scope)) {
         isInHandler ||= !!scope.isHandler;
+        from = scope;
         scope = scope.up;
       }
+      // A default value of a parameter does not see what the body declares.
+      if (
+        scope?.params?.includes(from) &&
+        scopes.get(scope).places.some(place => isWithin(place, scope.body))
+      )
+        isUnclear = true;
       if (!scope) continue;
       const binding = scopes.get(scope);
       binding.uses.push(node);
@@ -160,15 +193,21 @@ function bindingsOf(nodes: Tree[], page: Tree) {
       // In onclick="show(id)" id can be the one of the button.
       if (!isInHandler) resolved.set(node, binding);
     }
+    if (isUnclear)
+      for (const binding of scopes.values()) binding.isChanged = binding.isUnclear = true;
     return resolved;
   };
   return (node: Tree): Binding | undefined => resolve(node.name).get(node);
 }
 
 /** What the scripts of a page can do to names without writing them as names. */
-function hiddenChanges(nodes: Tree[], bindingOf: (node: Tree) => Binding | undefined) {
+function hiddenChanges(
+  nodes: Tree[],
+  bindingOf: (node: Tree) => Binding | undefined,
+  markup: string[],
+) {
   const properties = new Set<string>();
-  const texts: string[] = [];
+  const texts = [...markup];
   let anyName = false;
   let anyOfWindow = false;
   /** Whether window is used for anything but one of its properties by name. */
@@ -203,13 +242,23 @@ function hiddenChanges(nodes: Tree[], bindingOf: (node: Tree) => Binding | undef
   if (properties.has('eval') || properties.has('Function')) anyName = true;
   if (properties.has('defaultView')) anyOfWindow = true;
   const allText = texts.join('\n');
-  return ({ isShared, isConst, onWindow, places: [{ name }] }: Binding): boolean => {
-    if (anyName || (onWindow && (anyOfWindow || properties.has(name)))) return true;
-    // Such as a script that writes onclick="load(1)".
-    const written = String.raw`(?<![\w$.])${name.replace(/\$/g, '\\$&')}(\(|\[|\.\w${
+  const withCode = texts.filter(text => /\bon\w+\s*=|javascript:/i.test(text)).join('\n');
+  /** Whether the page reaches it from code that it writes as text, such as onclick="load(1)", or through window. */
+  const isReached = ({ isShared, isConst, onWindow, places: [{ name }] }: Binding): boolean => {
+    if (onWindow && properties.has(name)) return true;
+    const word = String.raw`(?<![\w$.])${name.replace(/\$/g, '\\$&')}`;
+    const written = String.raw`${word}(\(|\[|\.\w${
       isConst ? '' : String.raw`|\s*([-+*/%&|^?]*=|\+\+|--)`
     })`;
-    return isShared && new RegExp(written).test(allText);
+    return (
+      isShared &&
+      (new RegExp(written).test(allText) || new RegExp(String.raw`${word}(?![\w$])`).test(withCode))
+    );
+  };
+  return {
+    isReached,
+    isHidden: (binding: Binding) =>
+      anyName || (binding.onWindow && anyOfWindow) || isReached(binding),
   };
 }
 
@@ -218,15 +267,16 @@ function hiddenChanges(nodes: Tree[], bindingOf: (node: Tree) => Binding | undef
  * it. null for anything else, and where the name is declared twice in its scope or could be changed: that is not
  * followed.
  */
-function numbersOf(nodes: Tree[], bindingOf: (node: Tree) => Binding | undefined) {
-  let isHidden: ReturnType<typeof hiddenChanges>;
+function numbersOf(
+  bindingOf: (node: Tree) => Binding | undefined,
+  isHidden: (binding: Binding) => boolean,
+) {
   const followed = new Map<Binding, boolean>();
   /** The one place that declares a name, and its uses. null when anything else could give it a value. */
   const known = (node: Tree): { place: Tree; uses: Tree[] } | null => {
     const binding = bindingOf(node);
     if (!binding) return null;
     if (!followed.has(binding)) {
-      isHidden ??= hiddenChanges(nodes, bindingOf);
       followed.set(
         binding,
         binding.places.length === 1 && !binding.isChanged && !isHidden(binding),
@@ -333,8 +383,19 @@ function numbersOf(nodes: Tree[], bindingOf: (node: Tree) => Binding | undefined
  */
 export function metricReads(html: string): (number | null)[] {
   if (!html.includes('vanillameta')) return [];
+  try {
+    return readsOf(html);
+  } catch (error) {
+    // Too deep to follow, such as a chain of thousands of constants. A RegExp says so with a SyntaxError.
+    if (error instanceof RangeError || error instanceof SyntaxError) return [null];
+    throw error;
+  }
+}
+
+function readsOf(html: string): (number | null)[] {
   const reads: (number | null)[] = [];
   const nodes: Tree[] = [];
+  const markup: string[] = [];
   const page = { type: 'Page' } as Tree;
   for (const { text, module, handler } of scriptsOf(html))
     try {
@@ -347,7 +408,9 @@ export function metricReads(html: string): (number | null)[] {
         Object.assign(program, { up: page, isShared: !module && !handler, isHandler: handler }),
       );
     } catch {
-      if (text.includes('vanillameta')) reads.push(null);
+      if (handler || text.includes('vanillameta')) reads.push(null);
+      // Such as a template, which a script puts in the page later.
+      else markup.push(text);
     }
   const add = (child: any, up: Tree) => {
     if (typeof child?.type !== 'string') return;
@@ -363,7 +426,9 @@ export function metricReads(html: string): (number | null)[] {
       }
 
   const bindingOf = bindingsOf(nodes, page);
-  const numbers = numbersOf(nodes, bindingOf);
+  let hidden: ReturnType<typeof hiddenChanges>;
+  const changes = () => (hidden ??= hiddenChanges(nodes, bindingOf, markup));
+  const numbers = numbersOf(bindingOf, binding => changes().isHidden(binding));
 
   // The other names of vanillameta. A name found on the way is looked up in turn.
   const names = new Set<Binding>();
@@ -401,6 +466,17 @@ export function metricReads(html: string): (number | null)[] {
       name && call.type === 'CallExpression' && call.callee === member && call.arguments[0];
     reads.push(...((id && numbers(id)) || [null]));
   };
+  /** Such as const key = 'vanillameta', for window[key]. */
+  const isNameAsText = (node: Tree) =>
+    /^vanilla(meta)?$/.test(node.value?.cooked ?? node.value) &&
+    !isKeyText(node.type === 'TemplateElement' ? node.up : node);
+  const isKeyText = (node: Tree) => {
+    const { type, property, key, operator } = node.up;
+    return (
+      (type === 'MemberExpression' ? property : key) === node ||
+      (type === 'BinaryExpression' && operator !== '+')
+    );
+  };
   for (const node of nodes) {
     if (node.type === 'MemberExpression') {
       if (nameOf(node.property, node.computed) === 'vanillameta') use(node);
@@ -409,8 +485,12 @@ export function metricReads(html: string): (number | null)[] {
         if (key && nameOf(key, computed) === 'vanillameta') give(value);
     } else if (node.type === 'Identifier') {
       if (node.name === 'vanillameta' && isValue(node)) use(node);
-    } else if (CALL_IN_TEXT.test(node.value?.cooked ?? node.value)) reads.push(null);
+    } else if (CALL_IN_TEXT.test(node.value?.cooked ?? node.value) || isNameAsText(node))
+      reads.push(null);
   }
-  for (const { uses } of names) uses.forEach(use);
+  for (const binding of names) {
+    if (binding.isUnclear || changes().isReached(binding)) reads.push(null);
+    binding.uses.forEach(use);
+  }
   return reads;
 }
