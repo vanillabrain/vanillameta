@@ -15,7 +15,7 @@ const CALL_IN_TEXT = /vanillameta\s*(?:\?\.|\.)\s*metric\s*\(/;
 function scriptsOf(html: string): { text: string; module?: boolean }[] {
   return [...html.matchAll(MARKUP)].flatMap(([, attributes, text, others]) => {
     if (text !== undefined)
-      return /\btype\s*=\s*["']?[^"'\s]*json/i.test(attributes)
+      return /\btype\s*=\s*["']?[^"'\s=]*json/i.test(attributes)
         ? []
         : [{ text, module: /\btype\s*=\s*["']?module/i.test(attributes) }];
     return [...(others ?? '').matchAll(HANDLER)].map(([, double, single, bare]) => ({
