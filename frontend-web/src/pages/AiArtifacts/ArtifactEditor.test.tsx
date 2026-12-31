@@ -8,8 +8,8 @@ import { dropDraft, keepDraft, keptDraft, lastSave, startSave } from './keptDraf
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
-const key = 'session|new:document';
-const text = (value: string): Draft => ({ kind: 'document', text: value });
+const key = 'session|new:html';
+const text = (value: string): Draft => ({ kind: 'html', text: value });
 // React pauses a transition for a render this slow, which lets an answer in before the effects run.
 function Slow({ then }: { then: () => void }) {
   const from = performance.now();
@@ -25,7 +25,7 @@ const open = (then: () => void) => {
   React.startTransition(() =>
     root.render(
       <MemoryRouter>
-        <ArtifactEditor kind="document" keepAs={key} onSave={vi.fn()} onDone={onDone} onCancel={vi.fn()} />
+        <ArtifactEditor kind="html" keepAs={key} onSave={vi.fn()} onDone={onDone} onCancel={vi.fn()} />
         <Slow then={then} />
       </MemoryRouter>,
     ),

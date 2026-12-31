@@ -1,13 +1,33 @@
 import { z } from 'zod';
 import { get, post } from '@/helpers/apiHelper';
+import type { TextAnchor } from '../Reports/reportAnchor';
 import { authorSchema, commentSchema } from '@/components/comments/commentModel';
 
 const uuid = z.string().uuid();
 const revision = z.number().int().positive();
+const offset = z.number().int().nonnegative();
+const anchorSchema = z.union([
+  z.literal('whole').transform(() => null),
+  z.object({
+    kind: z.literal('text'),
+    start: offset,
+    end: offset,
+    quote: z.string(),
+    prefix: z.string(),
+    suffix: z.string(),
+  }),
+]);
+const locationSchema = z.object({
+  status: z.enum(['exact', 'moved', 'ambiguous', 'detached']),
+  start: offset.optional(),
+  end: offset.optional(),
+});
 const threadSchema = z
   .object({
     id: uuid,
     artifactRevision: revision,
+    anchor: anchorSchema,
+    location: locationSchema,
     status: z.enum(['open', 'resolved']),
     statusVersion: z.number().int().nonnegative().safe(),
     createdAt: z.string(),
@@ -22,6 +42,7 @@ const threadSchema = z
 const listSchema = z.object({ revision, threads: z.array(threadSchema) }).strict();
 const writeSchema = z
   .object({
+    revision,
     replayed: z.boolean(),
     operation: z.enum(['artifact.thread.create', 'artifact.comment.reply', 'artifact.thread.status']),
     resultId: uuid,
@@ -40,7 +61,7 @@ export const artifactCommentApi = {
   async list(id: string, signal?: AbortSignal) {
     return listSchema.parse((await get(base(id), undefined, options(signal))).data);
   },
-  createThread(id: string, input: { requestId: string; revision: number; body: string }) {
+  createThread(id: string, input: { requestId: string; revision: number; body: string; anchor?: TextAnchor }) {
     return write(base(id), input);
   },
   reply(id: string, threadId: string, input: { requestId: string; body: string }) {

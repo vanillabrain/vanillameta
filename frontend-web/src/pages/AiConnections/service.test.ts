@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { get, post } from '@/helpers/apiHelper';
-import { aiConnectionsService, ConsentRequest, validateDecisionRedirect } from '@/api/aiConnectionsService';
+import { AI_SCOPES, aiConnectionsService, ConsentRequest, validateDecisionRedirect } from '@/api/aiConnectionsService';
 vi.mock('@/helpers/apiHelper', () => ({ get: vi.fn(), post: vi.fn() }));
 const KINDS = {
   'sources:read': 'read',
@@ -125,4 +126,10 @@ it('revokes only the selected grant with no retry or actor body', async () => {
   vi.mocked(post).mockResolvedValue({ data: { revoked: true } });
   await aiConnectionsService.disconnect('grant-id');
   expect(post).toHaveBeenCalledWith('/ai-connections/grant-id/disconnect', {}, { _retry: true, withCredentials: true });
+});
+
+it('knows every permission the server can ask for, or its approval screen would not open', () => {
+  const server = readFileSync('../backend-api/src/mcp-oauth/config.ts', 'utf8');
+  const listed = /mcpScopeSchema = z\.enum\(\[([^\]]*)\]/.exec(server)?.[1].match(/[a-z]+:[a-z-]+/g);
+  expect([...AI_SCOPES].sort()).toEqual(listed?.sort());
 });

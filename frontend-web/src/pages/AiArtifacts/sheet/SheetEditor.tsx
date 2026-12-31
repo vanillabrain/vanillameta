@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cellText, GRID_LIMITS, MAX_CELL, MAX_NAME, nameOf, pasteTable } from '../artifactDraft';
 import ArtifactToolbar from '../ArtifactToolbar';
-import { Form, Saved, STUCK, useAutosave } from '../autosave';
+import { Form, Saved, useAutosave } from '../autosave';
 import { keptDraft } from '../keptDrafts';
+import SaveProblem from '../SaveProblem';
 import { sheetSchema } from '../sheetSchema';
 import { columnLetters } from './references';
 import { showsMetrics } from './metricCells';
@@ -196,27 +197,18 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
     return () => document.removeEventListener('keydown', listen);
   }, []);
 
-  const close = async () => {
-    grid.current?.finish();
-    setLeaving(true);
-    if (await save.flush()) {
-      await onReload();
-      onClose();
-    } else setLeaving(false);
-  };
-  const drop = async () => {
-    save.discard();
+  const leave = async () => {
     await onReload();
     onClose();
   };
+  const close = async () => {
+    grid.current?.finish();
+    setLeaving(true);
+    if (await save.flush()) await leave();
+    else setLeaving(false);
+  };
 
-  const stuck = STUCK.includes(save.state);
   const cell = at.row < 0 ? sheet.columns[at.column] : sheet.rows[at.row][at.column];
-  const problem = stuck
-    ? t(`aiArtifact.sheet.state.${save.state}Why`)
-    : failed
-    ? t('aiArtifact.sheet.notCalculated')
-    : refused;
   return (
     <section ref={place} aria-label={t('aiArtifact.new.sheet')} className="flex min-w-0 flex-col">
       <ArtifactToolbar
@@ -264,24 +256,9 @@ export default function SheetEditor({ artifact, keepAs, actions, onReload, onSav
                 {note}
               </p>
             ))}
-            {problem && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-2 text-destructive"
-              >
-                <p className="min-w-0 flex-1 basis-60">{problem}</p>
-                {save.state === 'conflict' && (
-                  <Button size="sm" onClick={() => void save.overwrite()}>
-                    {t('aiArtifact.edit.overwrite')}
-                  </Button>
-                )}
-                {stuck && (
-                  <Button size="sm" variant="outline" onClick={() => void drop()}>
-                    {t(save.state === 'conflict' ? 'aiArtifact.slides.takeNewer' : 'aiArtifact.slides.leaveUnsaved')}
-                  </Button>
-                )}
-              </div>
-            )}
+            <SaveProblem save={save} kind="sheet" onLeave={leave}>
+              {failed ? t('aiArtifact.sheet.notCalculated') : refused}
+            </SaveProblem>
           </>
         }
       >

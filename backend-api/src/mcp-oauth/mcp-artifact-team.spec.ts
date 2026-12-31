@@ -222,6 +222,15 @@ describe('AI artifacts shared through MCP', () => {
       'vm_get_shared_artifact',
       'vm_list_shared_artifacts',
     ]);
+    // Resolving has its own scope; comments:write alone never brings the resolve tool.
+    expect(await names(['artifacts:read-shared', 'comments:write'])).not.toContain(
+      'vm_resolve_artifact_comment',
+    );
+    expect(await names(['artifacts:read-shared', 'comments:resolve'])).toEqual([
+      'vm_get_shared_artifact',
+      'vm_list_shared_artifacts',
+      'vm_resolve_artifact_comment',
+    ]);
   });
 
   it('shares with a teammate, whose own connection then finds and reads it', async () => {
@@ -523,6 +532,79 @@ describe('AI artifacts shared through MCP', () => {
       const refused = await theirs.call('vm_add_artifact_comment', add());
       expect(refused.json.error.code).toBe('UNAUTHORIZED');
       expect(await threadRows()).toBe(1);
+    });
+
+    it('resolves a thread only for its author or the owner, with the grant checked', async () => {
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      const mine = await commenter(owner);
+      const ownThread = (await mine.call('vm_add_artifact_comment', add({ body: 'Owner note' })))
+        .json.threadId;
+      const theirs = await commenter();
+      const theirThread = (await theirs.call('vm_add_artifact_comment', add({ body: 'Mate note' })))
+        .json.threadId;
+      const resolver = await connect(mate, ['artifacts:read-shared', 'comments:resolve']);
+      const resolve = (threadId: string, expectedStatusVersion: number, status = 'resolved') =>
+        resolver.call('vm_resolve_artifact_comment', {
+          id: artifactId,
+          threadId,
+          status,
+          expectedStatusVersion,
+          requestId: randomUUID(),
+          confirmWrite: true,
+        });
+
+      expect((await resolve(ownThread, 0)).json.error.code).toBe('FORBIDDEN');
+      expect((await resolve(theirThread, 1)).json.error.code).toBe('CONFLICT');
+      const done = await resolve(theirThread, 0);
+      expect(done.isError).toBe(false);
+      expect(assertGrant).toHaveBeenCalledWith(
+        expect.any(EntityManager),
+        expect.objectContaining({ actorId: mate }),
+        ['artifacts:read-shared', 'comments:resolve'],
+      );
+      const listed = (await mine.call('vm_list_artifact_comments', { id: artifactId })).json;
+      expect(listed.threads.find((thread: any) => thread.id === theirThread)).toMatchObject({
+        status: 'resolved',
+        statusVersion: 1,
+      });
+
+      assertGrant.mockRejectedValueOnce(new UnauthorizedException());
+      expect((await resolve(theirThread, 1, 'open')).json.error.code).toBe('UNAUTHORIZED');
+    });
+
+    it('places a quote on a document, asks for context when the quote repeats, and lists the location', async () => {
+      const markdown = 'Intro. Please check section 2. Then check it again.';
+      const docId = (
+        await artifacts.create({ actorId: owner }, ORG, {
+          kind: 'document',
+          title: 'Plan',
+          content: { markdown },
+        })
+      ).id;
+      await sharing.share(owner, docId, { recipientId: mate });
+      const theirs = await commenter();
+      const code = async (call: Promise<any>) => (await call).json.error.code;
+
+      expect(
+        await code(
+          theirs.call('vm_add_artifact_comment', add({ id: docId, anchor: { quote: 'check' } })),
+        ),
+      ).toBe('CONFLICT');
+      const placed = await theirs.call(
+        'vm_add_artifact_comment',
+        add({ id: docId, anchor: { quote: 'section 2', prefix: 'check ', suffix: '. Then' } }),
+      );
+      expect(placed.isError).toBe(false);
+      const listed = (await theirs.call('vm_list_artifact_comments', { id: docId })).json;
+      const at = markdown.indexOf('section 2');
+      expect(listed.threads[0]).toMatchObject({
+        anchor: { kind: 'text', start: at, end: at + 9, quote: 'section 2' },
+        location: { status: 'exact', start: at, end: at + 9 },
+      });
+      await sharing.share(owner, artifactId, { recipientId: mate });
+      expect(
+        await code(theirs.call('vm_add_artifact_comment', add({ anchor: { quote: 'Launch' } }))),
+      ).toBe('INVALID');
     });
 
     it('answers a write with its ids', async () => {

@@ -419,4 +419,215 @@ describe('AI artifact comments', () => {
     expect(await events(mate)).toEqual(['artifact.shared']);
     expect(await bell.unreadCount(as(mate))).toEqual({ count: 1 });
   });
+
+  describe('text anchors on a document', () => {
+    const markdown = 'Intro\n\nPlease check section 2. Then check it again.';
+    let documentId: string;
+    const anchorFor = (quote: string, from = 0) => {
+      const at = markdown.indexOf(quote, from);
+      return {
+        kind: 'text' as const,
+        start: at,
+        end: at + quote.length,
+        quote,
+        prefix: markdown.slice(Math.max(0, at - 32), at),
+        suffix: markdown.slice(at + quote.length, at + quote.length + 32),
+      };
+    };
+    const threadWith = (anchor: unknown, revision = 1) =>
+      comments.createThread(
+        documentId,
+        { requestId: randomUUID(), revision, body: 'Check this', anchor },
+        as(mate),
+      );
+    const headOf = async (text: string) => {
+      const current = await artifacts.get({ actorId: owner }, documentId);
+      await artifacts.update(
+        { actorId: owner },
+        { id: documentId, expectedRevision: current.revision, content: { markdown: text } },
+      );
+    };
+    const listed = async () => (await comments.list(documentId, as(mate))).threads[0];
+
+    beforeEach(async () => {
+      documentId = (
+        await artifacts.create({ actorId: owner }, ORG, {
+          kind: 'document',
+          title: 'Plan',
+          content: { markdown },
+        })
+      ).id;
+      await sharing.share(owner, documentId, { recipientId: mate });
+      await tick();
+    });
+
+    it('stores the place the quote has in the head, not the offsets the author sent', async () => {
+      const wrong = { ...anchorFor('section 2'), start: 0, end: 9 };
+      const { thread } = await threadWith(wrong, 1);
+      const at = markdown.indexOf('section 2');
+      expect(thread.anchor).toMatchObject({ kind: 'text', start: at, end: at + 9 });
+      expect(thread.location).toEqual({ status: 'exact', start: at, end: at + 9 });
+    });
+
+    it('accepts a text anchor written on an older revision of a document that saves itself', async () => {
+      await headOf('Intro. ' + markdown);
+      const { thread } = await threadWith(anchorFor('section 2'), 1);
+      expect(thread.artifactRevision).toBe(2);
+      expect(thread.anchor).toMatchObject({ quote: 'section 2' });
+    });
+
+    it('refuses with a code of its own when the quote is missing or in more than one place', async () => {
+      await expect(
+        threadWith({ ...anchorFor('section 2'), quote: 'section 9' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'ARTIFACT_ANCHOR_NOT_LOCATED' },
+      });
+      await expect(
+        threadWith({ ...anchorFor('check'), start: 0, end: 5, prefix: '', suffix: '' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'ARTIFACT_ANCHOR_NOT_LOCATED' },
+      });
+    });
+
+    it('refuses a text anchor on a kind that is not a document', async () => {
+      await expect(
+        comments.createThread(
+          artifactId,
+          { requestId: randomUUID(), revision: 1, body: 'x', anchor: anchorFor('Launch') },
+          as(mate),
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('refuses a quote that splits a character', async () => {
+      await expect(
+        threadWith({ ...anchorFor('section 2'), quote: '\uDE00 2' }),
+      ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it('takes the place along when the document is saved, and says when the words are gone', async () => {
+      const rows = '- Seoul: late\n- Busan: late\n';
+      await headOf(rows);
+      const place = (text: string, row: string) => {
+        const start = text.indexOf('late', text.indexOf(row));
+        return { status: 'exact', start, end: start + 4 };
+      };
+      const start = rows.indexOf('late');
+      await threadWith({
+        kind: 'text',
+        start,
+        end: start + 4,
+        quote: 'late',
+        prefix: '- Seoul: ',
+        suffix: '\n- Busan: late\n',
+      });
+
+      const longer = `- Daegu: late\n${rows}`;
+      await headOf(longer);
+      expect((await listed()).location).toEqual(place(longer, 'Seoul'));
+      await headOf('- Daegu: late\n- Busan: late\n');
+      expect(await listed()).toMatchObject({
+        location: { status: 'detached' },
+        anchor: { quote: 'late' },
+      });
+      await headOf(longer);
+      expect((await listed()).location).toEqual(place(longer, 'Seoul'));
+    });
+
+    it('takes the place along when an earlier version is restored', async () => {
+      await headOf(`${markdown} More.`);
+      await threadWith(anchorFor('section 2'));
+      await headOf(`Intro of today\n\n${markdown}`);
+      await artifacts.restore(
+        { actorId: owner },
+        { id: documentId, revision: 1, expectedRevision: 3 },
+      );
+      expect((await listed()).location).toMatchObject({ start: markdown.indexOf('section 2') });
+    });
+
+    it('hides removed words of an earlier thread from a colleague who came later', async () => {
+      const { thread } = await threadWith(anchorFor('section 2'));
+      await db.manager.update(
+        ArtifactCommentThread,
+        { id: thread.id },
+        { createdAt: '2020-01-01T00:00:00.000Z' },
+      );
+      await sharing.share(owner, documentId, { recipientId: peer });
+      const seenBy = async (user: number) =>
+        (await comments.list(documentId, as(user))).threads[0].anchor;
+
+      await headOf(markdown.replace('Please check', 'See'));
+      expect(await seenBy(peer)).toMatchObject({ quote: 'section 2', prefix: 'Intro\n\nSee ' });
+      await headOf('Nothing of it is left.');
+      expect(await seenBy(peer)).toMatchObject({ quote: '', prefix: '', suffix: '' });
+      expect(await seenBy(mate)).toMatchObject({ quote: 'section 2' });
+      expect(await seenBy(owner)).toMatchObject({ quote: 'section 2' });
+    });
+
+    it('gives nobody the text that was written and removed while they had no access', async () => {
+      await threadWith(anchorFor('section 2'));
+      await sharing.revoke(owner, documentId, String(mate));
+      await headOf(markdown.replace('section 2', 'section 2 (secret plan)'));
+      await headOf('Nothing of it is left.');
+      await sharing.share(owner, documentId, { recipientId: mate });
+      const { threads } = await comments.list(documentId, as(mate));
+      expect(threads[0].anchor).toMatchObject({ quote: 'section 2', prefix: '', suffix: '' });
+    });
+
+    it('answers the places of the revision it names when a save comes between its queries', async () => {
+      await threadWith(anchorFor('section 2'));
+      const now = `Intro of today\n\n${markdown}`;
+      const service = comments as any;
+      const open = service.open.bind(comments);
+      const opened = jest.spyOn(service, 'open').mockImplementationOnce(async (...args: any[]) => {
+        const artifact = await open(...args);
+        return { ...artifact, revision: artifact.revision - 1 };
+      });
+      await headOf(now);
+      const list = await comments.list(documentId, as(owner));
+      expect(opened).toHaveBeenCalledTimes(2);
+      expect(list).toMatchObject({
+        revision: 2,
+        threads: [{ location: { start: now.indexOf('section 2') } }],
+      });
+      opened.mockRestore();
+    });
+
+    it('does not place a whole-artifact thread on an old revision', async () => {
+      await headOf(markdown + ' More.');
+      await expect(
+        comments.createThread(
+          documentId,
+          { requestId: randomUUID(), revision: 1, body: 'Whole' },
+          as(mate),
+        ),
+      ).rejects.toMatchObject({ response: { code: 'REVISION_CONFLICT' } });
+    });
+  });
+
+  it('lets an AI resolve with its own provenance, and checks its grant inside the write', async () => {
+    const { thread } = await start(mate);
+    const resolve = (options: Record<string, unknown>) =>
+      comments.setThreadStatus(
+        artifactId,
+        thread.id,
+        { requestId: randomUUID(), status: 'resolved', expectedStatusVersion: 0 },
+        as(mate),
+        options,
+      );
+
+    await expect(
+      resolve({ ai: AI, beforeAccess: async () => Promise.reject(new Error('grant revoked')) }),
+    ).rejects.toThrow('grant revoked');
+    expect((await comments.list(artifactId, as(mate))).threads[0].status).toBe('open');
+
+    const done = await resolve({ ai: AI });
+    expect(done.thread).toMatchObject({ status: 'resolved', resolvedBy: 'mate' });
+    const notice = await db
+      .getRepository(ArtifactCommentNotification)
+      .findOneByOrFail({ recipientId: owner, event: 'thread.resolved' });
+    expect(notice).toMatchObject({ actorKind: 'ai', aiClientName: 'Claude' });
+  });
 });

@@ -15,6 +15,7 @@ export const SCOPE_LABELS: Record<AiScope, string> = {
   'reports:read': 'aiConnections.reportsRead',
   'comments:read': 'aiConnections.commentsRead',
   'comments:write': 'aiConnections.commentsWrite',
+  'comments:resolve': 'aiConnections.commentsResolve',
   'suggestions:write': 'aiConnections.suggestionsWrite',
   'shares:write': 'aiConnections.sharesWrite',
   'dashboards:read': 'aiConnections.dashboardsRead',

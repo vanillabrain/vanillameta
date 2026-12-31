@@ -133,8 +133,10 @@ export class McpArtifactService {
   }
 
   /** The comment service opens the transaction; the grant and grade are checked first inside it. */
-  private commentWrite(principal: McpOAuthPrincipal): ArtifactCommentOptions {
-    const scopes: McpScope[] = ['artifacts:read-shared', 'comments:write'];
+  private commentWrite(
+    principal: McpOAuthPrincipal,
+    scopes: McpScope[] = ['artifacts:read-shared', 'comments:write'],
+  ): ArtifactCommentOptions {
     return {
       beforeAccess: async manager => {
         await this.auth.assertGrant(manager, principal, scopes);
@@ -171,14 +173,49 @@ export class McpArtifactService {
 
   async addComment(
     principal: McpOAuthPrincipal,
-    { id, ...input }: { id: string; revision: number; body: string; requestId: string },
+    {
+      id,
+      anchor,
+      ...input
+    }: {
+      id: string;
+      revision: number;
+      body: string;
+      requestId: string;
+      anchor?: { quote: string; prefix?: string; suffix?: string };
+    },
   ) {
     return written(
       await this.comments.createThread(
         id,
-        input,
+        anchor ? { ...input, anchor: { kind: 'quote', ...anchor } } : input,
         this.actor(principal),
         this.commentWrite(principal),
+      ),
+    );
+  }
+
+  async resolve(
+    principal: McpOAuthPrincipal,
+    {
+      id,
+      threadId,
+      ...input
+    }: {
+      id: string;
+      threadId: string;
+      status: 'open' | 'resolved';
+      expectedStatusVersion: number;
+      requestId: string;
+    },
+  ) {
+    return written(
+      await this.comments.setThreadStatus(
+        id,
+        threadId,
+        input,
+        this.actor(principal),
+        this.commentWrite(principal, ['artifacts:read-shared', 'comments:resolve']),
       ),
     );
   }

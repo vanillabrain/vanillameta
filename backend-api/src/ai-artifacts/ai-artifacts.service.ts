@@ -15,7 +15,8 @@ import {
   AI_ARTIFACT_COMMENT_KIND,
   deleteArtifactComments,
 } from '../reports/artifact-comment-cleanup';
-import { editableArtifact, holdPublished } from './ai-artifact-access';
+import { editableArtifact, editShareStart, holdPublished } from './ai-artifact-access';
+import { carryComments } from './ai-artifact-comment-places';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactEntry } from './ai-artifact-entry.entity';
 import { AiArtifactImage } from './ai-artifact-image.entity';
@@ -51,7 +52,8 @@ const slidesContent = z
     },
     { message: 'slides need at least one <section>' },
   );
-const documentContent = z.object({ markdown: z.string().min(1).max(200_000) }).strict();
+// A document is saved while it is written, and it starts empty.
+const documentContent = z.object({ markdown: z.string().max(200_000) }).strict();
 const cell = z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()]);
 const sheetContent = z
   .object({
@@ -322,6 +324,13 @@ export class AiArtifactsService {
       .execute();
     if (!result.affected) throw new ConflictException('revision mismatch');
     await keepImages(manager, id, content, input.images);
+    if (current.kind === 'document')
+      await carryComments(
+        manager,
+        id,
+        String(current.content.markdown ?? ''),
+        String(content.markdown ?? ''),
+      );
     await holdPublished(manager, current);
     if (!input.continues || current.updatedBy !== actor.actorId)
       await this.keepReplaced(manager, current);
@@ -384,10 +393,11 @@ export class AiArtifactsService {
     actor: AiArtifactActor,
     input: { id: unknown; revision: unknown; expectedRevision: unknown },
     manager?: EntityManager,
+    scope: AiArtifactWriteScope = 'owner',
   ): Promise<AiArtifactSummary> {
     if (!manager)
       return metadataTransaction(this.repository.manager, transaction =>
-        this.restore(actor, input, transaction),
+        this.restore(actor, input, transaction, scope),
       );
     const artifactId = parse(idSchema, input.id, 'id');
     const revision = parse(revisionSchema, input.revision, 'revision');
@@ -395,11 +405,19 @@ export class AiArtifactsService {
     const expectedRevision = parse(revisionSchema, input.expectedRevision, 'expectedRevision');
     const earlier = await manager.findOneBy(AiArtifactVersion, { artifactId, revision });
     if (!earlier) throw new NotFoundException();
+    if (scope === 'editor') {
+      // A colleague restores only what they may list: saved after their edit share began. The share is
+      // read under the artifact lock, the same lock the update takes next.
+      await lockArtifact(manager, artifactId);
+      const since = await editShareStart(manager, actor.actorId, artifactId);
+      if (!since || earlier.savedAt <= since) throw new NotFoundException();
+    }
     // `update` checks the owner and the current revision, and keeps what the restore replaces.
     return this.update(
       actor,
       { id: artifactId, expectedRevision, title: earlier.title, content: earlier.content },
       manager,
+      scope,
     );
   }
 

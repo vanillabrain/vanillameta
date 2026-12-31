@@ -4,6 +4,7 @@ import { ENTERPRISE_ROLES, LEGACY_MEMBER_ROLE, roleAllows } from '../enterprise/
 import { User } from '../user/entities/user.entity';
 import { AiArtifactLink } from './ai-artifact-link.entity';
 import { AiArtifactShare } from './ai-artifact-share.entity';
+import { AiArtifactVersion } from './ai-artifact-version.entity';
 import { AiArtifact } from './ai-artifact.entity';
 
 export const MEMBER_ROLES = [...ENTERPRISE_ROLES, LEGACY_MEMBER_ROLE];
@@ -79,6 +80,39 @@ export async function holdPublished(manager: EntityManager, replaced: AiArtifact
     { artifactId: id, revision: IsNull() },
     { revision, title, content: content as never },
   );
+}
+
+/**
+ * The earlier versions `v` that a colleague may have: those saved after their edit share began. The share is checked in
+ * the statement that reads the versions, so that nothing saved after it was revoked can come with them.
+ */
+export function versionsSinceShare(manager: EntityManager, actorId: number, artifactId: string) {
+  const open = openShares(manager)
+    .andWhere('s.artifactId = v.artifactId AND s.recipientId = :actorId AND s.permission = :edit')
+    .andWhere('s.createdAt < v.savedAt')
+    .select('s.recipientId');
+  return manager
+    .createQueryBuilder(AiArtifactVersion, 'v')
+    .where('v.artifactId = :artifactId')
+    .andWhere(`EXISTS (${open.getQuery()})`)
+    .setParameters({ ...open.getParameters(), actorId, artifactId, edit: 'edit' });
+}
+
+/** When the actor's open edit share of this artifact began; null without one. */
+export async function editShareStart(
+  manager: EntityManager,
+  actorId: number,
+  artifactId: string,
+): Promise<string | null> {
+  const row = await openShares(manager)
+    .andWhere('s.artifactId = :artifactId AND s.recipientId = :actorId AND s.permission = :edit', {
+      artifactId,
+      actorId,
+      edit: 'edit',
+    })
+    .select('s.createdAt', 'since')
+    .getRawOne<{ since: string }>();
+  return row?.since ?? null;
 }
 
 export function openLinks(manager: EntityManager) {

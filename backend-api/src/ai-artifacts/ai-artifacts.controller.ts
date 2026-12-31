@@ -225,6 +225,36 @@ export class AiArtifactsController {
     });
   }
 
+  /** Earlier versions for a colleague with edit rights: only those saved after their share began. */
+  @Get('shared/:id/versions')
+  sharedVersions(@Req() req: AiArtifactRequest, @Param('id') id: string) {
+    return this.sharing.sharedVersions(actorOf(req).actorId, id);
+  }
+
+  @Get('shared/:id/versions/:revision')
+  sharedVersion(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('revision') revision: string,
+  ) {
+    return this.sharing.sharedVersion(actorOf(req).actorId, id, revision);
+  }
+
+  @Post('shared/:id/versions/:revision/restore')
+  restoreShared(
+    @Req() req: AiArtifactRequest,
+    @Param('id') id: string,
+    @Param('revision') revision: string,
+    @Body() body: { expectedRevision?: unknown },
+  ) {
+    const actor = { actorId: actorOf(req).actorId, epoch: requestEpoch(req) };
+    return this.writer.restoreShared(actor, {
+      id,
+      revision: Number(revision),
+      expectedRevision: body?.expectedRevision,
+    });
+  }
+
   /** A copy that belongs to the reader. */
   @Post(':id/copy')
   copy(@Req() req: AiArtifactRequest, @Param('id', ParseUUIDPipe) id: string) {

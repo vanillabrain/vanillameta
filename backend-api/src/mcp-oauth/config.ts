@@ -7,6 +7,7 @@ export const mcpScopeSchema = z.enum([
   'reports:read',
   'comments:read',
   'comments:write',
+  'comments:resolve',
   'suggestions:write',
   'shares:write',
   'dashboards:read',

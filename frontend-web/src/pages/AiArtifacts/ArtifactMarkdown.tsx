@@ -2,24 +2,23 @@ import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import Markdown, { Components, defaultUrlTransform } from 'react-markdown';
 import { cn } from '@/lib/utils';
+import { LOOK } from './documentLook';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
 import { ImagesContext, imageAt } from './shownImages';
-
-const PAGE = 'flex min-w-0 flex-col gap-4 text-[15px] leading-7 break-words';
 
 type HeadingProps = React.PropsWithChildren<unknown>;
 
 // The page title is the h1, so a document's headings start one level below it.
 const heading = (Tag: 'h2' | 'h3' | 'h4' | 'h5' | 'h6', size: string) =>
   function Heading({ children }: HeadingProps) {
-    return <Tag className={cn('font-semibold tracking-tight text-balance first:mt-0', size)}>{children}</Tag>;
+    return <Tag className={cn(LOOK.heading, size)}>{children}</Tag>;
   };
 
 /** The artifact's own pictures only: loading one from elsewhere would tell its server who opened it and when. */
 function Picture({ src, alt }: { src?: string; alt?: string }) {
   const url = imageAt(src, useContext(ImagesContext));
-  if (url) return <img src={url} alt={alt ?? ''} className="h-auto max-w-full rounded-lg" />;
+  if (url) return <img src={url} alt={alt ?? ''} className={LOOK.img} />;
   if (src?.startsWith('vm-image:')) return <span className="text-muted-foreground">{alt}</span>;
   return (
     <a href={src} target="_blank" rel="noopener noreferrer" className="break-all text-primary underline">
@@ -29,57 +28,51 @@ function Picture({ src, alt }: { src?: string; alt?: string }) {
 }
 
 const components: Components = {
-  h1: heading('h2', 'mt-8 text-[1.75rem] leading-9'),
-  h2: heading('h3', 'mt-7 text-xl leading-8'),
-  h3: heading('h4', 'mt-5 text-lg'),
-  h4: heading('h5', 'mt-4 text-base'),
-  h5: heading('h6', 'mt-4 text-base'),
-  h6: heading('h6', 'mt-4 text-sm'),
+  h1: heading('h2', LOOK.h1),
+  h2: heading('h3', LOOK.h2),
+  h3: heading('h4', LOOK.h3),
+  h4: heading('h5', LOOK.h4),
+  h5: heading('h6', LOOK.h5),
+  h6: heading('h6', LOOK.h6),
   // A footnote and its way back stay on the page.
   a: ({ href, id, children }) => (
     <a
       id={id}
       href={href}
       {...(href?.startsWith('#') ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
-      className="break-all text-primary underline"
+      className={LOOK.a}
     >
       {children}
     </a>
   ),
   img: ({ src, alt }) => <Picture src={src} alt={alt} />,
   table: ({ children }) => (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-sm">{children}</table>
+    <div className={LOOK.tableFrame}>
+      <table className={LOOK.table}>{children}</table>
     </div>
   ),
   th: ({ children, style }) => (
-    <th style={style} className="border-b border-border px-3 py-2 text-left font-semibold">
+    <th style={style} className={LOOK.th}>
       {children}
     </th>
   ),
   td: ({ children, style }) => (
-    <td style={style} className="border-b border-border px-3 py-2 tabular-nums">
+    <td style={style} className={LOOK.td}>
       {children}
     </td>
   ),
   ul: ({ children, className }) => (
-    <ul className={cn('flex flex-col gap-1 pl-6', className?.includes('task-list') ? 'list-none' : 'list-disc')}>
-      {children}
-    </ul>
+    <ul className={className?.includes('task-list') ? LOOK.taskList : LOOK.ul}>{children}</ul>
   ),
   ol: ({ children, start }) => (
-    <ol start={start} className="flex list-decimal flex-col gap-1 pl-6">
+    <ol start={start} className={LOOK.ol}>
       {children}
     </ol>
   ),
-  blockquote: ({ children }) => (
-    <blockquote className="flex flex-col gap-2 border-l-2 border-primary/40 pl-4 text-muted-foreground">
-      {children}
-    </blockquote>
-  ),
-  pre: ({ children }) => <pre className="overflow-x-auto rounded-lg bg-muted p-4 text-sm [&_code]:p-0">{children}</pre>,
-  code: ({ children }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.9em]">{children}</code>,
-  hr: () => <hr className="border-border" />,
+  blockquote: ({ children }) => <blockquote className={LOOK.blockquote}>{children}</blockquote>,
+  pre: ({ children }) => <pre className={LOOK.pre}>{children}</pre>,
+  code: ({ children }) => <code className={LOOK.code}>{children}</code>,
+  hr: () => <hr className={LOOK.hr} />,
 };
 
 const urlTransform = (url: string, name: string) =>
@@ -91,7 +84,7 @@ export function MarkdownPage({ tree }: { tree: MarkdownTree }) {
     () => <Markdown rehypePlugins={[() => () => tree]} components={components} urlTransform={urlTransform} />,
     [tree],
   );
-  return <div className={PAGE}>{page}</div>;
+  return <div className={LOOK.page}>{page}</div>;
 }
 
 /** Past the time limit this throws, and ArtifactBody shows the text as it was written. */
@@ -109,7 +102,7 @@ export default function ArtifactMarkdown({ markdown }: { markdown: string }) {
   const tree = useMarkdownTree(markdown);
   if (tree) return <MarkdownPage tree={tree} />;
   return (
-    <div className={PAGE}>
+    <div className={LOOK.page}>
       <p role="status" className="text-muted-foreground">
         {t('aiArtifact.loading')}
       </p>

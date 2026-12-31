@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { History, MessageSquare, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { History, MessageSquare, MessageSquarePlus, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
@@ -23,7 +23,17 @@ import type { Saved } from './autosave';
 import type { SeenSheet } from './sheet/seenSheet';
 import SheetEditor from './sheet/SheetEditor';
 import SlidesEditor from './slides/SlidesEditor';
+import type { TextAnchor } from '../Reports/reportAnchor';
+import { carryAnchors } from './carriedAnchors';
+import { useCommentPlaces } from './useCommentPlaces';
+import { usePassages } from './usePassages';
 import { EarlierVersion, useVersionHistory, VersionList, VersionOutcome } from './VersionHistory';
+
+// Only who writes needs it, and it is as large as the rest of the page.
+const DocumentEditor = lazy(() => import('./document/DocumentEditor'));
+
+const OFFERS =
+  'sticky bottom-4 z-20 mx-auto flex max-w-full flex-wrap items-center justify-center gap-2 self-center px-3 print:hidden';
 
 type Panel = 'versions' | 'comments' | 'share' | 'ai';
 type Props = {
@@ -41,8 +51,11 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const { t, i18n } = useTranslation();
   const { id, revision, canEdit } = artifact;
   const owned = artifact.ownership === 'owned';
-  // Versions, restore, share and delete are the owner's; the grade decides the owner's restore and delete.
-  const canRestore = owned && artifact.canDelete;
+  // Share and delete are the owner's; the grade decides the owner's restore and delete.
+  const canDelete = owned && artifact.canDelete;
+  // Someone who may edit sees and brings back what was saved after it was shared with them.
+  const seesVersions = owned || canEdit;
+  const canRestore = owned ? canDelete : canEdit;
   const { linked: linkedThread, visit } = useThreadLink();
   const keepAs = draftKey(scope, id);
   // Unsaved text from an earlier visit opens the editor again, also after the right to edit was taken away:
@@ -97,9 +110,81 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     setSeenVisit(visit);
     if (linkedThread) setPanel('comments');
   }
-  const history = useVersionHistory({ id, revision, scope, enabled: owned, onChanged: onReload });
+  const history = useVersionHistory({ id, owned, revision, scope, enabled: seesVersions, onChanged: onReload });
   useEffect(() => setMarked(null), [revision, editing, history.viewing]);
   const comments = useArtifactComments(id, scope);
+  const [marking, setMarking] = useState<{ anchor: TextAnchor; of: string } | null>(null);
+  const [passageProblem, setPassageProblem] = useState<'long' | 'unclear' | null>(null);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [pickedThread, setPickedThread] = useState<{ id: string } | null>(null);
+  const [writtenText, setWrittenText] = useState<string | null>(null);
+  const [page, setPage] = useState<HTMLElement | null>(null);
+  const isDocument = artifact.kind === 'document';
+  const markdown = !isDocument || history.viewing !== null ? null : editing ? writtenText : `${artifact.content.markdown}`;
+  const saved = isDocument ? { revision, markdown: `${artifact.content.markdown}` } : null;
+  const places = useCommentPlaces(comments.data, saved, markdown);
+  const hasLost = !!places && Array.from(places.values()).some(place => !place);
+  const lastRevision = useRef(revision);
+  useEffect(() => {
+    // Words that came back get their place from the server, and so do all when someone else saved in between.
+    const isSkipped = isDocument && revision > lastRevision.current + 1;
+    lastRevision.current = revision;
+    if (hasLost || isSkipped) void comments.refetch();
+  }, [revision]);
+  const passages = (comments.data?.threads ?? []).flatMap(({ id: thread, status }) => {
+    const anchor = places?.get(thread);
+    return anchor && (status === 'open' || thread === activeThread) ? [{ id: thread, anchor }] : [];
+  });
+  // The page is written on while the comment is.
+  const markedNow = useMemo(
+    () => marking && markdown !== null && carryAnchors([marking.anchor], marking.of, markdown)[0],
+    [marking, markdown],
+  );
+  // The words are gone from the page: the comment keeps its text, but has no place until another is chosen.
+  const detached = !!marking && markdown !== null && !markedNow;
+  const passage = detached ? null : markedNow || marking?.anchor || null;
+  if (markedNow) passages.push({ id: 'new', anchor: markedNow });
+  const pick = useCallback((thread: string) => {
+    if (thread === 'new') return;
+    setPickedThread({ id: thread });
+    setPanel('comments');
+  }, []);
+  const { canTake, take } = usePassages({
+    root: page,
+    markdown,
+    passages,
+    active: passage ? 'new' : panel === 'comments' ? activeThread : null,
+    onPick: pick,
+  });
+  useEffect(() => setPassageProblem(null), [canTake]);
+  const commentOnMarked = () => {
+    const taken = take();
+    if (typeof taken === 'string') {
+      setPassageProblem(taken);
+      return;
+    }
+    setMarking({ anchor: taken, of: markdown ?? '' });
+    setPanel('comments');
+  };
+  const commentOffer = canTake && (
+    <>
+      {passageProblem && (
+        <span role="alert" className="rounded-md bg-background px-3 py-2 text-sm text-destructive shadow-lg">
+          {t(`aiArtifact.comments.${passageProblem === 'long' ? 'tooLong' : 'markAgain'}`)}
+        </span>
+      )}
+      <Button
+        variant="outline"
+        className="shadow-lg"
+        // A press would take the mark away before the click.
+        onMouseDown={event => event.preventDefault()}
+        onClick={commentOnMarked}
+      >
+        <MessageSquarePlus />
+        {t('aiArtifact.comments.onMarked')}
+      </Button>
+    </>
+  );
   const open = comments.data?.threads.filter(thread => thread.status === 'open').length ?? 0;
 
   const side = useRef<HTMLElement>(null);
@@ -176,6 +261,21 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             onSaved={onSaved}
             onClose={() => setEditing(false)}
           />
+        ) : editing && artifact.kind === 'document' ? (
+          <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
+            <div ref={setPage} className="flex min-w-0 flex-col">
+              <DocumentEditor
+                artifact={artifact}
+                keepAs={keepAs}
+                actions={commentsButton}
+                onReload={onReload}
+                onSaved={onSaved}
+                onClose={() => setEditing(false)}
+                onText={setWrittenText}
+              />
+              {commentOffer && <div className={OFFERS}>{commentOffer}</div>}
+            </div>
+          </Suspense>
         ) : editing ? (
           <EditArtifact
             artifact={artifact}
@@ -235,7 +335,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                 </>
               }
             >
-              {owned && button('versions', t('aiArtifact.versions.title'), <History />)}
+              {seesVersions && button('versions', t('aiArtifact.versions.title'), <History />)}
               {canEdit &&
                 history.viewing === null &&
                 button(
@@ -254,7 +354,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   <UserPlus />,
                   <span className="max-sm:hidden">{t('aiArtifact.share.add')}</span>,
                 )}
-              {canRestore && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} disabled={aiBusy} />}
+              {canDelete && <DeleteArtifact id={id} revision={revision} onDeleted={onDeleted} disabled={aiBusy} />}
               {canEdit && history.viewing === null && (
                 <Button
                   disabled={history.restoring || aiBusy}
@@ -276,7 +376,7 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   {preview && <DraftPreview draft={preview} images={artifact.images} />}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
-                  <div className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
+                  <div ref={setPage} className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody
                       artifact={artifact}
                       reader="member"
@@ -291,20 +391,25 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       slideAt={slideAt}
                     />
                   </div>
-                  {canEdit && marked && !preview && !aiBusy && (
-                    <Button
-                      className="sticky bottom-4 z-20 self-center shadow-lg print:hidden"
-                      // A press would take the mark away before the click.
-                      onMouseDown={event => event.preventDefault()}
-                      onClick={() => {
-                        setAbout({ part: marked, revision });
-                        setMarked(null);
-                        setPanel('ai');
-                      }}
-                    >
-                      <Sparkles />
-                      {t('aiArtifact.ai.selectedAsk')}
-                    </Button>
+                  {!preview && (commentOffer || (canEdit && marked && !aiBusy)) && (
+                    <div className={OFFERS}>
+                      {commentOffer}
+                      {canEdit && marked && !aiBusy && (
+                        <Button
+                          className="shadow-lg"
+                          // A press would take the mark away before the click.
+                          onMouseDown={event => event.preventDefault()}
+                          onClick={() => {
+                            setAbout({ part: marked, revision });
+                            setMarked(null);
+                            setPanel('ai');
+                          }}
+                        >
+                          <Sparkles />
+                          {t('aiArtifact.ai.selectedAsk')}
+                        </Button>
+                      )}
+                    </div>
                   )}
                 </>
               ) : (
@@ -338,9 +443,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             <X />
           </Button>
         </div>
-        {owned && (
+        {seesVersions && (
           <div hidden={panel !== 'versions'}>
-            <VersionList history={history} />
+            <VersionList history={history} owned={owned} />
           </div>
         )}
         {owned && panel === 'share' && (
@@ -379,6 +484,13 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
             revision={revision}
             scope={scope}
             proposal={report}
+            passage={passage}
+            choice={marking}
+            detached={detached}
+            onPassage={chosen => setMarking(current => (current === chosen ? null : current))}
+            places={places}
+            picked={pickedThread}
+            onActive={setActiveThread}
             pausedOnEarlier={history.viewing !== null && history.viewing !== revision}
             onStale={async () => !(await onReload()).isError}
           />

@@ -107,6 +107,45 @@ export default {
       sent: 'The names of the chosen data, its metrics and its columns are sent too. Values are not.',
     },
     cannotDraw: 'This content cannot be drawn.',
+    document: {
+      untitled: 'Untitled document',
+      notMade: 'The document could not be made. Try again in a moment.',
+      body: 'Body',
+      placeholder: 'Start writing. “# ” makes a heading and “- ” a list.',
+      asPage: 'Edit as a page',
+      asMarkdown: 'Edit as Markdown',
+      tooHeavy: 'This document takes too long to read, so it can only be edited as Markdown.',
+      refused:
+        'That was not changed, because it could not be saved as it looks. Change the cells one at a time, or edit as Markdown.',
+      block: 'Kind of text',
+      paragraph: 'Text',
+      heading: 'Heading {{level}}',
+      code: 'Code',
+      strike: 'Strikethrough',
+      inlineCode: 'Code in a line',
+      link: 'Link',
+      address: 'Address',
+      addressWrong: 'This address cannot be used. Enter one that starts with https://.',
+      setLink: 'Set',
+      unlink: 'Remove link',
+      bullet: 'Bulleted list',
+      ordered: 'Numbered list',
+      task: 'Task list',
+      quote: 'Quote',
+      rule: 'Divider',
+      table: 'Change the table',
+      inTable: 'Table',
+      removeTable: 'Delete table',
+      state: {
+        conflictWhy:
+          'This document was changed elsewhere in the meantime. If you save this text, the other one stays in the version history.',
+        refusedWhy: 'You may not save this. Your changes are still on the screen.',
+        noTitleWhy: 'Enter a title. It is saved once there is one.',
+        tooLongWhy: 'The document is too long. Up to 200,000 characters can be saved.',
+        imagesTooLargeWhy: 'The new images are too large. It is saved once some are removed.',
+        rejectedWhy: 'It could not be saved. If you added many images, remove some. Your changes are still on the screen.',
+      },
+    },
     sheet: {
       untitled: 'Untitled sheet',
       notMade: 'The sheet could not be made. Try again in a moment.',
@@ -167,6 +206,7 @@ export default {
     export: {
       title: 'Download',
       excel: 'Excel (XLSX)',
+      word: 'Word (DOCX)',
       pptx: 'PowerPoint (PPTX)',
       pdf: 'Save as PDF or print',
       failed: 'The file could not be made. Try again in a moment.',
@@ -403,6 +443,16 @@ export default {
         'Buttons and charts on this page do not work in this browser. Open it in a current Chrome or Edge on a PC or Android to use them.',
     },
     comments: {
+      onMarked: 'Comment on selection',
+      newOnPassage: 'New comment on the selection',
+      wholeInstead: 'Comment on everything instead',
+      lost: 'This passage was not found in the document as it is now',
+      tooLong: 'Up to 2,000 characters can be selected.',
+      markAgain: 'Its place was not found. Select some of the words around it, too.',
+      passageGone:
+        'The selected words are not in the saved document. Send it again once it is saved, or select them again. Your text is still here.',
+      passageDeleted:
+        'The selected words were deleted from the document. Select other words or comment on everything. Your text is still here.',
       title: 'Comments',
       count: 'Comments, {{count}} open',
       audience:
@@ -425,6 +475,8 @@ export default {
     },
     versions: {
       title: 'Version history',
+      sinceShared: 'You see only the versions saved after it was shared with you.',
+      noneShared: 'There are no earlier versions you can see yet.',
       none: 'No earlier versions yet. Each update keeps what it replaced here.',
       kept: 'The latest {{limit}} earlier versions are kept; older ones are removed.',
       item: 'Version {{revision}}',
@@ -472,6 +524,7 @@ export default {
     reportsRead: 'Read reports you own or that were shared with you',
     commentsRead: 'Read report, dashboard and artifact comments and edit proposals you can see',
     commentsWrite: 'Add report, dashboard and artifact comments and replies as the AI',
+    commentsResolve: 'Resolve and reopen artifact comments as the AI',
     suggestionsWrite: 'Propose report text edits',
     sharesWrite: 'Share my reports with members of my organization',
     sharesWriteWarning:
