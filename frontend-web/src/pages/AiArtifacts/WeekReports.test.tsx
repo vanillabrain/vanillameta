@@ -119,7 +119,7 @@ it('reports what the page read by date for last week, after it listed the values
   const { ask } = open();
   await ask(byDay(7), { id: 8, by: 'day', per: 'month' }, { id: 8 });
   expect(await strip()).toHaveTextContent('아직 보고하지 않은 지표: 주문 (day)');
-  expect(await strip()).toHaveTextContent('날짜로 읽지 않아 보고하지 않는 지표: 주문');
+  expect(await strip()).not.toHaveTextContent('날짜로 읽지 않아');
   press('다시 보고하기');
   const dialog = await screen.findByRole('alertdialog');
   await waitFor(() => expect(dialog).toHaveTextContent('30원'));
@@ -134,6 +134,13 @@ it('reports what the page read by date for last week, after it listed the values
     [`/ai-artifacts/${id}/week-reports/${LAST}`, { metricId: 8, dateColumn: 'day' }],
   ]);
   expect(await strip()).toHaveTextContent(/매출 \(day\)1,200원me/);
+});
+
+it('says which metrics are not read by date, without those that are read by date as well', async () => {
+  server = status({ reports: [report()] });
+  await open().ask({ id: 7 }, byDay(7), { id: 8 });
+  await waitFor(async () => expect(await strip()).toHaveTextContent(/날짜로 읽지 않아 보고하지 않는 지표: 주문$/));
+  expect(await strip()).toHaveTextContent('매출 (day)1,200원');
 });
 
 it('gives the focus back to the button when the list is closed', async () => {
@@ -455,7 +462,7 @@ it('lists the metrics that the cells of a sheet read by date', async () => {
   const rows = [['=METRIC(7, "day", "2026-12-21", "week")'], ['=METRIC(8, "day", "2026-12-21")'], ['=METRIC(8)']];
   open({ kind: 'sheet', content: { columns: ['a'], rows } });
   await waitFor(async () => expect(await strip()).toHaveTextContent('보고하지 않은 지표: 매출 (day), 주문 (day)'));
-  expect(await strip()).toHaveTextContent('날짜로 읽지 않아 보고하지 않는 지표: 주문');
+  expect(await strip()).not.toHaveTextContent('날짜로 읽지 않아');
 });
 
 it('says so when the reports cannot be loaded, and loads them on request', async () => {

@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { TextField } from '@/components/ui/text-field';
 import DeleteButton from '@/components/button/DeleteButton';
 import type { ListedMetric } from '@/api/companyMetricService';
-import { proposalIn } from '@/api/metricProposal';
+import { calculationOf, columnName, proposalIn } from '@/api/metricProposal';
 import MetricService, { MetricDefinition } from '@/api/metricService';
 import CompanyMetricForm from './CompanyMetricForm';
 import CompanyMetricValues, { companyTable } from './CompanyMetricValues';
@@ -179,6 +179,12 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const set = (key: TextFieldKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(prev => ({ ...prev, [key]: e.target.value }));
 
+  const calculation = (m: any) => {
+    const { aggregation, expression: column, columnLabel, tableName, groupBy } = m;
+    if (m.definition && ['SUM', 'COUNT', 'AVG'].includes(aggregation))
+      return calculationOf(t, { ...companyTable(m), aggregation, column, columnLabel });
+    return `${aggregation}(${columnName(column, columnLabel)}) FROM ${tableName}${groupBy ? ` GROUP BY ${groupBy}` : ''}`;
+  };
   const proposed = !!proposal && proposal !== 'broken';
   const companyForm = {
     scope,
@@ -234,8 +240,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold [overflow-wrap:anywhere]">{m.name}</p>
                     <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                      {m.aggregation}({m.expression}) FROM {m.tableName}
-                      {m.groupBy ? ` GROUP BY ${m.groupBy}` : ''}
+                      {calculation(m)}
                       {m.description && m.description !== m.name ? ` — ${m.description}` : ''}
                     </p>
                   </div>
