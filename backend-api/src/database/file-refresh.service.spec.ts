@@ -256,6 +256,106 @@ describe('durable file refresh using actual SQLite and DuckDB worker', () => {
       else process.env.ACCESS_SECRET = previousSecret;
     }
   });
+  describe('at five kept versions', () => {
+    const keyed = (amount: string, updated: string) => ({
+      originalname: 'keyed.csv',
+      buffer: Buffer.from(
+        'order_id,updated_at,amount\n1,' + updated + ' 00:00:00,' + amount + '\n',
+      ),
+    });
+    const begin = async (upload = file('60.00'), confirmed?: string, correction?: unknown) => {
+      const requestId = randomUUID();
+      await service.start(
+        id,
+        upload,
+        (
+          await state()
+        ).revision,
+        requestId,
+        1,
+        correction,
+        AUTH_EPOCH,
+        confirmed,
+      );
+      return requestId;
+    };
+    const fill = async (uploads: any[]) => {
+      for (const upload of uploads)
+        await files.replaceFile(id, upload, (await state()).revision, 1, AUTH_EPOCH);
+    };
+    beforeEach(() => fill(['20.00', '30.00', '40.00', '50.00'].map(file)));
+
+    it('drops the confirmed version', async () => {
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(undefined, oldest);
+      await settle();
+      expect((await service.get(id, requestId, 1)).status).toBe('succeeded');
+      const { versions } = await state();
+      expect(versions).toHaveLength(5);
+      expect(versions.map(v => v.id)).not.toContain(oldest);
+      await expect(fs.stat(path.join(root, oldest))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+    it('drops the confirmed version for a correction', async () => {
+      id = (await files.uploadFile(keyed('10', '2025-01-01'), 1, AUTH_EPOCH)).data.id;
+      await fill(['02', '03', '04', '05'].map(day => keyed('10', '2025-01-' + day)));
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(keyed('90', '2025-02-01'), oldest, {
+        keyColumn: 'order_id',
+        updatedAtColumn: 'updated_at',
+      });
+      await settle();
+      expect((await service.get(id, requestId, 1)).status).toBe('succeeded');
+      const { versions } = await state();
+      expect(versions).toHaveLength(5);
+      expect(versions.map(v => v.id)).not.toContain(oldest);
+    });
+    it('stops and says so when another version would go by the time it runs', async () => {
+      const schedule = jest.spyOn(service as any, 'schedule').mockImplementation(() => undefined);
+      const oldest = (await state()).dropVersionId;
+      const requestId = await begin(undefined, oldest);
+      await files.restoreFile(
+        id,
+        { expectedRevision: (await state()).revision, versionId: oldest },
+        1,
+        AUTH_EPOCH,
+      );
+      const before = await state();
+      expect(before.dropVersionId).not.toBe(oldest);
+      schedule.mockRestore();
+      // A new instance has only what the job row carries.
+      service = make();
+      await service.retry(id, requestId, 1, AUTH_EPOCH);
+      await settle();
+      const job = await service.get(id, requestId, 1);
+      expect(job.status).toBe('failed');
+      expect(job.error.message).toContain('지워질 버전이 확인한 버전과 달라');
+      expect(await state()).toEqual(before);
+      for (const { id: version } of before.versions) await fs.stat(path.join(root, version));
+    });
+    it('frees the space of an earlier failed removal before it checks the storage limit', async () => {
+      const { revision: base, dropVersionId: oldest } = await state();
+      const removal = jest
+        .spyOn(worker, 'removeOwnedImport')
+        .mockRejectedValue(new Error('server stopped'));
+      await files.replaceFile(id, file('60.00'), base, 1, AUTH_EPOCH, undefined, undefined, oldest);
+      await fs.stat(path.join(root, oldest));
+      removal.mockRestore();
+      jest.spyOn(service as any, 'schedule').mockImplementation(() => undefined);
+      jest.spyOn(files, 'assertUploadWithinLimits').mockImplementation(async () => {
+        await expect(fs.stat(path.join(root, oldest))).rejects.toMatchObject({ code: 'ENOENT' });
+      });
+      await begin(file('70.00'), (await state()).dropVersionId);
+    });
+    it('stops and asks for a confirmation when none was given', async () => {
+      const before = await state();
+      const requestId = await begin();
+      await settle();
+      const job = await service.get(id, requestId, 1);
+      expect(job.status).toBe('failed');
+      expect(job.error.message).toContain('지워질 버전을 먼저 확인해 주세요');
+      expect(await state()).toEqual(before);
+    });
+  });
   it('rejects a different payload or actor without applying an additional version', async () => {
     const requestId = randomUUID();
     await service.start(id, file(), revision, requestId, 1, undefined, AUTH_EPOCH);

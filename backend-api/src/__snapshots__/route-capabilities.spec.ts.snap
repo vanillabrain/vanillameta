@@ -299,6 +299,7 @@ Array [
   "PUT /dashboard/:id/library -> personal",
   "PUT /database/:id -> source",
   "PUT /dataset/:id -> write",
+  "PUT /enterprise/settings -> manage",
   "PUT /mcp/artifact-images -> public",
   "PUT /metric/:id -> write",
   "PUT /monitoring/slow-queries/:id/resolve -> operator",

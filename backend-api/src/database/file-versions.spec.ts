@@ -284,7 +284,7 @@ describe('file version replacement', () => {
     const before = (await service.fileVersions(id, 7)).data;
     expect(before.versions).toHaveLength(5);
     await expect(service.replaceFile(id, file(60), before.revision, 7, 0)).rejects.toBeInstanceOf(
-      BadRequestException,
+      ConflictException,
     );
     expect(await service.replaceFile(id, file(50), before.revision, 7, 0)).toMatchObject({
       unchanged: true,
@@ -297,6 +297,168 @@ describe('file version replacement', () => {
     );
     expect(await sum()).toBe(10);
     expect(directories()).toHaveLength(5);
+  });
+  it('takes an empty confirmation as none, below the limit', async () => {
+    const { revision } = (await service.fileVersions(id, 7)).data;
+    const { data } = await service.replaceFile(
+      id,
+      file(20),
+      revision,
+      7,
+      0,
+      undefined,
+      undefined,
+      '',
+    );
+    expect(data.versions).toHaveLength(2);
+  });
+  it('deletes the oldest version only when the person confirms the one they saw', async () => {
+    for (const n of [20, 30, 40, 50])
+      await service.replaceFile(
+        id,
+        file(n),
+        (
+          await service.fileVersions(id, 7)
+        ).data.revision,
+        7,
+        0,
+      );
+    const before = (await service.fileVersions(id, 7)).data;
+    const oldest = before.versions[0];
+    expect(before.dropVersionId).toBe(oldest.id);
+    await expect(
+      service.replaceFile(
+        id,
+        file(60),
+        before.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        before.versions[1].id,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(directories()).toHaveLength(5);
+    const after = (
+      await service.replaceFile(
+        id,
+        file(60),
+        before.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        oldest.id,
+      )
+    ).data;
+    expect(after.versions.map(v => v.id)).not.toContain(oldest.id);
+    expect(after.versions).toHaveLength(5);
+    expect(await sum()).toBe(60);
+    expect(directories()).toHaveLength(5);
+    expect(directories()).not.toContain(oldest.id);
+  });
+  it('never deletes the current version when choosing what a replacement drops', async () => {
+    for (const n of [20, 30, 40, 50])
+      await service.replaceFile(
+        id,
+        file(n),
+        (
+          await service.fileVersions(id, 7)
+        ).data.revision,
+        7,
+        0,
+      );
+    const oldest = (await service.fileVersions(id, 7)).data.versions[0];
+    const restored = (
+      await service.restoreFile(
+        id,
+        {
+          expectedRevision: (await service.fileVersions(id, 7)).data.revision,
+          versionId: oldest.id,
+        },
+        7,
+        0,
+      )
+    ).data;
+    expect(restored.currentVersionId).toBe(oldest.id);
+    expect(restored.dropVersionId).toBe(restored.versions[1].id);
+    const after = (
+      await service.replaceFile(
+        id,
+        file(60),
+        restored.revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        restored.dropVersionId,
+      )
+    ).data;
+    expect(after.versions.map(v => v.id)).toContain(oldest.id);
+    expect(after.versions.map(v => v.id)).not.toContain(restored.versions[1].id);
+    expect(directories()).toHaveLength(5);
+  });
+  describe('when the files of a dropped version could not be removed', () => {
+    let oldest: string;
+    let removal: jest.SpyInstance;
+    const replace = async (amount: number) => {
+      const { revision, dropVersionId } = (await service.fileVersions(id, 7)).data;
+      return service.replaceFile(
+        id,
+        file(amount),
+        revision,
+        7,
+        0,
+        undefined,
+        undefined,
+        dropVersionId,
+      );
+    };
+    beforeEach(async () => {
+      for (const n of [20, 30, 40, 50]) await replace(n);
+      oldest = (await service.fileVersions(id, 7)).data.versions[0].id;
+      removal = jest
+        .spyOn(worker, 'removeOwnedImport')
+        .mockRejectedValue(new Error('server stopped'));
+      await replace(60);
+      expect(directories()).toContain(oldest);
+    });
+    afterEach(() => removal.mockRestore());
+
+    it('removes them at the next replacement and leaves one in progress alone', async () => {
+      const inProgress = await worker.importFile(file(99));
+      removal.mockRestore();
+      await replace(70);
+      expect(directories()).not.toContain(oldest);
+      expect(directories().sort()).toEqual(
+        [
+          ...(await service.fileVersions(id, 7)).data.versions.map(v => v.id),
+          path.basename(path.dirname(inProgress.filename)),
+        ].sort(),
+      );
+      await worker.discardImport(inProgress.filename);
+    });
+    it('keeps them for a later replacement while removal keeps failing', async () => {
+      await replace(70);
+      removal.mockRestore();
+      await replace(80);
+      expect(directories()).toHaveLength(5);
+    });
+    it('frees their space before the next replacement is checked against the storage limit', async () => {
+      removal.mockRestore();
+      const limit = jest.spyOn(service, 'assertUploadWithinLimits').mockImplementation(async () => {
+        expect(directories()).not.toContain(oldest);
+      });
+      try {
+        await replace(70);
+        expect(limit).toHaveBeenCalled();
+      } finally {
+        limit.mockRestore();
+      }
+    });
+    it('does not show their paths in the source list', async () => {
+      expect(JSON.stringify(await service.findAll())).not.toContain(oldest);
+    });
   });
   it('denies foreign ownership before import and removes this incoming upload', async () => {
     const incoming = path.join(root, 'foreign.csv');

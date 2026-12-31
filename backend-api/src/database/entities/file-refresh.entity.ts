@@ -30,6 +30,8 @@ export class FileRefresh extends BaseEntity {
   @Column({ type: 'varchar', length: 64 }) storageDigest: string;
   @Column({ type: 'boolean', default: true }) inputRetained: boolean;
   @Column({ type: 'text', nullable: true }) correction: string | null;
+  /** The version the person confirmed may be deleted for this replacement. */
+  @Column({ type: 'varchar', length: 36, nullable: true }) dropVersionId: string | null;
   @Column({ type: 'text', nullable: true }) result: string | null;
   @Column({ type: 'text', nullable: true }) error: string | null;
 }
