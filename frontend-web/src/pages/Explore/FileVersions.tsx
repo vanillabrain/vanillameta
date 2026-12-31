@@ -7,6 +7,7 @@ import { Notice } from '@/components/ui/notice';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { get, post, postForm } from '@/helpers/apiHelper';
 import { useTranslation } from 'react-i18next';
+import { FILE_VERSIONS } from '@/utils/fileReplacement';
 
 type Version = { id: string; originalname: string; rows: number; uploadedAt: string; current: boolean };
 type Versions = {
@@ -77,9 +78,15 @@ export default function FileVersions({
   const [refreshLocked, setRefreshLocked] = useState(false);
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
+  const section = useRef<HTMLElement>(null);
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const pending = useRef(false);
+
+  // The page around it is there only after its data was read, so the browser cannot go to the place by itself.
+  useEffect(() => {
+    if (window.location.hash === `#${FILE_VERSIONS}`) section.current?.scrollIntoView();
+  }, []);
 
   useEffect(() => {
     generation.current += 1;
@@ -195,7 +202,7 @@ export default function FileVersions({
       </Notice>
     );
   return (
-    <section aria-label="파일 교체 및 버전 관리" className="mt-6 min-w-0">
+    <section ref={section} id={FILE_VERSIONS} aria-label="파일 교체 및 버전 관리" className="mt-6 min-w-0 scroll-mt-20">
       <h3 className="mb-2 text-lg font-semibold">파일 교체 및 버전</h3>
       <p className="mb-4 text-sm">
         기존 열 이름과 타입이 모두 같은 파일만 교체할 수 있습니다. 열을 자동으로 연결하거나 변환하지 않습니다. 데이터

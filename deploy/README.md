@@ -72,6 +72,11 @@ $C down -v --remove-orphans; rm -f .env.prod
 
 기본 경로는 아래 "배포 워크플로"다. 손으로 할 때는 VM에서 `SSH_ORIGINAL_COMMAND="release <tag>" ./release.sh`(또는 `./release.sh release <tag>`)를 실행한다. `release.sh`는 (1) 직전 태그를 기억하고 (2) 사전 백업을 만들고(실패하면 중단) (3) 이미지를 받고 (4) `up -d`로 `migrate`를 먼저 돌린 뒤 api·web이 healthy가 될 때까지 기다려 `/v1/health`를 확인하고 (5) 실패하면 **직전 태그로 되돌린다**. 되돌림은 이미지만 되돌린다. 이미 적용된 마이그레이션은 되돌리지 않으므로, 스키마를 호환되지 않게 바꾼 릴리스는 사전 백업으로 복원해야 한다. 릴리스 한 번에 접속이 잠깐 끊긴다(작은 데이터의 예행연습에서 약 11초, 백업할 데이터가 많으면 길어진다).
 
+사내 지표가 들어간 릴리스에서 알아 둘 것:
+
+- **체크아웃을 먼저 갱신한다.** 새 설정 `METRIC_QUERY_TIMEOUT_MS`(사내 DB가 지표 하나를 계산할 수 있는 시간, 기본 10000밀리초)는 새 `docker-compose.prod.yml`이 있어야 api에 전달된다. 옛 compose로 올리면 `.env.prod`에 적어도 조용히 무시되고 기본값으로 돈다.
+- **이전 릴리스로 되돌리기 전에**, "암호화(TLS) 사용"으로 저장한 MySQL·MariaDB 연결을 모두 "사용 안 함"으로 다시 저장한다. 이전 릴리스는 이 값을 읽지 못해 연결에 실패한다.
+
 ## 배포 워크플로 (`.github/workflows/deploy.yml`)
 
 `workflow_dispatch` 또는 `v*` 태그 푸시로만 시작한다(일반 푸시로는 배포하지 않는다). `images` 작업이 `backend-api/Dockerfile.prod`, `frontend-web/Dockerfile.prod`를 `linux/amd64`로 빌드해 `ghcr.io/<owner>/vanillameta-{api,web}:<tag>`로 푸시하고(태그 푸시면 그 태그, 아니면 `sha-<12자리>`), `deploy` 작업이 VM에 SSH로 `release.sh`를 실행한 뒤 공개 URL을 확인한다. `deploy` 작업은 `develop` 브랜치나 `v*` 태그에서만 돈다.

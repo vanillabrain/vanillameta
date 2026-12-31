@@ -340,6 +340,21 @@ it('reads a company metric by period on its own route, and says what the server 
   expect(screen.queryByText('1,200 원')).toBeNull();
 });
 
+it('says in the language of the screen that the administrator switched the kind of database off', async () => {
+  const off = { code: 'SOURCE_TYPE_OFF', message: 'This data source type is not available in this environment.' };
+  api.get.mockImplementation(async path => {
+    if (path === '/bi/sources/5/tables') throw { response: { status: 403, data: { success: false, data: off } } };
+    return response(path === '/bi/sources' ? [{ id: 5, name: '주문', databaseMetrics: true }] : []);
+  });
+  setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'metric.company.add' }));
+  await screen.findByText('주문');
+  choose(/company.source/, '5');
+
+  expect((await screen.findByRole('alert')).textContent).toContain('metric.company.typeOff');
+  expect(screen.queryByText(/not available/)).toBeNull();
+});
+
 it('says what each saved metric calculates as the form for a proposal does, in one request', async () => {
   const saved = (id: number, more: object, definition: object | null = {}) => ({
     id,
@@ -445,6 +460,13 @@ describe('changing a metric', () => {
       },
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leads to the file of the metric, which is replaced elsewhere', async () => {
+    await open();
+    expect(screen.getByRole('link', { name: 'data.replaceFile' }).getAttribute('href')).toBe(
+      '/explore?sourceId=4#file-versions',
+    );
   });
 
   it('asks for a column, and calls none missing, when rows were counted', async () => {

@@ -4,9 +4,17 @@ import { Node, parse } from 'acorn';
 type Tree = Node & Record<string, any>;
 
 const ATTRIBUTES = String.raw`((?:=\s*"[^"]*"|=\s*'[^']*'|=(?!\s*["'])|[^=>])*)`;
-/** A comment, a script with its attributes and text, or the attributes of another tag. */
+/**
+ * A comment as browsers end it, a script with its attributes and text, the attributes of a tag whose text holds no
+ * tags and comments, or those of another tag. In a drawing <title/> has no text.
+ */
 const MARKUP = new RegExp(
-  String.raw`<!--[\s\S]*?(?:-->|$)|<script\b${ATTRIBUTES}>([\s\S]*?)(?:<\/script|$)|<[a-z]${ATTRIBUTES}`,
+  [
+    String.raw`<!--(?:-?>|[\s\S]*?(?:--!?>|$))`,
+    String.raw`<script\b${ATTRIBUTES}>([\s\S]*?)(?:<\/script|$)`,
+    String.raw`<(style|title|textarea)(?=[\s/>])${ATTRIBUTES}(?<!\/)>[\s\S]*?(?:<\/\3(?=[\s/>])|$)`,
+    `<[a-z]${ATTRIBUTES}`,
+  ].join('|'),
   'gi',
 );
 const HANDLER =
@@ -29,12 +37,12 @@ const CALL_IN_TEXT = /vanillameta\s*(?:\?\.|\.)\s*metric\s*\(/;
 
 type Script = { text: string; module?: boolean; handler?: boolean };
 function scriptsOf(html: string): Script[] {
-  return [...html.matchAll(MARKUP)].flatMap<Script>(([, attributes, text, others]) => {
+  return [...html.matchAll(MARKUP)].flatMap<Script>(([, attributes, text, , ofText, others]) => {
     if (text !== undefined)
       return /\btype\s*=\s*["']?[^"'\s=]*json/i.test(attributes)
         ? []
         : [{ text, module: /\btype\s*=\s*["']?module/i.test(attributes) }];
-    return [...(others ?? '').matchAll(HANDLER)].map(([, double, single, bare]) => ({
+    return [...(ofText ?? others ?? '').matchAll(HANDLER)].map(([, double, single, bare]) => ({
       text: decoded(double ?? single ?? bare),
       handler: true,
     }));

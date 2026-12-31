@@ -1,7 +1,7 @@
 import React, { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { aiArtifactService, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
+import { aiArtifactService, AiArtifactOwnData, AiArtifactPeer, AiArtifactPermission } from '@/api/aiArtifactService';
 import { sourceReadersService } from '@/api/sourceReadersService';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { PUBLIC_LINK_PATH } from '@/utils/publicLink';
-import MissingData, { OwnData } from './MissingData';
+import MissingData from './MissingData';
 
 type Found = { query: string; items: AiArtifactPeer[]; nextCursor: number | null };
 const DAY = 24 * 60 * 60 * 1000;
@@ -37,8 +37,8 @@ export default function SharePanel({
   const [found, setFound] = useState<Found | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<'share.failed' | 'link.changed' | 'share.data.changed' | null>(null);
-  // Who no longer has the artifact, but still a right to the data behind its numbers.
-  const [keepsData, setKeepsData] = useState<string | null>(null);
+  // What became of someone's right to the data behind the numbers.
+  const [said, setSaid] = useState<string | null>(null);
   const [period, setPeriod] = useState('30');
   const [made, setMade] = useState('');
   const [copied, setCopied] = useState<'done' | 'failed' | null>(null);
@@ -56,7 +56,7 @@ export default function SharePanel({
     if (busy) return;
     setBusy(true);
     setFailed(null);
-    setKeepsData(null);
+    setSaid(null);
     try {
       await work();
     } catch {
@@ -73,10 +73,12 @@ export default function SharePanel({
         await shares.refetch();
       }
     });
-  const giveData = (recipientId: number, own: OwnData[]) =>
+  const giveData = (recipientId: number, user: string, own: AiArtifactOwnData[]) =>
     change(async () => {
       try {
         for (const { sourceId, version } of own) await sourceReadersService.give(sourceId, recipientId, version);
+        const names = own.map(({ name }) => t('aiArtifact.share.data.name', { name })).join(', ');
+        setSaid(t('aiArtifact.share.data.given', { user, names }));
       } catch (error) {
         if (commentFailure(error).status !== 409) throw error;
         setFailed('share.data.changed');
@@ -147,9 +149,9 @@ export default function SharePanel({
           {t(`aiArtifact.${failed}`)}
         </p>
       )}
-      {keepsData && (
-        <p role="status" className="text-sm">
-          {t('aiArtifact.share.data.kept', { user: keepsData })}
+      {said && (
+        <p role="status" className="text-sm break-words">
+          {said}
         </p>
       )}
       {shares.data?.items.length === 0 && <p className="text-sm text-muted-foreground">{t('aiArtifact.share.none')}</p>}
@@ -182,22 +184,29 @@ export default function SharePanel({
               onClick={() =>
                 void change(async () => {
                   await aiArtifactService.revoke(id, item.recipientId);
-                  if (item.metrics === 'all' || item.metrics === 'partly') setKeepsData(item.userId);
+                  if (item.metrics && item.metrics !== 'none')
+                    setSaid(
+                      t(`aiArtifact.share.data.${item.metrics === 'unchecked' ? 'mayKeep' : 'kept'}`, { user: item.userId }),
+                    );
                 })
               }
             >
               {t('aiArtifact.share.revoke')}
             </Button>
             {item.status === 'active' && item.metrics && (
-              <p className="w-full text-sm text-muted-foreground">{t(`aiArtifact.share.metrics.${item.metrics}`)}</p>
+              <p className="w-full text-sm text-muted-foreground">
+                {t(`aiArtifact.share.metrics.${item.metrics}`)}
+                {item.deleted && ` ${t('aiArtifact.share.metrics.deleted')}`}
+              </p>
             )}
             {item.status === 'active' && (
               <MissingData
                 userId={item.userId}
                 missing={item.missing}
+                choices={item.choices}
                 canShare={canShare}
                 busy={busy}
-                onGive={own => giveData(item.recipientId, own)}
+                onGive={own => giveData(item.recipientId, item.userId, own)}
               />
             )}
           </li>

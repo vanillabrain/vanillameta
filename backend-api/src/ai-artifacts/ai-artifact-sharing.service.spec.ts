@@ -189,6 +189,7 @@ describe('AI artifact sharing', () => {
         tableName: 'uploaded_data',
         aggregation: 'SUM' as any,
         expression: 'amount',
+        definition: '{}',
       });
       return id;
     };
@@ -244,6 +245,54 @@ describe('AI artifact sharing', () => {
       });
     });
 
+    it('says that a metric was deleted, to whoever sees the rest too', async () => {
+      const { id } = await page('<script>vanillameta.metric(7); vanillameta.metric(8)</script>');
+      rights = new Set([`7:${owner}`, `8:${owner}`, `7:${mate}`, `8:${mate}`]);
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'all',
+        deleted: false,
+      });
+
+      deleted = new Set([8]);
+      expect((await sharing.shares(owner, id)).items).toMatchObject([
+        { metrics: 'partly', deleted: true },
+      ]);
+
+      // One that the sharer cannot read may still be there.
+      rights.delete(`8:${owner}`);
+      expect((await sharing.shares(owner, id)).items).toMatchObject([
+        { metrics: 'unchecked', deleted: false },
+      ]);
+    });
+
+    it('lets the sharer choose among their own data when the page does not show which it reads', async () => {
+      const cards = 'const CARDS = [{ id: 7 }]; CARDS.forEach(card => vanillameta.metric(card.id))';
+      const { id } = await page(`<script>${cards}</script>`);
+      const orders = await source(7, 'Orders', owner);
+      await source(8, 'Costs', peer);
+      const visits = await source(9, 'Visits', owner);
+      await source(10, 'Seen', owner);
+      await source(11, 'Unused', owner);
+      await db.getRepository(Metric).update({ id: 11 }, { useYn: 'N' });
+      await grant(orders);
+      rights = new Set([7, 8, 9, 10, 11].map(metric => `${metric}:${owner}`));
+      rights.add(`10:${mate}`);
+
+      expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({
+        metrics: 'unchecked',
+        missing: [],
+        choices: [
+          { sourceId: orders, name: 'Orders', mine: true, version: 4 },
+          { sourceId: visits, name: 'Visits', mine: true, version: 0 },
+        ],
+      });
+
+      rights.add(`7:${mate}`).add(`9:${mate}`);
+      expect((await sharing.shares(owner, id)).items).toMatchObject([
+        { metrics: 'unchecked', choices: [] },
+      ]);
+    });
+
     it('starts from version 0 when the right was of an owner before', async () => {
       const { id } = await page('<script>vanillameta.metric(7)</script>');
       await grant(await source(7, 'Orders', owner), { ownerId: peer });
@@ -261,7 +310,11 @@ describe('AI artifact sharing', () => {
       rights = new Set([`7:${owner}`]);
 
       const shared = await sharing.share(owner, id, { recipientId: mate });
-      expect(shared).toMatchObject({ metrics: 'unchecked', missing: [{ name: 'Orders' }] });
+      expect(shared).toMatchObject({
+        metrics: 'unchecked',
+        missing: [{ name: 'Orders' }],
+        choices: [],
+      });
       expect(JSON.stringify(shared)).not.toContain('Salaries');
     });
 
@@ -446,6 +499,26 @@ describe('AI artifact sharing', () => {
       rights = new Set([`7:${owner}`, `7:${mate}`, `8:${owner}`]);
 
       expect(await sharing.share(owner, id, { recipientId: mate })).toMatchObject({ metrics });
+    });
+
+    it.each([
+      '<!-->',
+      '<!--->',
+      '<!-- a --!>',
+      '<style><!-- p {}</style>',
+      '<title><!-- a</title>',
+      '<TEXTAREA><!-- a</textarea >',
+      '<textarea><script>vanillameta.metric(8)</script></textarea>',
+      '<title>a</titles><script>vanillameta.metric(8)</script></title>',
+      '<svg><title/></svg>',
+      '<!-- <textarea> <script>vanillameta.metric(8)</script> -->',
+    ])('reads the script after %s as the browser does', markup => {
+      expect(metricReads(`${markup}<script>vanillameta.metric(7)</script>`)).toEqual([7]);
+    });
+
+    it('reads what a text area does', () => {
+      const script = '<script>function load(id) { vanillameta.metric(id) }</script>';
+      expect(metricReads(`${script}<textarea onclick="load(8)"><!--</textarea>`)).toEqual([8]);
     });
 
     it('cannot tell for a page too deep to follow, and does not fail', () => {

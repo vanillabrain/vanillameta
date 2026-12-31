@@ -2,9 +2,8 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 
-import { ListedMetric, metricChangeImpact } from '@/api/companyMetricService';
+import { ListedMetric, metricChangeImpact, metricFailure } from '@/api/companyMetricService';
 import { metricMaking } from '@/api/metricProposal';
-import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
 import { Notice } from '@/components/ui/notice';
@@ -40,7 +39,7 @@ const ChangeMetric = ({ metric, scope, onClose, onMade }: Props) => {
         {asked.isPending && <p role="status">{t('metric.change.checking')}</p>}
         {asked.isError && !asked.isFetching && (
           <Notice severity="error">
-            {commentFailure(asked.error).detail || t('metric.change.unknown')}{' '}
+            {metricFailure(t, asked.error, 'metric.change.unknown')}{' '}
             <Button type="button" size="sm" variant="outline" onClick={() => void asked.refetch()}>
               {t('metric.company.retry')}
             </Button>

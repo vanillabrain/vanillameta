@@ -13,6 +13,7 @@ import DatabaseService from '@/api/databaseService';
 import { createColumns } from '@/utils/util';
 import { initializeDuckDbWorker } from '@/utils/util.duckdb-init';
 import { SnackbarContext } from '@/contexts/AlertContext';
+import ReplaceInstead from './ReplaceInstead';
 
 // duckdb-wasm 바이너리는 lazy chunk로 분리해 초기 번들에 포함되지 않도록 함
 const loadDuckDb = async () => {
@@ -323,6 +324,8 @@ const FileAnalysis = () => {
             {t('fileAnalysis.selectFile')}
           </Button>
         </div>
+
+        <ReplaceInstead />
 
         {selectedFile && (
           <div className="flex flex-row flex-wrap gap-3">

@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import { Notice } from '@/components/ui/notice';
 import DatabaseService from '@/api/databaseService';
 import { STATUS } from '@/constant';
 import { getDatabaseIcon } from '@/widget/utils/iconUtil';
+import { fileReplacementPath } from '@/utils/fileReplacement';
 import DatabaseForm, { TLS_UNCHECKED } from '@/pages/Data/DataSource/form/DatabaseForm';
 import BigQueryDatabaseForm from '@/pages/Data/DataSource/form/BigQueryDatabaseForm';
 import { SnackbarContext } from '@/contexts/AlertContext';
@@ -20,6 +21,9 @@ import SnowflakeDatabaseForm from '@/pages/Data/DataSource/form/SnowflakeDatabas
 import OracleDatabaseForm from '@/pages/Data/DataSource/form/OracleDatabaseForm';
 
 const stepTitleClassName = 'mb-4 block text-base font-semibold text-foreground sm:text-lg';
+
+/** Engines that read a file of this server. They are always listed. */
+const FILE_ENGINES = ['duckdb', 'sqlite', 'sqlite3', 'better-sqlite3'];
 
 const REASONS = { DATABASE_NO_TLS: 'dataSource.noTls', DATABASE_NEEDS_TLS: 'dataSource.needsTls' };
 
@@ -318,7 +322,9 @@ function DataSource() {
             {t('data.cancel')}
           </Button>
         </Notice>
-      ) : savedDatabase && ['duckdb', 'sqlite', 'sqlite3', 'better-sqlite3'].includes(savedDatabase.engine) ? (
+      ) : savedDatabase?.engine === 'duckdb' ? (
+        <Navigate to={fileReplacementPath(sourceId)} replace />
+      ) : savedDatabase && FILE_ENGINES.includes(savedDatabase.engine) ? (
         <div className="p-4 sm:p-6">{fileSourceGuide()}</div>
       ) : isModifyMode &&
         savedDatabase &&
@@ -340,6 +346,9 @@ function DataSource() {
               setSelectedType={setDataType}
               handleTypeClick={handleTypeClick}
             />
+            {typeList.length > 0 && typeList.every(({ engine }) => FILE_ENGINES.includes(engine)) && (
+              <p className="mt-4 text-sm text-muted-foreground">{t('dataSource.onlyFiles')}</p>
+            )}
           </div>
           <div className="border-t border-border bg-muted px-4 py-6 sm:px-6">
             <span className={stepTitleClassName}>{t('dataSource.step2')}</span>
