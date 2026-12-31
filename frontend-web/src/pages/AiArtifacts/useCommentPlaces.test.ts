@@ -56,6 +56,17 @@ it('keeps the first text until the server has answered about the comments', () =
   expect(result.current).toMatchObject({ start: longer.indexOf('지연', 9) });
 });
 
+it('takes along an answer about an older revision that arrives after a save', () => {
+  const longer = rows.replace('서울: 지연', '서울 본부: 지연');
+  const first = listed(1, rows, '서울');
+  const { result, rerender } = show({ list: first, revision: 1, saved: rows, page: rows });
+  rerender({ list: first, revision: 2, saved: longer, page: longer });
+  const place = result.current;
+  expect(place).toMatchObject({ start: longer.indexOf('지연') });
+  rerender({ list: listed(1, rows, '서울'), revision: 2, saved: longer, page: longer });
+  expect(result.current).toEqual(place);
+});
+
 it('does not guess in a text that the server knows and this screen does not', () => {
   const list = listed(5, '- 서울: 지연\n- 대구: 완료\n', '서울');
   expect(show({ list, revision: 1, saved: rows, page: rows }).result.current).toBeNull();

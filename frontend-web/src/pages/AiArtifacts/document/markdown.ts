@@ -101,8 +101,9 @@ const markOf = (piece: Piece, name: string) => piece.marks.find(mark => mark.typ
  */
 const WEB = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*/gi;
 // Slow on a long word without spaces, so only for a text with that sign.
-// A local part has at most 64 signs (RFC 5321), which keeps each search short.
-const WEB_OR_MAIL = /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+/gi;
+// It starts only where a word does, or each letter of a long word would be tried.
+const WEB_OR_MAIL =
+  /(?:https?:\/\/[^\s<>\u3131-\uD7A3]|www\.)[^\s<>\u3131-\uD7A3]*|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
 function withLinks(text: string, marks: readonly Mark[]): Piece[] {
   const pieces: Piece[] = [];
   let end = 0;
