@@ -4,7 +4,9 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Header,
   Param,
   Post,
   Query,
@@ -79,6 +81,26 @@ export class EnterpriseResourceController {
     return resourceKind === 'source'
       ? this.resourceAccess.sourceCapabilities(resourceId, actor).then(rights => ({ rights }))
       : this.resourceAccess.dashboardCapabilities(resourceId, actor).then(rights => ({ rights }));
+  }
+  @Get('source/:id/readers') @Header('Cache-Control', 'no-store') readers(
+    @Req() req: any,
+    @Param('id') id: string,
+  ) {
+    return this.policy.readers(this.id(id), req.user.accessKeyData.id);
+  }
+  @Post('source/:id/readers') giveRead(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.policy.giveRead(this.id(id), req.user.accessKeyData.id, body);
+  }
+  @Delete('source/:id/readers') takeRead(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.policy.takeRead(this.id(id), req.user.accessKeyData.id, body);
   }
   @Get('source/:id/lifecycle') lifecycleRead(@Req() req: any, @Param('id') id: string) {
     return this.lifecycle.read(this.id(id), req.user.accessKeyData.id);

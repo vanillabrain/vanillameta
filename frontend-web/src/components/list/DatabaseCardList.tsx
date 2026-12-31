@@ -1,6 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router-dom';
+import { Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import CardListWrapper, { CardWrapper } from '@/components/list/CardListWrapper';
@@ -14,13 +15,23 @@ interface DatabaseCardListProps {
   selectedData: DatabaseProps;
   handleDataClick?: (item) => void;
   handleDataRemove?: (item) => void;
+  /** Shows who may read a source. Left out where nobody else can be given that right. */
+  handleReaders?: (item) => void;
   isViewMode?: boolean;
   icon?: React.ReactNode;
 }
 
 export const DatabaseCardList = (props: DatabaseCardListProps) => {
   const { t } = useTranslation();
-  const { data, selectedData, handleDataClick, handleDataRemove, isViewMode, icon = <IconDatabase /> } = props;
+  const {
+    data,
+    selectedData,
+    handleDataClick,
+    handleDataRemove,
+    handleReaders,
+    isViewMode,
+    icon = <IconDatabase />,
+  } = props;
 
   return (
     <CardListWrapper layout="stack">
@@ -55,6 +66,22 @@ export const DatabaseCardList = (props: DatabaseCardListProps) => {
 
               {!isViewMode && (
                 <div className="flex shrink-0 flex-row items-center justify-end gap-1">
+                  {handleReaders && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="p-0 text-[#767676]"
+                      aria-label={t('sourceReaders.open', { name: item.name })}
+                      title={t('sourceReaders.title')}
+                      onClick={event => {
+                        event.stopPropagation();
+                        handleReaders(item);
+                      }}
+                    >
+                      <Users />
+                    </Button>
+                  )}
                   <Button asChild variant="ghost" size="icon-sm" className="p-0">
                     <RouterLink
                       to={'/data/source/modify/' + item.id}

@@ -175,7 +175,14 @@ const briefing = {
   canEdit: true,
   writer: null,
 };
-const mate = { recipientId: 5, userId: 'mate', team: 'sales', permission: 'view' as const, status: 'active' as const };
+const mate = {
+  recipientId: 5,
+  userId: 'mate',
+  team: 'sales',
+  permission: 'view' as const,
+  status: 'active' as const,
+  missing: [],
+};
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const openPanel = async (name: string) => {
   const button = await screen.findByRole('button', { name });

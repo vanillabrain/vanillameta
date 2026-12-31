@@ -8,6 +8,8 @@ import {
 import { EnterpriseDashboardDelivery } from '../enterprise/entities/enterprise-dashboard-delivery.entity';
 import { SourceLifecycleService } from '../enterprise/source-lifecycle.service';
 jest.mock('../ai/ai.service', () => ({ AiService: class {} }));
+jest.mock('../documents/documents.service', () => ({ DocumentsService: class {} }));
+jest.mock('../mcp-oauth/mcp-oauth.service', () => ({ McpOAuthService: class {} }));
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DuckDBInstance } from '@duckdb/node-api';
@@ -33,6 +35,7 @@ import { Metric } from '../metric/entities/metric.entity';
 import { metricDeletionRevision } from '../metric/metric-deletion.service';
 import { MetricController } from '../metric/metric.controller';
 import { MetricService } from '../metric/metric.service';
+import { McpReadService } from '../mcp-oauth/mcp-read.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { User } from '../user/entities/user.entity';
 import { BiExploreService } from './bi-explore.service';
@@ -283,6 +286,53 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     // No grant and no membership in the owner's organization.
     expect(await bi.sources(OUTSIDER)).toEqual([]);
     expect(await bi.sources(OUTSIDER, true)).toEqual([]);
+  });
+
+  it('opens the numbers of a source, and nothing more, when its owner lets a colleague read it, and closes them again', async () => {
+    const change = (expectedVersion: number) => ({ recipientId: GRANTEE, expectedVersion });
+    const revision = await revisionFor(OWNER);
+    // An external AI that the colleague connected before the right was given.
+    const running = { actorId: GRANTEE, organizationId: 1 } as any;
+    const mcp = new McpReadService(
+      db,
+      new SourceAccessService(db, policy),
+      bi,
+      {} as any,
+      { revalidate: async () => undefined } as any,
+    );
+    const reads = [
+      () => mcp.describe(running, 1),
+      () => bi.metricValues(1, {}, GRANTEE, 0),
+      () => explore.query(exploreQuery(revision), GRANTEE),
+      () => bi.profile(1, GRANTEE),
+    ];
+    const closed = async () => {
+      for (const read of reads) await expect(read()).rejects.toBeInstanceOf(ForbiddenException);
+      expect(await bi.canReadMetric(1, GRANTEE)).toBe(false);
+      expect(await bi.canReadKeptNumber(1, GRANTEE)).toBe(false);
+      expect(await listed(GRANTEE)).toEqual([]);
+      expect((await bi.sources(GRANTEE)).map(({ id }) => id)).toEqual([2]);
+      expect((await mcp.sources(running, 0)).sources.map(({ id }) => id)).toEqual([2]);
+    };
+    await closed();
+
+    await policy.giveRead(1, OWNER, change(0));
+    for (const read of reads) await expect(read()).resolves.toBeDefined();
+    expect(await bi.canReadMetric(1, GRANTEE)).toBe(true);
+    expect(await bi.canReadKeptNumber(1, GRANTEE)).toBe(true);
+    expect((await bi.profile(1, GRANTEE)).access).toEqual({
+      read: true,
+      edit: false,
+      publish: false,
+      export: false,
+    });
+    await expect(bi.createMetric(metricBody(), GRANTEE, 0)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(await bi.canReadMetric(1, OUTSIDER)).toBe(false);
+
+    await policy.takeRead(1, OWNER, change(1));
+    await closed();
   });
 
   it('attaches per-actor capabilities to the Explore catalog and reads real numbers', async () => {

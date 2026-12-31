@@ -2,6 +2,7 @@ import GroupDeliveries from './GroupDeliveries';
 import GroupPolicies from './GroupPolicies';
 import Deliveries from './Deliveries';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
@@ -77,6 +78,7 @@ export default function ResourcePolicies({
   /** The reading account's own internal id: the server always refuses a self grant. */
   selfRecipientId?: number;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
@@ -92,9 +94,7 @@ export default function ResourcePolicies({
         >
           {open ? '자원별 권한 접기' : '자원별 권한 관리 열기'}
         </Button>
-        <span className="text-xs text-muted-foreground">
-          본인이 소유한 자원의 수신자별 읽기·편집·게시·내보내기 권한을 관리합니다.
-        </span>
+        <span className="text-xs text-muted-foreground">{t('resourceRights.summary')}</span>
       </div>
       {open && (
         <div id={panelId} className="min-w-0">
@@ -107,6 +107,7 @@ export default function ResourcePolicies({
 }
 
 function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organizationId: number; selfRecipientId?: number }) {
+  const { t } = useTranslation();
   const [resources, setResources] = useState<ResourcePolicyResource[]>([]);
   const [nextAfter, setNextAfter] = useState<string | null>(null);
   const [resourcesBusy, setResourcesBusy] = useState(false);
@@ -532,10 +533,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3">
         <h3 className="text-sm font-semibold text-foreground">권한을 관리할 자원</h3>
-        <p className="text-xs text-muted-foreground">
-          본인이 소유한 자원만 표시합니다. 조직 admin은 같은 조직 다른 구성원이 소유한 자원의 권한도 바꿀 수 있지만, 지금은
-          이 목록에 나타나지 않아 API로만 바꿀 수 있습니다.
-        </p>
+        <p className="text-xs text-muted-foreground">{t('resourceRights.hint')}</p>
         {resourcesBusy && resources.length === 0 && (
           <p role="status" className="text-sm text-muted-foreground">
             자원 목록을 불러오는 중…
@@ -557,6 +555,11 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
                 <span className="text-xs text-muted-foreground">{KIND_LABEL[resource.kind]}</span>
                 <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground">
                   {resource.label || '이름 없음'}
+                  {resource.ownerName !== undefined && (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      {t('resourceRights.owner', { name: resource.ownerName })}
+                    </span>
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground">#{resource.id}</span>
                 <Button
@@ -612,6 +615,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
             <h3 className="text-sm font-semibold text-foreground">선택한 자원 권한</h3>
             <span className="min-w-0 text-sm wrap-anywhere text-foreground">
               {KIND_LABEL[selected.kind]} {selected.label || '이름 없음'} #{selected.id}
+              {selected.ownerName !== undefined && ` · ${t('resourceRights.owner', { name: selected.ownerName })}`}
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -643,7 +647,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
           {selected.kind === 'dashboard' && (
             <DashboardLifecycle dashboardId={selected.id} organizationId={organizationId} dashboardLabel={selected.label} />
           )}
-          {selected.kind === 'source' && (
+          {selected.kind === 'source' && selected.ownerName === undefined && (
             // UC050: availability of this exact source. The control reads nothing until the admin opens it, and no
             // grant above changes with it.
             <SourceLifecycle organizationId={organizationId} sourceId={selected.id} sourceLabel={selected.label} />
@@ -729,7 +733,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
                     <option
                       key={member.id}
                       value={String(member.id)}
-                      disabled={!member.active || member.id === selfRecipientId}
+                      disabled={!member.active || member.id === selfRecipientId || member.userId === selected.ownerName}
                     >
                       {member.userId}
                       {member.active ? '' : ' (비활성)'}

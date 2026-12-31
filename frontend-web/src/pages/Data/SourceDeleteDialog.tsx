@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import SourceReaders from './SourceReaders';
 import { STORAGE_ACCESS_TOKEN } from '@/helpers/authHelper';
 import {
   SourceDeleteImpact,
@@ -347,6 +348,12 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
                 명시 취소한 뒤 다시 읽어 주세요. 미만료 완료 출력 파일과 다른 소스의 파일 참조도 삭제를 차단합니다. 완료 출력
                 파일은 만료 상태를 확인해 주세요.
               </Notice>
+            )}
+            {value.dependencies.some(entry => /Permissions$/.test(entry.kind) && entry.count > 0) && (
+              <section className="space-y-2 rounded-lg border border-border p-3">
+                <h3 className="font-semibold">{t('sourceReaders.title')}</h3>
+                <SourceReaders sourceId={value.sourceId} onChanged={() => void readImpact()} />
+              </section>
             )}
             {value.weekReports > 0 && <p>{t('dataSource.weekReportsGo', { count: value.weekReports })}</p>}
             {value.canDelete && (
