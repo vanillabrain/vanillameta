@@ -307,6 +307,29 @@ describe('AI artifacts', () => {
     });
   });
 
+  it('takes a design of sound boards, brings it back to the letter, and says why it refuses one', async () => {
+    const board = (id: string, inner: string) =>
+      `<section id="${id}" data-name="${id}" data-width="390" data-height="844">${inner}</section>`;
+    const make = (html: string) =>
+      service.create(owner, 7, { kind: 'design', title: 'Poster', content: { html } });
+    const html = ['b1', 'b2', 'b3'].map(id => board(id, '<h1>[장소]</h1>')).join('\n\n');
+    const { id } = await make(html);
+    await service.update(owner, {
+      id,
+      expectedRevision: 1,
+      content: { html: board('b1', '<p>One</p>') },
+    });
+    await service.restore(owner, { id, revision: 1, expectedRevision: 2 });
+    expect(await service.get(owner, id)).toMatchObject({ revision: 3, content: { html } });
+
+    await expect(make(board('b1', '<video></video>'))).rejects.toThrow(
+      'design content: b1: <video> is not allowed',
+    );
+    await expect(
+      service.update(owner, { id, expectedRevision: 3, content: { html: '<p>No board</p>' } }),
+    ).rejects.toThrow(/at least one <section> board/);
+  });
+
   it('restores an earlier revision as the newest one and keeps what it replaced', async () => {
     const id = await edited();
     const before = await versions(id);

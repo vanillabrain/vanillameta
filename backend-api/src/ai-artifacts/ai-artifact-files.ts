@@ -27,12 +27,24 @@ export function filesOf(value: unknown): AttachedFile[] {
   return result.data as AttachedFile[];
 }
 
+/** The blocks of a prompt. What stands in them is the server's or the person's own word. */
+const BLOCKS =
+  'files|metrics|request|current_artifact|conversation|selected|looking_at|refused|formula_values';
+const starts = (sign: string, names: string) =>
+  new RegExp(`${sign}(?=\\s*(?:\\/\\s*)?(${names})\\b)`, 'gi');
+const OF_ANY = starts('<', `${BLOCKS}|file|before|part|after`);
+const OF_BLOCK = starts('<', BLOCKS);
+const KEPT_APART = starts('<\\\\', BLOCKS);
+
 /** Text in a block of a prompt, which cannot close its own block or open another one. */
-export const asData = (text: string): string =>
-  text.replace(
-    /<(?=\/?\s*(files?|metrics|request|current_artifact|conversation|selected|before|part|after)\b)/gi,
-    '&lt;',
-  );
+export const asData = (text: string): string => text.replace(OF_ANY, '&lt;');
+
+/**
+ * The same for the artifact itself, which the model copies from. `asWritten` takes the sign out of the answer again,
+ * also where the artifact held `<\/request>` with the sign from the start.
+ */
+export const asCopy = (text: string): string => text.replace(OF_BLOCK, '<\\');
+export const asWritten = (answer: string): string => answer.replace(KEPT_APART, '<');
 
 /** The files as the model reads them. */
 export function filesBlock(files: AttachedFile[]): string[] {

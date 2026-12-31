@@ -8,6 +8,8 @@ import { MarkdownPage } from './ArtifactMarkdown';
 import type { MarkdownTree } from './parseMarkdown';
 import { readMarkdown } from './readMarkdown';
 import { ImagesContext, ShownImages } from './shownImages';
+import { finishedBoards } from './design/boards';
+import DesignView from './design/DesignView';
 import { finishedSlides } from './slides/deck';
 import SlidesView from './slides/SlidesView';
 
@@ -66,6 +68,11 @@ function DraftSlides({ text, images }: { text: string; images: ShownImages }) {
   return html ? <SlidesView html={html} images={images} follow /> : <Nothing />;
 }
 
+function DraftDesign({ text, images }: { text: string; images: ShownImages }) {
+  const html = finishedBoards(text);
+  return html ? <DesignView html={html} images={images} follow /> : <Nothing />;
+}
+
 /** The answer while the AI writes it. Nothing here is saved; the finished artifact takes its place. */
 export default function DraftPreview({ draft, images }: { draft: AiArtifactDraft; images?: ShownImages }) {
   const { t } = useTranslation();
@@ -83,6 +90,8 @@ export default function DraftPreview({ draft, images }: { draft: AiArtifactDraft
           <DraftCode text={text} />
         ) : kind === 'slides' ? (
           <DraftSlides text={text} images={shown} />
+        ) : kind === 'design' ? (
+          <DraftDesign text={text} images={shown} />
         ) : kind === 'document' ? (
           <ImagesContext.Provider value={shown}>
             <DraftDocument text={text} />

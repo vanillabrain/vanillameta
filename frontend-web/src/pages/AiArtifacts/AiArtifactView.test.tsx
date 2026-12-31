@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiArtifactView from './AiArtifactView';
 import NewArtifact from './NewArtifact';
 import { draftKey, dropDraft, keepDraft } from './keptDrafts';
+import { UnknownKindError } from '@/api/aiArtifactKinds';
 import { aiArtifactService } from '@/api/aiArtifactService';
 import { artifactCommentApi } from './artifactCommentApi';
 
@@ -1304,6 +1305,76 @@ it('shows the draft in place of the artifact, and brings the artifact back when 
   expect(screen.getByRole('button', { name: 'aiArtifact.export.title' })).toBeEnabled();
 });
 
+it('keeps its buttons around a design that cannot be read', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const reading = vi.spyOn(DOMParser.prototype, 'parseFromString').mockImplementation(() => {
+    throw new TypeError('unreadable');
+  });
+  const html = '<section id="b1" data-name="B1" data-width="390" data-height="844"><h1>one</h1></section>';
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, kind: 'design', content: { html } } as never);
+  show('/ai-artifacts/' + id);
+  expect(await screen.findByText('aiArtifact.cannotDraw')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'aiArtifact.edit.action' }));
+  expect(screen.getByText('aiArtifact.cannotDraw')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'aiArtifact.ai.open' })).toBeInTheDocument();
+  reading.mockRestore();
+});
+
+it('keeps the boards of a design on screen while the AI writes, and puts the finished one in its place', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  const part = (at: number, words: string) =>
+    `<section id="b${at}" data-name="B${at}" data-width="390" data-height="844"><h1>${words}</h1></section>`;
+  vi.mocked(aiArtifactService.detail).mockResolvedValue({
+    ...briefing,
+    kind: 'design',
+    content: { html: [part(1, 'one'), part(2, 'two'), part(3, 'three')].join('\n') },
+  } as never);
+  let write: (text: string) => void = () => undefined;
+  let refuse: (cause: unknown) => void = () => undefined;
+  vi.mocked(aiArtifactService.editByAi).mockImplementation((_id, _revision, _text, _signal, options) => {
+    write = text => options?.onDraft?.({ kind: 'design', title: 'New title', text });
+    return new Promise((_, reject) => (refuse = reject));
+  });
+  const frames = () => Array.from(document.querySelectorAll('iframe'));
+  const drawn = () => frames().map(frame => frame.contentDocument?.querySelector('h1')?.textContent);
+  show('/ai-artifacts/' + id);
+  await openPanel('aiArtifact.ai.open');
+  const request = await screen.findByRole('textbox', { name: 'aiArtifact.ai.editLabel' });
+  fireEvent.change(request, { target: { value: 'Shorter' } });
+  click('aiArtifact.ai.editSubmit');
+  await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalled());
+
+  act(() => write('<section id="b2" data-name="B2"'));
+  expect(await screen.findByText('aiArtifact.ai.draftHint')).toBeInTheDocument();
+  // jsdom does not write the page into a frame, and may empty the frame once after that was done by hand.
+  await waitFor(() => {
+    if (!drawn()[0])
+      act(() =>
+        frames().forEach(frame => {
+          const page = frame.contentDocument as Document;
+          page.open();
+          page.write(frame.srcdoc);
+          page.close();
+          fireEvent.load(frame);
+        }),
+      );
+    expect(drawn()).toEqual(['one', 'two', 'three']);
+  });
+  act(() => write(part(2, 'new')));
+  await waitFor(() => expect(drawn()).toEqual(['one', 'new', 'three']));
+
+  act(() => refuse(refusal(400)));
+  await waitFor(() => expect(drawn()).toEqual(['one', 'two', 'three']));
+  expect(screen.queryByText('aiArtifact.ai.draftHint')).toBeNull();
+  vi.unstubAllGlobals();
+});
+
 it.each([
   ['a page is written again', { kind: 'html' as const, title: 'New title', text: '<p>being written</p>' }],
   ['only parts of a document change', { kind: 'document' as const, title: 'New title', text: '' }],
@@ -1893,6 +1964,29 @@ it('opens new slides in the editor, and comes back to what was saved on the way 
   vi.unstubAllGlobals();
 });
 
+it('makes a design at once, and shows its board while editing and after', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe = vi.fn();
+      disconnect = vi.fn();
+    },
+  );
+  let made: any;
+  vi.mocked(aiArtifactService.create).mockImplementation(async (kind, title, content) => {
+    made = { ...briefing, kind, title, content, revision: 1 };
+    return made;
+  });
+  vi.mocked(aiArtifactService.detail).mockImplementation(async () => made);
+  show('/ai-artifacts/new');
+  fireEvent.click(await screen.findByRole('button', { name: /aiArtifact.new.design/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'aiArtifact.design.edit.done' }));
+  await screen.findByRole('button', { name: 'aiArtifact.edit.action' });
+  expect(screen.getByRole('button', { name: /1080 × 1350/ })).toBeTruthy();
+  expect(made).toMatchObject({ kind: 'design', title: 'aiArtifact.design.untitled' });
+  vi.unstubAllGlobals();
+});
+
 it('makes a sheet at once and opens it for typing', async () => {
   const made = { ...briefing, kind: 'sheet', revision: 1, content: { columns: ['a'], rows: [[null]] } } as any;
   vi.mocked(aiArtifactService.create).mockResolvedValue(made);
@@ -1979,4 +2073,10 @@ it('asks for the repair of the whole page, not of a part marked before', async (
   click('aiArtifact.ai.editSubmit');
   await waitFor(() => expect(aiArtifactService.editByAi).toHaveBeenCalledTimes(1));
   expect(vi.mocked(aiArtifactService.editByAi).mock.calls[0][4]?.selected).toBeUndefined();
+});
+
+it('says that the page must be read again for an artifact of a newer kind', async () => {
+  vi.mocked(aiArtifactService.detail).mockRejectedValue(new UnknownKindError());
+  show('/ai-artifacts/' + id);
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.unknownKind');
 });

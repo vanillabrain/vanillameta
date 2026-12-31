@@ -17,6 +17,7 @@ import {
   parseArtifactEdit,
   parseReplyOnly,
 } from '../ai-artifacts/ai-artifact-answer';
+import { boardChanges } from '../ai-artifacts/design/design-boards';
 import { aiArtifactContentSchemas } from '../ai-artifacts/ai-artifacts.service';
 import { CREATE_ARTIFACT_SYSTEM, EDIT_ARTIFACT_SYSTEM } from '../ai-artifacts/ai-artifact-prompts';
 import { StudioRunService } from './studio-run.service';
@@ -403,6 +404,22 @@ describe('mock OpenAI provider: normal answers pass the real validators', () => 
       expect(create('이번 주 회의록을 정리해 줘').kind).toBe('document');
       expect(create('지역별 매출을 표로 만들어 줘').kind).toBe('sheet');
       expect(create('월별 매출 차트를 만들어 줘').kind).toBe('chart');
+    });
+
+    it('makes one draft or three, and changes the one looked at or all', () => {
+      const count = (html: unknown) => String(html).match(/<section /g).length;
+      expect(count(create('행사 포스터를 만들어 줘').content.html)).toBe(1);
+      const three = create('행사 포스터 시안 세 개 만들어 줘');
+      expect(count(three.content.html)).toBe(3);
+      const body = three.content.html as string;
+      const ask = (request: string) => {
+        const user = `<looking_at>{"id":"b2","name":"B안"}</looking_at>\n<request>\n${request}\n</request>\n<current_artifact>\nkind: design\ntitle: ${three.title}\n---\n${body}\n</current_artifact>`;
+        const { content } = mock.answerFor(ARTIFACT_EDIT_SYSTEM, user);
+        const made = validArtifact(parseArtifactEdit(content, { title: three.title, body }));
+        return boardChanges(body, String(made.content.html));
+      };
+      expect(ask('제목을 바꿔 줘')).toMatchObject({ changed: [{ id: 'b2' }], kept: 2 });
+      expect(ask('모든 시안의 제목을 바꿔 줘')).toMatchObject({ kept: 0, added: [] });
     });
 
     it('answers a question without an artifact', () => {

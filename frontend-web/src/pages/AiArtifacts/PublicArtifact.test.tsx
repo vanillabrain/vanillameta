@@ -145,3 +145,11 @@ it('runs the frame of the page as a link page and shows the scripts notice only 
   window.dispatchEvent(new MessageEvent('message', { data: { scriptsOff: true }, source: frame.contentWindow }));
   expect(await screen.findByText('aiArtifact.public.scriptsOff')).toBeTruthy();
 });
+
+it('says that the page must be read again for a newer kind, and offers no retry', async () => {
+  anonymousGet.mockResolvedValue({ data: { ...page, kind: 'video' } });
+  renderAt('/share/ai-artifacts#tok-1');
+
+  expect((await screen.findByRole('alert')).textContent).toBe('aiArtifact.unknownKind');
+  expect(screen.queryByRole('button', { name: 'aiArtifact.public.retry' })).toBeNull();
+});

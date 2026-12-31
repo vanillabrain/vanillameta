@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useStat
 import { History, MessageSquare, MessageSquarePlus, Pencil, Sparkles, UserPlus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AiArtifactDetail, aiArtifactService } from '@/api/aiArtifactService';
+import { AiArtifactDetail, AiArtifactKind, aiArtifactService } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import ArtifactAiPanel from './ArtifactAiPanel';
@@ -11,6 +11,8 @@ import ArtifactComments, { useArtifactComments, useThreadLink } from './Artifact
 import CopyArtifact from './CopyArtifact';
 import ArtifactToolbar from './ArtifactToolbar';
 import { useAnswerDraft } from './answerDraft';
+import { readDesign, withFinished } from './design/boards';
+import DesignEditor from './design/DesignEditor';
 import DeleteArtifact from './DeleteArtifact';
 import DraftPreview from './DraftPreview';
 import EditArtifact from './EditArtifact';
@@ -46,6 +48,15 @@ type Props = {
   onDeleted: (stillHere: boolean) => void;
 };
 
+/** ArtifactBody says when a design cannot be drawn. An error here would take the whole app down. */
+function readOr<T>(read: () => T, otherwise: T): T {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
+}
+
 /** One artifact in one session. The page gives it a key of both, so nothing here outlives either. */
 export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onDeleted }: Props) {
   const { t, i18n } = useTranslation();
@@ -70,6 +81,15 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     if (arrived?.editing) navigate(location, { replace: true });
   }, []);
   const slideAt = useRef(0);
+  const [board, setBoard] = useState<string | null>(null);
+  const isDesign = artifact.kind === 'design';
+  const boards = useMemo(
+    () => (isDesign ? readOr(() => readDesign(`${artifact.content.html}`).boards, []) : []),
+    [isDesign, artifact.content],
+  );
+  const isUnreadable = isDesign && !boards.length;
+  // The board that was looked at may be gone in a newer version.
+  const lookedAt = boards.find(({ id: known }) => known === board) ?? boards[0] ?? null;
   // A new artifact made by the AI opens with its AI panel, so the next request is one step away.
   const openAi = arrived?.aiPanel === true;
   const [panel, setPanel] = useState<Panel | null>(linkedThread ? 'comments' : openAi && canEdit ? 'ai' : null);
@@ -102,7 +122,15 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
   const { draft, show: showDraft } = useAnswerDraft();
   // A page stays as it is until the new one is saved: its code says nothing to most people. So does a document
   // of which only parts change, because those parts are no text to show.
-  const preview = draft && draft.kind !== 'html' && draft.text ? draft : null;
+  const written = draft && draft.kind !== 'html' && draft.text ? draft : null;
+  // Of a design only the changed boards are written, so the present ones stay in sight.
+  const preview = isDesign ? null : written;
+  const drawn = isDesign && written ? readOr(() => withFinished(`${artifact.content.html}`, written.text), null) : null;
+  const sent = written?.images;
+  const shown = useMemo(
+    () => (drawn === null ? artifact : { ...artifact, content: { html: drawn }, images: { ...artifact.images, ...sent } }),
+    [artifact, drawn, sent],
+  );
   // Each visit by a thread link opens the comments, also the same link again after they were closed.
   // During the render, so they are already in sight when the list scrolls to the thread.
   const [seenVisit, setSeenVisit] = useState(visit);
@@ -244,51 +272,30 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
     open || undefined,
   );
 
+  const editor = { artifact, keepAs, actions: commentsButton, onClose: () => setEditing(false) };
+  const autosaved = { ...editor, onReload, onSaved };
+  const form = () => <EditArtifact {...editor} onReload={async () => (await onReload()).data} />;
+  const editors: Record<AiArtifactKind, () => React.ReactNode> = {
+    html: form,
+    chart: form,
+    slides: () => <SlidesEditor {...autosaved} at={slideAt} />,
+    design: () => <DesignEditor {...autosaved} board={lookedAt?.id ?? null} onBoard={setBoard} />,
+    sheet: () => <SheetEditor {...autosaved} />,
+    document: () => (
+      <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
+        <div ref={setPage} className="flex min-w-0 flex-col">
+          <DocumentEditor {...autosaved} onText={setWrittenText} />
+          {commentOffer && <div className={OFFERS}>{commentOffer}</div>}
+        </div>
+      </Suspense>
+    ),
+  };
+
   return (
     <div className="flex min-w-0 flex-1 items-start">
       <div className="flex min-w-0 flex-1 flex-col self-stretch">
-        {editing && artifact.kind === 'slides' ? (
-          <SlidesEditor
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            at={slideAt}
-            onReload={onReload}
-            onSaved={onSaved}
-            onClose={() => setEditing(false)}
-          />
-        ) : editing && artifact.kind === 'sheet' ? (
-          <SheetEditor
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            onReload={onReload}
-            onSaved={onSaved}
-            onClose={() => setEditing(false)}
-          />
-        ) : editing && artifact.kind === 'document' ? (
-          <Suspense fallback={<p className="p-6 text-muted-foreground">{t('aiArtifact.loading')}</p>}>
-            <div ref={setPage} className="flex min-w-0 flex-col">
-              <DocumentEditor
-                artifact={artifact}
-                keepAs={keepAs}
-                actions={commentsButton}
-                onReload={onReload}
-                onSaved={onSaved}
-                onClose={() => setEditing(false)}
-                onText={setWrittenText}
-              />
-              {commentOffer && <div className={OFFERS}>{commentOffer}</div>}
-            </div>
-          </Suspense>
-        ) : editing ? (
-          <EditArtifact
-            artifact={artifact}
-            keepAs={keepAs}
-            actions={commentsButton}
-            onReload={async () => (await onReload()).data}
-            onClose={() => setEditing(false)}
-          />
+        {editing && !isUnreadable ? (
+          editors[artifact.kind]()
         ) : (
           <>
             <ArtifactToolbar
@@ -350,7 +357,9 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                   <span className="max-sm:hidden">{t('aiArtifact.ai.open')}</span>,
                 )}
               {commentsButton}
-              {history.viewing === null && <ExportArtifact artifact={artifact} disabled={!!preview} seen={seen} />}
+              {history.viewing === null && (
+                <ExportArtifact artifact={artifact} disabled={!!written} seen={seen} board={lookedAt?.id ?? null} />
+              )}
               {artifact.canCopy && history.viewing === null && <CopyArtifact id={id} disabled={!!preview || aiBusy} />}
               {owned &&
                 button(
@@ -374,16 +383,26 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                 </Button>
               )}
             </ArtifactToolbar>
-            <div className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-4 p-3 sm:p-6">
+            <div
+              className={cn(
+                'mx-auto flex w-full min-w-0 flex-col gap-4 p-3 sm:p-6',
+                artifact.kind !== 'design' && 'max-w-[1280px]',
+              )}
+            >
               <VersionOutcome history={history} />
               {history.viewing === null ? (
                 <>
                   {preview && <DraftPreview draft={preview} images={artifact.images} />}
+                  {drawn !== null && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {t('aiArtifact.ai.draftHint')}
+                    </p>
+                  )}
                   {/* Kept while the draft is shown: a page someone is using comes back as it was if nothing is saved.
                       Out of sight but at its size, because a page or chart that starts at no size stays blank. */}
                   <div ref={setPage} className={cn('min-w-0', preview && 'invisible h-0 overflow-hidden print:hidden!')}>
                     <ArtifactBody
-                      artifact={artifact}
+                      artifact={shown}
                       reader="member"
                       title={artifact.title}
                       onSeen={setSeen}
@@ -395,6 +414,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
                       entries={{ id, owned }}
                       madeAt={artifact.createdAt}
                       slideAt={slideAt}
+                      board={lookedAt?.id}
+                      onBoard={setBoard}
                       onLookForNewer={lookForNewer}
                     />
                   </div>
@@ -488,6 +509,8 @@ export default function ArtifactScreen({ artifact, scope, onReload, onSaved, onD
               onAboutRemove={() => setAbout(null)}
               proposal={proposal}
               writing={!!draft}
+              board={lookedAt && { id: lookedAt.id, name: lookedAt.name, others: boards.length - 1 }}
+              onBoard={setBoard}
             />
           </div>
         )}

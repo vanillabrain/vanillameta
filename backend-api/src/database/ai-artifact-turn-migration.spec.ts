@@ -4,6 +4,7 @@ import { AddAiArtifactTurn1793700000000 } from '../migrations/postgres/179370000
 import { AddAiArtifactTurnFiles1793710000000 } from '../migrations/postgres/1793710000000-add-ai-artifact-turn-files';
 import { AddAiArtifactTurnSelected1793720000000 } from '../migrations/postgres/1793720000000-add-ai-artifact-turn-selected';
 import { AddAiArtifactTurnMetric1793830000000 } from '../migrations/postgres/1793830000000-add-ai-artifact-turn-metric';
+import { AddAiArtifactTurnBoards1793840000000 } from '../migrations/postgres/1793840000000-add-ai-artifact-turn-boards';
 
 describe('ai_artifact_turn PostgreSQL migration', () => {
   it('creates the columns and keys that the entity declares', async () => {
@@ -22,6 +23,7 @@ describe('ai_artifact_turn PostgreSQL migration', () => {
     await new AddAiArtifactTurnFiles1793710000000().up(runner as never);
     await new AddAiArtifactTurnSelected1793720000000().up(runner as never);
     await new AddAiArtifactTurnMetric1793830000000().up(runner as never);
+    await new AddAiArtifactTurnBoards1793840000000().up(runner as never);
     const db = await new DataSource({
       type: 'sqlite',
       database: ':memory:',

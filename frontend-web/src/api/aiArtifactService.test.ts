@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { get, post } from '@/helpers/apiHelper';
+import { UnknownKindError } from './aiArtifactKinds';
 import { AiArtifactDraft, aiArtifactService } from './aiArtifactService';
 import { postNdjson } from './ndjsonClient';
 
@@ -73,4 +74,27 @@ it('shows nothing of a kind it does not know, and still returns the result', asy
   });
   expect(await aiArtifactService.editByAi(id, 1, '고쳐', undefined, { onDraft })).toEqual(saved);
   expect(onDraft).not.toHaveBeenCalled();
+});
+
+it.each(['list', 'shared'] as const)('leaves out what is of a newer kind from %s and says how many', async name => {
+  const known = { id, kind: 'chart', title: '매출', revision: 1, updatedAt: savedAt };
+  const answer = name === 'shared' ? { ...known, ownerName: 'kim' } : known;
+  vi.mocked(get).mockResolvedValueOnce({
+    data: { items: [{ kind: 'video' }, answer, { ...known, kind: 'video' }] },
+  } as never);
+  expect(await aiArtifactService[name]()).toEqual({ items: [answer], unknown: 2 });
+
+  // A known kind that is broken is still an error, not one that is left out.
+  vi.mocked(get).mockResolvedValueOnce({ data: { items: [{ ...known, revision: 0 }] } } as never);
+  await expect(aiArtifactService[name]()).rejects.toThrow();
+});
+
+it('tells an artifact of a newer kind from one that cannot be read, also right after the AI made it', async () => {
+  vi.mocked(get).mockResolvedValueOnce({ data: { id, kind: 'video' } } as never);
+  await expect(aiArtifactService.detail(id)).rejects.toBeInstanceOf(UnknownKindError);
+  vi.mocked(get).mockResolvedValueOnce({ data: { id } } as never);
+  await expect(aiArtifactService.detail(id)).rejects.not.toBeInstanceOf(UnknownKindError);
+
+  vi.mocked(postNdjson).mockResolvedValueOnce({ ...saved, kind: 'video' });
+  expect((await aiArtifactService.createByAi('영상')).id).toBe(id);
 });

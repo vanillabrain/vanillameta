@@ -32,7 +32,15 @@ export function serviceWorkerBuild(): Plugin {
           globDirectory: directory,
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff,woff2}'],
           // Reading a PDF is for a request to the AI, which needs a connection anyway.
-          globIgnores: ['service-worker.js', '.service-worker-input.js', 'assets/pdfText-*.js', 'assets/pdf.worker*.js'],
+          // The fonts of designs are more than 600 files, of which a board needs a few.
+          globIgnores: [
+            'service-worker.js',
+            '.service-worker-input.js',
+            'assets/pdfText-*.js',
+            'assets/pdf.worker*.js',
+            'assets/fontFiles-*.js',
+            'assets/{black-han-sans,do-hyeon,gaegu,gowun-batang,jua}-*',
+          ],
           maximumFileSizeToCacheInBytes: 15 * 1024 * 1024,
         });
       } finally {

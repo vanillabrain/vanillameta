@@ -264,7 +264,8 @@ function Dashboard() {
     filesQuery.data?.length === 0 &&
     reportLibrary.retained !== null &&
     reportLibrary.retained.data.items.length === 0 &&
-    aiArtifactsQuery.data?.length === 0;
+    aiArtifactsQuery.data?.items.length === 0 &&
+    aiArtifactsQuery.data.unknown === 0;
   const supplementaryError =
     hubScope === 'mine' && view === 'active' && (documentsQuery.isError || filesQuery.isError || aiArtifactsQuery.isError)
       ? t('artifact.supplementaryError')
@@ -447,11 +448,11 @@ function Dashboard() {
                 aiArtifacts={
                   hubScope === 'shared'
                     ? sharedAiQuery.isError
-                      ? []
-                      : sharedAiQuery.data ?? []
+                      ? undefined
+                      : sharedAiQuery.data
                     : view === 'active' && !aiArtifactsQuery.isError
-                    ? aiArtifactsQuery.data ?? []
-                    : []
+                    ? aiArtifactsQuery.data
+                    : undefined
                 }
                 supplementaryLoading={supplementaryLoading}
                 supplementaryError={supplementaryError}

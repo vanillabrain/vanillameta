@@ -22,6 +22,7 @@ export const SLIDES: Form = {
   draftOf: text => ({ kind: 'slides', text }),
   limit: 200_000,
 };
+export const DESIGN: Form = { ...SLIDES, draftOf: text => ({ kind: 'design', text }) };
 /** `images`: those that the server did not have before. */
 export type Saved = { title: string; content: Record<string, unknown>; revision: number; images: AttachedImage[] };
 export type SaveState =

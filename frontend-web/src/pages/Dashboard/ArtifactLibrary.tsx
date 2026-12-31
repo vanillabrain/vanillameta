@@ -1,13 +1,23 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { FileText, File, FileType2, LayoutDashboard, Presentation, RotateCw, Sheet } from 'lucide-react';
+import {
+  FileText,
+  File,
+  FileType2,
+  LayoutDashboard,
+  LucideIcon,
+  Palette,
+  Presentation,
+  RotateCw,
+  Sheet,
+} from 'lucide-react';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import BoardItem from '@/components/BoardItem';
 import { ReportLibraryItem } from '../Reports/reportSharingApi';
 import { DocumentProvider, DocumentSummary } from '@/api/documentService';
 import { FileArtifactSummary } from '@/api/fileArtifactService';
-import type { AiArtifactSummary } from '@/api/aiArtifactService';
+import type { AiArtifactKind, AiArtifactList, AiArtifactSummary } from '@/api/aiArtifactService';
 import { TextField } from '@/components/ui/text-field';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -43,14 +53,18 @@ const documentLabelKey: Record<DocumentProvider, string> = {
   microsoft: 'docConnection.provider_microsoft',
 };
 
+/** How each kind of AI artifact looks in the list. */
+export const AI_KINDS: Record<AiArtifactKind, { icon: LucideIcon; label: string }> = {
+  html: { icon: FileText, label: 'artifact.aiHtml' },
+  document: { icon: FileType2, label: 'artifact.aiDocument' },
+  sheet: { icon: Sheet, label: 'artifact.aiSheet' },
+  chart: { icon: LayoutDashboard, label: 'artifact.aiChart' },
+  slides: { icon: Presentation, label: 'artifact.aiSlides' },
+  design: { icon: Palette, label: 'artifact.aiDesign' },
+};
+
 const iconFor = (row: Row) => {
-  if (row.kind === 'ai') {
-    if (row.item.kind === 'html') return FileText;
-    if (row.item.kind === 'document') return FileType2;
-    if (row.item.kind === 'sheet') return Sheet;
-    if (row.item.kind === 'slides') return Presentation;
-    return LayoutDashboard;
-  }
+  if (row.kind === 'ai') return AI_KINDS[row.item.kind].icon;
   return row.kind === 'delivery'
     ? LayoutDashboard
     : row.kind === 'report'
@@ -66,13 +80,15 @@ const iconFor = (row: Row) => {
     : Sheet;
 };
 
+const NO_AI_ARTIFACTS: AiArtifactList = { items: [], unknown: 0 };
+
 /** UC049 and unified artifacts: search only the existing server-authorized source results. */
 export default function ArtifactLibrary({
   items,
   reports = [],
   documents = [],
   files = [],
-  aiArtifacts = [],
+  aiArtifacts = NO_AI_ARTIFACTS,
   deliveries = [],
   scope = 'mine',
   reportBoundary,
@@ -96,7 +112,7 @@ export default function ArtifactLibrary({
   reports?: ReportLibraryItem[];
   documents?: DocumentSummary[];
   files?: FileArtifactSummary[];
-  aiArtifacts?: AiArtifactSummary[];
+  aiArtifacts?: AiArtifactList;
   deliveries?: ReceivedDashboard[];
   scope?: 'mine' | 'shared';
   reportBoundary?: React.RefObject<HTMLDivElement>;
@@ -150,7 +166,7 @@ export default function ArtifactLibrary({
     ...(scope === 'shared' ? [] : view === 'active' ? reports.map(item => ({ kind: 'report' as const, item })) : []),
     ...(scope === 'shared' ? [] : view === 'active' ? documents.map(item => ({ kind: 'google' as const, item })) : []),
     ...(scope === 'shared' ? [] : view === 'active' ? files.map(item => ({ kind: 'file' as const, item })) : []),
-    ...(scope === 'shared' || view === 'active' ? aiArtifacts.map(item => ({ kind: 'ai' as const, item })) : []),
+    ...(scope === 'shared' || view === 'active' ? aiArtifacts.items.map(item => ({ kind: 'ai' as const, item })) : []),
   ];
   const results = useMemo(() => {
     const text = normalized(query);
@@ -251,6 +267,9 @@ export default function ArtifactLibrary({
       )}
       {listError && <Notice severity="error">{t('artifact.loadFailed')}</Notice>}
       {supplementaryError && <Notice severity="warning">{supplementaryError}</Notice>}
+      {aiArtifacts.unknown > 0 && (
+        <Notice severity="warning">{t('artifact.unknownKind', { count: aiArtifacts.unknown })}</Notice>
+      )}
       {archiveError && <Notice severity="error">{archiveError}</Notice>}
       {(loading || supplementaryLoading) && (
         <p role="status" className="text-sm">
@@ -347,6 +366,7 @@ export default function ArtifactLibrary({
           !loading &&
           !supplementaryLoading &&
           !(supplementaryError && emptyKey === 'artifact.emptyNone') &&
+          (filtered || !aiArtifacts.unknown) &&
           !listError && (
             <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">{t(emptyKey)}</p>
           )
@@ -408,16 +428,6 @@ function ArtifactRow({
       ? `/ai-artifacts/${row.item.id}`
       : `/artifacts/files/${row.item.id}`;
   const file = row.kind === 'file' ? row.item : undefined;
-  const aiKind =
-    row.kind === 'ai'
-      ? {
-          html: 'artifact.aiHtml',
-          document: 'artifact.aiDocument',
-          sheet: 'artifact.aiSheet',
-          chart: 'artifact.aiChart',
-          slides: 'artifact.aiSlides',
-        }[row.item.kind]
-      : undefined;
   const detail =
     row.kind === 'delivery'
       ? t('artifact.versions', { version: row.item.version })
@@ -427,8 +437,8 @@ function ArtifactRow({
       ? t('artifact.versions', { version: row.item.currentVersion })
       : file
       ? `${t(`artifact.${file.kind}`)} · ${t('artifact.versions', { version: file.headVersion })}`
-      : row.kind === 'ai' && aiKind
-      ? `${t(aiKind)} · ${t('artifact.versions', { version: row.item.revision })}`
+      : row.kind === 'ai'
+      ? `${t(AI_KINDS[row.item.kind].label)} · ${t('artifact.versions', { version: row.item.revision })}`
       : '';
   const updatedAt = row.kind === 'google' ? row.item.updatedAt : row.item.updatedAt;
   const ownership =

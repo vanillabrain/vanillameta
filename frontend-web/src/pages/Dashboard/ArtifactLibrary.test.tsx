@@ -322,7 +322,7 @@ it('reopens a matching owner AI artifact with the current hub search and keeps i
     <MemoryRouter
       initialEntries={['/dashboard?artifactQuery=alpha&artifactKind=ai&artifactDisplay=grid&artifactSort=title']}
     >
-      <ArtifactLibrary items={items} aiArtifacts={[aiArtifact]} onDelete={vi.fn()} />
+      <ArtifactLibrary items={items} aiArtifacts={{ items: [aiArtifact], unknown: 0 }} onDelete={vi.fn()} />
     </MemoryRouter>,
   );
   const link = screen.getByRole('link', { name: 'Alpha briefing' });
@@ -338,7 +338,7 @@ it('reopens a matching owner AI artifact with the current hub search and keeps i
   });
   view.rerender(
     <MemoryRouter initialEntries={['/dashboard?artifactKind=ai']}>
-      <ArtifactLibrary items={items} aiArtifacts={[aiArtifact]} view="archived" onDelete={vi.fn()} />
+      <ArtifactLibrary items={items} aiArtifacts={{ items: [aiArtifact], unknown: 0 }} view="archived" onDelete={vi.fn()} />
     </MemoryRouter>,
   );
   expect(screen.queryByRole('link', { name: 'Alpha briefing' })).toBeNull();
@@ -395,4 +395,14 @@ it('says that nothing was shared, also when the archive was open before', () => 
     </MemoryRouter>,
   );
   expect(screen.getByText(/공유받은 분석·보고서·AI 아티팩트가 없습니다/)).toBeTruthy();
+});
+
+it('says how many AI artifacts it could not show, and not that there are none', () => {
+  render(
+    <MemoryRouter initialEntries={['/dashboard']}>
+      <ArtifactLibrary items={[]} aiArtifacts={{ items: [], unknown: 2 }} onDelete={vi.fn()} />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(/표시하지 못한 AI 아티팩트가 2개/)).toBeTruthy();
+  expect(screen.queryByText(/아직 만든 아티팩트가 없습니다/)).toBeNull();
 });

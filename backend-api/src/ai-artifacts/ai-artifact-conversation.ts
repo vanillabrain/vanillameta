@@ -22,6 +22,7 @@ const view = (turn: AiArtifactTurn): AiArtifactTurnView => ({
   files: turn.files,
   selected: turn.selected,
   metric: turn.metric,
+  boards: turn.boards,
 });
 
 /** This person's own turns about the artifact, oldest first. */
@@ -43,7 +44,7 @@ export async function addTurn(
   { artifactId, userId }: Whose,
   turn: Pick<
     AiArtifactTurn,
-    'instruction' | 'reply' | 'ai' | 'revision' | 'files' | 'selected' | 'metric'
+    'instruction' | 'reply' | 'ai' | 'revision' | 'files' | 'selected' | 'metric' | 'boards'
   >,
 ): Promise<AiArtifactTurnView> {
   const saved = await manager.save(AiArtifactTurn, {
@@ -81,8 +82,9 @@ export async function conversationFor(manager: EntityManager, whose: Whose): Pro
     const text = [
       `person: ${turn.instruction}`,
       ...(turn.selected ? [`[about this part: ${asData(JSON.stringify(turn.selected))}]`] : []),
-      ...(turn.files ? [`[sent with files: ${turn.files.join(', ')}]`] : []),
-      `you: ${turn.reply ?? ''} [${outcomeOf(turn)}]`,
+      ...(turn.boards ? [`[looking at board ${asData(JSON.stringify(turn.boards.at))}]`] : []),
+      ...(turn.files ? [`[sent with files: ${asData(turn.files.join(', '))}]`] : []),
+      `you: ${asData(turn.reply ?? '')} [${outcomeOf(turn)}]`,
     ].join('\n');
     left -= text.length;
     if (left < 0) break;

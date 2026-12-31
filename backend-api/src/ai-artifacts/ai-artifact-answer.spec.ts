@@ -16,6 +16,47 @@ const doc = (markdown: string) => ({ kind: 'document', title: '설문', content:
 const change = (find: string, replace: string) =>
   `<<<<<<< FIND\n${find}\n======= REPLACE WITH\n${replace}\n>>>>>>> END`;
 
+describe('an answer that changes a design', () => {
+  const board = (id: string, inner = `<h1>${id}</h1>`) =>
+    `<section id="${id}" data-name="${id} 안" data-width="390" data-height="844">${inner}</section>`;
+  const three = [board('b1'), board('b2'), board('b3')].join('\n\n<!-- 다음 -->\n');
+  const edit = (body: string, current = three) =>
+    parseArtifactEdit(`kind: design\ntitle: 설문\n---\n${body}`, { title: '설문', body: current })
+      ?.content.html as string | undefined;
+
+  it('puts one changed board in its place and keeps the others to the letter', () => {
+    const changed = board('b2', '<h1>바뀜</h1>');
+    expect(edit(changed)).toBe(three.replace(board('b2'), changed));
+    expect(edit(`\`\`\`html\n${changed}\n\`\`\``)).toBe(three.replace(board('b2'), changed));
+  });
+
+  it('takes boards away and adds new ones', () => {
+    const gone = '<section id="b1" data-remove></section>';
+    expect(edit(gone)).toBe([board('b2'), board('b3')].join('\n\n<!-- 다음 -->\n'));
+    expect(edit(`${gone}\n${board('b4')}`)).toMatch(/id="b2"[\s\S]*id="b3"[\s\S]*id="b4"/);
+    expect(() => edit('<section id="b9" data-remove></section>')).toThrow('no board b9');
+  });
+
+  it('takes the order of an answer that names every board', () => {
+    const order = edit([board('b3'), board('b1'), board('b2')].join('\n')).match(/id="b\d"/g);
+    expect(order).toEqual(['id="b3"', 'id="b1"', 'id="b2"']);
+  });
+
+  it('changes lines of a design that was saved with other line ends, and no line end', () => {
+    const windows = three.replace(/<h1>/g, '<b>x</b>\n<h1>').replace(/\n/g, '\r\n');
+    expect(edit(change('<b>x</b>\n<h1>b2</h1>', '<b>x</b>\n<h1>바뀜</h1>'), windows)).toBe(
+      windows.replace('<h1>b2</h1>', '<h1>바뀜</h1>'),
+    );
+  });
+
+  it('gives the reason when a board cannot be used, and nothing for a remark', () => {
+    expect(() => edit(board('b2', '<video></video>'))).toThrow('b2: <video> is not allowed');
+    const full = board('b2').replace('<section', '<section data-remove');
+    expect(() => edit(full)).toThrow('b2: a <section> with data-remove must be empty');
+    expect(edit('제목만 바꿨습니다.')).toBeUndefined();
+  });
+});
+
 describe('parseArtifactEdit', () => {
   const PAGE = '<style>\n  a { color: red }\n  b { color: red }\n</style>\n<p>$1 요금</p>\n';
   const edit = (body: string, current = PAGE) =>
@@ -151,6 +192,15 @@ describe('parseArtifactEdit', () => {
     const answer =
       'kind: html\ntitle: 설문\n---\n<<<<<<< SEARCH\n<p>a</p>\n=======\n<p>b</p>\n>>>>>>> REPLACE';
     expect(parseArtifactEdit(answer, { title: '설문', body: PAGE }, true)).toBeNull();
+  });
+
+  it('reads an answer with very many empty lines in a moment', () => {
+    const lines = '\n'.repeat(120_000);
+    const started = performance.now();
+    expect(edit(`a${lines}b`)).toBeNull();
+    expect(parseReplyOnly(`reply: a${lines}b`)).not.toBeNull();
+    expect(parseReplyOnly(`reply: a\n---${lines}`)).not.toBeNull();
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it('can still rewrite a text that has such marks itself, once the whole was asked for', () => {

@@ -119,12 +119,14 @@ Recognised by a distinctive fragment of the backend system prompt:
 - **dashboard-insight** (`You are a BI analyst.`): 3 to 6 `- ` bullets and a closing `총평:` line.
 - **artifact** (`You write VanillaMeta artifacts.`, the create and edit prompts of `AiArtifactWriterService`).
   The answer is the header `kind:`, `title:`, `---` and then the body, as the parser reads it. A request
-  without `<current_artifact>` is a create: a request with `문서` or `회의록` gives a document, `표` a sheet,
+  without `<current_artifact>` is a create: `포스터` or `시안` gives a design with one board, and `시안 세 개` or
+  `포스터 세 개` one with three; a request with `문서` or `회의록` gives a document, `표` a sheet,
   `차트` a chart (bar), and anything else an html page with tabs, a filter and bars, labelled as example
   data. A request with `<current_artifact>` is an edit: a colour word (`파랗`, `초록`, `빨갛`) changes the
   `--accent` colour of an html page to blue, green or red with a change block and keeps the title; a request that
-  ends in `?` gets a `reply:` line only, so nothing changes; any other edit keeps the body and adds
-  ` (수정)` to the title.
+  ends in `?` gets a `reply:` line only, so nothing changes; an edit of a design adds ` (고침)` to the headline of the
+  board in `<looking_at>` with a change block, or of every board, sent complete, for `모든 시안`; any other edit
+  keeps the body and adds ` (수정)` to the title.
 
 Any other system prompt returns `{"error":"mock-provider: unrecognised feature"}`, which the backend
 rejects, so an unexpected feature fails loudly.

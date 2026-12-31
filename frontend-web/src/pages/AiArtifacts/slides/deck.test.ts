@@ -45,6 +45,11 @@ it('keeps nothing that could run, load or lead away', () => {
   expect(kept).toContain('<use href="#b">');
 });
 
+it.each(['icon:star', '图标', 'étoile', 'i/star', '아이콘'])('keeps the icon %s that a slide draws again', name => {
+  const icon = `<svg><symbol id="${name}"><path d="M0 0"></path></symbol><use href="#${name}"></use></svg>`;
+  expect(slide(icon)).toContain(`<use href="#${name}">`);
+});
+
 it('lets the shared rules end nothing but themselves', () => {
   const odd =
     '<svg><style>&lt;/style&gt;&lt;a href="https://x.test"&gt;나가기&lt;/a&gt;</style></svg><section><p>글</p></section>';

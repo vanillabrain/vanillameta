@@ -22,6 +22,9 @@ import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { cn } from '@/lib/utils';
+import { DESIGN_FONTS } from '../design/rules';
 import { canChange, fillOf, hexOf, textLook } from './edit';
 import type { Stage } from './useStage';
 
@@ -92,13 +95,42 @@ function ColorField({
   );
 }
 
+const PLAIN_FONT = 'Pretendard';
+const FONTS = [{ family: PLAIN_FONT, name: PLAIN_FONT, weights: [400, 700] }, ...DESIGN_FONTS];
+const fontOf = (family: string) => FONTS.find(font => font.family.toLowerCase() === family.toLowerCase());
+
+/** The fonts that a design can have. One that it brought along is named too, and stays until another is picked. */
+function FontField({ family, label, onChange }: { family: string; label: string; onChange: (value: string) => void }) {
+  const known = fontOf(family);
+  return (
+    <NativeSelect
+      size="sm"
+      aria-label={label}
+      title={label}
+      className="w-32 shrink-0"
+      value={known?.family ?? family}
+      onChange={event => {
+        const { value } = event.target;
+        onChange(value === PLAIN_FONT ? 'Pretendard, sans-serif' : `"${value}", Pretendard, sans-serif`);
+      }}
+    >
+      {!known && <NativeSelectOption value={family}>{family}</NativeSelectOption>}
+      {FONTS.map(font => (
+        <NativeSelectOption key={font.family} value={font.family}>
+          {font.name}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
 const Split = () => <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />;
 
 /** What can be put on the slide, and what can be done with what is selected on it. */
 export default function FormatBar({ stage, onImage, busy }: { stage: Stage; onImage: () => void; busy: boolean }) {
   const { t } = useTranslation();
-  const { selected, typing, table } = stage;
-  const target = typing ?? selected.find(item => item.isConnected);
+  const { selected, typing, table, board, cell } = stage;
+  const target = typing ?? cell ?? selected.find(item => item.isConnected);
   const look = target && textLook(target);
   const fill = target && !typing ? fillOf(target) : null;
   const say = (key: string) => t(`aiArtifact.slides.${key}`);
@@ -106,7 +138,11 @@ export default function FormatBar({ stage, onImage, busy }: { stage: Stage; onIm
     <div
       role="toolbar"
       aria-label={say('tools')}
-      className="flex min-h-11 flex-wrap items-center gap-0.5 border-b border-border bg-background px-3 py-1"
+      className={cn(
+        'flex min-h-11 flex-wrap items-center gap-0.5 border-b border-border bg-background px-3 py-1',
+        // On a phone the rows would take the place of the board.
+        board && 'max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:*:shrink-0',
+      )}
     >
       <Tool label={say('addText')} onClick={() => stage.add('text', { words: say('newText') })}>
         <Type />
@@ -148,8 +184,20 @@ export default function FormatBar({ stage, onImage, busy }: { stage: Stage; onIm
       {look && (
         <>
           <Split />
+          {board && (
+            <FontField
+              label={t('aiArtifact.design.edit.font')}
+              family={look.family}
+              onChange={family => stage.look('fontFamily', family)}
+            />
+          )}
           <SizeField label={say('fontSize')} value={look.size} onChange={size => stage.look('fontSize', `${size}px`)} />
-          <Tool label={say('bold')} pressed={look.bold} onClick={() => stage.look('fontWeight', look.bold ? '400' : '700')}>
+          <Tool
+            label={say('bold')}
+            pressed={look.bold}
+            disabled={board && fontOf(look.family)?.weights.length === 1}
+            onClick={() => stage.look('fontWeight', look.bold ? '400' : '700')}
+          >
             <Bold />
           </Tool>
           <Tool

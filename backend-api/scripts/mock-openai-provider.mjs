@@ -502,9 +502,35 @@ const artifactPage = () => `<!DOCTYPE html>
 </body>
 </html>`;
 
+const POSTER_LOOKS = [
+  ['A안', '#1e293b', '#f8fafc', 80],
+  ['B안', '#fef3c7', '#7c2d12', 420],
+  ['C안', '#4338ca', '#ffffff', 900],
+];
+/** Drafts of one poster. Each has a class of its own on the headline, so its line stands there only once. */
+const posters = count =>
+  POSTER_LOOKS.slice(0, count)
+    .map(
+      ([name, paper, ink, top], index) => `<section id="b${index + 1}" data-name="${name}" data-width="1080" data-height="1350">
+<style>
+  section { background: ${paper}; color: ${ink}; }
+  .title { position: absolute; left: 80px; top: ${top}px; width: 920px; margin: 0; font: 400 140px/1.2 'Black Han Sans', Pretendard, sans-serif; word-break: keep-all; }
+  .when { position: absolute; left: 80px; top: ${top + 200}px; margin: 0; font-size: 44px; }
+</style>
+<h1 class="title t${index + 1}">가을 음악회</h1>
+<p class="when">[날짜] [장소]</p>
+</section>`,
+    )
+    .join('\n\n');
+const BOARD = /<section [\s\S]*?<\/section>/g;
+const boardNamed = (body, id) =>
+  (body.match(BOARD) ?? []).find(board => board.includes(`id="${id}"`)) ?? body;
+const HEADLINE = /<h1[^>]*>[^<]*(?=<\/h1>)/;
+
 /**
  * artifact (ArtifactAiWriter): the answer format of the artifact header, then the body. A request with
  * attached files gives a document that shows what was read of them. A marked part that stands in the artifact as it is gets " (고침)" after it. One with `<current_artifact>` is an edit: the accent colour changes for a colour word (as a change block), a request that ends in `?` is answered without a change, otherwise the title changes.
+ * On a design an edit changes the headline of the board in `<looking_at>` with a change block, and "모든 시안" sends all boards back.
  */
 export function artifactAnswer(userText) {
   const text = String(userText ?? '');
@@ -518,9 +544,11 @@ export function artifactAnswer(userText) {
   if (current) {
     const [, kind, currentTitle, body] = current;
     if (/\?\s*$/.test(request)) return 'reply: 예시 답변입니다. 아티팩트는 고치지 않았습니다.';
+    const looked = JSON.parse(/<looking_at>(.*)<\/looking_at>/.exec(text)?.[1] ?? 'null');
+    const near = looked ? boardNamed(body, looked.id) : body;
     const part = ARTIFACT_PART.exec(text)?.[1];
     if (part !== undefined) {
-      const line = body.split('\n').find(each => each.includes(part));
+      const line = near.split('\n').find(each => each.includes(part));
       return line === undefined
         ? 'reply: 선택한 부분을 찾지 못했습니다. 어느 곳인지 알려 주세요.'
         : `reply: 선택한 부분만 고쳤습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${line}\n======= REPLACE WITH\n${line.replace(
@@ -528,12 +556,25 @@ export function artifactAnswer(userText) {
             () => `${part} (고침)`,
           )}\n>>>>>>> END`;
     }
+    if (looked && /모든 시안/.test(request))
+      return `reply: 모든 시안의 제목을 고쳤습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n${body
+        .match(BOARD)
+        .map(board => board.replace(HEADLINE, line => `${line} (고침)`))
+        .join('\n\n')}`;
+    if (looked && HEADLINE.test(near)) {
+      const [line] = HEADLINE.exec(near);
+      return `reply: ${looked.name}의 제목을 고쳤습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${line}\n======= REPLACE WITH\n${line} (고침)\n>>>>>>> END`;
+    }
     const colour = ARTIFACT_COLOURS.find(([pattern]) => pattern.test(request));
     if (colour && kind === 'html' && ARTIFACT_ACCENT.test(body))
       return `reply: 강조 색을 바꿨습니다.\nkind: ${kind}\ntitle: ${currentTitle}\n---\n<<<<<<< FIND\n${
         ARTIFACT_ACCENT.exec(body)[0]
       }\n======= REPLACE WITH\n--accent: ${colour[1]}\n>>>>>>> END`;
     return `kind: ${kind}\ntitle: ${currentTitle} (수정)\n---\n${body}`;
+  }
+  if (/포스터|시안/.test(request)) {
+    const count = /(시안|포스터)\s*(세|3)\s*개/.test(request) ? 3 : 1;
+    return `reply: 포스터 시안을 ${count}개 만들었습니다. 날짜와 장소는 비워 두었습니다.\nkind: design\ntitle: 가을 음악회 포스터\n---\n${posters(count)}`;
   }
   if (/문서|회의록/.test(request))
     return `kind: document\ntitle: ${

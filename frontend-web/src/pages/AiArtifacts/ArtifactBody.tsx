@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactECharts from 'echarts-for-react';
 import { z } from 'zod';
-import { AiArtifactDetail } from '@/api/aiArtifactService';
+import { AiArtifactDetail, AiArtifactKind } from '@/api/aiArtifactService';
 import ChartErrorBoundary from '@/components/ErrorBoundary/ChartErrorBoundary';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -11,6 +11,7 @@ import ArtifactMarkdown from './ArtifactMarkdown';
 import { useArtifactEntries } from './artifactEntries';
 import { MetricReads, useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
+import DesignView from './design/DesignView';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
@@ -33,6 +34,8 @@ type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
 type SlidesProps = { slideAt?: React.MutableRefObject<number>; onLookForNewer?: () => void };
+/** The board that is looked at. Without it the view keeps its own. */
+type DesignProps = { board?: string | null; onBoard?: (id: string) => void };
 type SheetProps = { onSeen?: (seen: { sheet: () => SeenSheet } | null) => void };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
@@ -295,37 +298,49 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-function Content({
-  artifact,
-  slideAt,
-  onLookForNewer,
-  onSeen,
-  ...rest
-}: HtmlProps & SlidesProps & SheetProps & { artifact: Drawn }) {
-  const { content, images } = artifact;
-  if (artifact.kind === 'html') return <HtmlBody content={content} images={images} {...rest} />;
-  if (artifact.kind === 'slides')
-    return (
+type ContentProps = HtmlProps &
+  SlidesProps &
+  DesignProps &
+  SheetProps & { content: Record<string, unknown>; images?: ShownImages };
+/** `framed`: it is drawn in a frame of its own, which tells what is marked in it and which the print of this page cuts off. */
+const KINDS: Record<AiArtifactKind, { framed: boolean; draw: (props: ContentProps) => React.ReactElement }> = {
+  html: { framed: true, draw: props => <HtmlBody {...props} /> },
+  slides: {
+    framed: true,
+    draw: ({ content, images, slideAt, onSelect, onLookForNewer }) => (
       <SlidesView
         html={htmlSchema.parse(content).html}
         images={images}
         at={slideAt}
-        onSelect={rest.onSelect}
+        onSelect={onSelect}
         onLookForNewer={onLookForNewer}
       />
-    );
-  if (artifact.kind === 'document') return <DocumentBody content={content} images={images} />;
-  if (artifact.kind === 'sheet')
-    return (
-      <SheetBody
-        content={artifact.content}
-        signedIn={rest.reader === 'member'}
-        madeAt={rest.madeAt}
-        onSeen={onSeen}
-        onReads={rest.onReads}
+    ),
+  },
+  design: {
+    framed: true,
+    draw: ({ content, images, board, onBoard, onSelect }) => (
+      <DesignView
+        html={htmlSchema.parse(content).html}
+        images={images}
+        board={board}
+        onBoard={onBoard}
+        onSelect={onSelect}
       />
-    );
-  return <ChartBody content={artifact.content} />;
+    ),
+  },
+  document: { framed: false, draw: ({ content, images }) => <DocumentBody content={content} images={images} /> },
+  sheet: {
+    framed: false,
+    draw: ({ content, reader, madeAt, onSeen, onReads }) => (
+      <SheetBody content={content} signedIn={reader === 'member'} madeAt={madeAt} onSeen={onSeen} onReads={onReads} />
+    ),
+  },
+  chart: { framed: false, draw: ({ content }) => <ChartBody content={content} /> },
+};
+/** A component of its own, so that content which does not parse fails inside the error boundary. */
+function Content({ kind, ...rest }: ContentProps & { kind: AiArtifactKind }) {
+  return KINDS[kind].draw(rest);
 }
 
 /** Content that cannot be drawn (quotes nested a thousand deep, say) must not take the page and its buttons down. */
@@ -339,6 +354,7 @@ export default function ArtifactBody({
   slideAt,
   ...failing
 }: SlidesProps &
+  DesignProps &
   SheetProps &
   FailureProps & {
     artifact: Drawn;
@@ -355,7 +371,7 @@ export default function ArtifactBody({
   const { t } = useTranslation();
   const [reads, setReads] = useState<MetricReads | null>(null);
   const { markdown: source, rows } = artifact.content;
-  const framed = artifact.kind === 'html' || artifact.kind === 'slides';
+  const { framed } = KINDS[artifact.kind];
   const shown = useRef<HTMLDivElement>(null);
   // What is marked goes to the AI, and the value of a company metric must not.
   const secret = artifact.kind === 'sheet' && Array.isArray(rows) && showsMetrics({ rows });
@@ -371,7 +387,9 @@ export default function ArtifactBody({
       }
     >
       <Content
-        artifact={artifact}
+        kind={artifact.kind}
+        content={artifact.content}
+        images={artifact.images}
         reader={reader}
         onSelect={onSelect}
         entries={entries}

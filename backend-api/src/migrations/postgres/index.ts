@@ -31,6 +31,7 @@ import { AddCompanySettings1793800000000 } from './1793800000000-add-company-set
 import { AddMetricCalculationChangedAt1793810000000 } from './1793810000000-add-metric-calculation-changed-at';
 import { AddAiArtifactWeekReport1793820000000 } from './1793820000000-add-ai-artifact-week-report';
 import { AddAiArtifactTurnMetric1793830000000 } from './1793830000000-add-ai-artifact-turn-metric';
+import { AddAiArtifactTurnBoards1793840000000 } from './1793840000000-add-ai-artifact-turn-boards';
 
 /** Every PostgreSQL migration, oldest first. The app runs this list; the rerun spec replays it. */
 export const POSTGRES_MIGRATIONS = [
@@ -67,4 +68,5 @@ export const POSTGRES_MIGRATIONS = [
   AddMetricCalculationChangedAt1793810000000,
   AddAiArtifactWeekReport1793820000000,
   AddAiArtifactTurnMetric1793830000000,
+  AddAiArtifactTurnBoards1793840000000,
 ];

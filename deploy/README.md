@@ -77,6 +77,20 @@ $C down -v --remove-orphans; rm -f .env.prod
 - **체크아웃을 먼저 갱신한다.** 새 설정 `METRIC_QUERY_TIMEOUT_MS`(사내 DB가 지표 하나를 계산할 수 있는 시간, 기본 10000밀리초)는 새 `docker-compose.prod.yml`이 있어야 api에 전달된다. 옛 compose로 올리면 `.env.prod`에 적어도 조용히 무시되고 기본값으로 돈다.
 - **이전 릴리스로 되돌리기 전에**, "암호화(TLS) 사용"으로 저장한 MySQL·MariaDB 연결을 모두 "사용 안 함"으로 다시 저장한다. 이전 릴리스는 이 값을 읽지 못해 연결에 실패한다.
 
+디자인 시안이 들어간 릴리스에서 알아 둘 것:
+
+- **배포한 뒤 열려 있던 앱 탭을 모두 닫고 다시 열게 한다.** 옛 탭은 디자인이 하나라도 목록에 들어오면 AI 아티팩트 목록 전체를 읽지 못한다. 새 설정이나 포트는 없다.
+- **아무도 디자인을 만들지 않았으면 그대로 되돌려도 된다.** 만든 뒤에 이전 릴리스로 되돌리면, 디자인을 가진 사람과 공유받은 사람의 AI 아티팩트 목록이 열리지 않는다. 사람들에게 디자인을 지우게 하지 않는다. 지우면 버전과 공유도 사라진다. 디자인을 더 만들지 않게 알리고, 백업하고, 아래 문장으로 숨긴 다음 이전 릴리스로 되돌린다. 돌려받은 id는 적어 둔다. 숨긴 동안에는 디자인과 공개 링크가 열리지 않는다.
+
+  ```sql
+  UPDATE ai_artifact
+  SET "deletedAt" = to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+  WHERE kind = 'design' AND "deletedAt" IS NULL
+  RETURNING id;
+  ```
+
+- 다시 새 릴리스로 올리면 적어 둔 id만 `"deletedAt" = NULL`로 바꾼다.
+
 ## 배포 워크플로 (`.github/workflows/deploy.yml`)
 
 `workflow_dispatch` 또는 `v*` 태그 푸시로만 시작한다(일반 푸시로는 배포하지 않는다). `images` 작업이 `backend-api/Dockerfile.prod`, `frontend-web/Dockerfile.prod`를 `linux/amd64`로 빌드해 `ghcr.io/<owner>/vanillameta-{api,web}:<tag>`로 푸시하고(태그 푸시면 그 태그, 아니면 `sha-<12자리>`), `deploy` 작업이 VM에 SSH로 `release.sh`를 실행한 뒤 공개 URL을 확인한다. `deploy` 작업은 `develop` 브랜치나 `v*` 태그에서만 돈다.

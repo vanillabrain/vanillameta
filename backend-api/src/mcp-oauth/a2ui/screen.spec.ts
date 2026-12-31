@@ -130,6 +130,23 @@ const item = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+describe('a design', () => {
+  const board = (name: string) => ({ id: 'b1', name, width: 1080, height: 1350 });
+  const bodyOf = (extra: Record<string, unknown>) =>
+    surfaceOf(artifactScreen(result({ kind: 'design', content: { html: '<b>x</b>' }, ...extra })))
+      .dataModel.body;
+
+  it('lists the names and sizes of its boards as they are written', () => {
+    expect(bodyOf({ boards: [board('A안'), board('# [b](x)\n- c')] })).toBe(
+      '- A안 1080 × 1350\n- \\# \\[b\\]\\(x\\) \\- c 1080 × 1350\n\nVanillaMeta에서 열어 보세요.',
+    );
+  });
+
+  it('only points to the product when an older server sends no list', () => {
+    expect(bodyOf({})).toBe('VanillaMeta에서 열어 보세요.');
+  });
+});
+
 describe('artifact list screen', () => {
   it('shows each artifact title over its kind, revision and update time', () => {
     const surface = surfaceOf(
@@ -175,8 +192,7 @@ describe('artifact list screen', () => {
 
   it.each([
     ['a failed call', { isError: true, content: [{ type: 'text', text: 'nope' }] }],
-    ['an item of unknown kind', listing([item({ kind: 'video' })])],
-    ['an item whose kind is an Object.prototype key', listing([item({ kind: 'toString' })])],
+    ['an item without a kind', listing([item({ kind: undefined })])],
     ['an item without a revision', listing([item({ revision: undefined })])],
     ['no items array', { content: [{ type: 'text', text: '{}' }] }],
   ])('shows the fixed unreadable text for %s', (_name, result) => {
@@ -186,19 +202,29 @@ describe('artifact list screen', () => {
   });
 });
 
+describe('a kind that came after the page was built', () => {
+  it.each(['video', 'toString'])('keeps the list and says that it does not know %s', kind => {
+    const list = surfaceOf(artifactListScreen(listing([item(), item({ title: 'B', kind })])));
+    expect(list.dataModel).toMatchObject({
+      title: '아티팩트 2개',
+      item0: 'Q3 note',
+      item1: 'B',
+      meta1: '모르는 종류 · 리비전 3 · 갱신 2026-12-08T10:00:00.000Z',
+    });
+  });
+
+  it.each(['video', 'constructor'])('sends the person to the product for %s', kind => {
+    expect(surfaceOf(artifactScreen(result({ kind }))).dataModel.body).toBe(
+      'VanillaMeta에서 열어 보세요.',
+    );
+  });
+});
+
 describe('screen chosen by result shape', () => {
   it('draws a list result as the list and anything else as one artifact', () => {
     expect(surfaceOf(screenOf(listing([item()]))).surfaceId).toBe('vm-artifacts');
     expect(surfaceOf(screenOf(document('# Hi'))).surfaceId).toBe(`vm-artifact-${ID}`);
     expect(surfaceOf(screenOf({ isError: true, content: [] })).surfaceId).toBe('vm-artifact');
-  });
-});
-
-describe('artifact screen kind check', () => {
-  it('treats an Object.prototype key as an unknown kind', () => {
-    expect(surfaceOf(artifactScreen(result({ kind: 'constructor' }))).dataModel).toEqual({
-      body: '결과를 표시할 수 없습니다.',
-    });
   });
 });
 
@@ -259,7 +285,7 @@ describe('buttons on the MCP Apps page', () => {
   it('tells a list from anything else', () => {
     expect(isArtifactList(listing([]))).toBe(true);
     expect(isArtifactList(document('# Hi'))).toBe(false);
-    expect(isArtifactList(listing([item({ kind: 'video' })]))).toBe(false);
+    expect(isArtifactList(listing([item({ kind: 'video' })]))).toBe(true);
   });
 });
 

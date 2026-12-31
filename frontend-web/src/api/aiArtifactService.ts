@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { del, get, post, put } from '@/helpers/apiHelper';
+import { AI_ARTIFACT_KINDS, isUnknownKind, UnknownKindError } from './aiArtifactKinds';
 import { anonymous } from './fileArtifactService';
 import { keptProposalSchema } from './metricProposal';
 import { postNdjson } from './ndjsonClient';
@@ -7,7 +8,7 @@ import { AttachedImage, sentImage } from '@/pages/AiArtifacts/files/attachedImag
 
 const summarySchema = z.object({
   id: z.string().uuid(),
-  kind: z.enum(['html', 'document', 'sheet', 'chart', 'slides']),
+  kind: z.enum(AI_ARTIFACT_KINDS),
   title: z.string().max(200),
   revision: z.number().int().positive(),
   updatedAt: z.string(),
@@ -49,6 +50,7 @@ const versionSchema = versionSummarySchema.extend({
   images: imagesSchema,
 });
 const accountId = z.number().int().positive();
+const boardNameSchema = z.object({ id: z.string(), name: z.string() });
 /** One of this person's requests to the AI. `revision`: what it saved; null when the AI only answered. */
 const turnSchema = z.object({
   id: z.number().int().positive(),
@@ -63,8 +65,20 @@ const turnSchema = z.object({
   selected: z.string().nullable(),
   /** The metric the AI proposed because it was missing. */
   metric: keptProposalSchema.nullish(),
+  /** Of a design with several boards: what became of them, and the one that was looked at (`at`). */
+  boards: z
+    .object({
+      at: boardNameSchema,
+      changed: z.array(boardNameSchema),
+      added: z.array(boardNameSchema),
+      removed: z.array(boardNameSchema),
+      kept: z.number().int().nonnegative(),
+      reordered: z.boolean(),
+    })
+    .nullish(),
 });
-const answeredSchema = summarySchema.extend({ turn: turnSchema });
+/** The AI may have made a kind that this page does not know. It is saved, and opening it says so. */
+const answeredSchema = summarySchema.extend({ kind: z.string(), turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
 /** Data behind the metric numbers that a recipient has no right to read. */
 const ownDataSchema = z.object({
@@ -210,8 +224,8 @@ type AskOptions = {
   metricSource?: number;
   onDraft?: OnDraft;
 };
-/** `selected`: the part of the artifact the person marked, with the words around it. */
-type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string } };
+/** `selected`: the part of the artifact the person marked, with the words around it. `board`: the one of a design that is looked at. */
+type EditOptions = AskOptions & { selected?: { text: string; before: string; after: string }; board?: string };
 
 /** What someone saved through an html artifact. `by` is null when the account is gone. */
 const entrySchema = z.object({
@@ -222,6 +236,21 @@ const entrySchema = z.object({
   at: z.string(),
 });
 type EntryPlace = { list: unknown; key: unknown };
+
+/** `unknown`: how many are left out, because their kind is newer than this page. */
+export type AiArtifactList = { items: AiArtifactSummary[]; unknown: number };
+async function listOf(path: string, schema: typeof summarySchema, signal?: AbortSignal): Promise<AiArtifactList> {
+  const { items } = z
+    .object({ items: z.array(z.object({ kind: z.string() }).passthrough()) })
+    .parse((await get(path, undefined, { signal })).data);
+  const known = items.filter(({ kind }) => !isUnknownKind(kind));
+  return { items: z.array(schema).parse(known), unknown: items.length - known.length };
+}
+
+function opened<T extends z.ZodTypeAny>(schema: T, data: any): z.infer<T> {
+  if (isUnknownKind(data?.kind)) throw new UnknownKindError();
+  return schema.parse(data);
+}
 
 const draftSchema = z.object({ kind: summarySchema.shape.kind, title: z.string() });
 
@@ -254,15 +283,10 @@ async function askAi(
 }
 
 export const aiArtifactService = {
-  async list(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
-    return z.object({ items: z.array(summarySchema) }).parse((await get(root, undefined, { signal })).data).items;
-  },
-  async shared(signal?: AbortSignal): Promise<AiArtifactSummary[]> {
-    return z.object({ items: z.array(receivedSchema) }).parse((await get(`${root}/shared`, undefined, { signal })).data)
-      .items;
-  },
+  list: (signal?: AbortSignal) => listOf(root, summarySchema, signal),
+  shared: (signal?: AbortSignal) => listOf(`${root}/shared`, receivedSchema, signal),
   async detail(id: string, signal?: AbortSignal): Promise<AiArtifactDetail> {
-    const detail = detailSchema.parse((await get(artifactPath(id), undefined, { signal })).data);
+    const detail = opened(detailSchema, (await get(artifactPath(id), undefined, { signal })).data);
     if (detail.id !== id) throw new Error('Artifact mismatch');
     return detail;
   },
@@ -401,7 +425,7 @@ export const aiArtifactService = {
       headers: { 'X-Artifact-Link-Token': z.string().min(1).max(256).parse(token) },
       signal,
     });
-    return publicArtifactSchema.parse(response.data);
+    return opened(publicArtifactSchema, response.data);
   },
   async peers(id: string, q: string, afterId: number) {
     const response = await get(`${artifactPath(id)}/peers`, { q, afterId });

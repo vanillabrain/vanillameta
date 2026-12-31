@@ -1,12 +1,11 @@
-import { AiArtifactKind } from './ai-artifact.entity';
+import { AiArtifactKind, isAiArtifactKind, KIND_FACTS } from './ai-artifact-kinds';
+import { answeredBoards } from './design/design-boards';
 
 export type ParsedArtifactAnswer = {
   kind: AiArtifactKind;
   title: string;
   content: Record<string, unknown>;
 };
-
-const KINDS: readonly string[] = ['html', 'document', 'sheet', 'chart', 'slides'];
 
 const HEADER =
   /(?:^|\n)[ \t]*kind:[ \t]*(\S+)[ \t]*\n\s*title:[ \t]*(\S[^\n]*)\n\s*---[ \t]*(?:\n|$)/;
@@ -62,7 +61,7 @@ function unwrapBody(body: string, kind: AiArtifactKind, outer: number): string {
   }
   const inside = outer ? beforeClose(lines, outer) : null;
   const first = fenceOf(lines[0]);
-  if (kind === 'document') {
+  if (KIND_FACTS[kind].body === 'markdown') {
     const wrapped = /^`+(?:markdown|md)[ \t]*$/i.test(lines[0]);
     const own = wrapped && first ? beforeClose(lines.slice(1), first.ticks) : null;
     if (inside && openAfter(inside) === 0) lines = inside;
@@ -91,7 +90,7 @@ function markOf(line: string): keyof typeof CHANGE_MARKS | null {
 
 const hasMarks = (text: string) => text.split('\n').some(line => markOf(line));
 /** Such as the marks of a merge conflict, which a model may write instead of the asked ones. */
-const hasOtherMarks = (text: string) => /^\s*(<{7}|>{7})/m.test(text);
+const hasOtherMarks = (text: string) => /^[ \t]*(<{7}|>{7})/m.test(text);
 
 /** The first line that is written, after the fence if there is one. */
 function firstLine(body: string): string {
@@ -123,7 +122,7 @@ function withoutEdgeBlanks(find: string[], replace: string[]): [string[], string
  * blocks are passed over, but not marks of another kind: they may be a change too. Lines that are removed
  * take their line break along: a blank line would end a Markdown table.
  */
-function withChanges(answer: string, current: string): string | null {
+function withChanges(answer: string, current: string, lineEnd = '\n'): string | null {
   const changes: Array<{ at: number; end: number; text: string }> = [];
   let part: 'none' | 'find' | 'replace' = 'none';
   let find: string[] = [];
@@ -146,10 +145,10 @@ function withChanges(answer: string, current: string): string | null {
       if (part !== 'replace') return null;
       part = 'none';
       [find, replace] = withoutEdgeBlanks(find, replace);
-      const text = find.join('\n');
+      const text = find.join(lineEnd);
       const at = current.indexOf(text);
       if (!text.trim() || at < 0 || current.indexOf(text, at + 1) >= 0) return null;
-      const made = replace.join('\n');
+      const made = replace.join(lineEnd);
       const end = at + text.length;
       const wholeLines = (at === 0 || current[at - 1] === '\n') && current[end] === '\n';
       changes.push({ at, end: !made && wholeLines ? end + 1 : end, text: made });
@@ -182,9 +181,9 @@ export function parseArtifactAnswer(raw: string): ParsedArtifactAnswer | null {
 
 /** Whether a body without change blocks is an artifact, and not a remark such as "only the title changed". */
 function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boolean {
-  if (kind === 'slides') return /<\/section>/i.test(String(content.html));
-  if (kind === 'html') return /<\/[a-z]/i.test(String(content.html));
-  if (kind !== 'document') return true;
+  const facts = KIND_FACTS[kind];
+  if (facts.body === 'html') return facts.wholeHas.test(String(content.html));
+  if (facts.body === 'json') return true;
   const body = String(content.markdown);
   const lines = new Set(before.split('\n').filter(line => line.trim()));
   return body.length * 4 > before.length || body.split('\n').some(line => lines.has(line));
@@ -196,6 +195,9 @@ function isWhole({ kind, content }: ParsedArtifactAnswer, before: string): boole
  * artifact, so that the caller can ask for the whole. Text with marks in it is taken for a whole
  * artifact only after the whole was asked for (`askedWhole`), and never when it starts with one. A very
  * short document is then what the person wanted, too.
+ *
+ * Of a design only the changed boards come back, and the others stay the same to the letter. Throws
+ * DesignEditError with the reason when one of them cannot be used.
  */
 export function parseArtifactEdit(
   raw: string,
@@ -207,7 +209,9 @@ export function parseArtifactEdit(
   // Nothing but the end of a fence or one more separator.
   if (/^[\s`-]*$/.test(answer.body))
     return answer.title === current.title ? null : contentOf(answer, current.body);
-  const before = current.body.replace(/\r\n?/g, '\n');
+  const isDesign = answer.kind === 'design';
+  const lineEnd = isDesign && current.body.includes('\r\n') ? '\r\n' : '\n';
+  const before = isDesign ? current.body : current.body.replace(/\r\n?/g, '\n');
   const changes = hasMarks(before)
     ? markOf(firstLine(answer.body)) === 'find'
     : hasMarks(answer.body);
@@ -215,10 +219,12 @@ export function parseArtifactEdit(
     const doubtful = askedWhole ? firstLine(answer.body) : answer.body;
     if (hasMarks(doubtful) || hasOtherMarks(doubtful)) return null;
     const whole = parseArtifactAnswer(raw);
+    if (whole && isDesign && isWhole(whole, before))
+      return { ...whole, content: { html: answeredBoards(before, String(whole.content.html)) } };
     if (!whole || isWhole(whole, before)) return whole;
-    return askedWhole && whole.kind === 'document' ? whole : null;
+    return askedWhole && KIND_FACTS[whole.kind].body === 'markdown' ? whole : null;
   }
-  const body = withChanges(answer.body, before);
+  const body = withChanges(answer.body, before, lineEnd);
   return body === null ? null : contentOf(answer, body);
 }
 
@@ -231,9 +237,9 @@ function splitAnswer(raw: string): AnswerParts | null {
   if (!header) return null;
   const kind = header[1];
   const title = header[2].trim();
-  if (!KINDS.includes(kind) || title.length > 200) return null;
+  if (!isAiArtifactKind(kind) || title.length > 200) return null;
   return {
-    kind: kind as AiArtifactKind,
+    kind,
     title,
     body: text.slice(header.index + header[0].length),
     outer: openAfter(text.slice(0, header.index).split('\n')) ?? 0,
@@ -242,8 +248,8 @@ function splitAnswer(raw: string): AnswerParts | null {
 
 function contentOf({ kind, title }: AnswerParts, body: string): ParsedArtifactAnswer | null {
   if (!body.trim()) return null;
-  if (kind === 'html' || kind === 'slides') return { kind, title, content: { html: body } };
-  if (kind === 'document') return { kind, title, content: { markdown: body } };
+  const written = KIND_FACTS[kind].body;
+  if (written !== 'json') return { kind, title, content: { [written]: body } };
   let content: unknown;
   try {
     content = JSON.parse(body);
@@ -297,9 +303,9 @@ export function replyOf(raw: string): string | null {
  */
 export function parseReplyOnly(raw: string, askedAgain = false): string | null {
   const text = raw.replace(/\r\n?/g, '\n');
-  const meant = /^\s*(kind|title):|<!doctype|<html/im.test(text);
+  const meant = /^[ \t]*(kind|title):|<!doctype|<html/im.test(text);
   if (!/^\s*(`{3,}.*\n\s*)?reply:/i.test(text) || meant) return null;
-  if (!askedAgain && /^\s*(\{|<[a-z]|---\s*\n\s*\S)/im.test(text)) return null;
+  if (!askedAgain && /^[ \t]*(\{|<[a-z]|---[^\S\n]*\n\s*\S)/im.test(text)) return null;
   return hasMarks(text) || hasOtherMarks(text) ? null : replyOf(text);
 }
 
@@ -327,7 +333,7 @@ export class ArtifactDraftReader {
     this.waiting += delta.replace(/\r/g, '');
     if (this.stage === 'header') {
       const header = HEADER.exec(this.waiting);
-      const unknown = header && !KINDS.includes(header[1]);
+      const unknown = header && !isAiArtifactKind(header[1]);
       if (unknown || (!header && this.waiting.length > HEADER_WITHIN)) this.stage = 'none';
       if (!header || unknown) return events;
       this.kind = header[1] as AiArtifactKind;
@@ -346,7 +352,8 @@ export class ArtifactDraftReader {
         this.stage = 'none';
         return events;
       }
-      const wraps = this.kind !== 'document' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
+      const wraps =
+        KIND_FACTS[this.kind].body !== 'markdown' || /^\s*`+(?:markdown|md)\s*$/i.test(line);
       if (fenceOf(line) && wraps) this.waiting = rest.join('\n');
       this.stage = 'body';
     }
@@ -356,9 +363,8 @@ export class ArtifactDraftReader {
   }
 }
 
-/** The body of an artifact as the model writes it back: raw for html, slides and document, JSON otherwise. */
+/** The body of an artifact as the model writes it back: raw for html and markdown, JSON otherwise. */
 export function artifactBody(kind: AiArtifactKind, content: Record<string, unknown>): string {
-  if (kind === 'html' || kind === 'slides') return String(content.html ?? '');
-  if (kind === 'document') return String(content.markdown ?? '');
-  return JSON.stringify(content, null, 2);
+  const { body } = KIND_FACTS[kind];
+  return body === 'json' ? JSON.stringify(content, null, 2) : String(content[body] ?? '');
 }

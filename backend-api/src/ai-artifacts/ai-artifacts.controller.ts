@@ -146,6 +146,7 @@ export class AiArtifactsController {
       modelId?: unknown;
       files?: unknown;
       selected?: unknown;
+      board?: unknown;
       metricSource?: unknown;
       images?: unknown;
     },
@@ -164,6 +165,7 @@ export class AiArtifactsController {
         body?.selected,
         body?.metricSource,
         body?.images,
+        body?.board,
       ),
     );
   }
