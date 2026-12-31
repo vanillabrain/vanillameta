@@ -3,10 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { partIn, SelectedPart } from '../selectedPart';
 import type { ShownImages } from '../shownImages';
 import SlideFrame from '../slides/SlideFrame';
-import { boardDrawn } from './boardPage';
 import { readDesign } from './boards';
 import DesignCanvas, { CanvasHandle } from './DesignCanvas';
-import { DESIGN_FONTS } from './rules';
+import { useMissingFonts } from './useMissingFonts';
 
 const SETTLED_MS = 200;
 const FIELDS = 'input, select, textarea, button';
@@ -27,7 +26,7 @@ export default function DesignView({ html, images, board, onBoard, onSelect, fol
   const { t } = useTranslation();
   const { boards } = useMemo(() => readDesign(html), [html]);
   const [own, setOwn] = useState<string | null>(null);
-  const [failed, setFailed] = useState<Record<string, string[]>>({});
+  const fonts = useMissingFonts(boards.map(({ id }) => id));
   const canvas = useRef<CanvasHandle>(null);
   const watched = useRef(new WeakSet<Document>());
   const settle = useRef<ReturnType<typeof setTimeout>>();
@@ -53,7 +52,7 @@ export default function DesignView({ html, images, board, onBoard, onSelect, fol
     page.querySelectorAll<HTMLElement>(FIELDS).forEach(field => {
       field.tabIndex = -1;
     });
-    void boardDrawn(page).then(families => setFailed(before => ({ ...before, [id]: families })));
+    void fonts.check(id, page);
     if (watched.current.has(page)) return;
     watched.current.add(page);
     // A label would pass the press on to its field.
@@ -63,17 +62,10 @@ export default function DesignView({ html, images, board, onBoard, onSelect, fol
       settle.current = setTimeout(() => select.current?.(partIn(page.body, page.getSelection())), SETTLED_MS);
     });
   };
-  const missing = Array.from(new Set(boards.flatMap(({ id }) => failed[id] ?? []))).map(
-    family => DESIGN_FONTS.find(font => font.family === family)?.name ?? family,
-  );
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {missing.length > 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {t('aiArtifact.design.view.fontMissing', { names: missing.join(', ') })}
-        </p>
-      )}
+      {fonts.notice}
       <DesignCanvas
         ref={canvas}
         boards={boards}
