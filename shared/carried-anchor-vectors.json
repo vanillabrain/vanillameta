@@ -368,5 +368,25 @@
     "name": "values move on under long names",
     "was": "Marketing team status:\n\n- State: «Late»\n- Owner: Kim\n\nEngineering team status:\n\n- State: Planned\n- Owner: Lee\n",
     "now": "Marketing team status:\n\n- State: Done\n- Owner: Kim\n\nEngineering team status:\n\n- State: Late\n- Owner: Lee\n"
+  },
+  {
+    "name": "a plan by numbered month moves on",
+    "was": "| 월 | 상태 |\n|---|---|\n| 1 | 진행 중 |\n| 2 | «예정» |\n| 3 | 완료 |\n",
+    "now": "| 월 | 상태 |\n|---|---|\n| 1 | 완료 |\n| 2 | 진행 중 |\n| 3 | 예정 |\n"
+  },
+  {
+    "name": "people trade numbered weeks",
+    "was": "| 3 | «최지은» | 지연 |\n| 4 | 김철수 | 지연 |\n",
+    "now": "| 3 | 김철수 | 지연 |\n| 4 | 최지은 | 지연 |\n"
+  },
+  {
+    "name": "paragraph added between a table and a list",
+    "was": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n",
+    "now": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n자세한 내용은 부록에 있다.\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n"
+  },
+  {
+    "name": "paragraph deleted between a table and a list",
+    "was": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n자세한 내용은 부록에 있다.\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n",
+    "now": "# 회의록\n\n오늘 회의 내용을 정리했다.\n\n| 할 일 | 상태 |\n|---|---|\n| 서버 점검 | 완료 |\n\n- 재고 조사\n- 채용 공고\n- «고객사 미팅»\n"
   }
 ]

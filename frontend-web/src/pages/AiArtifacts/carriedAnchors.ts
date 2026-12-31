@@ -128,6 +128,9 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     // Lines were only added, or only taken away.
     for (let index = 0; index < head; index += 1) match(index, index);
     for (let left = tail; left > 0; left -= 1) match(old.length - left, now.length - left);
+    // When these are paragraphs, all others are the lines that they were.
+    const isText = [old, now].every(lines => lines.slice(head, lines.length - tail).every(({ isPlain }) => isPlain));
+    if (isText) return { to, taken, isUnderTheSame };
     // A section put in between may end like the one before it.
     to.forEach((there, from) => {
       if (there < 0 || isUnderTheSame(from, there)) return;
@@ -138,7 +141,11 @@ function sameLines(old: Line[], now: Line[]): SameLines {
     });
     return { to, taken, isUnderTheSame };
   }
-  [({ key }: Line) => key, ({ unnumbered }: Line) => unnumbered].forEach(textOf => {
+  // Rows are numbered anew when there are more or fewer of them. Otherwise 1, 2 and 3 may be weeks.
+  const [rows, nowRows] = [old, now].map(lines => lines.filter(({ key, unnumbered }) => key !== unnumbered).length);
+  const texts = [({ key }: Line) => key];
+  if (rows !== nowRows) texts.push(({ unnumbered }) => unnumbered);
+  texts.forEach(textOf => {
     const [before, after] = [old, now].map(lines => placesOf(lines.map(textOf)));
     before.forEach((from, text) => {
       const there = after.get(text) ?? -1;
