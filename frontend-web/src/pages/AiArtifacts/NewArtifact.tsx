@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { AppWindow, ChartColumn, FileText, LucideIcon, Presentation, Table2 } from 'lucide-react';
+import { AppWindow, ChartColumn, FileText, LucideIcon, Palette, Presentation, Table2 } from 'lucide-react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -12,6 +12,7 @@ import ArtifactToolbar from './ArtifactToolbar';
 import CreateByAi from './CreateByAi';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { draftKey } from './keptDrafts';
+import { designText, firstDesign } from './design/boards';
 import { deckText } from './slides/deck';
 import { firstDeck } from './slides/layouts';
 import { slideWords } from './slides/SlidesEditor';
@@ -27,6 +28,14 @@ type Card = {
 /** In the order of the cards. */
 export const CARDS: Record<AiArtifactKind, Card> = {
   slides: { icon: Presentation, start: t => ({ html: deckText(firstDeck(slideWords(t))) }) },
+  design: {
+    icon: Palette,
+    start: t => ({
+      html: designText([
+        firstDesign({ title: t('aiArtifact.design.first.title'), place: t('aiArtifact.design.first.place') }),
+      ]),
+    }),
+  },
   document: { icon: FileText, start: () => ({ markdown: '' }) },
   sheet: {
     icon: Table2,
@@ -138,7 +147,7 @@ export default function NewArtifact() {
         <>
           <ArtifactToolbar title={<h1 className="text-base font-semibold">{t('aiArtifact.new.title')}</h1>} />
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-16">
-            <CreateByAi examples={[1, 2, 3, 4].map(number => t(`aiArtifact.ai.example${number}`))} />
+            <CreateByAi examples={[1, 2, 3, 4, 5].map(number => t(`aiArtifact.ai.example${number}`))} />
             <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
             <ul className="grid gap-3 sm:grid-cols-2">
               {KINDS.map(item => (

@@ -27,7 +27,12 @@ export default function PublicArtifact() {
   // A link that was revoked while the page was open leaves its last answer in the query.
   const artifact = gone ? undefined : query.data;
   return (
-    <main className="mx-auto flex w-full min-w-0 max-w-[1280px] flex-col gap-6 p-4 sm:p-8 lg:p-10">
+    <main
+      className={cn(
+        'mx-auto flex w-full min-w-0 flex-col gap-6 p-4 sm:p-8 lg:p-10',
+        artifact?.kind !== 'design' && 'max-w-[1280px]',
+      )}
+    >
       {gone && <p role="alert">{t('aiArtifact.public.gone')}</p>}
       {isUnknown && <p role="alert">{t('aiArtifact.unknownKind')}</p>}
       {!gone && !isUnknown && query.isError && (

@@ -11,6 +11,7 @@ import ArtifactMarkdown from './ArtifactMarkdown';
 import { useArtifactEntries } from './artifactEntries';
 import { MetricReads, useArtifactMetrics } from './artifactMetrics';
 import ClearEntries from './ClearEntries';
+import DesignView from './design/DesignView';
 import { failureFromFrame, PageFailure } from './pageFailure';
 import { partFromFrame, SelectedPart, useSelectedPart } from './selectedPart';
 import { ImagesContext, ShownImages, withImages } from './shownImages';
@@ -33,6 +34,8 @@ type Entries = { id: string; owned: boolean };
 type Shown = { content: Record<string, unknown>; images?: ShownImages };
 /** `slideAt`: where the slide that is looked at is kept while the screen shows something else. */
 type SlidesProps = { slideAt?: React.MutableRefObject<number>; onLookForNewer?: () => void };
+/** The board that is looked at. Without it the view keeps its own. */
+type DesignProps = { board?: string | null; onBoard?: (id: string) => void };
 type SheetProps = { onSeen?: (seen: { sheet: () => SeenSheet } | null) => void };
 /** `failure`: null when the page has read numbers or what others entered, which its message could hold. */
 type OnFix = (failure: PageFailure | null) => void;
@@ -295,7 +298,10 @@ function ChartBody({ content }: { content: Record<string, unknown> }) {
   );
 }
 
-type ContentProps = HtmlProps & SlidesProps & SheetProps & { content: Record<string, unknown>; images?: ShownImages };
+type ContentProps = HtmlProps &
+  SlidesProps &
+  DesignProps &
+  SheetProps & { content: Record<string, unknown>; images?: ShownImages };
 /** `framed`: it is drawn in a frame of its own, which tells what is marked in it and which the print of this page cuts off. */
 const KINDS: Record<AiArtifactKind, { framed: boolean; draw: (props: ContentProps) => React.ReactElement }> = {
   html: { framed: true, draw: props => <HtmlBody {...props} /> },
@@ -308,6 +314,18 @@ const KINDS: Record<AiArtifactKind, { framed: boolean; draw: (props: ContentProp
         at={slideAt}
         onSelect={onSelect}
         onLookForNewer={onLookForNewer}
+      />
+    ),
+  },
+  design: {
+    framed: true,
+    draw: ({ content, images, board, onBoard, onSelect }) => (
+      <DesignView
+        html={htmlSchema.parse(content).html}
+        images={images}
+        board={board}
+        onBoard={onBoard}
+        onSelect={onSelect}
       />
     ),
   },
@@ -336,6 +354,7 @@ export default function ArtifactBody({
   slideAt,
   ...failing
 }: SlidesProps &
+  DesignProps &
   SheetProps &
   FailureProps & {
     artifact: Drawn;

@@ -55,6 +55,9 @@ export default function ArtifactAiPanel({
   onAboutRemove: () => void;
   /** A request to put into the form, such as one about a page that failed. */
   proposal?: { text: string } | null;
+  /** The board of a design that is looked at, which a request is about unless it names another. */
+  board?: { id: string; name: string; others: number } | null;
+  onBoard?: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();

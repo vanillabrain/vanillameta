@@ -64,5 +64,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/setupTests.ts'],
     exclude: ['**/node_modules/**', 'e2e/**', 'qa/**'],
+    // The rules of the design fonts are read as text. Without this a test gets them empty.
+    css: { include: [/@fontsource\/.*\?raw/] },
   },
 });

@@ -6,17 +6,16 @@ export const SLIDE = { width: 1920, height: 1080 };
 /** `style`: the rules that all slides share. Each slide is the text of one <section>. */
 export type Deck = { style: string; slides: string[] };
 
-const HTML_TAGS =
+export const HTML_TAGS =
   'a abbr address article aside b bdi bdo blockquote br caption cite code col colgroup dd del dfn div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hgroup hr i img ins kbd li main mark nav ol p pre q rp rt ruby s samp section small span strong style sub sup table tbody td tfoot th thead time tr u ul var wbr';
-const SVG_TAGS =
+export const SVG_TAGS =
   'svg g path rect circle ellipse line polyline polygon text tspan textPath defs linearGradient radialGradient stop clipPath mask pattern marker symbol use title desc filter feBlend feColorMatrix feComposite feDropShadow feFlood feGaussianBlur feMerge feMergeNode feOffset image';
 const KNOWN = new Set(`${HTML_TAGS} ${SVG_TAGS}`.toLowerCase().split(' '));
 /** What is inside these is no content either. The content of any other unknown tag stays. */
-const DROPPED = new Set(
+const DROPPED =
   'script iframe frame frameset object embed applet link meta base template noscript audio video source track foreignobject animate animatemotion animatetransform set textarea select'.split(
     ' ',
-  ),
-);
+  );
 const PICTURE = /^(vm-image:[0-9a-f]{16}|data:image\/(png|jpeg|webp|gif|svg\+xml)[;,])/i;
 const LEFT_BY_EDITING = ['contenteditable', 'spellcheck', 'autofocus', 'tabindex'];
 
@@ -37,23 +36,26 @@ function cleanAttributes(element: Element) {
   }
 }
 
-/**
- * Only what a slide is drawn with. The frame that shows it runs no script and loads nothing, so this is the second
- * lock and not the first; it also keeps what a browser adds while someone types out of what is saved.
- */
-export function cleanSlide(section: Element) {
+/** Leaves only the tags in `known`, which are in lower case. */
+export function cleanSection(section: Element, known: Set<string>) {
   for (const element of Array.from(section.querySelectorAll('*'))) {
     const tag = element.tagName.toLowerCase();
-    if (DROPPED.has(tag)) element.remove();
-    else if (!KNOWN.has(tag)) element.replaceWith(...Array.from(element.childNodes));
+    if (!known.has(tag) && DROPPED.includes(tag)) element.remove();
+    else if (!known.has(tag)) element.replaceWith(...Array.from(element.childNodes));
     else cleanAttributes(element);
   }
   cleanAttributes(section);
   return section;
 }
 
+/**
+ * Only what a slide is drawn with. The frame that shows it runs no script and loads nothing, so this is the second
+ * lock and not the first; it also keeps what a browser adds while someone types out of what is saved.
+ */
+export const cleanSlide = (section: Element) => cleanSection(section, KNOWN);
+
 /** Reads without running or loading anything: a parsed document is not shown. */
-const parsed = (html: string) => new DOMParser().parseFromString(html, 'text/html');
+export const parsed = (html: string) => new DOMParser().parseFromString(html, 'text/html');
 
 export function readDeck(html: string): Deck {
   const page = parsed(html);

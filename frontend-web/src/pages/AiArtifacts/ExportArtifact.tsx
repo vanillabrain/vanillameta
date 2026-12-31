@@ -5,6 +5,7 @@ import { AiArtifactDetail, AiArtifactKind } from '@/api/aiArtifactService';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EXCEL_MIME, excelFile, excelTable } from './artifactExcel';
+import DownloadDesign from './design/DownloadDesign';
 import { artifactSlides, PPTX_MIME, pptxFile } from './artifactPptx';
 import { DOCX_MIME, wordFile } from './artifactWord';
 import { exportFileName, saveFile } from './exportFile';
@@ -34,12 +35,15 @@ export default function ExportArtifact({
   artifact,
   disabled,
   seen,
+  board = null,
 }: {
   artifact: Pick<AiArtifactDetail, 'kind' | 'title' | 'content'> & Partial<Pick<AiArtifactDetail, 'images'>>;
   /** While something else is on the screen: printing prints what is seen. */
   disabled?: boolean;
   /** A sheet as this person looks at it, once its values are there. */
   seen?: { sheet: () => SeenSheet } | null;
+  /** The board of a design that is looked at. */
+  board?: string | null;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -85,11 +89,14 @@ export default function ExportArtifact({
       pptx: () => powerPoint(),
       pdf: print,
     },
+    // Boards are chosen one by one, in a dialog of their own.
+    design: {},
     slides: {
       pptx: async () => blobOf(pptxFile(await drawnDeck(deck(), images)), PPTX_MIME),
       pdf: () => void run(() => printDeck(deck(), images, title)),
     },
   };
+  if (kind === 'design') return <DownloadDesign artifact={artifact} board={board} disabled={disabled} />;
   const { pdf, ...files } = all[kind];
   if (!pdf && !Object.keys(files).length) return null;
   const waits = disabled || (kind === 'sheet' && !seen);
