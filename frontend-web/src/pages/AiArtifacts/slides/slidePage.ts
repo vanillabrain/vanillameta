@@ -64,8 +64,27 @@ export function framePage({ style = '', base = '', always, body = '', root = '',
 /** The page inside the frame of a slide. */
 export const slidePage = (style: string, { body = '', more = '' } = {}) => framePage({ style, always: ALWAYS + more, body });
 
+// Stops at the next colon, or many unfinished rules would each be read to the end of the deck.
+const WEIGHT = /font(?:-weight)?\s*:[^:;}"']*?\b([1-9]00|bold)\b/g;
+
+/**
+ * Gets every weight that the slides use, before the slide that shows it comes. A frame loads a font only when it first
+ * draws with it, and until then the words are not there.
+ */
+export function loadWeights(page: Document, text: string) {
+  // A heading is bold without saying so.
+  const weights = new Set(['400', '700']);
+  text.replace(WEIGHT, (rule, weight) => {
+    weights.add(weight === 'bold' ? '700' : weight);
+    return rule;
+  });
+  weights.forEach(weight => void page.fonts?.load(`${weight} 1em Pretendard`).catch(() => undefined));
+}
+
 /** Whether everything that decides the size of the words is there. */
 export async function drawn(page: Document) {
+  // Words ask for their font only when they are laid out; until then `ready` is already settled.
+  page.body?.getBoundingClientRect();
   await page.fonts?.ready;
   await Promise.all(Array.from(page.images).map(image => image.decode?.().catch(() => undefined)));
 }

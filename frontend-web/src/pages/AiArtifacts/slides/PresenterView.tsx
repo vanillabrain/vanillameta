@@ -106,6 +106,7 @@ export default function PresenterView({
           <SlideFrame
             style={deck.style}
             slide={deck.slides[order[step]]}
+            ahead={deck.slides}
             images={images}
             title={t('aiArtifact.slides.nowShown')}
             className="shrink-0 rounded-lg ring-1 ring-border"
@@ -142,6 +143,7 @@ export default function PresenterView({
             <SlideFrame
               style={deck.style}
               slide={deck.slides[next]}
+              ahead={deck.slides}
               images={images}
               title={t('aiArtifact.slides.comesNext')}
               className="shrink-0 rounded-lg ring-1 ring-border"

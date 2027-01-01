@@ -369,6 +369,7 @@ export default function SlidesEditor({ artifact, keepAs, actions, at: kept, onRe
               open={!!stage.typing}
               style={style}
               slide={slide}
+              ahead={now.slides}
               images={images}
               standing={standing}
               onDrawn={stage.onDrawn}

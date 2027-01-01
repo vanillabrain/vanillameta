@@ -1,15 +1,19 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { boardPage, putFaces } from '../design/boardPage';
 import type { BoardSize } from '../design/boards';
 import { ShownImages, withImages } from '../shownImages';
 import { readSlide, SLIDE } from './deck';
-import { slidePage } from './slidePage';
+import { drawn, loadWeights, slidePage } from './slidePage';
+import { countUndrawn, waitAtMost } from './swapDrawn';
 
 type Props = {
   /** The rules of the deck. */
   style: string;
   slide: string;
+  /** The slides that may come into this frame next. */
+  ahead?: string[];
   images?: ShownImages;
   title: string;
   /** Lets the pointer into the slide, to mark words. */
@@ -29,6 +33,7 @@ type Props = {
 export default function SlideFrame({
   style,
   slide,
+  ahead,
   images,
   title,
   open,
@@ -47,6 +52,8 @@ export default function SlideFrame({
   const [scale, setScale] = useState(0);
   const [page, setPage] = useState<Document | null>(null);
   const [round, setRound] = useState(0);
+  const [ready, setReady] = useState(false);
+  const finish = useRef<() => void>(() => undefined);
   const source = useMemo(
     () => (board ? boardPage({ width, height }, { reader }) : slidePage(style)),
     [style, !board, width, height, reader],
@@ -66,6 +73,19 @@ export default function SlideFrame({
     return () => watcher.disconnect();
   }, [width]);
 
+  useLayoutEffect(() => {
+    countUndrawn(
+      new Promise<void>(resolve => {
+        finish.current = resolve;
+      }),
+    );
+    return () => finish.current();
+  }, []);
+
+  useEffect(() => {
+    if (page && ahead) loadWeights(page, [style, ...ahead].join('\n'));
+  }, [page]);
+
   useEffect(() => {
     if (!page?.body || shown.current === slide) return;
     shown.current = slide;
@@ -74,8 +94,14 @@ export default function SlideFrame({
     section.removeAttribute('hidden');
     page.body.innerHTML = withImages(section.outerHTML, images);
     // Without them the words stand in another font, which `boardDrawn` tells of.
-    if (board) void putFaces(page, slide).catch(() => undefined);
+    const faces = board ? putFaces(page, slide).catch(() => undefined) : Promise.resolve();
     tell.current?.(page);
+    if (ready) return;
+    void waitAtMost(faces.then(() => drawn(page))).then(() => {
+      // Seen first: what waits for this frame takes its picture as soon as it is told.
+      flushSync(() => setReady(true));
+      finish.current();
+    });
   }, [page, slide, images]);
 
   return (
@@ -103,7 +129,11 @@ export default function SlideFrame({
             setRound(value => value + 1);
           } else setPage(loaded);
         }}
-        className={cn('absolute top-0 left-0 origin-top-left border-0', !open && 'pointer-events-none')}
+        className={cn(
+          'absolute top-0 left-0 origin-top-left border-0',
+          !open && 'pointer-events-none',
+          !ready && 'opacity-0',
+        )}
         style={{ width, height, transform: `scale(${scale})` }}
       />
       {scale > 0 && children?.(scale)}

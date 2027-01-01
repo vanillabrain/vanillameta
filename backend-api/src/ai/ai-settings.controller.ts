@@ -85,6 +85,16 @@ export class AiSettingsController {
   }
 
   @UserThrottle('ai')
+  @Post('model-options')
+  async modelOptions(@Body() body: unknown) {
+    try {
+      return { status: ResponseStatus.SUCCESS, data: await this.settings.modelOptions(body) };
+    } catch (error) {
+      return refusal(error);
+    }
+  }
+
+  @UserThrottle('ai')
   @Post('test')
   async test(@Body() body: unknown) {
     try {

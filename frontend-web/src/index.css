@@ -207,3 +207,13 @@
     height: auto !important;
   }
 }
+
+/* A view that takes the place of another is held back until it is drawn, and then stands there at once. */
+::view-transition-group(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  display: none;
+}

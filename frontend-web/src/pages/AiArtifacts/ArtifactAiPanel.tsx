@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AiChoice } from '@/api/aiStatus';
-import { AiArtifactDraft, AiArtifactTurn, aiArtifactService } from '@/api/aiArtifactService';
+import { AiArtifactDraft, AiArtifactConversation, AiArtifactTurn, aiArtifactService } from '@/api/aiArtifactService';
 import { calculationOf, proposalPath } from '@/api/metricProposal';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { commentFailure } from '@/components/comments/commentModel';
@@ -74,14 +74,14 @@ export default function ArtifactAiPanel({
   const query = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
-      const turns = await aiArtifactService.turns(id, signal);
+      const conversation = await aiArtifactService.turns(id, signal);
       if (scope !== personalLibrarySessionScope()) throw new Error('Session changed');
-      return turns;
+      return conversation;
     },
     enabled: open,
     retry: false,
   });
-  const turns = query.data ?? [];
+  const turns = query.data?.items ?? [];
   const last = turns[turns.length - 1];
   const copy = {
     failed: t('aiArtifact.ai.failed'),
@@ -100,9 +100,12 @@ export default function ArtifactAiPanel({
   const change = async (update: (list: AiArtifactTurn[]) => AiArtifactTurn[]) => {
     // A read that started before must not put the older list back.
     await queryClient.cancelQueries({ queryKey });
-    const known = queryClient.getQueryData<AiArtifactTurn[]>(queryKey);
+    const known = queryClient.getQueryData<AiArtifactConversation>(queryKey);
     const missed = !known || queryClient.getQueryState(queryKey)?.isInvalidated;
-    queryClient.setQueryData(queryKey, update(known ?? []));
+    queryClient.setQueryData<AiArtifactConversation>(queryKey, {
+      metricSource: known?.metricSource ?? null,
+      items: update(known?.items ?? []),
+    });
     // The earlier turns could not be read before: show this one now and try them again.
     if (missed) void queryClient.invalidateQueries({ queryKey });
   };
@@ -278,6 +281,7 @@ export default function ArtifactAiPanel({
           onAboutRemove={onAboutRemove}
           proposal={proposal}
           hold={undoing}
+          usedSource={query.data?.metricSource}
           onBusyChange={busy => {
             setAsking(busy);
             onBusyChange(busy);

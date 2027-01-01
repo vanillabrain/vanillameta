@@ -77,6 +77,11 @@ const turnSchema = z.object({
     })
     .nullish(),
 });
+const conversationSchema = z.object({
+  items: z.array(turnSchema),
+  /** The data that the artifact reads its numbers from. */
+  metricSource: z.number().int().positive().nullish(),
+});
 /** The AI may have made a kind that this page does not know. It is saved, and opening it says so. */
 const answeredSchema = summarySchema.extend({ kind: z.string(), turn: turnSchema });
 const statusSchema = z.enum(['active', 'suspended']);
@@ -178,6 +183,7 @@ export type AiArtifactWeekReport = z.infer<typeof weekReportSchema>;
 export type AiArtifactWeekReports = z.infer<typeof weekReportsSchema>;
 export type AiArtifactSummary = z.infer<typeof summarySchema> & { ownerName?: string };
 export type AiArtifactTurn = z.infer<typeof turnSchema>;
+export type AiArtifactConversation = z.infer<typeof conversationSchema>;
 export type AiArtifactAnswered = z.infer<typeof answeredSchema>;
 export type AiArtifactDetail = z.infer<typeof detailSchema>;
 export type AiArtifactKind = AiArtifactSummary['kind'];
@@ -320,9 +326,9 @@ export const aiArtifactService = {
     return askAi(`${artifactPath(id)}/ai`, { instruction, expectedRevision, ...options }, signal, onDraft);
   },
   /** This person's own conversation with the AI about the artifact, oldest first. */
-  async turns(id: string, signal?: AbortSignal): Promise<AiArtifactTurn[]> {
+  async turns(id: string, signal?: AbortSignal): Promise<AiArtifactConversation> {
     const response = await get(`${artifactPath(id)}/ai`, undefined, { signal });
-    return z.object({ items: z.array(turnSchema) }).parse(response.data).items;
+    return conversationSchema.parse(response.data);
   },
   /** Takes back what one request changed. Refused with 409 when the artifact moved past it. */
   async undoTurn(id: string, turnId: number, expectedRevision: number): Promise<void> {

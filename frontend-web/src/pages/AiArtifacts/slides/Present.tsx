@@ -149,6 +149,8 @@ function Presentation({ deck, images, from, onLookForNewer, onClose, presenter }
             <SlideFrame
               style={playing.deck.style}
               slide={shown}
+              ahead={playing.deck.slides}
+              className="bg-black"
               images={playing.images}
               title={t('aiArtifact.slides.slide', { number: order[step] + 1 })}
             />
