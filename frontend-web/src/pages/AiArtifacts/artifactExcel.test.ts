@@ -1,8 +1,11 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, it } from 'vitest';
+import type { Cell } from './artifactDraft';
 import { excelFile, excelTable } from './artifactExcel';
 import { exportFileName } from './exportFile';
 import { excelFormula } from './sheet/excelFormula';
+import { seenSheet } from './sheet/seenSheet';
+import type { SheetContent } from './sheet/sheetCells';
 
 const open = (title: string, grid: Parameters<typeof excelFile>[1]) => {
   const files = unzipSync(excelFile(title, grid));
@@ -84,12 +87,77 @@ it('stays a readable file with characters XML or Excel would misread, and past c
 });
 
 it('shows every digit of a long whole number', () => {
-  const files = unzipSync(excelFile('x', { columns: ['a'], rows: [[123456789012], [1200], [0.5]] }));
+  const files = unzipSync(excelFile('x', { columns: ['주문 번호'], rows: [[123456789012], [1200], [0.5]] }));
   const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
   const formats = Array.from(read('xl/styles.xml').querySelectorAll('cellXfs > xf')).map(xf => xf.getAttribute('numFmtId'));
   const cells = Array.from(read('xl/worksheets/sheet1.xml').querySelectorAll('c')).slice(1);
   // 1 is Excel's built-in "0": a whole number with all its digits.
   expect(cells.map(cell => formats[Number(cell.getAttribute('s'))])).toEqual(['1', null, null]);
+});
+
+it('writes a comma at every thousand where the sheet shows one', () => {
+  const columns = ['부서', '금액 (원)', '비중 (%)', '연도', '사번'];
+  const rows: Cell[][] = [
+    ['영업팀', 1240000, 11, 2026, 10234],
+    ['개발팀', 386000.5, 3.4, 2027, 10235],
+    ['합계', '=SUM(B2:B3)', 14.4, 2027, 10236],
+  ];
+  const values = [rows[0], rows[1], ['합계', 1626000.5, 14.4, 2027, 10236]];
+  const files = unzipSync(excelFile('x', { columns, rows }, values));
+  const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
+  const styles = read('xl/styles.xml');
+  const looks = Array.from(styles.querySelectorAll('cellXfs > xf'));
+  expect(Number(styles.querySelector('cellXfs').getAttribute('count'))).toBe(looks.length);
+  expect(Number(styles.querySelector('numFmts').getAttribute('count'))).toBe(styles.querySelectorAll('numFmt').length);
+  const formatOf = (at: string) => {
+    const cell = read('xl/worksheets/sheet1.xml').querySelector(`c[r="${at}"]`);
+    const id = looks[Number(cell.getAttribute('s'))].getAttribute('numFmtId');
+    return styles.querySelector(`numFmt[numFmtId="${id}"]`)?.getAttribute('formatCode') ?? id;
+  };
+  // 3 is Excel's built-in "#,##0".
+  expect(['B2', 'B3', 'B4'].map(formatOf)).toEqual(['3', '#,##0.0###########', '#,##0.0###']);
+  expect(['C2', 'C3', 'D2', 'E2'].map(formatOf)).toEqual([null, null, null, null]);
+});
+
+it.each([
+  [
+    'the notes stand in the column of the amounts',
+    ['금액', '부서'],
+    [
+      [1240000, 'a'],
+      [386000, 'b'],
+      [52000, 'c'],
+    ],
+    [0, 1],
+    ['3', '3'],
+  ],
+  [
+    'only what reads as a year is left',
+    ['부서', '금액'],
+    [
+      ['a', 2000],
+      ['b', 1240000],
+    ],
+    [0],
+    ['3'],
+  ],
+  [
+    'the one text of the column is filtered out',
+    ['부서', '금액'],
+    [
+      ['a', 1500],
+      ['b', '미정'],
+    ],
+    [0],
+    [null],
+  ],
+])('keeps the commas as on screen when %s', (_, columns, rows: Cell[][], places, formats) => {
+  const seen = seenSheet({ columns, rows } as SheetContent, rows, places, ['거른 내용입니다']);
+  const files = unzipSync(excelFile('x', seen, seen.values, seen.live, seen.amounts));
+  const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
+  const looks = Array.from(read('xl/styles.xml').querySelectorAll('cellXfs > xf'));
+  const numbers = Array.from(read('xl/worksheets/sheet1.xml').querySelectorAll('c')).filter(cell => !cell.getAttribute('t'));
+  expect(numbers.map(cell => looks[Number(cell.getAttribute('s'))].getAttribute('numFmtId'))).toEqual(formats);
 });
 
 it('gives the sheet a name Excel accepts', () => {

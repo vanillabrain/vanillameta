@@ -3,9 +3,13 @@ import { readsClock, readsMetric, showsMetrics } from './metricCells';
 import { referencesIn, span } from './references';
 import { FIRST_ROW, isFormula, SheetContent, Value } from './sheetCells';
 import { copied, goesByPlace } from './sheetChanges';
+import { amountColumns } from './shownSheet';
 
-/** `live` tells which formulas come to the same in the file. The others go in as their value. */
-export type SeenSheet = SheetContent & { values: Value[][] | null; live?: boolean[][] };
+/**
+ * `live` tells which formulas come to the same in the file. The others go in as their value. `amounts` are the columns
+ * with a comma at every thousand: those of the whole sheet, as on screen, whatever rows are left.
+ */
+export type SeenSheet = SheetContent & { values: Value[][] | null; live?: boolean[][]; amounts: boolean[] };
 
 /**
  * The sheet as one person looks at it, for a file: the rows in `places`, in that order, with `notes` under them. A
@@ -18,7 +22,8 @@ export function seenSheet(
   places: number[],
   notes: string[],
 ): SeenSheet {
-  if (!values) return { columns, rows, values };
+  const amounts = amountColumns(columns, values ?? rows);
+  if (!values) return { columns, rows, values, amounts };
   const asSaved = places.length === rows.length && places.every((place, index) => place === index);
   const end = FIRST_ROW + rows.length;
   const readsMetrics = showsMetrics({ rows });
@@ -35,6 +40,7 @@ export function seenSheet(
   const after = notes.length ? [line(null), ...notes.map(line)] : [];
   return {
     columns,
+    amounts,
     rows: [...places.map((place, index) => rows[place].map(cell => copied(cell, index - place, 0))), ...after],
     values: [...places.map(place => values[place]), ...after],
     live: [
