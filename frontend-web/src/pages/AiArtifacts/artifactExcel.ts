@@ -6,7 +6,7 @@ import { XML_HEAD, xmlEscape, xmlText } from './exportFile';
 import { amountIn, dayIn, hasFormula, isFormula, Value } from './sheet/sheetCells';
 import { excelFormula } from './sheet/excelFormula';
 import { needsArray } from './sheet/ranges';
-import { amountColumns, isError } from './sheet/shownSheet';
+import { amountColumns, isError, rounded } from './sheet/shownSheet';
 import { sheetSchema } from './sheetSchema';
 
 export const EXCEL_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -37,13 +37,16 @@ const CURRENCY_FORMATS = CURRENCIES.reduce<string[]>(
   ],
   [],
 );
-/** After those of the currencies: for whole amounts, and for others. */
+/** After those of the currencies: for whole amounts, for what a formula comes to, and for what was typed. */
 const GROUPED = STYLE.currency + CURRENCY_FORMATS.length;
 /** From 12 digits on Excel shows 1.23E+11 unless told otherwise. Past 15 digits it keeps no more of them anyway. */
 const isLong = (value: number) => Number.isInteger(value) && Math.abs(value) >= 1e11 && Math.abs(value) < 1e15;
 /** Below a thousand there is no comma to write, and a format of whole numbers would hide decimals that come later. */
-const numberStyle = (value: number, grouped: boolean) => {
-  if (grouped && Math.abs(value) >= 1000 && Math.abs(value) < 1e15) return GROUPED + (Number.isInteger(value) ? 0 : 1);
+const numberStyle = (value: number, grouped: boolean, typed: boolean) => {
+  if (grouped && Math.abs(value) >= 1000 && Math.abs(value) < 1e15) {
+    if (Number.isInteger(typed ? value : rounded(value))) return GROUPED;
+    return GROUPED + (typed ? 2 : 1);
+  }
   return isLong(value) ? STYLE.longNumber : STYLE.plain;
 };
 
@@ -74,7 +77,7 @@ const resultXml = (value: Value, at: string, cell: string, live: boolean, groupe
     return EXCEL_ERRORS.includes(value.error)
       ? cellOf(at, STYLE.plain, 'e', `${f}<v>${value.error}</v>`)
       : cellOf(at, STYLE.plain, 'e', '<v>#VALUE!</v>');
-  if (typeof value === 'number') return cellOf(at, numberStyle(value, grouped), '', `${f}<v>${value}</v>`);
+  if (typeof value === 'number') return cellOf(at, numberStyle(value, grouped, false), '', `${f}<v>${value}</v>`);
   if (typeof value === 'boolean') return cellOf(at, STYLE.plain, 'b', `${f}<v>${value ? '1' : '0'}</v>`);
   const text = value ?? '';
   const [date, time] = DATE.exec(text) ?? [];
@@ -86,7 +89,7 @@ const resultXml = (value: Value, at: string, cell: string, live: boolean, groupe
 /** Text is always written as text, so what starts with "=" shows its characters and never runs. */
 const cellXml = (value: Cell, at: string, heading: boolean, grouped = false) => {
   if (value === null || value === '') return '';
-  if (typeof value === 'number') return `<c r="${at}" s="${numberStyle(value, grouped)}"><v>${value}</v></c>`;
+  if (typeof value === 'number') return `<c r="${at}" s="${numberStyle(value, grouped, true)}"><v>${value}</v></c>`;
   if (typeof value === 'boolean') return `<c r="${at}" t="b"><v>${value ? 1 : 0}</v></c>`;
   const style = heading ? STYLE.heading : value.includes('\n') ? STYLE.wrapped : STYLE.plain;
   return `<c r="${at}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${escape(value)}</t></is></c>`;
@@ -113,12 +116,17 @@ const sheetName = (title: string) => {
  * A workbook with one sheet: a bold heading row that stays in sight, then the rows. With `values`, what the formulas
  * come to, they are formulas in the file too, except where `live` says no; without it they are texts.
  */
-export function excelFile(title: string, { columns, rows }: Grid, values: Value[][] | null = null, live?: boolean[][]) {
+export function excelFile(
+  title: string,
+  { columns, rows }: Grid,
+  values: Value[][] | null = null,
+  live?: boolean[][],
+  amounts = amountColumns(columns, values ?? rows),
+) {
   const counted = !!values && hasFormula({ columns, rows });
-  const grouped = amountColumns(columns, values ?? rows);
   const written = (cell: Cell, row: number, column: number, at: string) => {
     if (values && isFormula(cell))
-      return resultXml(values[row][column], at, cell, live?.[row][column] !== false, grouped[column]);
+      return resultXml(values[row][column], at, cell, live?.[row][column] !== false, amounts[column]);
     // A total here counts "1.50". Excel would leave the text out, and come to another total.
     const amount = counted && typeof cell === 'string' ? amountIn(cell) : null;
     const sign = amount === null ? -1 : CURRENCIES.findIndex(mark => String(cell).includes(mark));
@@ -127,7 +135,7 @@ export function excelFile(title: string, { columns, rows }: Grid, values: Value[
     // So is a date, which Excel would otherwise compare as a text.
     const day = counted && typeof cell === 'string' ? dayIn(cell) : null;
     if (day !== null) return `<c r="${at}" s="${Number.isInteger(day) ? STYLE.date : STYLE.time}"><v>${day}</v></c>`;
-    return cellXml(amount ?? cell, at, false, grouped[column]);
+    return cellXml(amount ?? cell, at, false, amounts[column]);
   };
   const lines = [columns, ...rows].map(
     (cells: Cell[], row) =>
@@ -153,17 +161,21 @@ export function excelFile(title: string, { columns, rows }: Grid, values: Value[
     )}" sheetId="1" r:id="rId1"/></sheets>${counted ? '<calcPr fullCalcOnLoad="1"/>' : ''}</workbook>`,
     'xl/_rels/workbook.xml.rels': `<Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="rId1" Type="${LINKS}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${LINKS}/styles" Target="styles.xml"/></Relationships>`,
     'xl/styles.xml': `<styleSheet xmlns="${MAIN}"><numFmts count="${
-      3 + CURRENCY_FORMATS.length
+      4 + CURRENCY_FORMATS.length
     }"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd\\ hh:mm"/>${CURRENCY_FORMATS.map(
       (format, index) => `<numFmt numFmtId="${166 + index}" formatCode="${xmlEscape(format)}"/>`,
-    ).join('')}<numFmt numFmtId="${
-      166 + CURRENCY_FORMATS.length
-    }" formatCode="#,##0.0###"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${
-      GROUPED + 2
+    ).join('')}<numFmt numFmtId="${166 + CURRENCY_FORMATS.length}" formatCode="#,##0.0###"/><numFmt numFmtId="${
+      167 + CURRENCY_FORMATS.length
+    }" formatCode="#,##0.0${'#'.repeat(
+      11,
+    )}"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${
+      GROUPED + 3
     }"><xf xfId="0"/><xf xfId="0" fontId="1" applyFont="1"/><xf xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf xfId="0" numFmtId="1" applyNumberFormat="1"/><xf xfId="0" numFmtId="164" applyNumberFormat="1"/><xf xfId="0" numFmtId="165" applyNumberFormat="1"/>${CURRENCY_FORMATS.map(
       (_, index) => `<xf xfId="0" numFmtId="${166 + index}" applyNumberFormat="1"/>`,
     ).join('')}<xf xfId="0" numFmtId="3" applyNumberFormat="1"/><xf xfId="0" numFmtId="${
       166 + CURRENCY_FORMATS.length
+    }" applyNumberFormat="1"/><xf xfId="0" numFmtId="${
+      167 + CURRENCY_FORMATS.length
     }" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`,
     'xl/worksheets/sheet1.xml': `<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.join(
       '',

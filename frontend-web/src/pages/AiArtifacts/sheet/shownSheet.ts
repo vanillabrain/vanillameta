@@ -12,7 +12,7 @@ const isMoney = (value: Value) => /[₩￦$€£¥원]/.test(String(value)) && a
 export const isError = (value: Value | undefined): value is { error: string } => typeof value === 'object' && value !== null;
 
 /** One divided by three would fill the cell. What was typed shows every digit, and a file keeps them all. */
-const rounded = (value: number) => Number(Math.abs(value) < 1 ? value.toPrecision(4) : value.toFixed(4));
+export const rounded = (value: number) => Number(Math.abs(value) < 1 ? value.toPrecision(4) : value.toFixed(4));
 
 /** Numbers line up on the right only when the whole column is numbers. "₩3,000" is one: a total counts it. */
 const numericColumns = (columns: string[], rows: Value[][]) =>
