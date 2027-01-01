@@ -120,6 +120,13 @@ function backendEnvironment(port, extra = {}) {
   };
 }
 
+/** The suites refuse a server without chart components, and never seed one they did not start. */
+async function seed(port) {
+  const child = launch(`seed-${port}`, process.execPath, ['dist/src/database/run-seed.js'], backend, environments[port]);
+  const code = await new Promise(resolve => child.once('exit', resolve));
+  if (code !== 0) throw new Error(`QA seed failed for ${port}; see seed-${port}.log`);
+}
+
 const environments = {
   [mainPort]: backendEnvironment(mainPort),
   4110: backendEnvironment(4110, { AI_API_KEY: '' }),
@@ -145,6 +152,7 @@ async function main() {
       ...env,
       QA_PROVIDER_PORT: '4310',
     });
+  await Promise.all(backendPorts.map(seed));
   for (const port of backendPorts)
     launch(`backend-${port}`, process.execPath, ['dist/src/main.js'], backend, environments[port]);
   launch(
