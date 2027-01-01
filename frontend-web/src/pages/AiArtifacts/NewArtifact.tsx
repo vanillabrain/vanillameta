@@ -12,7 +12,6 @@ import ArtifactToolbar from './ArtifactToolbar';
 import CreateByAi from './CreateByAi';
 import { loadAiStatus } from '@/api/aiStatus';
 import { fetchContext } from '@/api/enterpriseService';
-import { useAiStatus } from '@/hooks/useAiStatus';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { draftKey } from './keptDrafts';
 import { designText, firstDesign } from './design/boards';
@@ -146,25 +145,26 @@ function AiOff() {
 
 const LONGEST_WAIT_MS = 1500;
 
-/** What comes first depends on whether there is an AI, so this waits for the server's answer, but not for long. */
+/**
+ * What comes first depends on whether there is an AI, so this waits for the server's answer, but not for long.
+ * It is settled once. A form that is already on the screen may hold text, so a later answer does not take it away.
+ */
 function Choices() {
   const { t } = useTranslation();
   const { link } = artifactListNavigation(useLocation());
-  const status = useAiStatus();
-  const [asked, setAsked] = useState<'answered' | 'late' | null>(null);
+  const [first, setFirst] = useState<'ai' | 'manual' | null>(null);
   useEffect(() => {
     let alive = true;
-    const show = (how: 'answered' | 'late') => alive && setAsked(shown => shown ?? how);
-    void loadAiStatus().then(() => show('answered'));
-    const timer = window.setTimeout(() => show('late'), LONGEST_WAIT_MS);
+    const settle = (what: 'ai' | 'manual') => alive && setFirst(settled => settled ?? what);
+    void loadAiStatus().then(status => settle(status?.configured === false ? 'manual' : 'ai'));
+    const timer = window.setTimeout(() => settle('ai'), LONGEST_WAIT_MS);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
   }, []);
-  if (!asked) return null;
-  // A form that is already on the screen may hold text, so a late answer does not take it away.
-  const off = status?.configured === false && asked === 'answered';
+  if (!first) return null;
+  const off = first === 'manual';
   return (
     <>
       {!off && <CreateByAi examples={[1, 2, 3, 4, 5].map(number => t(`aiArtifact.ai.example${number}`))} />}

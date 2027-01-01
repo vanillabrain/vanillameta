@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { resetAiStatusCache } from '@/api/aiStatus';
+import { refreshAiStatus, resetAiStatusCache } from '@/api/aiStatus';
 import NewArtifact from './NewArtifact';
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -97,5 +97,14 @@ it('keeps what was typed when the answer that there is no AI comes late', async 
   const box = (await screen.findByRole('textbox', undefined, { timeout: 4000 })) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: '주간 보고' } });
   await act(async () => answer({ data: { configured: false } }));
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('주간 보고');
+});
+
+it('keeps what was typed when the AI is disconnected meanwhile', async () => {
+  serve(true);
+  show();
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '주간 보고' } });
+  serve(false);
+  await act(async () => void (await refreshAiStatus()));
   expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('주간 보고');
 });
