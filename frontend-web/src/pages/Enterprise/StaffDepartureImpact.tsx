@@ -1,4 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { ClipboardList } from 'lucide-react';
+import { SettingsDisclosure } from '@/components/settings/SettingsPage';
 import { EnterpriseContext, EnterpriseMember, enterpriseError } from '@/api/enterpriseService';
 import {
   DEPARTURE_COUNT_KEYS,
@@ -10,7 +12,12 @@ import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
 
-type Props = { context: EnterpriseContext; members: EnterpriseMember[] };
+type Props = {
+  context: EnterpriseContext;
+  members: EnterpriseMember[];
+  /** How to reach somebody who is not in `members`. */
+  membersHint?: React.ReactNode;
+};
 const labels: Record<DepartureCountKey, string> = {
   sources: '전체 소스 (비활성 포함)',
   metrics: '소스 연결 지표 (비활성 포함)',
@@ -24,7 +31,7 @@ const labels: Record<DepartureCountKey, string> = {
   publications: 'Studio 게시 기록 (중지·만료 포함)',
   exportJobs: '조직 출력 작업 (종료 포함)',
 };
-export default function StaffDepartureImpact({ context, members }: Props) {
+export default function StaffDepartureImpact({ context, members, membersHint }: Props) {
   const memberHintId = useId();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState('');
@@ -94,83 +101,82 @@ export default function StaffDepartureImpact({ context, members }: Props) {
       ? result
       : null;
   return (
-    <section aria-label="퇴사·인계 영향 확인" className="min-w-0 rounded-lg border border-border p-3">
-      <Button
-        variant="ghost"
-        aria-expanded={open}
-        onClick={() => {
-          clear();
-          setOpen(!open);
-        }}
-      >
-        퇴사·인계 전 확인 {open ? '접기' : '열기'}
-      </Button>
-      {open && (
-        <div className="mt-3 flex min-w-0 flex-col gap-3">
-          <p className="text-xs text-muted-foreground">
-            건수만 확인하며, 개인 자산은 전체 계정 소유 건수로 조직 소유 목록이 아닙니다. 이번 조회는 퇴사·탈퇴·삭제·인계
-            실행 승인이 아닙니다.
-          </p>
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
-            <TextField
-              select
-              label="영향 확인 직원"
-              aria-describedby={memberHintId}
-              value={target}
-              onChange={event => {
-                clear();
-                setTarget(event.target.value);
-              }}
-              className="w-full sm:max-w-sm"
-            >
-              <option value="">직원을 선택하세요</option>
-              {members.map(member => (
-                <option key={member.id} value={member.id}>
-                  #{member.id} · {member.userId} · {member.active ? '활성' : '비활성'}
-                </option>
-              ))}
-            </TextField>
-            <Button variant="outline" disabled={busy || !selected} onClick={() => void load()}>
-              {busy ? '영향 건수 조회 중…' : '영향 건수 조회'}
-            </Button>
-          </div>
-          <p id={memberHintId} className="text-xs text-muted-foreground">
-            현재 직원 목록에 불러온 직원만 선택할 수 있습니다.
-          </p>
-          <details className="text-xs text-muted-foreground">
-            <summary className="cursor-pointer py-1">집계 기준과 제외 범위</summary>
-            <div className="mt-2 flex flex-col gap-2">
-              <p>
-                관계 건수는 현재 접근권이 아니며, 게시 건수도 현재 공개 수가 아닙니다. 서로 겹치는 항목이 있어 총합을
-                표시하지 않습니다.
-              </p>
-              <p>전체 인계 영향 분석이 아니며 자료 변경을 동결하지 않습니다. 확정 작업에는 별도 최신 검토가 필요합니다.</p>
-              <p>
-                개인 저장 보기·기존 대시보드 게시/공유·별도 BI 조직·고아 관계·다른 자료 유형·외부 원본·파일 크기·전역
-                사용처는 포함하지 않습니다. 자료 내용이나 소유권을 열거나 변경하지 않습니다.
-              </p>
-              <p>미조회 직원은 기존 직원 목록에서 먼저 불러오세요. 선택·열기·접기만으로 조회하지 않습니다.</p>
-            </div>
-          </details>
-          {visible && (
-            <div className="flex min-w-0 flex-col gap-2">
-              <p role="status" className="wrap-anywhere text-xs">
-                직원 #{visible.targetId} · {visible.targetActive ? '활성' : '비활성'} · 조직 #{visible.organizationId} 버전{' '}
-                {visible.organizationVersion} · 조회 시각 {new Date(visible.observedAt).toLocaleString()}
-              </p>
-              <dl className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {DEPARTURE_COUNT_KEYS.map(key => (
-                  <div key={key} className="min-w-0 rounded-md bg-muted/40 p-3">
-                    <dt className="break-words text-xs text-muted-foreground">{labels[key]}</dt>
-                    <dd className="text-base font-semibold tabular-nums">{visible.counts[key].toLocaleString()}건</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-          {error && <Notice severity="error">{error}</Notice>}
+    <SettingsDisclosure
+      name="퇴사·인계 영향 확인"
+      title="퇴사·인계 전 확인"
+      description="직원이 떠나기 전에 남은 자료와 작업의 수를 봅니다."
+      label={`퇴사·인계 전 확인 ${open ? '접기' : '열기'}`}
+      icon={<ClipboardList className="size-5" />}
+      open={open}
+      onToggle={() => {
+        clear();
+        setOpen(!open);
+      }}
+    >
+      <div className="flex min-w-0 flex-col gap-3">
+        <p className="text-xs text-muted-foreground">
+          건수만 확인하며, 개인 자산은 전체 계정 소유 건수로 조직 소유 목록이 아닙니다. 이번 조회는 퇴사·탈퇴·삭제·인계 실행
+          승인이 아닙니다.
+        </p>
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <TextField
+            select
+            label="영향 확인 직원"
+            aria-describedby={memberHintId}
+            value={target}
+            onChange={event => {
+              clear();
+              setTarget(event.target.value);
+            }}
+            className="w-full sm:max-w-sm"
+          >
+            <option value="">직원을 선택하세요</option>
+            {members.map(member => (
+              <option key={member.id} value={member.id}>
+                #{member.id} · {member.userId} · {member.active ? '활성' : '비활성'}
+              </option>
+            ))}
+          </TextField>
+          <Button variant="outline" disabled={busy || !selected} onClick={() => void load()}>
+            {busy ? '영향 건수 조회 중…' : '영향 건수 조회'}
+          </Button>
         </div>
-      )}
-    </section>
+        <p id={memberHintId} className="text-xs text-muted-foreground">
+          직원 화면에 불러온 직원만 선택할 수 있습니다. {membersHint}
+        </p>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer py-1">집계 기준과 제외 범위</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <p>
+              관계 건수는 현재 접근권이 아니며, 게시 건수도 현재 공개 수가 아닙니다. 서로 겹치는 항목이 있어 총합을 표시하지
+              않습니다.
+            </p>
+            <p>전체 인계 영향 분석이 아니며 자료 변경을 동결하지 않습니다. 확정 작업에는 별도 최신 검토가 필요합니다.</p>
+            <p>
+              개인 저장 보기·기존 대시보드 게시/공유·별도 BI 조직·고아 관계·다른 자료 유형·외부 원본·파일 크기·전역 사용처는
+              포함하지 않습니다. 자료 내용이나 소유권을 열거나 변경하지 않습니다.
+            </p>
+            <p>미조회 직원은 기존 직원 목록에서 먼저 불러오세요. 선택·열기·접기만으로 조회하지 않습니다.</p>
+          </div>
+        </details>
+        {visible && (
+          <div className="flex min-w-0 flex-col gap-2">
+            <p role="status" className="wrap-anywhere text-xs">
+              직원 #{visible.targetId} · {visible.targetActive ? '활성' : '비활성'} · 조직 #{visible.organizationId} 버전{' '}
+              {visible.organizationVersion} · 조회 시각 {new Date(visible.observedAt).toLocaleString()}
+            </p>
+            <dl className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {DEPARTURE_COUNT_KEYS.map(key => (
+                <div key={key} className="min-w-0 rounded-md bg-muted/40 p-3">
+                  <dt className="break-words text-xs text-muted-foreground">{labels[key]}</dt>
+                  <dd className="text-base font-semibold tabular-nums">{visible.counts[key].toLocaleString()}건</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {error && <Notice severity="error">{error}</Notice>}
+      </div>
+    </SettingsDisclosure>
   );
 }

@@ -16,6 +16,7 @@ vi.mock('react-i18next', async () => {
   const en = (await import('@/i18n/locales/en')).default;
   return {
     useTranslation: () => ({
+      i18n: { language: 'en' },
       t: (key: string, values: Record<string, unknown> = {}) => {
         const group = key.startsWith('aiConnections.') ? en.aiConnections : en.nav;
         const text = Object.entries(group).find(([name]) => name === key.split('.')[1])?.[1] ?? key;
@@ -453,12 +454,13 @@ it('does not steal focus moved elsewhere while reload is pending', async () => {
         }),
     );
   showList();
+  render(<button type="button">Elsewhere</button>);
   await click(await screen.findByRole('button', { name: 'Reload list' }));
-  const headerLink = screen.getAllByRole('link', { name: 'Artifacts' })[0];
-  act(() => headerLink.focus());
+  const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+  act(() => elsewhere.focus());
   await act(async () => finish(list));
   await screen.findByText('Test AI');
-  expect(document.activeElement).toBe(headerLink);
+  expect(document.activeElement).toBe(elsewhere);
 });
 it('dialog focuses keep, traps keyboard and returns focus after Escape', async () => {
   showList();

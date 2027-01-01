@@ -2,6 +2,8 @@ import GroupDeliveries from './GroupDeliveries';
 import GroupPolicies from './GroupPolicies';
 import Deliveries from './Deliveries';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Pill } from '@/components/settings/SettingsPage';
+import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -78,35 +80,6 @@ export default function ResourcePolicies({
   /** The reading account's own internal id: the server always refuses a self grant. */
   selfRecipientId?: number;
 }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  return (
-    <section aria-label="자원별 권한" className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen(value => !value)}
-        >
-          {open ? '자원별 권한 접기' : '자원별 권한 관리 열기'}
-        </Button>
-        <span className="text-xs text-muted-foreground">{t('resourceRights.summary')}</span>
-      </div>
-      {open && (
-        <div id={panelId} className="min-w-0">
-          {/* The keyed panel owns exactly one organization snapshot. */}
-          <ResourcePolicyPanel key={organizationId} organizationId={organizationId} selfRecipientId={selfRecipientId} />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organizationId: number; selfRecipientId?: number }) {
   const { t } = useTranslation();
   const [resources, setResources] = useState<ResourcePolicyResource[]>([]);
   const [nextAfter, setNextAfter] = useState<string | null>(null);
@@ -530,9 +503,9 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border p-3">
-        <h3 className="text-sm font-semibold text-foreground">권한을 관리할 자원</h3>
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="min-w-0 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(16_24_40/0.04)] flex flex-col gap-3 p-5">
+        <h2 className="m-0 text-base font-semibold text-foreground">권한을 관리할 자원</h2>
         <p className="text-xs text-muted-foreground">{t('resourceRights.hint')}</p>
         {resourcesBusy && resources.length === 0 && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -544,15 +517,18 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
             관리할 수 있는 자원이 없습니다. 대시보드나 데이터 소스를 만든 뒤 다시 확인해 주세요.
           </p>
         )}
-        <ul aria-label="권한을 관리할 자원" className="flex min-w-0 flex-col gap-2">
+        <ul
+          aria-label="권한을 관리할 자원"
+          className="m-0 flex min-w-0 list-none flex-col divide-y divide-border overflow-hidden rounded-xl border border-border p-0 empty:hidden"
+        >
           {resources.map(resource => {
             const isSelected = selected?.kind === resource.kind && selected?.id === resource.id;
             return (
               <li
                 key={`${resource.kind}:${resource.id}`}
-                className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border p-3"
+                className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3', isSelected && 'bg-accent')}
               >
-                <span className="text-xs text-muted-foreground">{KIND_LABEL[resource.kind]}</span>
+                <Pill className="w-24 justify-center">{KIND_LABEL[resource.kind]}</Pill>
                 <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere text-foreground">
                   {resource.label || '이름 없음'}
                   {resource.ownerName !== undefined && (
@@ -610,9 +586,9 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
       </div>
 
       {selected && (
-        <div className="flex min-w-0 flex-col gap-3 rounded-lg border border-border p-3">
+        <div className="min-w-0 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(16_24_40/0.04)] flex flex-col gap-4 p-5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="text-sm font-semibold text-foreground">선택한 자원 권한</h3>
+            <h2 className="m-0 text-base font-semibold text-foreground">선택한 자원 권한</h2>
             <span className="min-w-0 text-sm wrap-anywhere text-foreground">
               {KIND_LABEL[selected.kind]} {selected.label || '이름 없음'} #{selected.id}
               {selected.ownerName !== undefined && ` · ${t('resourceRights.owner', { name: selected.ownerName })}`}
@@ -668,7 +644,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
               return (
                 <li
                   key={entry.recipientId}
-                  className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border p-3 text-sm"
+                  className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border px-4 py-3 text-sm"
                 >
                   <span className="font-medium wrap-anywhere text-foreground">로그인 ID {entry.userId}</span>
                   <span className="text-muted-foreground">수신자 #{entry.recipientId}</span>
@@ -679,7 +655,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
                   {isSelf && <span className="text-xs text-muted-foreground">본인(권한 변경 불가)</span>}
                   <Button
                     size="sm"
-                    variant="ghost"
+                    variant="outline"
                     className="ml-auto"
                     disabled={saving || dirty || isSelf}
                     aria-label={`권한 변경: 로그인 ID ${entry.userId}`}
@@ -692,11 +668,11 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
             })}
           </ul>
 
-          <div className="flex min-w-0 flex-col gap-2 rounded-md bg-muted/40 p-3">
+          <div className="flex min-w-0 flex-col gap-2 rounded-xl bg-muted/60 px-4 py-3">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Button
                 size="sm"
-                variant="ghost"
+                variant="outline"
                 aria-expanded={pickerOpen}
                 aria-controls={pickerId}
                 disabled={saving || dirty}
@@ -774,7 +750,7 @@ function ResourcePolicyPanel({ organizationId, selfRecipientId }: { organization
             )}
 
             {draft && (
-              <div className="flex min-w-0 flex-col gap-3 rounded-md border border-border bg-background p-3">
+              <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-background p-4">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   <span className="font-medium wrap-anywhere text-foreground">로그인 ID {draft.userId}</span>
                   <span className="text-muted-foreground">수신자 #{draft.recipientId}</span>

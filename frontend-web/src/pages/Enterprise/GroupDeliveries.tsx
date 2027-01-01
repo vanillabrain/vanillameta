@@ -27,7 +27,7 @@ export default function GroupDeliveries(props: Props) {
   const [open, setOpen] = useState(false),
     [mounted, setMounted] = useState(false);
   return (
-    <section aria-label="동적 그룹 조회 공유" className="min-w-0 rounded-md border p-3 text-sm">
+    <section aria-label="동적 그룹 조회 공유" className="min-w-0 rounded-xl border border-border px-4 py-3 text-sm">
       <Button
         size="sm"
         variant="outline"
@@ -236,7 +236,7 @@ function Panel({ dashboardId, organizationId, selfId, session, open }: Props & {
         </Notice>
       )}
       {attempt && (
-        <div aria-label="보존한 그룹 공유 요청" className="space-y-2 rounded-md border p-3">
+        <div aria-label="보존한 그룹 공유 요청" className="space-y-2 rounded-xl border border-border px-4 py-3">
           <p>이전 그룹 공유 요청을 보존했습니다. 최신 조회나 오류는 이 요청을 지우지 않습니다.</p>
           <p className="break-all">요청 번호: {attempt.input.requestId}</p>
           <p>

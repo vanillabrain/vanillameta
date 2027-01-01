@@ -171,7 +171,7 @@ function ReceivedFlow({ dashboardId, session }: { dashboardId: string; session: 
         <p role="status">조직·복제 허용과 원본을 확인하는 중…</p>
       )}
       <Button asChild size="sm" variant="outline">
-        <a href="/organization">받은 자료로 돌아가기</a>
+        <a href="/organization/received">받은 자료로 돌아가기</a>
       </Button>
     </section>
   );

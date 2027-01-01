@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { AddMenuIconButton } from '@/components/button/AddIconButton';
 import CommentNotificationBell, { CommentNotificationProvider } from '@/components/comments/CommentNotificationBell';
 import ProfileViewButton from '@/components/user/ProfileViewButton';
-import Logout from '@/components/user/Logout';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import Logo from './Logo';
@@ -65,7 +64,7 @@ function Header() {
           <div className="contents sm:hidden">
             <NavBar navItems={navItems} />
             <CommentNotificationBell className="ml-auto shrink-0" />
-            <Logout className="text-xs text-muted-foreground" />
+            <ProfileViewButton />
           </div>
         </nav>
       </CommentNotificationProvider>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import i18n from '@/i18n';
@@ -13,7 +14,6 @@ const settings = (timeZone: string | null, mcpReportedNumbers = false, version =
 });
 const open = async () => {
   render(<CompanySettings />);
-  fireEvent.click(screen.getByRole('button', { name: '회사 설정 열기' }));
   return (await screen.findByLabelText('회사 시간대')) as HTMLInputElement;
 };
 const saveButton = () => screen.getByRole('button', { name: '저장' }) as HTMLButtonElement;
@@ -197,7 +197,13 @@ it.each([
         }
       : { data: { organizationVersion: 3, entries: [], nextAfterId: null } },
   );
-  render(<Enterprise />);
+  render(
+    <MemoryRouter initialEntries={['/organization']}>
+      <Routes>
+        <Route path="/organization" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
   await screen.findByText('회사');
-  await waitFor(() => expect(!!screen.queryByRole('button', { name: '회사 설정 열기' })).toBe(shown));
+  await waitFor(() => expect(!!screen.queryByRole('region', { name: '회사 설정' })).toBe(shown));
 });

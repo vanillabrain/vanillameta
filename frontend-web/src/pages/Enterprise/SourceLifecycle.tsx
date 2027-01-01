@@ -53,12 +53,12 @@ export default function SourceLifecycle({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
-    <section aria-label="소스 활성 상태" className="flex min-w-0 flex-col gap-2 rounded-md border border-border p-3">
+    <section aria-label="소스 활성 상태" className="flex min-w-0 flex-col gap-2 rounded-xl border border-border px-4 py-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button
           type="button"
           size="sm"
-          variant="ghost"
+          variant="outline"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpen(value => !value)}
@@ -66,7 +66,7 @@ export default function SourceLifecycle({
           {open ? '활성 상태 관리 접기' : '활성 상태 관리 열기'}
         </Button>
         <span className="min-w-0 text-xs wrap-anywhere text-muted-foreground">
-          {sourceLabel ? `${sourceLabel} · ` : ''}이 소스의 활성 상태를 관리합니다. 열기 전에는 아무것도 읽지 않습니다.
+          {sourceLabel ? `${sourceLabel} · ` : ''}이 소스의 활성 상태를 관리합니다.
         </span>
       </div>
       {open && (

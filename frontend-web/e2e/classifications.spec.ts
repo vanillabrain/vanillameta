@@ -116,8 +116,7 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
           }),
         ),
       );
-    await page.goto('/organization');
-    await page.getByRole('button', { name: '공통 분류', exact: true }).click();
+    await page.goto('/organization/classifications');
     await page.getByLabel('새 공통 분류 이름', { exact: true }).fill(name);
     const requests: any[] = [];
     let committed: any;
@@ -139,7 +138,6 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
     expect((await creating).status()).toBe(503);
     await expect(page.getByRole('button', { name: '같은 생성 요청 확인', exact: true })).toBeVisible();
     await page.reload();
-    await page.getByRole('button', { name: '공통 분류', exact: true }).click();
     await expect(page.getByRole('button', { name: '같은 생성 요청 확인', exact: true })).toBeVisible();
     expect(requests).toHaveLength(1);
     const confirming = createResponse(page, 'enterprise/classifications');
@@ -172,10 +170,9 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
       await page.reload();
       expect((await catalog(sourceId)).columns.find((c: any) => c.column === 'amount').classificationRef.id).toBe(id);
     }
-    await page.goto('/organization');
-    await page.getByRole('button', { name: '공통 분류', exact: true }).click();
+    await page.goto('/organization/classifications');
     const row = page.getByLabel(`공통 분류 ${id}`, { exact: true });
-    await row.getByRole('button', { name: '분류 편집', exact: true }).click();
+    await row.getByRole('button', { name: '분류 변경', exact: true }).click();
     await row.getByLabel('분류 이름', { exact: true }).fill(renamed);
     const renaming = createResponse(page, `enterprise/classifications/${id}`);
     await row.getByRole('button', { name: '분류 변경 저장', exact: true }).click();
@@ -195,9 +192,8 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
     });
     await geometry('source');
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto('/organization');
-    await page.getByRole('button', { name: '공통 분류', exact: true }).click();
-    await row.getByRole('button', { name: '분류 편집', exact: true }).click();
+    await page.goto('/organization/classifications');
+    await row.getByRole('button', { name: '분류 변경', exact: true }).click();
     await row.getByRole('checkbox', { name: '분류 활성', exact: true }).uncheck();
     const disabling = createResponse(page, `enterprise/classifications/${id}`);
     await row.getByRole('button', { name: '분류 변경 저장', exact: true }).click();
@@ -280,8 +276,7 @@ test('페이지 밖의 과거 분류 생성 영수증은 현재 이름·활성 �
         })
       ).status(),
     ).toBe(201);
-  await page.goto('/organization');
-  await page.getByRole('button', { name: '공통 분류', exact: true }).click();
+  await page.goto('/organization/classifications');
   const name = `Historical ${randomBytes(4).toString('hex')}`;
   const currentName = `${name} current`;
   await page.getByLabel('새 공통 분류 이름', { exact: true }).fill(name);
@@ -320,7 +315,6 @@ test('페이지 밖의 과거 분류 생성 영수증은 현재 이름·활성 �
     ).status(),
   ).toBe(200);
   await page.reload();
-  await page.getByRole('button', { name: '공통 분류', exact: true }).click();
   await expect(page.getByRole('button', { name: '같은 생성 요청 확인', exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
   const confirming = createResponse(page, 'enterprise/classifications');
@@ -329,7 +323,7 @@ test('페이지 밖의 과거 분류 생성 영수증은 현재 이름·활성 �
   expect(requests).toHaveLength(2);
   expect(requests[1]).toEqual(requests[0]);
   await expect(page.getByLabel(`공통 분류 ${id}`, { exact: true })).toHaveCount(0);
-  const panel = page.getByRole('region', { name: '조직 공통 분류', exact: true });
+  const panel = page.getByRole('region', { name: '공통 분류', exact: true });
   await expect(panel.getByRole('listitem')).toHaveCount(20);
   await panel.getByRole('button', { name: '분류 더 불러오기', exact: true }).click();
   const row = page.getByLabel(`공통 분류 ${id}`, { exact: true });

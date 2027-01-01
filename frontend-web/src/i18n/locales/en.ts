@@ -724,6 +724,14 @@ export default {
     },
   },
   aiConnections: {
+    howTitle: 'Connection address',
+    listTitle: 'Connected AIs',
+    connected: 'Connected',
+    lapsed: 'Expired',
+    scopeCount: 'Permissions: {{count}}',
+    copy: 'Copy address',
+    copied: 'Copied.',
+    copyFailed: 'Could not copy. Select the address and copy it yourself.',
     title: 'External AI connections',
     privacy:
       'Review the permissions you grant to this AI client. It can access your data within the selected scopes. Data sent to the client is subject to its privacy policy.',
@@ -1484,7 +1492,6 @@ export default {
     failed: 'Failed to update profile.\nPlease try again.',
   },
   deleteAccount: {
-    menu: 'Delete account',
     title: 'Delete account',
     account: 'You are about to delete {{userId}}.',
     loading: 'Checking what is left…',
@@ -1553,6 +1560,32 @@ export default {
     conflict:
       'Not saved, because another administrator changed the settings first. Check the latest settings and try again.',
   },
+  settingsMenu: {
+    title: 'Settings',
+    groups: { mine: 'My settings', organization: 'Organization' },
+    account: 'My account',
+    notifications: 'Notifications',
+    received: 'Shared with me',
+    connections: 'External AI connections',
+    overview: 'Organization',
+    members: 'Members',
+    groupsOfPeople: 'Groups',
+    access: 'Resource access',
+    sharing: 'Artifact sharing',
+    classifications: 'Classifications',
+    ai: 'AI settings',
+    handover: 'Handover and leaving',
+  },
+  account: {
+    intro: 'The account you sign in with, and the language of the screens.',
+    signIn: 'Account',
+    profile: 'Password and email',
+    profileHint: 'You confirm your current password first.',
+    languageHint: 'Used for menus and messages.',
+    logoutHint: 'Signs out of this browser.',
+    deleteHint: 'Clear what is left first. A deleted account cannot be brought back.',
+    deleteOpen: 'Go to account deletion',
+  },
   adminAi: {
     title: 'AI settings',
     intro: 'Choose the AI API this server calls. A save takes effect on the next AI call, with no restart.',
@@ -1600,7 +1633,13 @@ export default {
     save: 'Save',
     saving: 'Saving…',
     clear: 'Remove AI settings',
+    inUse: 'In use',
+    defaultTitle: 'Default AI',
+    defaultHint: 'Used when people do not pick another one.',
+    clearTitle: 'Delete the AI settings?',
+    clearHint: 'Removes the saved key and settings. The server has no AI until you save new ones.',
     others: {
+      none: 'No other AI yet. People use the default one.',
       title: 'AIs people can choose',
       intro:
         'Add AIs that people may choose besides the default above. They choose one in the request box when they make or change an artifact. All share the monthly token limit.',
@@ -1653,9 +1692,6 @@ export default {
       timeout: 'No answer within the time limit.',
       network: 'The address could not be reached.',
     },
-  },
-  organization: {
-    menu: 'Organization',
   },
   dataRecommend: {
     create: 'Create dashboard',

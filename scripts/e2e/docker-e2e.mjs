@@ -603,12 +603,11 @@ const MEMBER_EMAIL = `${MEMBER.id}@example.com`;
 
 // 직원 추가 폼의 입력을 DOM 순서로 채운다(로그인 ID, 팀, 연결 코드 / 역할 select / 동의 체크).
 async function fillStaffForm({ loginId, role, code }) {
+  await clickWhenEnabled('직원 추가');
+  await sleep(500);
   const out = await page.evaluate(
     ({ loginId, role, code }) => {
-      const btn = [...document.querySelectorAll('button')].find(b => b.innerText.trim() === '직원 추가');
-      if (!btn) return '직원 추가 버튼 없음';
-      let box = btn.parentElement;
-      while (box && box.querySelectorAll('input:not([type=checkbox])').length < 3) box = box.parentElement;
+      const box = document.querySelector('[role=dialog] form');
       if (!box) return '직원 추가 폼을 찾지 못함';
       const inputs = [...box.querySelectorAll('input:not([type=checkbox])')];
       const set = (el, v) => {
@@ -645,6 +644,8 @@ await kase('조직: 새 계정이 가입하면 로그인 화면으로 간다', a
 
 await kase('조직: 조직 밖 계정은 대기 안내를 보고 조직 번호가 자동으로 채워진다', async () => {
   await clickButton('확인').catch(() => {});
+  // 닫히는 동안에는 안내 창이 포커스를 잡고 있어 로그인 칸에 입력할 수 없다.
+  await page.waitForFunction(() => !document.querySelector('[role=dialog], [role=alertdialog]'), undefined, { timeout: 5000 });
   await page.fill('loc=css:input[name="userId"]', MEMBER.id);
   await page.fill('loc=css:input[name="userPwd"]', MEMBER.pw);
   await clickButton('Login');
@@ -672,10 +673,16 @@ await kase('조직: admin 이 연결 코드로 새 계정을 viewer 로 추가�
   await uiLogin(GUEST.id, GUEST.pw);
   await page.waitForURL(/\/dashboard/, { timeout: 20000 });
   state.loggedIn = true;
-  await go('/organization', 3000);
+  await go('/organization/members', 3000);
   await fillStaffForm({ loginId: MEMBER.id, role: 'viewer', code: state.joinCode });
   await sleep(400);
-  await clickWhenEnabled('직원 추가');
+  const sent = await page.evaluate(() => {
+    const submit = document.querySelector('[role=dialog] form button[type=submit]');
+    if (!submit || submit.disabled) return false;
+    submit.click();
+    return true;
+  });
+  check(sent, '직원 추가 대화 상자의 제출 버튼을 누를 수 없음');
   // 화면 문구는 믿지 않는다: 동의 문구에 방금 입력한 ID 가 이미 들어 있어 서버가 처리하기 전에도 맞는다.
   // 직원 목록 API 에 viewer 로 실제 등록될 때까지 기다린다.
   const adminToken = await tokenFor(GUEST.id, GUEST.pw);

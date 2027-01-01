@@ -77,8 +77,7 @@ test('Dashboard lifecycle: 영향 확인 → 응답 유실 → reload·동일 �
     shared = true;
     expect((await page.request.get(`${API}/share-url/share-dashboard/${uuid}`)).ok()).toBe(true);
     // UI-specific steps are filled against the component's actual accessible controls.
-    await page.goto('/organization');
-    await page.getByRole('button', { name: '자원별 권한 관리 열기', exact: true }).click();
+    await page.goto('/organization/access');
     await page.getByRole('button', { name: `권한 관리: 대시보드 ${title} #${id}`, exact: true }).click();
     const panel = page.getByRole('region', { name: '대시보드 활성 상태', exact: true });
     await panel.getByRole('button', { name: '대시보드 상태 관리 열기', exact: true }).click();
@@ -149,7 +148,6 @@ test('Dashboard lifecycle: 영향 확인 → 응답 유실 → reload·동일 �
     await page.reload();
     expect(mutationRequests).toHaveLength(writes);
     // No request is re-executed merely by reload. The pending request needs explicit confirmation.
-    await page.getByRole('button', { name: '자원별 권한 관리 열기', exact: true }).click();
     await page.getByRole('button', { name: `권한 관리: 대시보드 ${title} #${id}`, exact: true }).click();
     await panel.getByRole('button', { name: '대시보드 상태 관리 열기', exact: true }).click();
     await panel.getByRole('button', { name: '현재 상태·영향 읽기', exact: true }).click();

@@ -62,7 +62,7 @@ it('links every kind that is left to where it is cleared, and offers no deletion
   const target = (name: string) => screen.getByRole('link', { name: `${name} ${text.openLink}` }).getAttribute('href');
   expect(target(text.holdings.sources)).toBe('/data');
   expect(target(text.holdings.reports)).toBe('/reports');
-  expect(target(text.holdings.organization)).toBe('/organization');
+  expect(target(text.holdings.organization)).toBe('/organization/handover');
   expect(screen.queryByLabelText(text.password)).toBeNull();
 });
 

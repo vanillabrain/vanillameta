@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { LogOut } from 'lucide-react';
+import { SettingsDisclosure } from '@/components/settings/SettingsPage';
 import { EnterpriseContext, enterpriseError } from '@/api/enterpriseService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { getToken } from '@/helpers/authHelper';
@@ -306,210 +308,202 @@ function DeparturePanel({
   const admin = active && !self && scope.isAdmin && record?.organizationId === scope.organizationId;
   const disabled = busy || authExpired || !actor || !session;
   return (
-    <section aria-label="조직 탈퇴" className="mt-4 min-w-0 rounded-lg border p-3">
-      <Button
-        size="sm"
-        variant="outline"
-        aria-expanded={open}
-        onClick={() => {
-          reset();
-          setOpen(v => !v);
-        }}
-      >
-        조직 탈퇴 {open ? '접기' : '펼치기'}
-      </Button>
-      {open && (
-        <div className="mt-3 min-w-0 space-y-3 text-sm">
-          <p>조직 소속만 종료합니다. 법적 퇴사나 계정 삭제가 아니며, 개인 계정과 기존 자료·기록은 보존됩니다.</p>
-          <p>기존 로그인과 조직 권한·전달·그룹 관계는 회수됩니다. 보존된 자료의 열람은 현재 권한을 따릅니다.</p>
-          <details>
-            <summary className="cursor-pointer">처리 기준과 보존 범위</summary>
-            <p className="mt-2">
-              전체 개인 소유 자료와 미해결 게시·작업·인계를 먼저 확인합니다. 자동 자료 이전·삭제는 없습니다. 본인 동의 후
-              15분 안에 다른 현재 조직 admin이 최신 잔여 건수를 검토하고 별도로 확정합니다. 완료 영수증은 과거 처리 기록이며
-              현재 소속·접근권을 증명하지 않습니다.
-            </p>
-          </details>
-          {!actor && <Notice severity="info">다시 로그인한 뒤 본인 요청 번호를 조회해 주세요.</Notice>}
-          {storageError && (
-            <Notice severity="error" role="alert">
-              탭 복구 기록을 안전하게 확인하거나 저장할 수 없습니다. 새 요청을 보내지 말고 기존 요청 번호로 현재 기록을
-              확인해 주세요.
-            </Notice>
-          )}
-          {pending && (
-            <Notice severity="warning" role="status">
-              저장 결과를 확인할 요청 번호가 보존되어 있습니다. 먼저 현재 기록을 조회해 주세요. 확인 전에는 새 요청을 보내지
-              않습니다.
-            </Notice>
-          )}
-          {cancelUnknown && (
-            <Notice severity="warning">취소 결과가 불명확합니다. 같은 요청 번호로 현재 기록을 조회해 주세요.</Notice>
-          )}
-          <div>
-            <label htmlFor="departure-request-id">탈퇴 요청 번호</label>
-            <div className="mt-1 flex min-w-0 flex-col items-start gap-2 sm:flex-row">
-              <Input
-                id="departure-request-id"
-                className="md:text-base lg:text-sm"
-                aria-describedby="departure-request-help"
-                value={id}
-                disabled={busy || !!pending || cancelUnknown}
-                onChange={e => {
-                  reset();
-                  setId(e.target.value);
-                }}
-              />
-              <Button disabled={disabled || !isHandoverId(id)} onClick={read}>
-                현재 기록 조회
-              </Button>
-            </div>
-            <p id="departure-request-help" className="mt-1 text-xs text-muted-foreground">
-              본인은 소속이 없어도 과거 기록을 조회할 수 있습니다. 다른 직원 기록은 원 조직의 현재 admin만 확인할 수
-              있습니다.
-            </p>
-          </div>
-          {error && (
-            <Notice severity="error" role="alert">
-              {error}
-            </Notice>
-          )}
-          {record && (
-            <div role="status" className="min-w-0 space-y-1 rounded-md bg-muted p-3">
-              <p>{statusLabel[record.status]}</p>
-              <p className="break-all">요청 번호: {record.requestId}</p>
-              <p>
-                직원 번호 {record.userId} · 원 조직 번호 {record.organizationId} · 요청 버전 {record.version}
-              </p>
-              <p>
-                요청 시각 {record.requestedAt} · 기한 {record.expiresAt}
-              </p>
-              {record.completedAt && (
-                <p>
-                  완료 시각 {record.completedAt} · 처리 admin 번호 {record.completedBy}
-                </p>
-              )}
-              {record.cancelledAt && <p>취소 시각 {record.cancelledAt}</p>}
-              {self && record.status === 'requested' && (
-                <p>이 요청 번호를 기존 연락 경로로 다른 조직 admin에게 전달해 주세요.</p>
-              )}
-              {self && record.status === 'completed' && (
-                <p>완료 이전 로그인은 회수됩니다. 다시 로그인한 뒤 본인 영수증을 조회해 주세요.</p>
-              )}
-              {record.status === 'requested' && !active && <p>기한이 지난 과거 요청입니다. 실행할 수 없습니다.</p>}
-            </div>
-          )}
-          {context.membership && !pending && !cancelUnknown && !id.trim() && (!record || self) && (
-            <div className="space-y-2 border-t pt-3">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={requestAck}
-                  disabled={disabled || storageError}
-                  onChange={e => setRequestAck(e.target.checked)}
-                />
-                본인의 조직 탈퇴 요청과 로그인·조직 관계 회수에 동의합니다.
-              </label>
-              <Button disabled={disabled || storageError || !requestAck} onClick={request}>
-                본인 탈퇴 요청 저장
-              </Button>
-            </div>
-          )}
-          {context.membership && !pending && !cancelUnknown && !!id.trim() && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={disabled || storageError}
-              onClick={() => {
+    <SettingsDisclosure
+      name="조직 탈퇴"
+      title="조직 탈퇴"
+      description="조직 소속을 끝냅니다. 계정과 내 자료는 남습니다."
+      label={`조직 탈퇴 ${open ? '접기' : '펼치기'}`}
+      icon={<LogOut className="size-5" />}
+      open={open}
+      onToggle={() => {
+        reset();
+        setOpen(v => !v);
+      }}
+    >
+      <div className="min-w-0 space-y-3 text-sm">
+        <p>조직 소속만 종료합니다. 법적 퇴사나 계정 삭제가 아니며, 개인 계정과 기존 자료·기록은 보존됩니다.</p>
+        <p>기존 로그인과 조직 권한·전달·그룹 관계는 회수됩니다. 보존된 자료의 열람은 현재 권한을 따릅니다.</p>
+        <details>
+          <summary className="cursor-pointer">처리 기준과 보존 범위</summary>
+          <p className="mt-2">
+            전체 개인 소유 자료와 미해결 게시·작업·인계를 먼저 확인합니다. 자동 자료 이전·삭제는 없습니다. 본인 동의 후 15분
+            안에 다른 현재 조직 admin이 최신 잔여 건수를 검토하고 별도로 확정합니다. 완료 영수증은 과거 처리 기록이며 현재
+            소속·접근권을 증명하지 않습니다.
+          </p>
+        </details>
+        {!actor && <Notice severity="info">다시 로그인한 뒤 본인 요청 번호를 조회해 주세요.</Notice>}
+        {storageError && (
+          <Notice severity="error" role="alert">
+            탭 복구 기록을 안전하게 확인하거나 저장할 수 없습니다. 새 요청을 보내지 말고 기존 요청 번호로 현재 기록을 확인해
+            주세요.
+          </Notice>
+        )}
+        {pending && (
+          <Notice severity="warning" role="status">
+            저장 결과를 확인할 요청 번호가 보존되어 있습니다. 먼저 현재 기록을 조회해 주세요. 확인 전에는 새 요청을 보내지
+            않습니다.
+          </Notice>
+        )}
+        {cancelUnknown && (
+          <Notice severity="warning">취소 결과가 불명확합니다. 같은 요청 번호로 현재 기록을 조회해 주세요.</Notice>
+        )}
+        <div>
+          <label htmlFor="departure-request-id">탈퇴 요청 번호</label>
+          <div className="mt-1 flex min-w-0 flex-col items-start gap-2 sm:flex-row">
+            <Input
+              id="departure-request-id"
+              className="md:text-base lg:text-sm"
+              aria-describedby="departure-request-help"
+              value={id}
+              disabled={busy || !!pending || cancelUnknown}
+              onChange={e => {
                 reset();
-                setId('');
+                setId(e.target.value);
               }}
-            >
-              새 본인 요청 작성
+            />
+            <Button disabled={disabled || !isHandoverId(id)} onClick={read}>
+              현재 기록 조회
             </Button>
-          )}
-          {admin && !pending && (
-            <Button disabled={disabled} onClick={inspect}>
-              최신 잔여 검토
-            </Button>
-          )}
-          {review && (
-            <div className="space-y-2">
-              <p>
-                직원 번호 {review.userId} · 조직 번호 {review.organizationId} · 조직 버전 {review.organizationVersion}
-              </p>
-              <p>
-                검토 시각 {review.checkedAt} · {review.eligible ? '이번 검토에서 차단 사유 없음' : '확정 차단 사유 있음'}
-              </p>
-              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {Object.entries(countLabels).map(([k, label]) => (
-                  <div key={k} className="rounded-md border p-2">
-                    <dt>{label}</dt>
-                    <dd>{review.counts[k]}</dd>
-                  </div>
-                ))}
-              </dl>
-              {review.blockers.map(b => (
-                <p key={b}>{blockerLabels[b]}</p>
-              ))}
-            </div>
-          )}
-          {admin && review?.eligible && !pending && (
-            <div className="space-y-2">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={finalAck}
-                  disabled={disabled}
-                  onChange={e => setFinalAck(e.target.checked)}
-                />
-                최신 잔여와 보존 범위를 확인했으며, 이 직원의 조직 탈퇴를 확정합니다.
-              </label>
-              <Button variant="destructive" disabled={disabled || storageError || !finalAck} onClick={complete}>
-                조직 탈퇴 확정
-              </Button>
-            </div>
-          )}
-          {self && record?.status === 'requested' && !pending && !cancelUnknown && (
-            <div className="space-y-2">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={cancelAck}
-                  disabled={disabled}
-                  onChange={e => setCancelAck(e.target.checked)}
-                />
-                아직 실행되지 않은 본인 요청을 취소합니다.
-              </label>
-              <Button variant="outline" disabled={disabled || !cancelAck} onClick={cancel}>
-                본인 요청 취소
-              </Button>
-            </div>
-          )}
-          {pending && retry && (
-            <div className="space-y-2">
-              <label className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={pending.operation === 'request' ? requestAck : finalAck}
-                  disabled={disabled}
-                  onChange={e =>
-                    pending.operation === 'request' ? setRequestAck(e.target.checked) : setFinalAck(e.target.checked)
-                  }
-                />
-                보존한 같은 요청 번호·입력으로 {pending.operation === 'request' ? '본인 탈퇴 요청' : '조직 탈퇴 확정'}을 다시
-                시도합니다.
-              </label>
-              <Button
-                disabled={disabled || storageError || !(pending.operation === 'request' ? requestAck : finalAck)}
-                onClick={retryWrite}
-              >
-                같은 요청 다시 시도
-              </Button>
-            </div>
-          )}
+          </div>
+          <p id="departure-request-help" className="mt-1 text-xs text-muted-foreground">
+            본인은 소속이 없어도 과거 기록을 조회할 수 있습니다. 다른 직원 기록은 원 조직의 현재 admin만 확인할 수 있습니다.
+          </p>
         </div>
-      )}
-    </section>
+        {error && (
+          <Notice severity="error" role="alert">
+            {error}
+          </Notice>
+        )}
+        {record && (
+          <div role="status" className="min-w-0 space-y-1 rounded-md bg-muted p-3">
+            <p>{statusLabel[record.status]}</p>
+            <p className="break-all">요청 번호: {record.requestId}</p>
+            <p>
+              직원 번호 {record.userId} · 원 조직 번호 {record.organizationId} · 요청 버전 {record.version}
+            </p>
+            <p>
+              요청 시각 {record.requestedAt} · 기한 {record.expiresAt}
+            </p>
+            {record.completedAt && (
+              <p>
+                완료 시각 {record.completedAt} · 처리 admin 번호 {record.completedBy}
+              </p>
+            )}
+            {record.cancelledAt && <p>취소 시각 {record.cancelledAt}</p>}
+            {self && record.status === 'requested' && (
+              <p>이 요청 번호를 기존 연락 경로로 다른 조직 admin에게 전달해 주세요.</p>
+            )}
+            {self && record.status === 'completed' && (
+              <p>완료 이전 로그인은 회수됩니다. 다시 로그인한 뒤 본인 영수증을 조회해 주세요.</p>
+            )}
+            {record.status === 'requested' && !active && <p>기한이 지난 과거 요청입니다. 실행할 수 없습니다.</p>}
+          </div>
+        )}
+        {context.membership && !pending && !cancelUnknown && !id.trim() && (!record || self) && (
+          <div className="space-y-2 border-t pt-3">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={requestAck}
+                disabled={disabled || storageError}
+                onChange={e => setRequestAck(e.target.checked)}
+              />
+              본인의 조직 탈퇴 요청과 로그인·조직 관계 회수에 동의합니다.
+            </label>
+            <Button disabled={disabled || storageError || !requestAck} onClick={request}>
+              본인 탈퇴 요청 저장
+            </Button>
+          </div>
+        )}
+        {context.membership && !pending && !cancelUnknown && !!id.trim() && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={disabled || storageError}
+            onClick={() => {
+              reset();
+              setId('');
+            }}
+          >
+            새 본인 요청 작성
+          </Button>
+        )}
+        {admin && !pending && (
+          <Button disabled={disabled} onClick={inspect}>
+            최신 잔여 검토
+          </Button>
+        )}
+        {review && (
+          <div className="space-y-2">
+            <p>
+              직원 번호 {review.userId} · 조직 번호 {review.organizationId} · 조직 버전 {review.organizationVersion}
+            </p>
+            <p>
+              검토 시각 {review.checkedAt} · {review.eligible ? '이번 검토에서 차단 사유 없음' : '확정 차단 사유 있음'}
+            </p>
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {Object.entries(countLabels).map(([k, label]) => (
+                <div key={k} className="rounded-md border p-2">
+                  <dt>{label}</dt>
+                  <dd>{review.counts[k]}</dd>
+                </div>
+              ))}
+            </dl>
+            {review.blockers.map(b => (
+              <p key={b}>{blockerLabels[b]}</p>
+            ))}
+          </div>
+        )}
+        {admin && review?.eligible && !pending && (
+          <div className="space-y-2">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" checked={finalAck} disabled={disabled} onChange={e => setFinalAck(e.target.checked)} />
+              최신 잔여와 보존 범위를 확인했으며, 이 직원의 조직 탈퇴를 확정합니다.
+            </label>
+            <Button variant="destructive" disabled={disabled || storageError || !finalAck} onClick={complete}>
+              조직 탈퇴 확정
+            </Button>
+          </div>
+        )}
+        {self && record?.status === 'requested' && !pending && !cancelUnknown && (
+          <div className="space-y-2">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={cancelAck}
+                disabled={disabled}
+                onChange={e => setCancelAck(e.target.checked)}
+              />
+              아직 실행되지 않은 본인 요청을 취소합니다.
+            </label>
+            <Button variant="outline" disabled={disabled || !cancelAck} onClick={cancel}>
+              본인 요청 취소
+            </Button>
+          </div>
+        )}
+        {pending && retry && (
+          <div className="space-y-2">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={pending.operation === 'request' ? requestAck : finalAck}
+                disabled={disabled}
+                onChange={e =>
+                  pending.operation === 'request' ? setRequestAck(e.target.checked) : setFinalAck(e.target.checked)
+                }
+              />
+              보존한 같은 요청 번호·입력으로 {pending.operation === 'request' ? '본인 탈퇴 요청' : '조직 탈퇴 확정'}을 다시
+              시도합니다.
+            </label>
+            <Button
+              disabled={disabled || storageError || !(pending.operation === 'request' ? requestAck : finalAck)}
+              onClick={retryWrite}
+            >
+              같은 요청 다시 시도
+            </Button>
+          </div>
+        )}
+      </div>
+    </SettingsDisclosure>
   );
 }

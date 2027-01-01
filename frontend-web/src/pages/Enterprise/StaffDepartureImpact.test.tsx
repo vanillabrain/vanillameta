@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StaffDepartureImpact from './StaffDepartureImpact';
@@ -187,10 +188,16 @@ it('integrates only the fetched staff list and remounts without fetching impact 
           : null,
     }),
   );
-  render(<Enterprise />);
-  await screen.findByText('로그인 ID employee-42');
+  render(
+    <MemoryRouter initialEntries={['/organization/handover']}>
+      <Routes>
+        <Route path="/organization/:section" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('button', { name: '퇴사·인계 전 확인 열기' });
   open();
-  expect(screen.getAllByRole('option', { name: /employee-/ })).toHaveLength(2);
+  expect(await screen.findAllByRole('option', { name: /employee-/ })).toHaveLength(2);
   choose();
   load();
   await screen.findByText(/조회 시각/);
@@ -224,7 +231,7 @@ it('links the member explanation outside the control row so it cannot offset inp
   open();
   const select = screen.getByLabelText('영향 확인 직원');
   const button = screen.getByRole('button', { name: '영향 건수 조회' });
-  const explanation = screen.getByText('현재 직원 목록에 불러온 직원만 선택할 수 있습니다.');
+  const explanation = screen.getByText(/직원 화면에 불러온 직원만 선택할 수 있습니다/);
   expect(select.getAttribute('aria-describedby')).toBe(explanation.id);
   expect(explanation.tagName).toBe('P');
   expect(button.parentElement.contains(select)).toBe(true);

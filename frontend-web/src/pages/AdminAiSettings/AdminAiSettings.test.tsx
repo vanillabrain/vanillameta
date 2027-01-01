@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AdminAiSettings from './AdminAiSettings';
 import * as service from '@/api/aiSettingsService';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ko' } }) }));
 let session = 'guest:1';
 vi.mock('@/api/personalLibraryService', () => ({ personalLibrarySessionScope: () => session }));
 vi.mock('@/api/aiSettingsService', async importOriginal => ({
@@ -271,5 +271,16 @@ describe('AdminAiSettings', () => {
     expect(keyInput().value).toBe('');
     await new Promise(resolve => setTimeout(resolve, 800));
     expect(service.fetchAiModelOptions).not.toHaveBeenCalled();
+  });
+
+  it('asks before it deletes the saved settings', async () => {
+    vi.mocked(service.fetchAiSettings).mockResolvedValue(savedClaude);
+    vi.mocked(service.clearAiSettings).mockReset().mockResolvedValue(empty);
+    render(<AdminAiSettings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'adminAi.clear' }));
+    expect(service.clearAiSettings).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }));
+    await waitFor(() => expect(service.clearAiSettings).toHaveBeenCalledTimes(1));
   });
 });
