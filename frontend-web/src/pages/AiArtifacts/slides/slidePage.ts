@@ -64,7 +64,8 @@ export function framePage({ style = '', base = '', always, body = '', root = '',
 /** The page inside the frame of a slide. */
 export const slidePage = (style: string, { body = '', more = '' } = {}) => framePage({ style, always: ALWAYS + more, body });
 
-const WEIGHT = /font(?:-weight)?\s*:[^;}"']*?\b([1-9]00|bold)\b/g;
+// Stops at the next colon, or many unfinished rules would each be read to the end of the deck.
+const WEIGHT = /font(?:-weight)?\s*:[^:;}"']*?\b([1-9]00|bold)\b/g;
 
 /**
  * Gets every weight that the slides use, before the slide that shows it comes. A frame loads a font only when it first

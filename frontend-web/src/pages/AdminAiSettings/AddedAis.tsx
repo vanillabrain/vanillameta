@@ -24,6 +24,8 @@ import {
 } from '@/api/aiSettingsService';
 import { ModelPicker } from './pickers';
 
+/** As the server allows. */
+const LONGEST_NAME = 80;
 const EMPTY = { name: '', named: false, provider: 'openai' as AiSettingsProvider, model: '', baseUrl: '', apiKey: '' };
 
 /** The AIs people may pick besides the default: a list to remove from, and a form to add one. */
@@ -190,7 +192,9 @@ export default function AddedAis({
             value={form.model}
             helperText={t('adminAi.others.modelHelper')}
             disabled={busy !== null}
-            onChange={(model, name) => setForm(now => ({ ...now, model, name: now.named ? now.name : name }))}
+            onChange={(model, name) =>
+              setForm(now => ({ ...now, model, name: now.named ? now.name : name.slice(0, LONGEST_NAME) }))
+            }
           />
           <TextField
             label={t('adminAi.others.name')}
