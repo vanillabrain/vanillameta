@@ -9,17 +9,17 @@ vi.mock('react-i18next', async () => {
     useTranslation: () => ({
       t: (key: string, values: Record<string, string | number> = {}) => {
         const [group, name] = key.split('.');
-        const table = group === 'artifact' ? ko.artifact : group === 'docConnection' ? ko.docConnection : undefined;
-        const text = (table && (Object.entries(table).find(([entry]) => entry === name)?.[1] as string)) ?? key;
+        const text = (Object.entries(ko[group as keyof typeof ko]).find(([entry]) => entry === name)?.[1] as string) ?? key;
         return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? ''));
       },
     }),
   };
 });
 vi.mock('@/components/BoardItem', () => ({
-  default: ({ data, studioHref, handleDeleteSelect, archiveAction, canEdit, canDelete }: any) => (
+  default: ({ data, kindLabel, studioHref, handleDeleteSelect, archiveAction, canEdit, canDelete }: any) => (
     <li data-testid="artifact-row" data-can-edit={String(canEdit)} data-can-delete={String(canDelete)}>
       <a href={'/dashboard/' + data.id}>{data.title}</a>
+      <span>{kindLabel}</span>
       {studioHref && <a href={studioHref}>{data.title} Studio</a>}
       {archiveAction && (
         <button disabled={archiveAction.disabled} onClick={archiveAction.onClick}>
@@ -40,6 +40,13 @@ const show = (rows = items, onDelete = vi.fn()) =>
   render(
     <MemoryRouter>
       <ArtifactLibrary items={rows} onDelete={onDelete} />
+    </MemoryRouter>,
+  );
+const atUrl = (url: string, children: React.ReactNode) =>
+  render(
+    <MemoryRouter initialEntries={[url]}>
+      {children}
+      <LocationQuery />
     </MemoryRouter>,
   );
 const titles = () => screen.getAllByTestId('artifact-row').map(row => row.querySelector('a')?.textContent);
@@ -74,7 +81,7 @@ it('returns to the first page after searching from page two and handles unmatche
   expect(titles()).toEqual(['Report 11', 'Report 12']);
   fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'Report 01' } });
   expect(titles()).toEqual(['Report 01']);
-  expect(screen.getByRole('status').textContent).toBe('전체 12개 중 1개');
+  expect(screen.getByText('전체 12개 중 1개')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('아티팩트 제목 검색'), { target: { value: 'absent' } });
   expect(screen.queryByTestId('artifact-row')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '검색 조건 초기화' }));
@@ -92,10 +99,10 @@ it('filters analyses and ordinary dashboards without fabricating Studio links', 
 
 it('preserves search/type/sort across library views and exposes optional archive actions only when enabled', () => {
   const onArchive = vi.fn();
-  const onViewChange = vi.fn();
+  const onTabChange = vi.fn();
   const active = { ...items[0], library: { archived: false, version: 3 } };
   const archived = { ...active, library: { archived: true, version: 4 } };
-  const props = { onDelete: vi.fn(), onArchive, onViewChange, canArchive: true };
+  const props = { onDelete: vi.fn(), onArchive, onTabChange, canArchive: true };
   const view = render(
     <MemoryRouter>
       <ArtifactLibrary {...props} items={[active, items[1]]} view="active" />
@@ -107,7 +114,7 @@ it('preserves search/type/sort across library views and exposes optional archive
   fireEvent.click(screen.getByRole('button', { name: 'Alpha 매출 보관' }));
   expect(onArchive).toHaveBeenCalledWith(active);
   fireEvent.click(screen.getByRole('button', { name: '보관함' }));
-  expect(onViewChange).toHaveBeenCalledWith('archived');
+  expect(onTabChange).toHaveBeenCalledWith('archived');
   view.rerender(
     <MemoryRouter>
       <ArtifactLibrary {...props} items={[archived]} view="archived" archiveDisabled />
@@ -136,37 +143,37 @@ it('shows the filters from the second item on', () => {
 });
 
 it('shows the filters and archive note for an empty list only while a filter or the archive is in use', () => {
-  const props = { items: [], onDelete: vi.fn(), onViewChange: vi.fn() };
+  const props = { items: [], onDelete: vi.fn(), onTabChange: vi.fn() };
   const view = render(
     <MemoryRouter>
       <ArtifactLibrary {...props} />
     </MemoryRouter>,
   );
   expect(screen.queryByLabelText('아티팩트 제목 검색')).toBeNull();
-  expect(screen.queryByText(/보관은 내 목록만/)).toBeNull();
+  expect(screen.queryByText(/보관하면 내 목록에서만/)).toBeNull();
   view.rerender(
     <MemoryRouter>
       <ArtifactLibrary {...props} view="archived" />
     </MemoryRouter>,
   );
   expect(screen.getByLabelText('아티팩트 제목 검색')).toBeTruthy();
-  expect(screen.getByText(/보관은 내 목록만/)).toBeTruthy();
+  expect(screen.getByText(/보관하면 내 목록에서만/)).toBeTruthy();
 });
 
 it('tells a new account to start, an empty archive, and a filter without results apart', () => {
-  const props = { onDelete: vi.fn(), onViewChange: vi.fn() };
+  const props = { onDelete: vi.fn(), onTabChange: vi.fn() };
   const view = render(
     <MemoryRouter>
       <ArtifactLibrary {...props} items={[]} />
     </MemoryRouter>,
   );
-  expect(screen.getByText('아직 만든 아티팩트가 없습니다. 새 아티팩트를 눌러 시작하세요.')).toBeTruthy();
+  expect(screen.getByText('아직 만든 아티팩트가 없습니다.')).toBeTruthy();
   view.rerender(
     <MemoryRouter>
       <ArtifactLibrary {...props} items={[]} view="archived" />
     </MemoryRouter>,
   );
-  expect(screen.getByText('보관한 항목이 없습니다.')).toBeTruthy();
+  expect(screen.getByText('보관한 아티팩트가 없습니다.')).toBeTruthy();
   expect(screen.queryByText(/아직 만든/)).toBeNull();
   cleanup();
   render(
@@ -188,7 +195,7 @@ it('keeps the filters on an empty list when a filter is already set in the URL',
 
 it('hides even provided stale rows on query failure while preserving filters and explicit reload', () => {
   const onReload = vi.fn();
-  const props = { items, onDelete: vi.fn(), onViewChange: vi.fn(), onReload };
+  const props = { items, onDelete: vi.fn(), onTabChange: vi.fn(), onReload };
   const view = render(
     <MemoryRouter>
       <ArtifactLibrary {...props} />
@@ -276,7 +283,7 @@ it('merges Google documents and file artifacts into the same search, filters, an
   fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'file' } });
   expect(screen.getByRole('link', { name: 'Alpha contract' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Alpha Google notes' })).toBeNull();
-  expect(screen.getByRole('status').textContent).toBe('전체 5개 중 1개');
+  expect(screen.getByText('전체 5개 중 1개')).toBeTruthy();
 });
 
 it('labels linked documents by their provider', () => {
@@ -306,8 +313,8 @@ it('labels linked documents by their provider', () => {
     </MemoryRouter>,
   );
   const rowText = (title: string) => screen.getByRole('link', { name: title }).closest('li')?.textContent ?? '';
-  expect(rowText('Plan in OneDrive')).toContain('Microsoft 365 · 버전 1');
-  expect(rowText('Plan in Docs')).toContain('Google Docs · 버전 2');
+  expect(rowText('Plan in OneDrive')).toMatch(/Microsoft 365 · /);
+  expect(rowText('Plan in Docs')).toMatch(/Google Docs · /);
 });
 
 it('reopens a matching owner AI artifact with the current hub search and keeps it out of archive views', () => {
@@ -327,8 +334,8 @@ it('reopens a matching owner AI artifact with the current hub search and keeps i
   );
   const link = screen.getByRole('link', { name: 'Alpha briefing' });
   expect(link.getAttribute('href')).toMatch(/^\/ai-artifacts\/33333333-3333-4333-8333-333333333333\?/);
-  expect(screen.getAllByText(/^문서 · 버전 4/)).toHaveLength(1);
-  expect(screen.getAllByText(/내 문서/)).toHaveLength(1);
+  expect(link.closest('li')?.textContent).toMatch(/문서 · /);
+  expect(screen.queryByText(/버전|내 문서/)).toBeNull();
   const returned = new URLSearchParams(link.getAttribute('href')?.split('?')[1]);
   expect(JSON.parse(returned.get('artifactReturn') ?? '{}')).toMatchObject({
     query: 'alpha',
@@ -370,7 +377,8 @@ it('shows received reports and deliveries as read-only shared rows', () => {
   expect(screen.getByRole('link', { name: '공유 보고서' }).getAttribute('href')).toBe(
     '/reports/12345678-1234-4234-8234-123456789abc/read',
   );
-  expect(screen.getByText(/받은 분석/)).toBeTruthy();
+  expect(screen.getByText('대시보드 · 공유받음')).toBeTruthy();
+  expect(screen.getByText(/^보고서 · 공유받음 ·$/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /삭제/ })).toBeNull();
   expect(onDelete).not.toHaveBeenCalled();
 });
@@ -394,7 +402,7 @@ it('says that nothing was shared, also when the archive was open before', () => 
       <ArtifactLibrary items={[]} scope="shared" view="archived" onDelete={vi.fn()} />
     </MemoryRouter>,
   );
-  expect(screen.getByText(/공유받은 분석·보고서·AI 아티팩트가 없습니다/)).toBeTruthy();
+  expect(screen.getByText(/아직 공유받은 아티팩트가 없습니다/)).toBeTruthy();
 });
 
 it('says how many AI artifacts it could not show, and not that there are none', () => {
@@ -405,4 +413,65 @@ it('says how many AI artifacts it could not show, and not that there are none', 
   );
   expect(screen.getByText(/표시하지 못한 AI 아티팩트가 2개/)).toBeTruthy();
   expect(screen.queryByText(/아직 만든 아티팩트가 없습니다/)).toBeNull();
+});
+
+it('offers one group of three lists and marks the open one', () => {
+  const onTabChange = vi.fn();
+  const view = atUrl('/dashboard', <ArtifactLibrary items={items} onDelete={vi.fn()} onTabChange={onTabChange} />);
+  const tabs = () =>
+    Array.from(screen.getByRole('group', { name: '목록 범위' }).querySelectorAll('button')).map(tab => [
+      tab.textContent,
+      tab.getAttribute('aria-pressed'),
+    ]);
+  expect(tabs()).toEqual([
+    ['내 아티팩트', 'true'],
+    ['공유받음', 'false'],
+    ['보관함', 'false'],
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '공유받음' }));
+  expect(onTabChange).toHaveBeenLastCalledWith('shared');
+  view.unmount();
+  atUrl('/dashboard', <ArtifactLibrary items={[]} scope="shared" onDelete={vi.fn()} onTabChange={onTabChange} />);
+  expect(tabs().map(([, pressed]) => pressed)).toEqual(['false', 'true', 'false']);
+  fireEvent.click(screen.getByRole('button', { name: '내 아티팩트 보기' }));
+  expect(onTabChange).toHaveBeenLastCalledWith('mine');
+});
+
+it('shows the count and the reset only while the list is narrowed', () => {
+  show();
+  expect(screen.queryByText(/전체 3개/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '검색 조건 초기화' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('아티팩트 정렬'), { target: { value: 'title' } });
+  expect(screen.queryByRole('button', { name: '검색 조건 초기화' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'analysis' } });
+  expect(screen.getByText('전체 3개 중 2개')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '검색 조건 초기화' })).toBeTruthy();
+});
+
+it('points an empty list to the next thing to do and keeps the list context', () => {
+  atUrl('/dashboard?artifactDisplay=grid', <ArtifactLibrary items={[]} onDelete={vi.fn()} />);
+  expect(screen.getByRole('link', { name: '새로 만들기' }).getAttribute('href')).toMatch(
+    /^\/ai-artifacts\/new\?artifactReturn=/,
+  );
+});
+
+it('marks a file that is shared and no other', () => {
+  const file = {
+    id: '22222222-2222-4222-8222-222222222222',
+    kind: 'pdf' as const,
+    title: 'Open file',
+    headVersion: 3,
+    revision: 4,
+    size: 1024,
+    mimeType: 'application/pdf',
+    updatedAt: '2026-10-05T00:00:00.000Z',
+    shareActive: true,
+    safePreview: true,
+  };
+  const closed = { ...file, id: '22222222-2222-4222-8222-222222222223', title: 'Closed file', shareActive: false };
+  atUrl('/dashboard', <ArtifactLibrary items={[]} files={[file, closed]} onDelete={vi.fn()} />);
+  const rowOf = (title: string) => screen.getByRole('link', { name: title }).closest('li')?.textContent;
+  expect(rowOf('Open file')).toContain('공유 중');
+  expect(rowOf('Closed file')).not.toContain('공유 중');
+  expect(rowOf('Closed file')).toContain('PDF 파일');
 });

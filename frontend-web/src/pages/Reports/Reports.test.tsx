@@ -53,6 +53,7 @@ it('deletes a report only after the dialog that names it is confirmed', async ()
   fireEvent.click(within(dialog).getByRole('button', { name: '삭제' }));
   await waitFor(() => expect(screen.queryByText('12월 매출')).toBeNull());
   expect(await screen.findByText(/아직 저장된 보고서가 없습니다/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: '대시보드 고르러 가기' }).getAttribute('href')).toBe('/dashboard');
   expect(stored).toEqual([CLOSED]);
 });
 

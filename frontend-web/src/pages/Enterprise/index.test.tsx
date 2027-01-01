@@ -171,7 +171,7 @@ it('loads the admin member list 20 at a time and continues from the returned cur
   expect(api.get).toHaveBeenNthCalledWith(3, '/enterprise/members', { afterId: 20 }, {});
   await screen.findByText(/현재 21명 표시/);
   expect(screen.getByText(/마지막 페이지/)).toBeTruthy();
-  expect((screen.getByRole('button', { name: '다음 20명 더 보기' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: '다음 20명 더 보기' })).toBeNull();
 });
 
 it('adds an existing account only with its enrollment code and an explicit confirmation that any edit resets', async () => {
@@ -187,7 +187,7 @@ it('adds an existing account only with its enrollment code and an explicit confi
   };
   let form!: HTMLElement;
   await openForm();
-  const userId = () => within(form).getByLabelText(/^로그인 ID \(userId\)/) as HTMLInputElement;
+  const userId = () => within(form).getByLabelText(/^로그인 ID$/) as HTMLInputElement;
   const team = () => within(form).getByLabelText(/^팀$/) as HTMLInputElement;
   const role = () => within(form).getByLabelText(/^역할$/) as HTMLSelectElement;
   const enrollment = () => within(form).getByLabelText(/^연결 코드/) as HTMLInputElement;
@@ -413,7 +413,7 @@ it('does not open the add form again when the list is read after the server refu
 
   fireEvent.click(await screen.findByRole('button', { name: '직원 추가' }));
   const form = within(await screen.findByRole('form', { name: '직원 추가' }));
-  fireEvent.change(form.getByLabelText(/^로그인 ID \(userId\)/), { target: { value: '555' } });
+  fireEvent.change(form.getByLabelText(/^로그인 ID$/), { target: { value: '555' } });
   fireEvent.change(form.getByLabelText(/^연결 코드/), { target: { value: CODE } });
   fireEvent.click(form.getByRole('checkbox'));
   fireEvent.click(form.getByRole('button', { name: '직원 추가' }));
@@ -424,4 +424,23 @@ it('does not open the add form again when the list is read after the server refu
   fireEvent.click(again);
   await screen.findByText(loginId(41));
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('says why the server refused to add an employee, in the notice that replaces the form', async () => {
+  serveContext(context('admin'));
+  api.get.mockResolvedValueOnce(raw(page([])));
+  api.post.mockRejectedValueOnce({
+    response: { status: 403, data: { success: false, data: { message: '조직 관리 권한이 없습니다.' } } },
+  });
+  show('members');
+
+  fireEvent.click(await screen.findByRole('button', { name: '직원 추가' }));
+  const form = await screen.findByRole('form', { name: '직원 추가' });
+  fireEvent.change(within(form).getByLabelText(/^로그인 ID$/), { target: { value: 'synthetic-9' } });
+  fireEvent.change(within(form).getByLabelText(/^연결 코드/), { target: { value: CODE } });
+  fireEvent.click(within(form).getByRole('checkbox'));
+  fireEvent.click(within(form).getByRole('button', { name: '직원 추가' }));
+
+  expect(await alertText()).toContain('조직 관리 권한이 없습니다.');
+  expect(screen.queryByRole('form', { name: '직원 추가' })).toBeNull();
 });

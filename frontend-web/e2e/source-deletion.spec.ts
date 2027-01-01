@@ -53,7 +53,7 @@ test('Source deletion: 사용처 차단 → 별도 참조 삭제 → metadata �
       canDelete: false,
       dependencies: expect.arrayContaining([{ kind: 'datasets', count: 1 }]),
     });
-    const dialog = page.getByRole('dialog', { name: '소스 삭제 영향' });
+    let dialog = page.getByRole('dialog', { name: '데이터 소스 삭제' });
     await expect(dialog.getByRole('button', { name: '소스 삭제', exact: true })).toBeDisabled();
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -111,9 +111,10 @@ test('Source deletion: 사용처 차단 → 별도 참조 삭제 → metadata �
     await expect(page.getByText(independent.name, { exact: true })).toBeVisible();
     await expect(page.getByText(target.name, { exact: true })).toHaveCount(0);
     expect(cleanupRequests).toHaveLength(0);
-    await page.getByRole('button', { name: '소스 삭제·파일 정리 기록', exact: true }).click();
+    await page.getByRole('button', { name: /^(삭제한 데이터의 남은 파일 정리|Clean up files of deleted data)$/ }).click();
+    dialog = page.getByRole('dialog', { name: '삭제한 데이터의 남은 파일' });
     await dialog.getByRole('button', { name: '파일 정리 기록 읽기', exact: true }).click();
-    await dialog.getByRole('button', { name: `영수증 #${receipt.receiptId} 확인`, exact: true }).click();
+    await dialog.getByRole('button', { name: `기록 #${receipt.receiptId} 확인`, exact: true }).click();
     await expect(dialog.getByRole('button', { name: '파일 정리', exact: true })).toBeEnabled();
     const cleaned = page.waitForResponse(
       r =>
@@ -126,7 +127,9 @@ test('Source deletion: 사용처 차단 → 별도 참조 삭제 → metadata �
     expect(cleanupResponse.request().postDataJSON()).toEqual({ requestId: receipt.requestId });
     receipt = (await cleanupResponse.json()).data;
     expect(receipt.cleanup.status).toBe('complete');
-    await expect(dialog.getByText(new RegExp(`관리 파일 ${receipt.cleanup.managedFiles}개 · 파일 정리 완료`))).toBeVisible();
+    await expect(
+      dialog.getByText(new RegExp(`서버에 올린 파일 ${receipt.cleanup.managedFiles}개 · 파일 정리 완료`)),
+    ).toBeVisible();
     expect(cleanupRequests).toHaveLength(1);
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });

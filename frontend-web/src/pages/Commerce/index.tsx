@@ -685,7 +685,7 @@ function Commerce() {
 
   return (
     <PageTitleBox title="매출·환불" upperTitle="데이터" upperTitleLink="/data" className="w-full box-border px-4 sm:px-6">
-      <Seo title="매출·환불 MVP" />
+      <Seo title="매출·환불" />
       <div className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-5 py-4 pb-6">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">

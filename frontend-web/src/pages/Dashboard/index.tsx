@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import PageTitleBox from '@/components/PageTitleBox';
-import ArtifactLibrary from './ArtifactLibrary';
+import ArtifactLibrary, { LibraryTab } from './ArtifactLibrary';
 import FileUploadDialog from '../Artifacts/FileUploadDialog';
 import { documentService } from '@/api/documentService';
 import { fileArtifactService } from '@/api/fileArtifactService';
@@ -12,9 +12,25 @@ import { Link, Outlet, useLocation, useNavigate, useParams, useSearchParams } fr
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import CreateByAi from '@/pages/AiArtifacts/CreateByAi';
 import { Button } from '@/components/ui/button';
-import { AnalysisChoice, analysisModeGroupClassName } from '@/components/analysis/AnalysisUi';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { MenuButton } from '@/components/button/AddIconButton';
-import { Plus, Plug } from 'lucide-react';
+import {
+  Building2,
+  ChevronDown,
+  FileText,
+  LayoutDashboard,
+  MoreHorizontal,
+  NotebookText,
+  Plug,
+  Plus,
+  Upload,
+} from 'lucide-react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
@@ -90,6 +106,11 @@ function Dashboard() {
   const [needsRead, setNeedsRead] = useState(false);
   const [archiveError, setArchiveError] = useState('');
   const [hubScope, setHubScope] = useState<'mine' | 'shared'>('mine');
+  const selectTab = (tab: LibraryTab) => {
+    setHubScope(tab === 'shared' ? 'shared' : 'mine');
+    const nextView = tab === 'archived' ? 'archived' : 'active';
+    if (nextView !== view) setView(nextView);
+  };
   const receivedQuery = useInfiniteQuery({
     queryKey: ['artifact-hub', 'received', authScope],
     queryFn: ({ pageParam }) => fetchReceivedDashboards(pageParam),
@@ -286,9 +307,17 @@ function Dashboard() {
 
   const [deleteTarget, setDeleteTarget] = useState<DashboardDeleteTarget | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const moreLinks = [
+    { name: t('artifact.reports'), to: artifactLink('/reports'), icon: NotebookText },
+    { name: t('docConnection.title'), to: artifactLink('/documents'), icon: FileText },
+    { name: t('aiConnections.title'), to: '/ai-connections', icon: Plug },
+    { name: t('artifact.organization'), to: '/organizations', icon: Building2 },
+  ];
   const menuList = [
-    { name: 'AI 대시보드 만들기', link: '/studio/new', id: 'ai' },
-    { name: t('nav.dashboard'), link: '/dashboard/create', id: 'dashboard' },
+    { name: t('list.dashboardByAi'), link: '/studio/new', id: 'ai' },
+    { name: t('list.dashboardByHand'), link: '/dashboard/create', id: 'dashboard' },
     { name: t('list.recommend'), link: '', id: 'recommend' },
   ];
 
@@ -346,77 +375,69 @@ function Dashboard() {
       {!dashboardId ? (
         <>
           <PageTitleBox
+            contained
             title={title}
-            className="gap-6 lg:py-8"
+            className="gap-6"
             button={
               <>
-                {hubScope === 'mine' && view === 'active' && (
-                  <Button asChild className="h-10">
-                    <Link to={artifactLink('/ai-artifacts/new')}>
-                      <Plus />
-                      {t('aiArtifact.new.title')}
-                    </Link>
-                  </Button>
-                )}
-                {hubScope !== 'shared' && (
-                  <MenuButton
-                    menuList={menuList}
-                    handleSelect={handleMenuSelect}
-                    icon={<Plus />}
-                    title={t('list.addDashboard')}
-                    className="h-10 min-w-[160px] w-auto border-border bg-background px-4 text-foreground hover:bg-muted"
-                  />
-                )}
-                {hubScope === 'mine' && view === 'active' && (
-                  <FileUploadDialog
-                    onSaved={() => {
-                      void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
-                    }}
-                  />
-                )}
+                <Button asChild>
+                  <Link to={artifactLink('/ai-artifacts/new')}>
+                    <Plus />
+                    {t('artifact.create')}
+                  </Link>
+                </Button>
+                <MenuButton
+                  menuList={menuList}
+                  handleSelect={handleMenuSelect}
+                  icon={<LayoutDashboard />}
+                  title={
+                    <>
+                      {t('list.addDashboard')}
+                      <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+                    </>
+                  }
+                  className="border-border bg-background px-3 text-foreground hover:bg-muted"
+                />
+                <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger asChild>
+                    <Button ref={moreButton} variant="outline" size="icon" aria-label={t('artifact.more')}>
+                      <MoreHorizontal aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-52 p-1.5">
+                    <DropdownMenuItem className="min-h-9 gap-2.5 px-2.5" onSelect={() => setUploadOpen(true)}>
+                      <Upload aria-hidden="true" />
+                      {t('fileArtifact.upload')}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    {moreLinks.map(({ name, to, icon: Icon }) => (
+                      <DropdownMenuItem key={to} asChild className="min-h-9 gap-2.5 px-2.5">
+                        <Link to={to}>
+                          <Icon aria-hidden="true" />
+                          {name}
+                        </Link>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <FileUploadDialog
+                  open={uploadOpen}
+                  onOpenChange={setUploadOpen}
+                  returnFocus={moreButton}
+                  onSaved={() => {
+                    void queryClient.invalidateQueries({ queryKey: ['artifact-hub', 'files', authScope] });
+                    selectTab('mine');
+                  }}
+                />
               </>
             }
           >
-            <nav className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t('artifact.shortcuts')}>
-              <Button asChild variant="outline" size="sm">
-                <Link to={artifactLink('/reports')}>{t('artifact.privateReports')}</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link to={artifactLink('/documents')}>{t('docConnection.title')}</Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link to="/ai-connections">
-                  <Plug />
-                  {t('aiConnections.title')}
-                </Link>
-              </Button>
-              <Button asChild variant="outline" size="sm">
-                <Link to="/organizations">{t('artifact.organization')}</Link>
-              </Button>
-              <span className="text-xs text-muted-foreground">{t('artifact.organizationHint')}</span>
-            </nav>
             <div>
               {/* Hidden, not removed: leaving the screen stops a running request, changing the list must not. */}
               <div hidden={hubScope !== 'mine' || view !== 'active'}>
                 <CreateByAi quietWhenOff className="mb-8" />
               </div>
               <ArtifactLibrary
-                scopeControl={
-                  <div role="group" aria-label={t('artifact.scopeLabel')} className={analysisModeGroupClassName}>
-                    <AnalysisChoice
-                      label={t('artifact.mine')}
-                      selected={hubScope === 'mine'}
-                      onClick={() => setHubScope('mine')}
-                      className="border-0"
-                    />
-                    <AnalysisChoice
-                      label={t('artifact.sharedWithMe')}
-                      selected={hubScope === 'shared'}
-                      onClick={() => setHubScope('shared')}
-                      className="border-0"
-                    />
-                  </div>
-                }
                 key={authScope ?? 'unavailable-session'}
                 items={hubScope === 'shared' ? [] : loadedDashboardData}
                 scope={hubScope}
@@ -458,7 +479,7 @@ function Dashboard() {
                 supplementaryError={supplementaryError}
                 onDelete={hubScope === 'shared' ? () => undefined : handleDeleteSelect}
                 view={view}
-                onViewChange={hubScope === 'shared' ? undefined : setView}
+                onTabChange={selectTab}
                 onReload={reloadArtifacts}
                 loading={isFetching}
                 listError={isError || authScope === null}
@@ -469,14 +490,21 @@ function Dashboard() {
                 busy={archiveBusy}
               />
               {hubScope === 'shared' && (
-                <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3">
-                  {receivedError && <p role="alert">{receivedError}</p>}
-                  {sharedAiQuery.isError && <p role="alert">{t('artifact.sharedAiError')}</p>}
+                <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 text-sm">
+                  {receivedError && (
+                    <p role="alert" className="m-0">
+                      {receivedError}
+                    </p>
+                  )}
+                  {sharedAiQuery.isError && (
+                    <p role="alert" className="m-0">
+                      {t('artifact.sharedAiError')}
+                    </p>
+                  )}
                   {receivedQuery.hasNextPage && (
                     <Button
                       type="button"
                       variant="outline"
-                      className="h-10"
                       disabled={receivedQuery.isFetching}
                       onClick={() => void receivedQuery.fetchNextPage()}
                     >
@@ -487,28 +515,34 @@ function Dashboard() {
               )}
             </div>
             {view === 'active' && reportLibrary.state.kind === 'error' && (
-              <p role="alert" className="mb-4">
+              <p role="alert" className="m-0 text-sm">
                 보고서 목록을 불러오지 못했습니다. 다른 아티팩트는 표시합니다. {reportLibrary.state.message}
               </p>
             )}
             {view === 'active' && reportLibrary.state.kind === 'loading' && (
-              <p role="status" className="mb-4">
-                보고서 접근권을 확인하고 있습니다.
+              <p role="status" className="m-0 text-[13px] text-muted-foreground">
+                보고서를 확인하고 있습니다.
               </p>
             )}
             {view === 'active' && reportLibrary.state.kind === 'ready' && reportLibrary.state.data.nextCursor && (
-              <Button className="my-4 h-10" variant="outline" onClick={() => setReportPages(value => value + 1)}>
-                보고서 더 불러오기 · 현재 불러온 항목에서 검색
+              <Button className="self-center" variant="outline" onClick={() => setReportPages(value => value + 1)}>
+                보고서 더 불러오기
               </Button>
             )}
             <details
               key={authScope ?? 'unavailable-session'}
               open={hubEmpty}
-              className="rounded-xl border border-border bg-muted/30 p-5"
+              className="group rounded-xl border border-border"
             >
-              <summary className="cursor-pointer text-sm font-medium">{t('artifact.startAnalysis')}</summary>
-              <div className="mt-5">
-                <GettingStarted returning={!hubEmpty} />
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3.5 text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:px-5 [&::-webkit-details-marker]:hidden">
+                {t('artifact.startAnalysis')}
+                <ChevronDown
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <div className="border-t border-border p-4 sm:p-5">
+                <GettingStarted />
               </div>
             </details>
           </PageTitleBox>

@@ -2,12 +2,15 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
+import { Upload } from 'lucide-react';
 
 import PageTitleBox from '@/components/PageTitleBox';
 import SubmitButton from '@/components/button/SubmitButton';
 import DataGrid from '@/components/datagrid';
 import Seo from '@/seo/Seo';
 import { Button } from '@/components/ui/button';
+import { SettingsCard } from '@/components/settings/SettingsPage';
+import { cn } from '@/lib/utils';
 import { TextField } from '@/components/ui/text-field';
 import DatabaseService from '@/api/databaseService';
 import { createColumns } from '@/utils/util';
@@ -92,6 +95,7 @@ const FileAnalysis = () => {
   const [fileName, setFileName] = useState('');
   const [selectedFile, setSelectedFile] = useState<File>(null);
   const [saving, setSaving] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [query, setQuery] = useState('');
   const [data, setData] = useState([]);
   const [columns, setColumns] = useState([]);
@@ -146,14 +150,13 @@ const FileAnalysis = () => {
     setYField(prev => (numeric.includes(prev) ? prev : numeric[0] || ''));
   };
 
-  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file || loading || saving) return;
+  /** Returns false when the file is of a kind that is not supported. */
+  const chooseFile = (file?: File) => {
+    if (!file || loading || saving) return true;
     const ext = file.name.split('.').pop().toLowerCase();
     if (!['csv', 'parquet', 'json'].includes(ext)) {
       alert.error(t('fileAnalysis.fileTypeError'));
-      event.target.value = '';
-      return;
+      return false;
     }
     setFileName(file.name);
     setSelectedFile(file);
@@ -162,6 +165,23 @@ const FileAnalysis = () => {
     setColumns([]);
     setNumericFields([]);
     setQuery('');
+    return true;
+  };
+
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (!chooseFile(event.target.files?.[0])) event.target.value = '';
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    if (loading || saving) return;
+    const { files } = event.dataTransfer;
+    if (files.length > 1) {
+      alert.error(t('fileAnalysis.oneFile'));
+      return;
+    }
+    chooseFile(files[0]);
   };
 
   const analyzeFile = async () => {
@@ -286,28 +306,29 @@ const FileAnalysis = () => {
   };
 
   return (
-    <PageTitleBox
-      upperTitle={t('common.data')}
-      upperTitleLink="/data"
-      title={t('common.fileAnalysis')}
-      className="h-full w-full p-0"
-    >
+    <PageTitleBox upperTitle={t('common.data')} upperTitleLink="/data" title={t('common.fileAnalysis')} contained>
       <Seo title={t('common.fileAnalysis')} />
-      <div className="flex min-w-0 flex-col gap-6 px-4 py-6 sm:px-6">
-        <div className="flex flex-col gap-4 rounded-xl border border-dashed border-border bg-muted p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-sm text-muted-foreground">{t('fileAnalysis.description')}</span>
-            {fileName && (
-              <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                {fileName}
-                {analyzed && (
-                  <>
-                    {' '}
-                    → <b>{TABLE_NAME}</b> {t('fileAnalysis.tableLabel')}
-                  </>
-                )}
-              </span>
-            )}
+      <div className="flex min-w-0 flex-col gap-6">
+        <div
+          data-testid="file-drop"
+          onDragOver={event => {
+            event.preventDefault();
+            if (!loading && !saving) setDragging(true);
+          }}
+          onDragLeave={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false);
+          }}
+          onDrop={handleDrop}
+          className={cn(
+            'flex min-w-0 flex-col items-center gap-3 rounded-2xl border-2 border-dashed border-border bg-card px-5 py-10 text-center sm:py-14',
+            dragging && 'border-primary bg-accent/60',
+          )}
+        >
+          <Upload aria-hidden="true" className="size-8 text-muted-foreground" />
+          <h2 className="m-0 text-lg leading-7 font-semibold">{t('fileAnalysis.chooseTitle')}</h2>
+          <div className="flex max-w-[680px] flex-col gap-1 text-sm leading-6 break-keep text-muted-foreground">
+            <p className="m-0">{t('fileAnalysis.description')}</p>
+            <p className="m-0">{t('fileAnalysis.descriptionHint')}</p>
           </div>
           <input
             ref={fileInputRef}
@@ -317,34 +338,51 @@ const FileAnalysis = () => {
             onChange={handleFileChange}
           />
           <Button
+            variant={selectedFile ? 'outline' : 'default'}
             disabled={loading || saving}
             onClick={() => fileInputRef.current?.click()}
-            className="shrink-0 self-start sm:self-auto"
           >
             {t('fileAnalysis.selectFile')}
           </Button>
+          {fileName && (
+            <p role="status" className="m-0 min-w-0 text-sm font-medium [overflow-wrap:anywhere]">
+              {fileName}
+              {analyzed && (
+                <>
+                  {' '}
+                  → <b>{TABLE_NAME}</b> {t('fileAnalysis.tableLabel')}
+                </>
+              )}
+            </p>
+          )}
         </div>
 
         <ReplaceInstead />
 
         {selectedFile && (
-          <div className="flex flex-row flex-wrap gap-3">
-            <Button onClick={() => saveAsDataset()} disabled={saving || loading}>
-              {saving ? t('fileAnalysis.saving') : t('fileAnalysis.saveDataset')}
-            </Button>
-            <Button variant="outline" onClick={() => saveAsDataset('builder')} disabled={saving || loading}>
-              {t('fileAnalysis.buildChart')}
-            </Button>
-            <Button variant="outline" onClick={() => saveAsDataset('studio')} disabled={saving || loading}>
-              Studio에서 만들기
-            </Button>
-            <Button variant="outline" onClick={() => saveAsDataset('ai')} disabled={saving || loading}>
-              {t('fileAnalysis.buildWithAi')}
-            </Button>
-            <Button variant="outline" onClick={analyzeFile} disabled={loading || saving}>
-              {loading ? t('fileAnalysis.processing') : t('fileAnalysis.analyzeBrowser')}
-            </Button>
-          </div>
+          <SettingsCard className="flex flex-col gap-4 p-5 sm:p-6">
+            <div className="flex flex-col gap-1">
+              <h2 className="m-0 text-base leading-6 font-semibold">{t('fileAnalysis.next')}</h2>
+              <p className="m-0 leading-6 break-keep text-muted-foreground">{t('fileAnalysis.nextHint')}</p>
+            </div>
+            <div className="flex flex-row flex-wrap gap-3">
+              <Button onClick={() => saveAsDataset()} disabled={saving || loading}>
+                {saving ? t('fileAnalysis.saving') : t('fileAnalysis.saveDataset')}
+              </Button>
+              <Button variant="outline" onClick={() => saveAsDataset('builder')} disabled={saving || loading}>
+                {t('fileAnalysis.buildChart')}
+              </Button>
+              <Button variant="outline" onClick={() => saveAsDataset('studio')} disabled={saving || loading}>
+                {t('fileAnalysis.buildStudio')}
+              </Button>
+              <Button variant="outline" onClick={() => saveAsDataset('ai')} disabled={saving || loading}>
+                {t('fileAnalysis.buildWithAi')}
+              </Button>
+              <Button variant="outline" onClick={analyzeFile} disabled={loading || saving}>
+                {loading ? t('fileAnalysis.processing') : t('fileAnalysis.analyzeBrowser')}
+              </Button>
+            </div>
+          </SettingsCard>
         )}
 
         {analyzed && (

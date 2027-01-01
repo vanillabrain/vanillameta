@@ -30,7 +30,8 @@ test('삭제 영향 차단 → 직접 공유 중지 → 다시 읽기 → 명시
         new URL(response.url()).pathname === `/v1/dashboard/${dashboardId}/delete-impact` &&
         response.request().method() === 'GET',
     );
-    await page.getByRole('button', { name: `${title} · 삭제`, exact: true }).click();
+    await page.getByRole('button', { name: `${title} · 더 보기`, exact: true }).click();
+    await page.getByRole('menuitem', { name: '삭제', exact: true }).click();
     const blocked = await impactRead;
     expect(blocked.status()).toBe(200);
     expect((await blocked.json()).data).toMatchObject({

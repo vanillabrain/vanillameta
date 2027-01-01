@@ -65,24 +65,14 @@ function DocumentsList({ scope }: { scope: string | null }) {
       });
     return () => controller.abort();
   }, [scope]);
+  const unset = [
+    state.kind === 'ready' && !state.data.configured && 'Google Docs',
+    integrations && !integrations.sheets && 'Google Sheets',
+    integrations && !integrations.microsoft && 'Microsoft 365',
+  ].filter(Boolean);
   return (
     <DocumentFrame title={t('docConnection.title')} headingRef={headingRef}>
-      {integrations && (!integrations.microsoft || !integrations.sheets) && (
-        <p role="status" className="text-sm text-muted-foreground">
-          외부 연동 · Google 문서 {integrations.googleDocs ? '사용 가능' : '설정 필요'} · Microsoft{' '}
-          {integrations.microsoft ? '사용 가능' : '설정 필요'} · Sheets {integrations.sheets ? '사용 가능' : '설정 필요'}
-        </p>
-      )}
       {state.kind === 'loading' && <p role="status">{t('docConnection.loading')}</p>}
-      <p className="text-sm">
-        <Link className="underline" to="/documents/sheets">
-          Sheets 가져오기
-        </Link>
-        {' · '}
-        <Link className="underline" to="/documents/microsoft">
-          Microsoft 문서 연결
-        </Link>
-      </p>
       {state.kind === 'error' && (
         <>
           <p role="alert">{t('docConnection.loadError')}</p>
@@ -93,17 +83,26 @@ function DocumentsList({ scope }: { scope: string | null }) {
       )}
       {state.kind === 'ready' && (
         <>
-          {!state.data.configured && <p role="status">{t('docConnection.notConfigured')}</p>}
           {state.data.organizationId === null && <p>{t('docConnection.membershipRequired')}</p>}
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <ConnectDialog
               scope={scope}
               disabled={!state.data.configured || state.data.organizationId === null || state.data.documents.length >= 20}
             />
+            <Button asChild variant="outline" className="h-10">
+              <Link to="/documents/sheets">{t('docConnection.sheets')}</Link>
+            </Button>
+            <Button asChild variant="outline" className="h-10">
+              <Link to="/documents/microsoft">{t('docConnection.microsoft')}</Link>
+            </Button>
           </div>
-          <p className="text-sm text-muted-foreground">{t('docConnection.limits')}</p>
+          {unset.length > 0 && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {t('docConnection.notConfigured', { names: unset.join(', ') })}
+            </p>
+          )}
           {state.data.documents.length === 0 ? (
-            <p>{t('docConnection.empty')}</p>
+            <p className="rounded-xl border p-10 text-center text-sm text-muted-foreground">{t('docConnection.empty')}</p>
           ) : (
             <ul className="divide-y rounded-xl border">
               {state.data.documents.map(document => (
@@ -134,6 +133,7 @@ function DocumentsList({ scope }: { scope: string | null }) {
               ))}
             </ul>
           )}
+          <p className="text-[13px] text-muted-foreground">{t('docConnection.limits')}</p>
         </>
       )}
     </DocumentFrame>

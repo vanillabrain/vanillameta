@@ -11,6 +11,23 @@
   font-weight: 650;
   margin: 8px 0;
 }
+.private-reports.contained {
+  max-width: 1160px;
+  padding: 40px 32px;
+}
+.private-reports.contained h1 {
+  font-size: 24px;
+  line-height: 32px;
+  margin: 0;
+}
+@media (max-width: 767px) {
+  .private-reports.contained {
+    padding: 24px 16px 40px;
+  }
+  .private-reports.contained h1 {
+    font-size: 20px;
+  }
+}
 .private-reports h2 {
   font-size: 18px;
   font-weight: 600;

@@ -485,3 +485,40 @@ describe('FileAnalysis settled data and lifecycle regressions', () => {
     expect(state.terminate).not.toHaveBeenCalled();
   });
 });
+
+describe('dropping a file', () => {
+  const csv = () => new File(['amount\n150'], 'dropped.csv');
+  const drop = (...files: File[]) => fireEvent.drop(screen.getByTestId('file-drop'), { dataTransfer: { files } });
+
+  it('takes a dropped file as if it was chosen', async () => {
+    await mountReady();
+    expect(screen.queryByText('fileAnalysis.next')).toBeNull();
+    const file = csv();
+    drop(file);
+    expect(screen.getByText('dropped.csv')).toBeTruthy();
+    expect(screen.getByText('fileAnalysis.next')).toBeTruthy();
+    expect(state.upload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('fileAnalysis.saveDataset'));
+    await waitFor(() => expect(state.upload).toHaveBeenCalledWith(file));
+  });
+
+  it.each([
+    ['fileAnalysis.fileTypeError', () => [new File(['data'], 'data.xlsx')]],
+    ['fileAnalysis.oneFile', () => [csv(), csv()]],
+  ])('says %s and takes nothing', async (message, files) => {
+    await mountReady();
+    drop(...files());
+    expect(state.error).toHaveBeenCalledWith(message);
+    expect(screen.queryByText('fileAnalysis.saveDataset')).toBeNull();
+  });
+
+  it('keeps the file that is being saved', async () => {
+    state.upload.mockReturnValueOnce(new Promise(() => undefined));
+    const view = await mountReady();
+    selectFile(view, new File(['data'], 'original.csv'));
+    fireEvent.click(screen.getByText('fileAnalysis.saveDataset'));
+    drop(csv());
+    expect(screen.getByText('original.csv')).toBeTruthy();
+    expect(screen.queryByText('dropped.csv')).toBeNull();
+  });
+});

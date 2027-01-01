@@ -174,14 +174,14 @@ export default function MetricDeleteDialog({ target, open, onOpenChange, onDelet
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="min-w-0 max-h-[90vh] overflow-y-auto text-sm">
-        <DialogTitle className="break-words pr-8">지표 삭제 영향</DialogTitle>
+        <DialogTitle className="break-words pr-8">지표 삭제</DialogTitle>
         <DialogDescription className="break-words">
           {sessionBoundary.current ? (
-            '로그인 상태가 변경되어 이전 삭제 확인 정보를 지웠습니다. 이전 삭제가 이미 반영됐을 수 있으니 목록을 다시 확인해 주세요.'
+            '로그인 상태가 바뀌어 앞의 삭제 확인을 닫았습니다. 이미 삭제됐을 수 있으니 목록을 다시 확인해 주세요.'
           ) : (
             <>
-              {shownTarget?.title || '선택한 지표'} · 사용처를 먼저 확인합니다. 삭제한 지표는 사용 목록에서 제외됩니다.
-              연결된 자료를 자동으로 수정하거나 삭제하지 않습니다.
+              {shownTarget?.title || '선택한 지표'} · 이 지표를 쓰는 곳을 먼저 확인합니다. 그 자료를 고치거나 삭제하지는
+              않습니다.
             </>
           )}
         </DialogDescription>
@@ -191,14 +191,13 @@ export default function MetricDeleteDialog({ target, open, onOpenChange, onDelet
         {writing && <p role="status">삭제 결과 확인 중…</p>}
         {pending && (
           <p role="status" className="break-words">
-            삭제 결과가 확정될 때까지 같은 요청 번호와 기준을 보존합니다. 자동 재요청하지 않습니다. 새 로그인·로그아웃 시
-            로컬 확인 정보는 지워지며 로그인 간 요청 복구는 지원하지 않습니다. 이전 삭제가 이미 반영됐을 수 있으니 다시
-            로그인한 뒤 목록을 확인해 주세요.
+            삭제 결과를 알 때까지 이 요청을 기억해 둡니다. 저절로 다시 보내지는 않습니다. 로그아웃하거나 다시 로그인하면 이
+            확인을 이어 갈 수 없습니다. 이미 삭제됐을 수 있으니 그때는 목록을 확인해 주세요.
           </p>
         )}
         {pending && pending.target.id !== target?.id && (
           <Notice severity="warning">
-            원래 대상의 미확정 요청을 보존했습니다. 같은 요청으로 원래 삭제 결과만 확인하며 새 대상은 삭제하지 않습니다.
+            앞서 보낸 삭제 요청의 결과를 아직 모릅니다. 아래 버튼은 앞의 요청만 확인하고 지금 고른 지표는 삭제하지 않습니다.
           </Notice>
         )}
         {value && !pending && (
@@ -213,15 +212,14 @@ export default function MetricDeleteDialog({ target, open, onOpenChange, onDelet
             </ul>
             {!value.canDelete && (
               <Notice severity="warning">
-                사용처 설정이 남아 있어 삭제할 수 없습니다. 표시된 자료에서 지표 참조를 변경하고, 대기·실행 중 출력 작업은
-                별도로 명시 취소한 뒤 사용처를 다시 읽어 주세요. 완료·실패·취소된 출력 작업의 파일과 기록은 삭제를 차단하지
-                않습니다.
+                이 지표를 쓰는 곳이 남아 있어 삭제할 수 없습니다. 위에 개수가 있는 자료에서 이 지표를 빼고, 기다리거나 실행
+                중인 출력 작업은 취소한 뒤 «사용처 다시 읽기»를 눌러 주세요. 이미 끝난 출력 작업은 삭제를 막지 않습니다.
               </Notice>
             )}
             {value.weekReports > 0 && <p>{t('metric.weekReportsStay', { count: value.weekReports })}</p>}
             <MetricArtifacts artifacts={value.artifacts} effect={t('metric.artifacts.lost')} />
             {value.canDelete && !value.artifacts.reading.count && !value.artifacts.unclear.count && (
-              <p>현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.</p>
+              <p>이 지표를 쓰는 곳이 없습니다. 삭제하면 지표 목록에서 사라집니다.</p>
             )}
           </div>
         )}

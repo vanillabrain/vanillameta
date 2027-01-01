@@ -564,7 +564,7 @@ for (const variant of [
       buffer: variant.buffer,
     });
     if (variant.extension !== 'txt') {
-      await page.getByRole('button', { name: /^(브라우저에서 분석|Analyze in browser)$/ }).click();
+      await page.getByRole('button', { name: /^(저장 전에 먼저 보기|Preview before saving)$/ }).click();
     }
     await feedback(page, variant.message);
     await expect(successNotice(page)).toHaveCount(0);
@@ -584,8 +584,8 @@ test('FILE-12 fault injection WASM failure, saving remains available and navigat
   await page
     .locator('input[type="file"]')
     .setInputFiles({ name: `${unique()}.csv`, mimeType: 'application/octet-stream', buffer: Buffer.from(GOLD.salesCsv) });
-  await page.getByRole('button', { name: /^(브라우저에서 분석|Analyze in browser)$/ }).click();
-  await feedback(page, 'Browser analysis is unavailable. You can still save the file as a dataset.');
+  await page.getByRole('button', { name: /^(저장 전에 먼저 보기|Preview before saving)$/ }).click();
+  await feedback(page, 'This browser cannot preview the file. You can still save it as a dataset.');
   await closeError(page);
   await expect(page.getByRole('button', { name: 'Choose file', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Save as dataset', exact: true })).toBeEnabled();
@@ -615,7 +615,7 @@ for (const invalidFirst of [false, true]) {
     await page.locator('input[name="filename"]').fill(invalidFirst ? `${filename}/missing-directory/qa.db` : filename);
     if (invalidFirst) {
       const failed = page.waitForResponse(r => r.url().endsWith('/database/test'));
-      await page.getByRole('button', { name: 'TEST CONNECT', exact: true }).click();
+      await page.getByRole('button', { name: 'Test connection', exact: true }).click();
       const response = await failed;
       expect(response.status()).toBeLessThan(500);
       await feedback(page, 'Cannot connect.');
@@ -624,7 +624,7 @@ for (const invalidFirst of [false, true]) {
       await page.locator('input[name="filename"]').fill(filename);
     }
     const connected = page.waitForResponse(r => r.url().endsWith('/database/test'));
-    await page.getByRole('button', { name: 'TEST CONNECT', exact: true }).click();
+    await page.getByRole('button', { name: 'Test connection', exact: true }).click();
     expect((await (await connected).json()).status).toBe('SUCCESS');
     await expect(successNotice(page)).toContainText('Connected to database.');
     await expect(saveButton(page)).toBeEnabled();
@@ -732,10 +732,10 @@ async function metricForm(page: Page, sourceName: string, name: string) {
   await page.getByRole('button', { name: 'Add metric', exact: true }).click();
   const popup = page.getByRole('dialog');
   await popup.getByLabel('Name', { exact: false }).first().fill(name);
-  await select(page, visualCombobox(page, 'Database', popup), sourceName);
+  await select(page, visualCombobox(page, 'Data source', popup), sourceName);
   await popup.getByLabel('Table name', { exact: false }).fill('uploaded_data');
-  await select(page, visualCombobox(page, 'Aggregation', popup), 'SUM');
-  await popup.getByLabel('Expression column', { exact: false }).fill('amount');
+  await select(page, visualCombobox(page, 'Calculation', popup), 'Sum');
+  await popup.getByLabel('Column to calculate', { exact: false }).fill('amount');
   return popup;
 }
 
@@ -750,17 +750,17 @@ test('METRIC-01 browser create evaluate reload delete with exact 500 and persist
   const saved = await savedResponse(await created);
   await expect(popup).toHaveCount(0);
   const card = cardSurface(page).filter({ hasText: name });
-  await card.getByRole('button', { name: `Evaluate ${name}`, exact: true }).click();
+  await card.getByRole('button', { name: `Show value of ${name}`, exact: true }).click();
   await gridCell(page, 'value', '500');
   const evaluation = await ok(await call(user, 'POST', `/metric/${saved.id}/evaluate`));
   expect(evaluation.result).toEqual([{ value: GOLD.sumAmount }]);
   await page.reload();
   await expect(card).toBeVisible();
-  await card.getByRole('button', { name: `Evaluate ${name}`, exact: true }).click();
+  await card.getByRole('button', { name: `Show value of ${name}`, exact: true }).click();
   await gridCell(page, 'value', '500');
   const deleted = page.waitForResponse(r => r.url().endsWith(`/metric/${saved.id}`) && r.request().method() === 'DELETE');
   await card.locator('button').last().click();
-  await page.getByRole('dialog', { name: '지표 삭제 영향' }).getByRole('button', { name: '지표 삭제', exact: true }).click();
+  await page.getByRole('dialog', { name: '지표 삭제' }).getByRole('button', { name: '지표 삭제', exact: true }).click();
   expect((await deleted).ok()).toBe(true);
   await expect(card).toHaveCount(0);
   expect((await inventory(user, 'metric')).some((item: any) => item.id === saved.id)).toBe(false);
@@ -776,7 +776,7 @@ for (const variant of ['required-fields', 'duplicate-name', 'cancel']) {
     if (variant === 'required-fields') {
       await page.getByRole('button', { name: 'Add metric', exact: true }).click();
       await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
-      await feedback(page, 'Name, database, table, and expression are required.');
+      await feedback(page, 'Enter the name, data source, table name, and column to calculate.');
     } else {
       const popup = await metricForm(page, source.name, variant === 'duplicate-name' ? existing.name : unique());
       if (variant === 'cancel') {
@@ -786,7 +786,7 @@ for (const variant of ['required-fields', 'duplicate-name', 'cancel']) {
         const pending = page.waitForResponse(r => r.url().endsWith('/metric') && r.request().method() === 'POST');
         await popup.getByRole('button', { name: 'Create', exact: true }).click();
         expect((await pending).status()).toBeLessThan(500);
-        await feedback(page, /exists|duplicate|already|Failed/i);
+        await feedback(page, /exists|duplicate|already|Failed|could not/i);
       }
     }
     expect((await inventory(user, 'metric')).map((item: any) => item.id)).toEqual(before.map((item: any) => item.id));
@@ -933,7 +933,7 @@ for (const resource of ['database', 'widget', 'dashboard'] as const) {
       const sourceCard = page.locator('li').filter({ has: page.locator(`a[href="/data/source/modify/${ownSource.id}"]`) });
       await expect(sourceCard).toHaveCount(1);
       await sourceCard.getByRole('button', { name: `Delete ${saved.name}`, exact: true }).click();
-      const sourceDialog = page.getByRole('dialog', { name: '소스 삭제 영향' });
+      const sourceDialog = page.getByRole('dialog', { name: '데이터 소스 삭제' });
       await expect(sourceDialog.getByRole('button', { name: '소스 삭제', exact: true })).toBeEnabled();
       await sourceDialog.getByRole('button', { name: '닫기', exact: true }).click();
       expect((await persisted(user, 'database', ownSource.id)).databaseInfo.name).toBe(saved.name);

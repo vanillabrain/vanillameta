@@ -34,7 +34,10 @@ export function DocumentFrame({
   const { t } = useTranslation();
   const { listHref } = artifactListNavigation(useLocation());
   return (
-    <main className="mx-auto flex w-full max-w-[1120px] flex-col gap-6 p-8" data-route-title={title}>
+    <main
+      className="mx-auto flex w-full max-w-[1160px] flex-col gap-6 px-4 pt-6 pb-10 md:px-8 md:pt-10"
+      data-route-title={title}
+    >
       <nav aria-label={t('docConnection.breadcrumb')} className="-ml-3 flex flex-wrap items-center gap-1">
         <Button asChild variant="ghost" className="h-10">
           <Link to={listHref}>

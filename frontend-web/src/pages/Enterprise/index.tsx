@@ -1,7 +1,15 @@
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Search, UserPlus } from 'lucide-react';
-import { Monogram, Pill, SettingsCard, SettingsPage, SettingsSection, StatTile } from '@/components/settings/SettingsPage';
+import {
+  Monogram,
+  Pill,
+  ReloadButton,
+  SettingsCard,
+  SettingsPage,
+  SettingsSection,
+  StatTile,
+} from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -476,6 +484,8 @@ export default function Enterprise() {
       if (!isCurrent(directoryRead) || organization?.id !== organizationId) return;
       const failure = enterpriseError(error);
       setAddError(reasonOf(failure));
+      // The refusal closes the form, so the reason is kept for the notice that takes its place.
+      if (failure.kind === 'forbidden') setDeniedReason(reasonOf(failure));
       if (failure.kind === 'conflict' || failure.kind === 'forbidden') resetDirectory(failure);
     } finally {
       setAdding(false);
@@ -617,7 +627,7 @@ export default function Enterprise() {
         <form aria-label="직원 추가" onSubmit={handleAdd} className="flex min-w-0 flex-col gap-4">
           <div className="flex min-w-0 flex-col gap-3 sm:grid sm:grid-cols-2 sm:gap-4">
             <TextField
-              label="로그인 ID (userId)"
+              label="로그인 ID"
               value={newUserId}
               maxLength={MAX_USER_ID_LENGTH}
               disabled={adding}
@@ -800,7 +810,7 @@ export default function Enterprise() {
                   </Button>
                 </form>
                 <p className="text-xs text-muted-foreground">
-                  소속되지 않은 active 계정만 발급할 수 있습니다. 다시 발급하면 이전 코드는 즉시 무효가 됩니다.
+                  소속되지 않은 활성 계정만 발급할 수 있습니다. 다시 발급하면 이전 코드는 즉시 무효가 됩니다.
                 </p>
 
                 {enrollment && (
@@ -1001,10 +1011,17 @@ export default function Enterprise() {
                 >
                   검색
                 </Button>
-                <p role="status" className="m-0 ml-auto text-xs max-sm:ml-0 max-sm:w-full text-muted-foreground">
-                  현재 {members.length}명 표시
-                  {nextAfterId === null ? ' · 마지막 페이지' : ' · 다음 페이지 있음'}
-                </p>
+                <div className="ml-auto flex items-center gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-between">
+                  <p role="status" className="m-0 text-xs text-muted-foreground">
+                    현재 {members.length}명 표시
+                    {nextAfterId === null ? ' · 마지막 페이지' : ' · 다음 페이지 있음'}
+                  </p>
+                  <ReloadButton
+                    label="직원 목록 다시 불러오기"
+                    disabled={membersLoading}
+                    onClick={() => setMembersReload(value => value + 1)}
+                  />
+                </div>
               </form>
               <SettingsCard className="overflow-hidden">
                 <div
@@ -1151,18 +1168,16 @@ export default function Enterprise() {
                   ))}
                 </ul>
               </SettingsCard>
-              <div className="flex flex-wrap items-center gap-2">
+              {nextAfterId !== null && (
                 <Button
                   variant="outline"
-                  disabled={membersLoading || nextAfterId === null || membersError !== ''}
+                  className="self-start"
+                  disabled={membersLoading || membersError !== ''}
                   onClick={() => void loadMore()}
                 >
                   {membersLoading ? '불러오는 중…' : '다음 20명 더 보기'}
                 </Button>
-                <Button variant="ghost" disabled={membersLoading} onClick={() => setMembersReload(value => value + 1)}>
-                  직원 목록 다시 불러오기
-                </Button>
-              </div>
+              )}
               {membersError && (
                 <Notice severity="error" className="flex flex-wrap items-center gap-2">
                   <span className="break-words">{membersError}</span>

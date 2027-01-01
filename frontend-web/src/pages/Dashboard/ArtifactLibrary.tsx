@@ -2,23 +2,31 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
+  AppWindow,
+  ChartColumn,
   FileText,
-  File,
-  FileType2,
   LayoutDashboard,
+  LayoutGrid,
+  Link2,
+  List,
   LucideIcon,
+  NotebookText,
   Palette,
   Presentation,
   RotateCw,
-  Sheet,
+  Search,
+  Table2,
 } from 'lucide-react';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import BoardItem from '@/components/BoardItem';
+import BoardRow, { BoardDisplay, boardListClassName } from '@/components/BoardRow';
+import { Pill } from '@/components/settings/SettingsPage';
 import { ReportLibraryItem } from '../Reports/reportSharingApi';
 import { DocumentProvider, DocumentSummary } from '@/api/documentService';
 import { FileArtifactSummary } from '@/api/fileArtifactService';
 import type { AiArtifactKind, AiArtifactList, AiArtifactSummary } from '@/api/aiArtifactService';
-import { TextField } from '@/components/ui/text-field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { AnalysisChoice, analysisModeGroupClassName } from '@/components/analysis/AnalysisUi';
@@ -46,6 +54,7 @@ type Row =
   | { kind: 'google'; item: DocumentSummary }
   | { kind: 'file'; item: FileArtifactSummary }
   | { kind: 'ai'; item: AiArtifactSummary };
+export type LibraryTab = 'mine' | 'shared' | 'archived';
 type Kind = 'all' | 'analysis' | 'dashboard' | 'report' | 'google' | 'file' | 'ai';
 
 const documentLabelKey: Record<DocumentProvider, string> = {
@@ -53,32 +62,74 @@ const documentLabelKey: Record<DocumentProvider, string> = {
   microsoft: 'docConnection.provider_microsoft',
 };
 
+type Look = { icon: LucideIcon; tint: string };
+const BLUE = 'bg-[#eff8ff] text-[#175cd3]';
+const GREEN = 'bg-[#ecfdf3] text-[#067647]';
+const INDIGO = 'bg-[#eef2ff] text-[#4338ca]';
+const ORANGE = 'bg-[#fff4ed] text-[#b93815]';
+const PINK = 'bg-[#fdf2fa] text-[#c11574]';
+const VIOLET = 'bg-[#f4f3ff] text-[#5925dc]';
+
 /** How each kind of AI artifact looks in the list. */
-export const AI_KINDS: Record<AiArtifactKind, { icon: LucideIcon; label: string }> = {
-  html: { icon: FileText, label: 'artifact.aiHtml' },
-  document: { icon: FileType2, label: 'artifact.aiDocument' },
-  sheet: { icon: Sheet, label: 'artifact.aiSheet' },
-  chart: { icon: LayoutDashboard, label: 'artifact.aiChart' },
-  slides: { icon: Presentation, label: 'artifact.aiSlides' },
-  design: { icon: Palette, label: 'artifact.aiDesign' },
+export const AI_KINDS: Record<AiArtifactKind, Look & { label: string }> = {
+  html: { icon: AppWindow, tint: VIOLET, label: 'artifact.aiHtml' },
+  document: { icon: FileText, tint: BLUE, label: 'artifact.aiDocument' },
+  sheet: { icon: Table2, tint: GREEN, label: 'artifact.aiSheet' },
+  chart: { icon: ChartColumn, tint: INDIGO, label: 'artifact.aiChart' },
+  slides: { icon: Presentation, tint: ORANGE, label: 'artifact.aiSlides' },
+  design: { icon: Palette, tint: PINK, label: 'artifact.aiDesign' },
+};
+const FILE_KINDS: Record<FileArtifactSummary['kind'], Look> = {
+  html: AI_KINDS.html,
+  pdf: { icon: FileText, tint: ORANGE },
+  pptx: AI_KINDS.slides,
 };
 
-const iconFor = (row: Row) => {
-  if (row.kind === 'ai') return AI_KINDS[row.item.kind].icon;
-  return row.kind === 'delivery'
-    ? LayoutDashboard
-    : row.kind === 'report'
-    ? FileText
-    : row.kind === 'google'
-    ? FileType2
-    : row.kind === 'file'
-    ? row.item.kind === 'html'
-      ? FileText
-      : row.item.kind === 'pdf'
-      ? File
-      : Presentation
-    : Sheet;
-};
+/** What a row shows and opens. A dashboard has more to it and is drawn by BoardItem. */
+function describe(
+  row: Exclude<Row, { kind: 'dashboard' }>,
+  t: (key: string, values?: Record<string, string>) => string,
+): Look & { to: string; meta: string[] } {
+  const received = t('artifact.received');
+  switch (row.kind) {
+    case 'delivery':
+      return {
+        icon: LayoutDashboard,
+        tint: INDIGO,
+        to: `/dashboard/${row.item.dashboardId}`,
+        meta: [t('artifact.dashboard'), received],
+      };
+    case 'report':
+      return {
+        icon: NotebookText,
+        tint: BLUE,
+        to: `/reports/${row.item.id}/read`,
+        meta: [t('artifact.report'), row.item.ownership === 'owned' ? '' : received],
+      };
+    case 'google':
+      return {
+        icon: FileText,
+        tint: BLUE,
+        to: `/documents/${row.item.id}`,
+        meta: [t(documentLabelKey[row.item.provider])],
+      };
+    case 'file':
+      return {
+        ...FILE_KINDS[row.item.kind],
+        to: `/artifacts/files/${row.item.id}`,
+        meta: [t(`artifact.${row.item.kind}`)],
+      };
+    case 'ai': {
+      const { label, ...look } = AI_KINDS[row.item.kind];
+      const { ownerName } = row.item;
+      return {
+        ...look,
+        to: `/ai-artifacts/${row.item.id}`,
+        meta: [t(label), ownerName === undefined ? '' : t('aiArtifact.sharedBy', { name: ownerName })],
+      };
+    }
+  }
+}
 
 const NO_AI_ARTIFACTS: AiArtifactList = { items: [], unknown: 0 };
 
@@ -95,7 +146,7 @@ export default function ArtifactLibrary({
   reportsReady = true,
   onDelete,
   view = 'active',
-  onViewChange,
+  onTabChange,
   onReload,
   loading = false,
   listError = false,
@@ -106,7 +157,6 @@ export default function ArtifactLibrary({
   archiveDisabled = false,
   archiveError = '',
   busy = false,
-  scopeControl,
 }: {
   items: Artifact[];
   reports?: ReportLibraryItem[];
@@ -119,7 +169,7 @@ export default function ArtifactLibrary({
   reportsReady?: boolean;
   onDelete: (id: any, title: any) => void;
   view?: LibraryView;
-  onViewChange?: (view: LibraryView) => void;
+  onTabChange?: (tab: LibraryTab) => void;
   onReload?: () => void;
   loading?: boolean;
   listError?: boolean;
@@ -130,11 +180,11 @@ export default function ArtifactLibrary({
   archiveDisabled?: boolean;
   archiveError?: string;
   busy?: boolean;
-  scopeControl?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const navigation = artifactListNavigation(useLocation());
   const [params, setParams] = useSearchParams();
+  const tab: LibraryTab = scope === 'shared' ? 'shared' : view === 'archived' ? 'archived' : 'mine';
   const searchRef = useRef<HTMLInputElement>(null);
   const query = (params.get('artifactQuery') ?? '').slice(0, 200);
   const kindParam = params.get('artifactKind');
@@ -191,7 +241,8 @@ export default function ArtifactLibrary({
   };
   const boundary = reportBoundary;
   const filtered = !!(params.get('artifactQuery') || params.get('artifactKind') || params.get('artifactSort'));
-  const emptyKey = filtered
+  const narrowed = !!query || kind !== 'all';
+  const emptyKey = narrowed
     ? 'artifact.empty'
     : scope === 'shared'
     ? 'artifact.sharedEmpty'
@@ -212,125 +263,146 @@ export default function ArtifactLibrary({
     !!supplementaryError ||
     !!archiveError ||
     !reportsReady;
+  const reading = loading || supplementaryLoading;
+  const chosen = 'h-7 border-0 aria-pressed:bg-background aria-pressed:shadow-xs data-[state=on]:bg-background';
+  const resetButton = (
+    <Button variant="outline" size="sm" onClick={reset}>
+      {t('artifact.reset')}
+    </Button>
+  );
   return (
     <section className="min-w-0 w-full" aria-labelledby="artifact-library-heading">
       <h2 id="artifact-library-heading" className="sr-only">
-        {t(scope === 'shared' ? 'artifact.sharedWithMe' : 'artifact.heading')}
+        {t(tab === 'shared' ? 'artifact.sharedWithMe' : tab === 'archived' ? 'artifact.archived' : 'artifact.heading')}
       </h2>
-      <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-3">
-        {scopeControl}
-        {(onViewChange || onReload) && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {onViewChange && (
-              <div role="group" aria-label={t('artifact.viewsLabel')} className={analysisModeGroupClassName}>
-                <AnalysisChoice
-                  label={t('artifact.active')}
-                  selected={view === 'active'}
-                  disabled={busy}
-                  onClick={() => onViewChange('active')}
-                  className="border-0"
-                />
-                <AnalysisChoice
-                  label={t('artifact.archived')}
-                  selected={view === 'archived'}
-                  disabled={busy}
-                  onClick={() => onViewChange('archived')}
-                  className="border-0"
-                />
-              </div>
-            )}
-            {onReload && (
-              <Button size="sm" variant="ghost" disabled={busy || loading} onClick={onReload}>
-                <RotateCw />
-                {t('artifact.reload')}
-              </Button>
-            )}
+      <div className="mb-4 flex min-w-0 flex-wrap items-center gap-2">
+        {onTabChange && (
+          <div role="group" aria-label={t('artifact.scopeLabel')} className={analysisModeGroupClassName}>
+            {(
+              [
+                ['mine', 'artifact.mine'],
+                ['shared', 'artifact.sharedWithMe'],
+                ['archived', 'artifact.archived'],
+              ] as const
+            ).map(([name, label]) => (
+              <AnalysisChoice
+                key={name}
+                label={t(label)}
+                selected={tab === name}
+                disabled={busy}
+                onClick={() => onTabChange(name)}
+                className={chosen}
+              />
+            ))}
           </div>
         )}
-        <div role="group" aria-label={t('artifact.displayLabel')} className={cn(analysisModeGroupClassName, 'ml-auto')}>
-          <AnalysisChoice
-            label={t('artifact.list')}
-            selected={display === 'list'}
-            onClick={() => update({ artifactDisplay: '' })}
-            className="border-0"
-          />
-          <AnalysisChoice
-            label={t('artifact.grid')}
-            selected={display === 'grid'}
-            onClick={() => update({ artifactDisplay: 'grid' })}
-            className="border-0"
-          />
+        {/* Below the large width the reload button stays beside the tabs, and this takes the next lines. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 max-lg:order-1 max-lg:basis-full">
+          {showFilters && (
+            <>
+              <div className="relative min-w-0 flex-1 max-sm:basis-full">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  ref={searchRef}
+                  type="search"
+                  maxLength={200}
+                  aria-label={t('artifact.searchLabel')}
+                  placeholder={t('artifact.searchPlaceholder')}
+                  value={query}
+                  className="pl-9"
+                  onChange={event => update({ artifactQuery: event.target.value })}
+                />
+              </div>
+              <NativeSelect
+                className="w-36 min-w-0 max-sm:w-auto max-sm:flex-1"
+                aria-label={t('artifact.kindLabel')}
+                value={kind}
+                onChange={event => update({ artifactKind: event.target.value === 'all' ? '' : event.target.value })}
+              >
+                <option value="all">{t('artifact.all')}</option>
+                <option value="ai">{t('artifact.ai')}</option>
+                <option value="dashboard">{t('artifact.dashboard')}</option>
+                <option value="analysis">{t('artifact.analysis')}</option>
+                <option value="report">{t('artifact.report')}</option>
+                <option value="google">{t('artifact.google')}</option>
+                <option value="file">{t('artifact.file')}</option>
+              </NativeSelect>
+              <NativeSelect
+                className="w-28 min-w-0 max-sm:w-auto max-sm:flex-1"
+                aria-label={t('artifact.sortLabel')}
+                value={sort}
+                onChange={event => update({ artifactSort: event.target.value === 'recent' ? '' : event.target.value })}
+              >
+                <option value="recent">{t('artifact.recent')}</option>
+                <option value="title">{t('artifact.name')}</option>
+              </NativeSelect>
+            </>
+          )}
+          {(showFilters || display === 'grid') && (
+            <div role="group" aria-label={t('artifact.displayLabel')} className={analysisModeGroupClassName}>
+              <AnalysisChoice
+                label={<List aria-hidden="true" />}
+                ariaLabel={t('artifact.list')}
+                title={t('artifact.list')}
+                selected={display === 'list'}
+                onClick={() => update({ artifactDisplay: '' })}
+                className={cn(chosen, 'px-2')}
+              />
+              <AnalysisChoice
+                label={<LayoutGrid aria-hidden="true" />}
+                ariaLabel={t('artifact.grid')}
+                title={t('artifact.grid')}
+                selected={display === 'grid'}
+                onClick={() => update({ artifactDisplay: 'grid' })}
+                className={cn(chosen, 'px-2')}
+              />
+            </div>
+          )}
         </div>
-      </div>
-      {showFilters && onViewChange && (
-        <p className="mb-3 break-words text-xs text-muted-foreground">{t('artifact.archiveHelp')}</p>
-      )}
-      {listError && <Notice severity="error">{t('artifact.loadFailed')}</Notice>}
-      {supplementaryError && <Notice severity="warning">{supplementaryError}</Notice>}
-      {aiArtifacts.unknown > 0 && (
-        <Notice severity="warning">{t('artifact.unknownKind', { count: aiArtifacts.unknown })}</Notice>
-      )}
-      {archiveError && <Notice severity="error">{archiveError}</Notice>}
-      {(loading || supplementaryLoading) && (
-        <p role="status" className="text-sm">
-          {t('artifact.loading')}
-        </p>
-      )}
-      {busy && (
-        <p role="status" className="text-sm">
-          {t('artifact.busy')}
-        </p>
-      )}
-      {showFilters && (
-        <div className="grid min-w-0 grid-cols-2 items-end gap-3 rounded-xl border border-border bg-muted/30 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_10rem_12rem_auto]">
-          <TextField
-            ref={searchRef}
-            type="search"
-            maxLength={200}
-            label={t('artifact.searchLabel')}
-            placeholder={t('artifact.searchPlaceholder')}
-            value={query}
-            className="col-span-2 lg:col-span-1 [&_label]:sr-only sm:[&_label]:not-sr-only"
-            onChange={event => update({ artifactQuery: event.target.value })}
-          />
-          <TextField
-            select
-            className="[&_label]:sr-only sm:[&_label]:not-sr-only"
-            label={t('artifact.kindLabel')}
-            value={kind}
-            onChange={event => update({ artifactKind: event.target.value === 'all' ? '' : event.target.value })}
-          >
-            <option value="all">{t('artifact.all')}</option>
-            <option value="analysis">{t('artifact.analysis')}</option>
-            <option value="dashboard">{t('artifact.dashboard')}</option>
-            <option value="report">{t('artifact.report')}</option>
-            <option value="google">{t('artifact.google')}</option>
-            <option value="file">{t('artifact.file')}</option>
-            <option value="ai">{t('artifact.ai')}</option>
-          </TextField>
-          <TextField
-            select
-            className="[&_label]:sr-only sm:[&_label]:not-sr-only"
-            label={t('artifact.sortLabel')}
-            value={sort}
-            onChange={event => update({ artifactSort: event.target.value === 'recent' ? '' : event.target.value })}
-          >
-            <option value="recent">{t('artifact.recent')}</option>
-            <option value="title">{t('artifact.name')}</option>
-          </TextField>
+        {onReload && (
           <Button
-            variant="outline"
-            className="col-span-2 justify-self-start lg:col-span-1"
-            onClick={reset}
-            disabled={!query && kind === 'all' && sort === 'recent'}
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground max-lg:ml-auto"
+            aria-label={t('artifact.reload')}
+            title={t('artifact.reload')}
+            disabled={busy || loading}
+            onClick={onReload}
           >
-            {t('artifact.reset')}
+            <RotateCw aria-hidden="true" className={cn(reading && 'motion-safe:animate-spin')} />
           </Button>
-        </div>
+        )}
+      </div>
+      {tab === 'archived' && (
+        <p className="m-0 mb-4 break-keep text-[13px] text-muted-foreground">{t('artifact.archiveHelp')}</p>
       )}
-      {showFilters && (
-        <p role="status" className="mt-3 text-xs text-muted-foreground">
-          {t('artifact.count', { total: rows.length, shown: results.length })}
+      <div className="flex flex-col gap-3 not-empty:mb-4">
+        {listError && <Notice severity="error">{t('artifact.loadFailed')}</Notice>}
+        {supplementaryError && <Notice severity="warning">{supplementaryError}</Notice>}
+        {aiArtifacts.unknown > 0 && (
+          <Notice severity="warning">{t('artifact.unknownKind', { count: aiArtifacts.unknown })}</Notice>
+        )}
+        {archiveError && <Notice severity="error">{archiveError}</Notice>}
+        {busy && (
+          <p role="status" className="m-0 text-[13px] text-muted-foreground">
+            {t('artifact.busy')}
+          </p>
+        )}
+        {narrowed && (
+          <div className="flex min-h-8 flex-wrap items-center gap-3">
+            <p role="status" className="m-0 text-[13px] text-muted-foreground">
+              {t('artifact.count', { total: rows.length, shown: results.length })}
+            </p>
+            {results.length > 0 && resetButton}
+          </div>
+        )}
+      </div>
+      {reading && (
+        <p role="status" className={results.length ? 'sr-only' : 'm-0 py-12 text-center text-sm text-muted-foreground'}>
+          {t('artifact.loading')}
         </p>
       )}
       <div
@@ -363,12 +435,26 @@ export default function ArtifactLibrary({
             )}
           />
         ) : (
-          !loading &&
-          !supplementaryLoading &&
+          !reading &&
           !(supplementaryError && emptyKey === 'artifact.emptyNone') &&
-          (filtered || !aiArtifacts.unknown) &&
+          (narrowed || !aiArtifacts.unknown) &&
           !listError && (
-            <p className="mt-4 rounded-lg border border-border p-6 text-sm text-muted-foreground">{t(emptyKey)}</p>
+            <div className="flex flex-col items-center gap-4 rounded-xl border border-border px-4 py-12 text-center">
+              <p className="m-0 text-sm break-keep text-muted-foreground">{t(emptyKey)}</p>
+              {narrowed ? (
+                resetButton
+              ) : tab === 'mine' ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link to={navigation.link('/ai-artifacts/new')}>{t('artifact.create')}</Link>
+                </Button>
+              ) : (
+                onTabChange && (
+                  <Button variant="outline" size="sm" onClick={() => onTabChange('mine')}>
+                    {t('artifact.backToMine')}
+                  </Button>
+                )
+              )}
+            </div>
           )
         )}
       </div>
@@ -386,7 +472,7 @@ function ArtifactRow({
   archiveDisabled,
 }: {
   row: Row;
-  display: 'list' | 'grid';
+  display: BoardDisplay;
   navigationLink: (target: string) => string;
   onDelete: (id: any, title: any) => void;
   canArchive: boolean;
@@ -394,20 +480,22 @@ function ArtifactRow({
   archiveDisabled: boolean;
 }) {
   const { t } = useTranslation();
-  if (row.kind === 'dashboard')
+  if (row.kind === 'dashboard') {
+    const archived = !!row.item.library?.archived;
     return (
       <BoardItem
         data={{ ...row.item, title: row.item.title ?? '', updatedAt: row.item.updatedAt ?? '' }}
         display={display}
+        kindLabel={t(row.item.analysisDefinition ? 'artifact.analysis' : 'artifact.dashboard')}
         handleDeleteSelect={onDelete}
         studioHref={row.item.analysisDefinition ? `/dashboard/${row.item.id}/studio` : undefined}
-        showStudioColumn
         canEdit={!!row.item.access?.edit}
         canDelete={!!row.item.access?.owned}
         archiveAction={
           canArchive && onArchive
             ? {
-                label: t(row.item.library?.archived ? 'artifact.restore' : 'artifact.archive'),
+                label: t(archived ? 'artifact.restore' : 'artifact.archive'),
+                restores: archived,
                 disabled: archiveDisabled || !row.item.library,
                 onClick: () => onArchive(row.item),
               }
@@ -415,79 +503,27 @@ function ArtifactRow({
         }
       />
     );
-  const Icon = iconFor(row);
-  const kindLabel = t(row.kind === 'google' ? documentLabelKey[row.item.provider] : `artifact.${row.kind}`);
-  const href =
-    row.kind === 'delivery'
-      ? `/dashboard/${row.item.dashboardId}`
-      : row.kind === 'report'
-      ? `/reports/${row.item.id}/read`
-      : row.kind === 'google'
-      ? `/documents/${row.item.id}`
-      : row.kind === 'ai'
-      ? `/ai-artifacts/${row.item.id}`
-      : `/artifacts/files/${row.item.id}`;
-  const file = row.kind === 'file' ? row.item : undefined;
-  const detail =
-    row.kind === 'delivery'
-      ? t('artifact.versions', { version: row.item.version })
-      : row.kind === 'report'
-      ? t('artifact.versions', { version: row.item.version })
-      : row.kind === 'google'
-      ? t('artifact.versions', { version: row.item.currentVersion })
-      : file
-      ? `${t(`artifact.${file.kind}`)} · ${t('artifact.versions', { version: file.headVersion })}`
-      : row.kind === 'ai'
-      ? `${t(AI_KINDS[row.item.kind].label)} · ${t('artifact.versions', { version: row.item.revision })}`
-      : '';
-  const updatedAt = row.kind === 'google' ? row.item.updatedAt : row.item.updatedAt;
-  const ownership =
-    row.kind === 'delivery'
-      ? t('artifact.received')
-      : row.kind === 'report'
-      ? row.item.ownership === 'owned'
-        ? t('artifact.owned')
-        : t('artifact.received')
-      : row.kind === 'file'
-      ? t(file.shareActive ? 'artifact.shared' : 'artifact.private')
-      : row.kind === 'ai'
-      ? row.item.ownerName !== undefined
-        ? `${t('artifact.received')} · ${row.item.ownerName}`
-        : t('artifact.owned')
-      : '';
+  }
+  const { icon: Icon, tint, to, meta } = describe(row, t);
   return (
-    <li
-      className={
-        display === 'grid'
-          ? 'flex min-w-0 flex-col items-start gap-2 rounded-xl border border-border bg-card p-4'
-          : 'flex min-w-0 flex-wrap items-center gap-4 rounded-lg border border-border bg-card p-5'
+    <BoardRow
+      display={display}
+      title={row.item.title}
+      to={navigationLink(to)}
+      tile={<Icon />}
+      tileClassName={tint}
+      meta={meta}
+      updatedAt={row.item.updatedAt}
+      badge={
+        row.kind === 'file' &&
+        row.item.shareActive && (
+          <Pill tone="good">
+            <Link2 aria-hidden="true" className="size-3.5" />
+            {t('artifact.shared')}
+          </Pill>
+        )
       }
-    >
-      <Link
-        className={`${
-          display === 'grid' ? 'flex w-full flex-col gap-4' : 'min-w-[240px] flex-1'
-        } min-w-0 break-words font-medium underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring`}
-        aria-label={row.item.title}
-        to={navigationLink(href)}
-      >
-        {display === 'grid' && (
-          <span className="flex h-32 w-full items-center justify-center rounded-lg bg-muted">
-            <Icon aria-hidden="true" className="size-9 text-muted-foreground" />
-          </span>
-        )}
-        <span
-          title={display === 'grid' ? row.item.title : undefined}
-          className={display === 'grid' ? 'line-clamp-2 text-base leading-snug [word-break:keep-all]' : ''}
-        >
-          {row.item.title}
-        </span>
-      </Link>
-      <span className="break-words text-sm text-muted-foreground">
-        {row.kind === 'ai' ? detail : `${kindLabel} · ${detail}`}
-        {ownership ? ` · ${ownership}` : ''}
-      </span>
-      <time className="text-xs text-muted-foreground">{new Date(updatedAt).toLocaleString()}</time>
-    </li>
+    />
   );
 }
 
@@ -498,7 +534,7 @@ function MixedRows<T>({
   t,
 }: {
   rows: T[];
-  display: string;
+  display: BoardDisplay;
   render: (row: T) => React.ReactNode;
   t: (key: string) => string;
 }) {
@@ -508,7 +544,7 @@ function MixedRows<T>({
     <>
       <ul
         aria-label={t(display === 'grid' ? 'artifact.gridLabel' : 'artifact.listLabel')}
-        className={display === 'grid' ? 'mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3' : 'mt-6 grid gap-3'}
+        className={boardListClassName(display)}
       >
         {rows.slice((page - 1) * 10, page * 10).map(render)}
       </ul>
@@ -516,7 +552,7 @@ function MixedRows<T>({
         <nav aria-label={t('artifact.pagination')} className="mt-6 flex justify-center gap-2">
           {Array.from({ length: Math.min(count, 5) }, (_, i) => Math.max(1, Math.min(page - 2, count - 4)) + i).map(
             number => (
-              <Button asChild className="h-10" key={number} variant={page === number ? 'default' : 'outline'}>
+              <Button asChild size="icon" key={number} variant={page === number ? 'outline' : 'ghost'}>
                 <a
                   href="#"
                   aria-current={page === number ? 'page' : undefined}

@@ -1,11 +1,10 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link as RouterLink } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { LucideIcon, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import IconPlus from '@/assets/images/icon/btn-plus.svg';
 
 const AddIconButton = ({ link = '', className = '', ...props }) => {
   return (
@@ -41,56 +40,34 @@ export const AddMenuButton = ({ menuList = [], label, className = '' }) => {
   );
 };
 
-interface AddMenuIconButtonProps {
-  menuList?: { name: string }[];
-  handleSelect?: ((item: any) => void) | null;
-  iconUrl?: string;
-  sizeOption?: { width?: string; height?: string; p?: string; padding?: string };
-  className?: string;
-}
+type AddMenuItem = { name: string; link: string; icon: LucideIcon; description?: string };
 
 export const AddMenuIconButton = ({
-  menuList = [],
-  handleSelect = null,
-  iconUrl = IconPlus,
-  sizeOption = { width: '36px', height: '36px', p: '7.5px' },
+  menuList,
+  handleSelect,
   className = '',
-}: AddMenuIconButtonProps) => {
+}: {
+  menuList: AddMenuItem[];
+  handleSelect: (item: AddMenuItem) => void;
+  className?: string;
+}) => {
   const { t } = useTranslation();
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label={t('common.addMenu')}
-          className={cn('min-w-0 flex-1 p-0', className)}
-        >
-          <img
-            src={iconUrl}
-            alt={t('common.addMenu')}
-            className="object-contain"
-            style={{
-              width: sizeOption.width,
-              height: sizeOption.height,
-              padding: sizeOption.padding ?? sizeOption.p,
-            }}
-          />
+        <Button variant="ghost" size="icon" aria-label={t('common.addMenu')} className={className}>
+          <Plus className="size-5" aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-[200px]">
+      <DropdownMenuContent align="end" className="w-64 p-1.5">
         {menuList.map(item => (
-          <DropdownMenuItem
-            key={item.name}
-            className="w-[200px]"
-            onSelect={() => {
-              if (handleSelect) {
-                handleSelect(item);
-              }
-            }}
-          >
-            {item.name}
+          <DropdownMenuItem key={item.link} className="min-h-9 gap-3 px-2.5 py-1.5" onSelect={() => handleSelect(item)}>
+            <item.icon className="text-muted-foreground" aria-hidden="true" />
+            <span className="flex min-w-0 flex-col">
+              {item.name}
+              {item.description && <span className="text-xs text-muted-foreground">{item.description}</span>}
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BellOff } from 'lucide-react';
-import { SettingsCard } from '@/components/settings/SettingsPage';
+import { ReloadButton, SettingsCard } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { fetchNotifications, markNotification, PersonalNotification } from '@/api/enterpriseService';
@@ -81,6 +81,9 @@ export default function Notifications({ organizationId }: { organizationId: numb
           알림 처리 중…
         </p>
       )}
+      <div className="-mb-2 flex justify-end">
+        <ReloadButton label="알림 다시 읽기" disabled={busy} onClick={() => void load()} />
+      </div>
       <SettingsCard>
         {entries.length === 0 && (
           <div className="flex flex-col items-center gap-3 px-5 py-12 text-center text-muted-foreground">
@@ -139,16 +142,11 @@ export default function Notifications({ organizationId }: { organizationId: numb
           ))}
         </ul>
       </SettingsCard>
-      <div className="flex flex-wrap items-center gap-2">
-        {next !== null && (
-          <Button variant="outline" disabled={busy} onClick={() => void load(next)}>
-            이전 알림 더 보기
-          </Button>
-        )}
-        <Button variant="ghost" disabled={busy} onClick={() => void load()}>
-          알림 다시 읽기
+      {next !== null && (
+        <Button variant="outline" className="self-start" disabled={busy} onClick={() => void load(next)}>
+          이전 알림 더 보기
         </Button>
-      </div>
+      )}
       <p className="m-0 text-xs leading-5 break-keep text-muted-foreground">
         지난 일의 기록이라 지금의 작업 상태, 파일, 접근 권한과 다를 수 있습니다. 접근 권한은 자료를 열 때 다시 확인합니다.
         목록에서 제거해도 자료나 권한, 파일 작업은 지워지지 않습니다.

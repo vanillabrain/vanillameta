@@ -9,7 +9,7 @@ async function openSalesFile(page: Page) {
   await page.goto('/data/file');
   await expect(page.getByRole('button', { name: /^(파일 선택|Choose file)$/ })).toBeEnabled({ timeout: 60000 });
   await page.locator('input[type="file"]').setInputFiles(path.join(__dirname, 'fixtures/generated/sales.csv'));
-  await page.getByRole('button', { name: /^(브라우저에서 분석|Analyze in browser)$/ }).click();
+  await page.getByRole('button', { name: /^(저장 전에 먼저 보기|Preview before saving)$/ }).click();
   await expect(page.getByText(/sales\.csv → uploaded_data/)).toBeVisible();
   await expect(datagridTable(page)).toBeVisible({ timeout: 30000 });
 }

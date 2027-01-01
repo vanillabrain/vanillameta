@@ -53,6 +53,7 @@ export const DatabaseCardList = (props: DatabaseCardListProps) => {
                 variant="ghost"
                 aria-label={t('data.selectSource', { name: item.name })}
                 aria-pressed={selected}
+                title={item.name}
                 onClick={event => {
                   event.stopPropagation();
                   handleDataClick?.(item);
@@ -62,7 +63,7 @@ export const DatabaseCardList = (props: DatabaseCardListProps) => {
                   selected && 'font-bold text-primary',
                 )}
               >
-                {item.name}
+                <span className="truncate">{item.name}</span>
               </Button>
 
               {!isViewMode && (
@@ -98,15 +99,17 @@ export const DatabaseCardList = (props: DatabaseCardListProps) => {
                       <RouterLink
                         to={'/data/source/modify/' + item.id}
                         aria-label={t('data.editItem', { name: item.name })}
+                        title={t('data.edit')}
                         onClick={event => event.stopPropagation()}
                         className="text-[#767676]"
                       >
-                        <IconEdit width="20" height="20" fill="currentColor" />
+                        <IconEdit style={{ width: 20, height: 20 }} fill="currentColor" />
                       </RouterLink>
                     </Button>
                   )}
                   <DeleteButton
                     aria-label={t('data.deleteItem', { name: item.name })}
+                    title={t('data.delete')}
                     width="20"
                     height="20"
                     fill="#767676"

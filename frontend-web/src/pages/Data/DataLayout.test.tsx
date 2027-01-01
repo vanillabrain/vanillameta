@@ -76,7 +76,7 @@ const changeAccount = () =>
 const openDelete = async () => {
   await screen.findByText(source.name);
   fireEvent.click(screen.getByRole('button', { name: `data.deleteItem ${source.name}` }));
-  await screen.findByText('현재 확인한 사용처가 없습니다. 소스 연결 정보를 영구 삭제하며 파일 정리는 별도로 실행합니다.');
+  await screen.findByText('이 데이터 소스를 쓰는 곳이 없습니다. 지금 삭제할 수 있습니다.');
 };
 beforeEach(() => {
   vi.resetAllMocks();
@@ -136,7 +136,7 @@ it('uses the source card id and refreshes only after confirmed metadata deletion
   expect(api.del).not.toHaveBeenCalled();
   api.get.mockImplementation(async path => response(path === '/database' ? [other] : { datasets: [], tables: [] }));
   fireEvent.click(screen.getByRole('button', { name: '소스 삭제' }));
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   expect(api.post).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: '파일 정리' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '닫기', exact: true }));
@@ -159,7 +159,7 @@ it('does not refresh sources or lose frozen intent on unknown delete and collaps
   fireEvent.click(screen.getByRole('button', { name: '소스 삭제' }));
   await screen.findByText(/삭제 결과를 확인하지 못했습니다/);
   fireEvent.click(screen.getByRole('button', { name: '닫기', exact: true }));
-  fireEvent.click(screen.getByRole('button', { name: '소스 삭제·파일 정리 기록' }));
+  fireEvent.click(screen.getByRole('button', { name: 'data.deleteHistory' }));
   expect(screen.getByRole('button', { name: '같은 요청으로 삭제 결과 확인' })).toBeTruthy();
   expect(api.get).toHaveBeenCalledTimes(count);
   expect(api.del).toHaveBeenCalledOnce();
@@ -167,11 +167,11 @@ it('does not refresh sources or lose frozen intent on unknown delete and collaps
 it('allows manual pending-history recovery after reload without automatic requests or mutation', async () => {
   setup();
   await screen.findByText(source.name);
-  fireEvent.click(screen.getByRole('button', { name: '소스 삭제·파일 정리 기록' }));
+  fireEvent.click(screen.getByRole('button', { name: 'data.deleteHistory' }));
   expect(api.get.mock.calls.some(([path]) => path === '/database/deletions')).toBe(false);
   api.get.mockResolvedValueOnce(response({ nextBeforeId: null, actorId: 19, organizationId: 3, entries: [] }));
   fireEvent.click(screen.getByRole('button', { name: '파일 정리 기록 읽기' }));
-  await screen.findByText('미완료 파일 정리 기록이 없습니다.');
+  await screen.findByText('정리할 파일이 남은 기록이 없습니다.');
   expect(api.del).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
 });
@@ -183,7 +183,7 @@ it('keeps another selected source when deleting a different source', async () =>
   await openDelete();
   api.get.mockImplementation(async path => response(path === '/database' ? [other] : { datasets: [], tables: [] }));
   fireEvent.click(screen.getByRole('button', { name: '소스 삭제' }));
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   fireEvent.click(screen.getByRole('button', { name: '닫기', exact: true }));
   expect(screen.getByRole('button', { name: `data.selectSource ${other.name}` }).getAttribute('aria-pressed')).toBe('true');
 });
@@ -231,7 +231,7 @@ it('hides stale source cards and previews on list read failure', async () => {
   await act(async () => {
     await client.invalidateQueries({ queryKey: ['databases'] });
   });
-  await screen.findByRole('button', { name: '목록 다시 읽기' });
+  await screen.findByRole('button', { name: 'data.retry' });
   expect(screen.queryByText(source.name)).toBeNull();
   expect(screen.queryByText(/Private preview A/)).toBeNull();
   expect(screen.queryByText(dataset.title)).toBeNull();
@@ -243,14 +243,14 @@ it('preserves view-mode dataset selection without deletion controls', async () =
   fireEvent.click(screen.getByRole('button', { name: `data.selectItem ${dataset.title}` }));
   expect(selected).toHaveBeenCalledWith(dataset);
   expect(screen.queryByRole('button', { name: `data.deleteItem ${source.name}` })).toBeNull();
-  expect(screen.queryByRole('button', { name: '소스 삭제·파일 정리 기록' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'data.deleteHistory' })).toBeNull();
 });
 it('does not clear unrelated editor draft storage when deletion confirms', async () => {
   sessionStorage.setItem('existing-sql-editor-draft', 'SELECT kept');
   setup();
   await openDelete();
   fireEvent.click(screen.getByRole('button', { name: '소스 삭제' }));
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   expect(sessionStorage.getItem('existing-sql-editor-draft')).toBe('SELECT kept');
 });
 it('does not fetch sources or delete without authentication', async () => {
@@ -259,7 +259,7 @@ it('does not fetch sources or delete without authentication', async () => {
   await act(async () => Promise.resolve());
   expect(api.get).not.toHaveBeenCalled();
   expect(api.del).not.toHaveBeenCalled();
-  expect((screen.getByRole('button', { name: '소스 삭제·파일 정리 기록' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'data.deleteHistory' }) as HTMLButtonElement).disabled).toBe(true);
 });
 it('recovers from a failed source detail read when another source is selected', async () => {
   api.get.mockImplementation(async path => {
@@ -323,4 +323,57 @@ it('shows who can see a source from its card, only where there is an organizatio
   setup();
   fireEvent.click(await screen.findByRole('button', { name: `sourceReaders.open ${source.name}` }));
   expect(await screen.findByText('mate')).toBeTruthy();
+});
+it('leads someone without any data to uploading a file, and keeps the cleanup of deleted data at hand', async () => {
+  api.get.mockResolvedValue(response([]));
+  setup();
+  expect((await screen.findByRole('link', { name: 'data.uploadFile' })).getAttribute('href')).toBe('/data/file');
+  expect(screen.getByText('data.empty')).toBeTruthy();
+  expect(screen.queryByText('data.dataset')).toBeNull();
+  expect(screen.queryByText('data.tableList')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'data.deleteHistory' }));
+  expect(screen.getByRole('dialog', { name: '삭제한 데이터의 남은 파일' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '파일 정리 기록 읽기' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '소스 삭제' })).toBeNull();
+});
+it('does not call the list empty before it was read or when it could not be read', async () => {
+  const pending = deferred();
+  api.get.mockReturnValue(pending.promise);
+  const { client } = setup();
+  expect(screen.queryByText('data.empty')).toBeNull();
+  await act(async () => pending.resolve(response([])));
+  await screen.findByText('data.empty');
+  api.get.mockRejectedValue(new Error('offline'));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ['databases'] });
+  });
+  await screen.findByRole('button', { name: 'data.retry' });
+  expect(screen.queryByText('data.empty')).toBeNull();
+});
+it('says which source is open and what to do when it has no dataset or table', async () => {
+  setup();
+  await screen.findByText(dataset.title);
+  expect(screen.getByText(`data.inside ${source.name}`)).toBeTruthy();
+  expect(screen.queryByText('data.emptyDatasets')).toBeNull();
+  expect(screen.getByText('data.emptyTables')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: `data.selectSource ${other.name}` }));
+  await screen.findByText('data.emptyDatasets');
+  expect(screen.getByText(`data.inside ${other.name}`)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'data.addDataset' }).getAttribute('href')).toBe('/data/set/create/8');
+});
+it('says on the page that a source could not be read instead of calling it empty', async () => {
+  api.get.mockImplementation(async path => {
+    if (path === '/database') return response([source]);
+    throw new Error('corrupt config');
+  });
+  setup();
+  await screen.findByText('data.insideFailed');
+  expect(screen.queryByText('data.emptyDatasets')).toBeNull();
+  expect(screen.queryByText('data.emptyTables')).toBeNull();
+});
+it('offers no way to manage data while a widget is being made', async () => {
+  setup({ isViewMode: true, setDataSet: vi.fn() });
+  await screen.findByText(dataset.title);
+  expect(screen.queryByRole('link', { name: 'data.addDataset' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'data.deleteHistory' })).toBeNull();
 });

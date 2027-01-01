@@ -90,14 +90,20 @@ export default function Organizations() {
     )
       throw new Error('organizations');
     setOrganizations(rows);
+    return rows as Organization[];
   };
   useEffect(() => {
     let initial = new AbortController();
     const load = () => {
       const signal = initial.signal;
-      void loadOrganizations(signal).catch(e => {
-        if (!signal.aborted) setError(organizationError(e));
-      });
+      void loadOrganizations(signal)
+        .then(rows => {
+          // With only one there is nothing to choose.
+          if (rows?.length === 1 && !pending.current) selectOrg(String(rows[0].id), rows);
+        })
+        .catch(e => {
+          if (!signal.aborted) setError(organizationError(e));
+        });
     };
     load();
     let sessionCheck = organizationSessionFence();
@@ -148,7 +154,7 @@ export default function Organizations() {
       throw new Error('admin');
     setState(result);
   };
-  const selectOrg = (id: string) => {
+  const selectOrg = (id: string, rows = organizations) => {
     sequence.current += 1;
     request.current?.abort();
     pending.current = false;
@@ -160,7 +166,7 @@ export default function Organizations() {
     setGroup('');
     clearOptions();
     if (!id) return;
-    const chosen = organizations.find(o => o.id === Number(id));
+    const chosen = rows.find(o => o.id === Number(id));
     void run('organization', async signal => {
       if (chosen?.role === 'admin') {
         await loadState(id, signal);
@@ -256,10 +262,9 @@ export default function Organizations() {
     set(values.includes(value) ? values.filter(v => v !== value) : [...values, value]);
   const admin = organizations.find(o => o.id === Number(org))?.role === 'admin';
   return (
-    <main className="mx-auto w-full min-w-0 max-w-6xl space-y-5 p-4 sm:p-6">
+    <main className="mx-auto w-full min-w-0 max-w-[1160px] space-y-5 px-4 pt-6 pb-10 md:px-8 md:pt-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-muted-foreground">ORGANIZATION</p>
           <h1 className="text-2xl font-semibold">조직 분석</h1>
         </div>
         <Button asChild variant="outline">
@@ -267,7 +272,8 @@ export default function Organizations() {
         </Button>
       </div>
       <p className="text-sm leading-relaxed text-muted-foreground">
-        조직 관리자는 그룹별 지표·행·열 범위를 정하고, 구성원은 허용된 분석을 읽고 질문할 수 있습니다.
+        대시보드를 조직의 그룹에 보여 줍니다. 관리자는 그룹마다 볼 수 있는 숫자와 범위를 정하고, 구성원은 허용된 분석만
+        봅니다.
       </p>
       {error && <Notice severity="error">{error}</Notice>}
       {message && <Notice severity="info">{message}</Notice>}

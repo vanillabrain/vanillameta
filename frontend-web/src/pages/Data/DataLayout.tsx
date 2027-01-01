@@ -19,11 +19,11 @@ import { Button } from '@/components/ui/button';
 import { LoadingContext } from '@/contexts/LoadingContext';
 import { SnackbarContext } from '@/contexts/AlertContext';
 import { Loading } from '@/components/loading';
+import { SettingsCard, SettingsSection } from '@/components/settings/SettingsPage';
 import ModalPopup from '@/components/ModalPopup';
 import { createColumns } from '@/utils/util';
 import DataGrid, { DataGridWrapper } from '@/components/datagrid';
 import { cn } from '@/lib/utils';
-import IconAdd from '@/assets/images/icon/ic-add.svg?react';
 
 // import { cancelAllRequests } from '@/helpers/apiHelper';
 
@@ -61,15 +61,10 @@ const isCancelledRequest = error =>
   error?.name === 'AbortError' ||
   error?.name === 'CanceledError';
 
-const sectionTitleClassName = 'text-base font-semibold text-foreground';
-
-/** 카드 목록 헤더의 등록 이동 버튼(기존 AddButton과 같은 아이콘 버튼 규격). */
-const AddLinkButton = ({ to, label, className }: { to: string; label: string; className?: string }) => (
-  <Button asChild size="icon-xs" aria-label={label} className={cn('min-w-0', className)}>
-    <RouterLink to={to}>
-      <IconAdd />
-    </RouterLink>
-  </Button>
+const EmptyNote = ({ children }: { children: React.ReactNode }) => (
+  <p className="m-0 rounded-xl border border-dashed border-border bg-background px-5 py-6 text-sm leading-6 break-keep text-muted-foreground">
+    {children}
+  </p>
 );
 
 const DataLayout = props => {
@@ -170,6 +165,10 @@ const ScopedDataLayout = props => {
     !databaseListQuery.isError && !isDatabaseInfoError && Array.isArray(databaseInfo?.datasets) ? databaseInfo.datasets : [];
   const tableList: DataTableProps[] =
     !databaseListQuery.isError && !isDatabaseInfoError && Array.isArray(databaseInfo?.tables) ? databaseInfo.tables : [];
+
+  const hasNoSource = databaseListQuery.isSuccess && databaseList.length === 0;
+  const isInfoRead = !databaseListQuery.isError && !isDatabaseInfoError && !!databaseInfo;
+  const cardGridClassName = isViewMode ? undefined : 'lg:grid-cols-2 xl:grid-cols-2';
 
   useEffect(() => {
     if (!isCurrent() || !selectedDatabase.id || (!isDatabaseInfoError && !databaseListQuery.isError)) return;
@@ -303,105 +302,148 @@ const ScopedDataLayout = props => {
   };
 
   return (
-    <div className="flex min-h-0 w-full flex-1 flex-col sm:flex-row">
-      <div className="flex w-full flex-col px-4 py-6 sm:w-[404px] sm:flex-none sm:border-r sm:border-border sm:px-6">
-        <div className="mb-4 flex flex-row flex-wrap items-center gap-3">
-          <span className={sectionTitleClassName}>{t('data.source')}</span>
-          {isViewMode ? null : (
-            <>
-              <AddLinkButton to="source/create" label={t('data.addSource')} />
-              <Button asChild size="sm" variant="outline" className="min-w-0">
-                <RouterLink to="file">{t('data.fileAnalysis')}</RouterLink>
+    <div
+      className={
+        isViewMode
+          ? 'flex min-h-0 w-full flex-1 flex-col sm:flex-row'
+          : cn('grid w-full min-w-0 gap-8', !hasNoSource && 'lg:grid-cols-[360px_minmax(0,1fr)]')
+      }
+    >
+      <div
+        className={cn(
+          'flex min-w-0 flex-col gap-4',
+          isViewMode && 'w-full px-4 py-6 sm:w-[404px] sm:flex-none sm:border-r sm:border-border sm:px-6',
+        )}
+      >
+        <SettingsSection title={t('data.source')} description={t('data.sourceHint')}>
+          {databaseListQuery.isError && (
+            <p role="alert" className="m-0 text-sm">
+              {t('data.listFailed')}{' '}
+              <Button size="sm" variant="outline" onClick={() => void databaseListQuery.refetch()}>
+                {t('data.retry')}
               </Button>
-              <Button asChild size="sm" variant="outline" className="min-w-0">
-                <RouterLink to="metric">{t('data.metric')}</RouterLink>
-              </Button>
-            </>
+            </p>
           )}
-        </div>
+          {hasNoSource ? (
+            <SettingsCard className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+              <p className="m-0 text-base font-semibold">{t('data.empty')}</p>
+              <p className="m-0 max-w-[46ch] leading-6 break-keep text-muted-foreground">{t('data.emptyHint')}</p>
+              <Button asChild className="mt-3">
+                <RouterLink to="/data/file">{t('data.uploadFile')}</RouterLink>
+              </Button>
+            </SettingsCard>
+          ) : (
+            <DatabaseCardList
+              data={databaseList}
+              selectedData={selectedDatabase}
+              isViewMode={isViewMode}
+              handleDataClick={handleDatabaseClick}
+              handleDataRemove={handleDatabaseRemove}
+              handleReaders={organization.data?.organization ? setReadersOf : undefined}
+            />
+          )}
+        </SettingsSection>
         {!isViewMode && (
           <Button
             size="sm"
-            variant="outline"
-            className="mb-3 min-w-0 whitespace-normal text-sm"
+            variant="ghost"
+            className="h-auto min-h-8 max-w-full self-start px-2 text-left font-normal whitespace-normal text-muted-foreground"
             disabled={!scope}
             onClick={() => {
               setDeleteTarget(null);
               setDeleteOpen(true);
             }}
           >
-            소스 삭제·파일 정리 기록
+            {t('data.deleteHistory')}
           </Button>
         )}
-        {databaseListQuery.isError && (
-          <p role="alert">
-            소스 목록을 읽지 못했습니다.{' '}
-            <Button size="sm" variant="outline" onClick={() => void databaseListQuery.refetch()}>
-              목록 다시 읽기
-            </Button>
-          </p>
-        )}
-        <DatabaseCardList
-          data={databaseList}
-          selectedData={selectedDatabase}
-          isViewMode={isViewMode}
-          handleDataClick={handleDatabaseClick}
-          handleDataRemove={handleDatabaseRemove}
-          handleReaders={organization.data?.organization ? setReadersOf : undefined}
-        />
       </div>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col bg-muted sm:w-[calc(100%-404px)]">
-        <div className="flex w-full flex-col px-4 pt-6 pb-2 sm:px-6">
-          <div className="mb-4 flex flex-row flex-wrap items-center gap-3">
-            <span className={sectionTitleClassName}>{t('data.dataset')}</span>
-            {isViewMode ? null : <AddLinkButton to={`set/create/${selectedDatabase.id}`} label={t('data.addDataset')} />}
-          </div>
-          <DatasetCardList
-            isViewMode={isViewMode}
-            data={datasetList}
-            selectedData={selectedDataset}
-            handleDataClick={handleDataSetClick}
-            handleDataRemove={handleDataSetRemove}
-            handleModifyClick={handleModifyClick}
-          />
-        </div>
-        <div className="flex min-h-0 w-full flex-1 flex-col px-4 pt-4 pb-6 sm:px-6">
-          <div className="mb-4 flex flex-row flex-wrap items-center gap-3">
-            <span className={sectionTitleClassName}>{t('data.tableList')}</span>
-          </div>
-          <DatasetCardList
-            isTableView
-            isViewMode={isViewMode}
-            data={tableList}
-            selectedData={selectedDataset}
-            handleDataClick={handleDataSetClick}
-            handleDataRemove={handleDataSetRemove}
-            handleModifyClick={handleModifyClick}
-          />
-          <ModalPopup
-            open={open && !databaseListQuery.isError && !isDatabaseInfoError}
-            handleClose={handleClose}
-            title={selectedDataset && (selectedDataset?.['tableName'] || selectedDataset?.['title'])}
+      {!hasNoSource && (
+        <div
+          className={cn(
+            'flex min-w-0 flex-col gap-8',
+            isViewMode
+              ? 'min-h-0 w-full flex-1 bg-muted px-4 py-6 sm:w-[calc(100%-404px)] sm:px-6'
+              : 'self-start rounded-2xl border border-border bg-card p-5 sm:p-6',
+          )}
+        >
+          {!isViewMode && selectedDatabase.id && (
+            <div className="flex min-w-0 flex-col gap-1">
+              <p className="m-0 text-base leading-6 font-semibold wrap-anywhere">
+                {t('data.inside', { name: selectedDatabase.name })}
+              </p>
+              <p className="m-0 text-[13px] leading-5 text-muted-foreground">{t('data.insideHint')}</p>
+            </div>
+          )}
+          {isDatabaseInfoError && !databaseListQuery.isError && !isCancelledRequest(databaseInfoError) && (
+            <EmptyNote>{t('data.insideFailed')}</EmptyNote>
+          )}
+          <SettingsSection
+            title={t('data.dataset')}
+            description={t('data.datasetHint')}
+            action={
+              !isViewMode &&
+              selectedDatabase.id && (
+                <Button asChild size="sm" variant="outline">
+                  <RouterLink to={`/data/set/create/${selectedDatabase.id}`}>{t('data.addDataset')}</RouterLink>
+                </Button>
+              )
+            }
           >
-            {loading ? (
-              <Loading in={loading} className="static bg-transparent" />
+            {isInfoRead && datasetList.length === 0 ? (
+              <EmptyNote>{t(isViewMode ? 'data.emptyDatasetsPick' : 'data.emptyDatasets')}</EmptyNote>
             ) : (
-              <DataGridWrapper>
-                <DataGrid
-                  minBodyHeight={100}
-                  bodyHeight={'fitToParent'}
-                  data={gridData}
-                  columns={gridColumns}
-                  columnOptions={{
-                    resizable: true,
-                  }}
-                />
-              </DataGridWrapper>
+              <DatasetCardList
+                isViewMode={isViewMode}
+                className={cardGridClassName}
+                data={datasetList}
+                selectedData={selectedDataset}
+                handleDataClick={handleDataSetClick}
+                handleDataRemove={handleDataSetRemove}
+                handleModifyClick={handleModifyClick}
+              />
             )}
-          </ModalPopup>
+          </SettingsSection>
+          <SettingsSection title={t('data.tableList')} description={t('data.tableHint')}>
+            {isInfoRead && tableList.length === 0 ? (
+              <EmptyNote>{t('data.emptyTables')}</EmptyNote>
+            ) : (
+              <DatasetCardList
+                isTableView
+                isViewMode={isViewMode}
+                className={cardGridClassName}
+                data={tableList}
+                selectedData={selectedDataset}
+                handleDataClick={handleDataSetClick}
+                handleDataRemove={handleDataSetRemove}
+                handleModifyClick={handleModifyClick}
+              />
+            )}
+          </SettingsSection>
         </div>
-      </div>
+      )}
+      <ModalPopup
+        open={open && !databaseListQuery.isError && !isDatabaseInfoError}
+        handleClose={handleClose}
+        title={selectedDataset && (selectedDataset?.['tableName'] || selectedDataset?.['title'])}
+      >
+        {loading ? (
+          <Loading in={loading} className="static bg-transparent" />
+        ) : (
+          <DataGridWrapper>
+            <DataGrid
+              minBodyHeight={100}
+              bodyHeight={'fitToParent'}
+              data={gridData}
+              columns={gridColumns}
+              columnOptions={{
+                resizable: true,
+              }}
+            />
+          </DataGridWrapper>
+        )}
+      </ModalPopup>
       <Dialog open={!!readersOf} onOpenChange={open => !open && setReadersOf(null)}>
         <DialogContent className="max-h-[90vh] min-w-0 overflow-y-auto">
           <DialogTitle className="pr-8 break-words">
@@ -427,7 +469,7 @@ const ScopedDataLayout = props => {
           }
           void queryClient.invalidateQueries({ queryKey: ['databases'] });
           void queryClient.invalidateQueries({ queryKey: ['database', receipt.sourceId] });
-          snackbar.success('소스 metadata 삭제를 확인했습니다. 관리 파일 정리 상태를 확인해 주세요.');
+          snackbar.success(t(receipt.cleanup.status === 'complete' ? 'data.sourceDeleted' : 'data.sourceDeletedFilesLeft'));
         }}
       />
     </div>

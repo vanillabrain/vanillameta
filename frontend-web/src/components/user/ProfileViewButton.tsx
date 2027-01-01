@@ -5,7 +5,6 @@ import { Building2, LucideIcon, Plug, UserRound } from 'lucide-react';
 import { Monogram } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import IconUser from '@/assets/images/icon/ic-user.svg?react';
 import { AuthContext } from '@/contexts/AuthContext';
 import Logout from '@/components/user/Logout';
 
@@ -28,11 +27,12 @@ const ProfileViewButton = () => {
         <Button
           type="button"
           variant="ghost"
+          size="icon"
           aria-label={t('profile.menu')}
           aria-haspopup="dialog"
-          className="min-w-0 p-0 hover:bg-transparent"
+          className="text-muted-foreground"
         >
-          <IconUser className="size-9 p-[7.5px]" />
+          <UserRound className="size-5" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent

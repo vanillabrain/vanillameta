@@ -1,6 +1,7 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { ChartColumn, Database, FileText, LayoutDashboard, Table2 } from 'lucide-react';
 import { AddMenuIconButton } from '@/components/button/AddIconButton';
 import CommentNotificationBell, { CommentNotificationProvider } from '@/components/comments/CommentNotificationBell';
 import ProfileViewButton from '@/components/user/ProfileViewButton';
@@ -14,11 +15,16 @@ function Header() {
   const { t, i18n } = useTranslation();
 
   const menuList = [
-    { name: t('aiArtifact.new.menu'), link: '/ai-artifacts/new' },
-    { name: t('data.source'), link: '/data/source/create' },
-    { name: t('data.dataset'), link: '/data/set/create' },
-    { name: t('nav.widget'), link: '/widget/create' },
-    { name: t('nav.dashboard'), link: '/dashboard/create?createType=dashboard' },
+    {
+      name: t('nav.artifacts'),
+      description: t('nav.artifactKinds'),
+      link: '/ai-artifacts/new',
+      icon: FileText,
+    },
+    { name: t('nav.dashboard'), link: '/dashboard/create?createType=dashboard', icon: LayoutDashboard },
+    { name: t('nav.widget'), link: '/widget/create', icon: ChartColumn },
+    { name: t('data.source'), link: '/data/source/create', icon: Database },
+    { name: t('data.dataset'), link: '/data/set/create', icon: Table2 },
   ];
 
   const navItems = [
@@ -33,6 +39,7 @@ function Header() {
     }
   };
 
+  const iconButton = 'shrink-0 text-muted-foreground';
   const language = i18n.language?.startsWith('en') ? 'en' : 'ko';
 
   return (
@@ -42,7 +49,7 @@ function Header() {
           <Logo className="shrink-0" />
           <div className="hidden sm:contents">
             <NavBar navItems={navItems} />
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
               <Select value={language} onValueChange={value => i18n.changeLanguage(value)}>
                 <SelectTrigger
                   size="sm"
@@ -56,14 +63,14 @@ function Header() {
                   <SelectItem value="en">English</SelectItem>
                 </SelectContent>
               </Select>
-              <AddMenuIconButton menuList={menuList} handleSelect={handleMenuSelect} className="shrink-0" />
-              <CommentNotificationBell className="shrink-0" />
+              <AddMenuIconButton menuList={menuList} handleSelect={handleMenuSelect} className={iconButton} />
+              <CommentNotificationBell className={iconButton} />
               <ProfileViewButton />
             </div>
           </div>
           <div className="contents sm:hidden">
             <NavBar navItems={navItems} />
-            <CommentNotificationBell className="ml-auto shrink-0" />
+            <CommentNotificationBell className={`ml-auto ${iconButton}`} />
             <ProfileViewButton />
           </div>
         </nav>

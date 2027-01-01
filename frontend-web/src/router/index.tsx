@@ -117,6 +117,7 @@ function Router() {
             <Route path=":widgetId" element={<WidgetModify />} />
           </Route>
 
+          <Route path="/reports" element={<Reports />} />
           <Route path="/explore" element={<Explore />} />
           <Route path="/organizations" element={<Organizations />} />
           <Route path="/explore/source" element={<SourceExplore />} />
@@ -138,14 +139,6 @@ function Router() {
           </Route>
           <Route path="/*" element={<Status404 />} />
         </Route>
-        <Route
-          path="/reports"
-          element={
-            <ProtectedRoute>
-              <Reports />
-            </ProtectedRoute>
-          }
-        />
         <Route
           path="/reports/new"
           element={

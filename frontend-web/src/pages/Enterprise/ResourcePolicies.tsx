@@ -2,7 +2,7 @@ import GroupDeliveries from './GroupDeliveries';
 import GroupPolicies from './GroupPolicies';
 import Deliveries from './Deliveries';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Pill } from '@/components/settings/SettingsPage';
+import { Pill, ReloadButton } from '@/components/settings/SettingsPage';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -505,7 +505,14 @@ export default function ResourcePolicies({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(16_24_40/0.04)] flex flex-col gap-3 p-5">
-        <h2 className="m-0 text-base font-semibold text-foreground">권한을 관리할 자원</h2>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <h2 className="m-0 text-base font-semibold text-foreground">권한을 관리할 자원</h2>
+          <ReloadButton
+            label="자원 목록 다시 불러오기"
+            disabled={resourcesBusy || saving}
+            onClick={() => setResourcesReload(value => value + 1)}
+          />
+        </div>
         <p className="text-xs text-muted-foreground">{t('resourceRights.hint')}</p>
         {resourcesBusy && resources.length === 0 && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -552,24 +559,17 @@ export default function ResourcePolicies({
             );
           })}
         </ul>
-        <div className="flex flex-wrap items-center gap-2">
+        {nextAfter !== null && (
           <Button
             size="sm"
             variant="outline"
-            disabled={resourcesBusy || nextAfter === null || resourcesError !== ''}
+            className="self-start"
+            disabled={resourcesBusy || resourcesError !== ''}
             onClick={() => void loadMoreResources()}
           >
             {resourcesBusy ? '불러오는 중…' : '다음 20개 더 보기'}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={resourcesBusy || saving}
-            onClick={() => setResourcesReload(value => value + 1)}
-          >
-            자원 목록 다시 불러오기
-          </Button>
-        </div>
+        )}
         {resourcesError && (
           <Notice severity="error" className="flex flex-wrap items-center gap-2">
             <span className="wrap-anywhere">{resourcesError}</span>
@@ -683,6 +683,14 @@ export default function ResourcePolicies({
               <span className="text-xs text-muted-foreground">
                 현재 조직(#{organizationId})의 직원만 지정할 수 있습니다.
               </span>
+              {pickerOpen && (
+                <ReloadButton
+                  label="직원 목록 다시 불러오기"
+                  className="ml-auto"
+                  disabled={membersBusy}
+                  onClick={() => setMembersReload(value => value + 1)}
+                />
+              )}
             </div>
             {pickerOpen && (
               <div id={pickerId} className="flex min-w-0 flex-col gap-2">
@@ -718,22 +726,16 @@ export default function ResourcePolicies({
                   ))}
                 </TextField>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={membersBusy || membersNextAfterId === null || membersError !== '' || dirty}
-                    onClick={() => void loadMoreMembers()}
-                  >
-                    {membersBusy ? '불러오는 중…' : '다음 20명 더 보기'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={membersBusy}
-                    onClick={() => setMembersReload(value => value + 1)}
-                  >
-                    직원 목록 다시 불러오기
-                  </Button>
+                  {membersNextAfterId !== null && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={membersBusy || membersError !== '' || dirty}
+                      onClick={() => void loadMoreMembers()}
+                    >
+                      {membersBusy ? '불러오는 중…' : '다음 20명 더 보기'}
+                    </Button>
+                  )}
                   <span className="text-xs text-muted-foreground">비활성 직원은 지정할 수 없습니다.</span>
                 </div>
                 {membersError && (

@@ -105,7 +105,7 @@ const drawn = p =>
 try {
   // 1. a person writes a document from the hub
   await g.goto(web + '/dashboard');
-  await g.getByRole('link', { name: '새 아티팩트' }).click();
+  await g.getByRole('link', { name: '새로 만들기' }).first().click();
   await see(g.getByText('무엇을 만들까요?'));
   await shot(g, 'p-choose');
   await g.getByRole('link', { name: /문서/ }).last().click();

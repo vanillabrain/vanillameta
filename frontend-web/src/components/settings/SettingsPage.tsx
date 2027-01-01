@@ -1,7 +1,27 @@
 import React from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, RotateCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+
+/** Reads a list again. Quiet, at the right end of the list's header or control row. */
+export function ReloadButton({
+  label,
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, 'children'> & { label: string }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      title={label}
+      className={cn('shrink-0 text-muted-foreground', className)}
+      {...props}
+    >
+      <RotateCw aria-hidden="true" />
+    </Button>
+  );
+}
 
 /** One settings screen: a large title, what it is for, and the cards below it. */
 export function SettingsPage({

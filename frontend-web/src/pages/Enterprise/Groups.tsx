@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { Pill, SettingsCard } from '@/components/settings/SettingsPage';
+import { Pill, SettingsCard, ReloadButton } from '@/components/settings/SettingsPage';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
@@ -183,6 +183,14 @@ export default function Groups() {
           그룹 처리 중…
         </p>
       )}
+      <div className="-mb-2 flex items-center justify-end gap-1">
+        {current && <span className="text-xs text-muted-foreground">다시 읽으면 초안이 초기화됩니다</span>}
+        <ReloadButton
+          label={current ? '목록 다시 읽기 (초안 초기화)' : '목록 다시 읽기'}
+          disabled={busy}
+          onClick={() => void load()}
+        />
+      </div>
       <SettingsCard className="overflow-hidden">
         {groups.length === 0 && (
           <p role="status" className="m-0 px-5 py-10 text-center text-muted-foreground">
@@ -213,16 +221,11 @@ export default function Groups() {
           ))}
         </ul>
       </SettingsCard>
-      <div className="flex flex-wrap gap-2">
-        {next !== null && (
-          <Button variant="outline" disabled={busy} onClick={() => void more(false)}>
-            그룹 더 보기
-          </Button>
-        )}
-        <Button variant="ghost" disabled={busy} onClick={() => void load()}>
-          {current ? '목록 다시 읽기 (초안 초기화)' : '목록 다시 읽기'}
+      {next !== null && (
+        <Button variant="outline" className="self-start" disabled={busy} onClick={() => void more(false)}>
+          그룹 더 보기
         </Button>
-      </div>
+      )}
       {current && (
         <SettingsCard role="region" className="flex flex-col gap-4 p-5" aria-label="그룹 구성 편집">
           <p className="text-xs text-muted-foreground">
