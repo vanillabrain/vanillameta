@@ -6,7 +6,7 @@ Login with userId/password, token issuance and refresh, logout, invalid credenti
 ## How to get to it (user POV)
 Open /login, enter credentials, submit. A signed-out visit to any app page also lands there. Sign out
 under `계정 메뉴` > `로그아웃` > `확인`. New accounts register at /signup while
-`GET /v1/access/signup-mode` returns `open`.
+`GET /v1/access/signup-mode` returns `open`, or `invite` with an invitation code. `closed` takes no new accounts.
 
 ## Driving it with Playwright
 POST /v1/login/signin with {"userId":"guest","password":"Admin!@12"} and assert accessToken exists. UI: fill the two labeled fields and click Login.

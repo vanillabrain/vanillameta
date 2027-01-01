@@ -16,4 +16,4 @@ Run the recorder under [Helpers](../SKILL.md#helpers). Check the contents loads,
 
 The article says 버전 2 while the text inside the picture still says 리비전 2. Both mean the same result.
 
-The tutorial illustrates two AI hosts. Viewing its illustrations proves guide delivery. A live host login and chart edit require separate evidence.
+The tutorial covers two AI hosts, and its consent picture shows Codex only. Viewing its illustrations proves guide delivery. A live host login and chart edit require separate evidence.
