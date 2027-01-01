@@ -144,7 +144,7 @@ function DashboardLifecyclePanel({ dashboardId, organizationId, dashboardLabel, 
         acknowledgedImpact: true,
       });
     if (!existing && !writeDashboardLifecyclePending(storageKey, dashboardId, body)) {
-      setError('미확정 요청을 보관하지 못해 저장을 시작하지 않았습니다. 세션 저장소를 확인해 주세요.');
+      setError('미확정 요청을 보관하지 못해 저장을 시작하지 않았습니다. 브라우저의 저장 공간 설정을 확인해 주세요.');
       return;
     }
     frozen.current = body;

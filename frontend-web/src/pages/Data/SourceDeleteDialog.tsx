@@ -291,7 +291,7 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
       if (isCurrent(current, scope)) setReceipt({ value, scope });
     } catch {
       if (isCurrent(current, scope))
-        setError('파일 정리 결과를 확인하지 못했습니다. 같은 영수증의 파일 정리를 명시적으로 다시 확인해 주세요.');
+        setError('파일 정리 결과를 확인하지 못했습니다. «파일 정리»를 다시 눌러 확인해 주세요.');
     } finally {
       if (operation === writeEpoch.current) {
         writeLock.current = false;
@@ -304,15 +304,19 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="min-w-0 max-h-[90vh] overflow-y-auto text-sm">
-        <DialogTitle className="break-words pr-8">소스 삭제 영향</DialogTitle>
+        <DialogTitle className="break-words pr-8">
+          {target || pending ? '데이터 소스 삭제' : '삭제한 데이터의 남은 파일'}
+        </DialogTitle>
         <DialogDescription className="break-words">
           {sessionBoundary.current ? (
-            '로그인 상태가 변경되어 이전 삭제 확인 정보를 지웠습니다. 이전 삭제가 이미 반영됐을 수 있으니 목록을 다시 확인해 주세요.'
-          ) : (
+            '로그인 상태가 바뀌어 앞의 삭제 확인을 닫았습니다. 이미 삭제됐을 수 있으니 목록을 다시 확인해 주세요.'
+          ) : target || pending ? (
             <>
-              {shownTarget?.title || '선택한 소스'} · 먼저 소스 연결 정보를 영구 삭제합니다. 관리 파일은 삭제 확정 후 별도
-              파일 정리 버튼으로 처리합니다. 외부 DB 원본과 연결된 자료는 자동으로 삭제하지 않습니다.
+              {shownTarget?.title || '선택한 소스'} · 삭제하면 이 데이터 소스가 목록에서 사라지고 되돌릴 수 없습니다. 서버에
+              올린 파일은 삭제한 뒤 «파일 정리»를 눌러 지웁니다. 회사 데이터베이스의 원본은 지우지 않습니다.
             </>
+          ) : (
+            '데이터 소스를 삭제한 뒤 서버에 남은 파일을 찾아 정리합니다.'
           )}
         </DialogDescription>
         {error && <Notice severity="error">{error}</Notice>}
@@ -321,19 +325,18 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
         {writing && <p role="status">삭제 결과 확인 중…</p>}
         {pending && (
           <p role="status" className="break-words">
-            삭제 결과가 확정될 때까지 같은 요청 번호와 기준을 보존합니다. 자동 재요청하지 않습니다. 새 로그인·로그아웃 시
-            로컬 확인 정보는 지워지며 미확정 삭제 요청의 로그인 간 복구는 지원하지 않습니다. 확정된 파일 정리 기록은 로그인
-            후 명시적으로 다시 읽을 수 있습니다.
+            삭제 결과를 알 때까지 이 요청을 기억해 둡니다. 저절로 다시 보내지는 않습니다. 로그아웃하거나 다시 로그인하면 이
+            확인을 이어 갈 수 없습니다. 삭제가 끝난 소스의 파일 정리 기록은 로그인한 뒤 다시 볼 수 있습니다.
           </p>
         )}
         {pending && pending.target.id !== target?.id && (
           <Notice severity="warning">
-            원래 대상의 미확정 요청을 보존했습니다. 같은 요청으로 원래 삭제 결과만 확인하며 새 대상은 삭제하지 않습니다.
+            앞서 보낸 삭제 요청의 결과를 아직 모릅니다. 아래 버튼은 앞의 요청만 확인하고 지금 고른 소스는 삭제하지 않습니다.
           </Notice>
         )}
         {value && !pending && (
           <div className="min-w-0 space-y-2">
-            <p>정리 대상 관리 파일 {value.managedFileCount}개</p>
+            <p>서버에 올린 파일 {value.managedFileCount}개</p>
             <ul className="min-w-0 space-y-1">
               {value.dependencies.map(entry => (
                 <li key={entry.kind} className="flex min-w-0 flex-wrap justify-between gap-2">
@@ -344,9 +347,9 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
             </ul>
             {!value.canDelete && (
               <Notice severity="warning">
-                사용처 설정이 남아 있어 삭제할 수 없습니다. 자료 참조·권한·게시를 별도로 정리하고 대기·실행 중 출력 작업을
-                명시 취소한 뒤 다시 읽어 주세요. 미만료 완료 출력 파일과 다른 소스의 파일 참조도 삭제를 차단합니다. 완료 출력
-                파일은 만료 상태를 확인해 주세요.
+                이 데이터 소스를 쓰는 곳이 남아 있어 삭제할 수 없습니다. 위에 개수가 있는 항목을 먼저 정리하고, 기다리거나
+                실행 중인 출력 작업은 취소한 뒤 «사용처 다시 읽기»를 눌러 주세요. 기한이 남은 출력 파일이 있거나 다른 소스가
+                같은 파일을 쓰고 있어도 삭제할 수 없습니다.
               </Notice>
             )}
             {value.dependencies.some(entry => /Permissions$/.test(entry.kind) && entry.count > 0) && (
@@ -356,25 +359,25 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
               </section>
             )}
             {value.weekReports > 0 && <p>{t('dataSource.weekReportsGo', { count: value.weekReports })}</p>}
-            {value.canDelete && (
-              <p>현재 확인한 사용처가 없습니다. 소스 연결 정보를 영구 삭제하며 파일 정리는 별도로 실행합니다.</p>
-            )}
+            {value.canDelete && <p>이 데이터 소스를 쓰는 곳이 없습니다. 지금 삭제할 수 있습니다.</p>}
           </div>
         )}
         {receipt && (
           <div className="min-w-0 space-y-2" role="status">
             <p>
-              소스 #{receipt.sourceId} 연결 정보 삭제 확정 · 영수증 #{receipt.receiptId}
+              소스 #{receipt.sourceId} 삭제 완료 · 기록 #{receipt.receiptId}
             </p>
             <p>
-              관리 파일 {receipt.cleanup.managedFiles}개 ·{' '}
+              서버에 올린 파일 {receipt.cleanup.managedFiles}개 ·{' '}
               {receipt.cleanup.status === 'complete'
                 ? '파일 정리 완료'
                 : receipt.cleanup.status === 'retry_required'
-                ? '파일 정리 재시도 필요'
+                ? '파일 정리를 다시 해야 함'
                 : '파일 정리 대기 중'}
             </p>
-            {receipt.cleanup.status === 'pending' && <p>다른 정리가 진행 중일 수도 있습니다. 자동 재시도하지 않습니다.</p>}
+            {receipt.cleanup.status === 'pending' && (
+              <p>다른 곳에서 정리하는 중일 수도 있습니다. 저절로 다시 시도하지는 않습니다.</p>
+            )}
             <Button
               size="sm"
               className={toolsClass}
@@ -415,11 +418,11 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
           )}
           {!history.isError && !moreError && !history.isFetching && !sessionBoundary.current && history.data && (
             <ul className="min-w-0 space-y-2">
-              {history.data.entries.length === 0 && <li>미완료 파일 정리 기록이 없습니다.</li>}
+              {history.data.entries.length === 0 && <li>정리할 파일이 남은 기록이 없습니다.</li>}
               {history.data.entries.map(entry => (
                 <li key={entry.receiptId} className="flex min-w-0 flex-wrap items-center gap-2">
                   <span>
-                    소스 #{entry.sourceId} · 영수증 #{entry.receiptId}
+                    소스 #{entry.sourceId} · 기록 #{entry.receiptId}
                   </span>
                   <Button
                     size="sm"
@@ -428,7 +431,7 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
                     disabled={writing || reading || !!pending || !scope}
                     onClick={() => void loadReceipt(entry)}
                   >
-                    영수증 #{entry.receiptId} 확인
+                    기록 #{entry.receiptId} 확인
                   </Button>
                 </li>
               ))}
@@ -447,26 +450,30 @@ export default function SourceDeleteDialog({ target, open, onOpenChange, onDelet
           )}
         </div>
         <div className="flex min-w-0 flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            className={toolsClass}
-            disabled={reading || writing || !!pending || !target || !scope || sessionBoundary.current}
-            onClick={() => void readImpact()}
-          >
-            사용처 다시 읽기
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            className={toolsClass}
-            disabled={
-              reading || writing || !!receipt || !scope || sessionBoundary.current || (!pending && !value?.canDelete)
-            }
-            onClick={() => void confirm()}
-          >
-            {pending ? '같은 요청으로 삭제 결과 확인' : '소스 삭제'}
-          </Button>
+          {(target || pending) && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                className={toolsClass}
+                disabled={reading || writing || !!pending || !target || !scope || sessionBoundary.current}
+                onClick={() => void readImpact()}
+              >
+                사용처 다시 읽기
+              </Button>
+              <Button
+                size="sm"
+                variant="destructive"
+                className={toolsClass}
+                disabled={
+                  reading || writing || !!receipt || !scope || sessionBoundary.current || (!pending && !value?.canDelete)
+                }
+                onClick={() => void confirm()}
+              >
+                {pending ? '같은 요청으로 삭제 결과 확인' : '소스 삭제'}
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="outline" className={toolsClass} onClick={() => onOpenChange(false)}>
             닫기
           </Button>

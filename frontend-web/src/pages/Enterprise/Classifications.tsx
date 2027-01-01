@@ -5,7 +5,7 @@ import {
 } from '@/api/classificationCreateStorage';
 import React, { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
-import { Pill, SettingsCard } from '@/components/settings/SettingsPage';
+import { Pill, SettingsCard, ReloadButton } from '@/components/settings/SettingsPage';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
@@ -37,7 +37,7 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
   const clearStored = () => {
     const cleared = clearClassificationCreate(session, actorId, organizationId);
     setStorageWarning(
-      cleared ? '' : '탭 복구 기록을 지우지 못했습니다. 새로고침하면 같은 UUID 요청이 다시 나타날 수 있습니다.',
+      cleared ? '' : '탭 복구 기록을 지우지 못했습니다. 새로고침하면 같은 생성 요청이 다시 나타날 수 있습니다.',
     );
     return cleared;
   };
@@ -201,8 +201,8 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
           {pending && (
             <div className="flex flex-col items-start gap-2">
               <p role="status" className="m-0 text-muted-foreground">
-                결과가 미확정입니다. 이름·조직·UUID를 고정해 같은 요청만 재확인합니다. 기록을 버려도 이미 생성된 서버 분류는
-                삭제되지 않습니다.
+                결과를 아직 확인하지 못했습니다. 이름과 조직을 그대로 둔 같은 요청만 다시 확인합니다. 기록을 버려도 서버에
+                이미 만든 분류는 삭제되지 않습니다.
               </p>
               <Button
                 variant="outline"
@@ -232,6 +232,7 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
           />
         </div>
         {page && !page.canManage && <Pill>조회 전용</Pill>}
+        <ReloadButton label="분류 목록 다시 읽기" className="ml-auto" disabled={busy || !!pending} onClick={() => load()} />
       </div>
       <SettingsCard>
         {found.length === 0 && (
@@ -302,16 +303,11 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
           ))}
         </ul>
       </SettingsCard>
-      <div className="flex flex-wrap gap-2">
-        {page?.nextAfterId && (
-          <Button variant="outline" disabled={busy || !!pending} onClick={() => load(true)}>
-            분류 더 불러오기
-          </Button>
-        )}
-        <Button variant="ghost" disabled={busy || !!pending} onClick={() => load()}>
-          분류 목록 다시 읽기
+      {!!page?.nextAfterId && (
+        <Button variant="outline" className="self-start" disabled={busy || !!pending} onClick={() => load(true)}>
+          분류 더 불러오기
         </Button>
-      </div>
+      )}
       <p className="m-0 text-xs leading-5 break-keep text-muted-foreground">
         분류는 정리용 이름입니다. 바꿔도 이미 만든 소스, 조건, 게시는 저절로 바뀌지 않습니다.
       </p>

@@ -10,6 +10,8 @@ import Seo from '@/seo/Seo';
 import ArtifactEditor from './ArtifactEditor';
 import ArtifactToolbar from './ArtifactToolbar';
 import CreateByAi from './CreateByAi';
+import { loadAiStatus } from '@/api/aiStatus';
+import { fetchContext } from '@/api/enterpriseService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
 import { draftKey } from './keptDrafts';
 import { designText, firstDesign } from './design/boards';
@@ -111,6 +113,80 @@ function NewSaved({ kind }: { kind: AiArtifactKind }) {
   );
 }
 
+/** Said instead of the request form while no AI is connected. The link is for who may open that screen. */
+function AiOff() {
+  const { t } = useTranslation();
+  const [mayConnect, setMayConnect] = useState(false);
+  useEffect(() => {
+    const abort = new AbortController();
+    // The same people the settings menu shows the screen to. Without an answer there is no link.
+    fetchContext({ signal: abort.signal }).then(
+      ({ membership, mode }) => {
+        if (!abort.signal.aborted) setMayConnect(membership?.role === 'admin' && mode === 'managed');
+      },
+      () => undefined,
+    );
+    return () => abort.abort();
+  }, []);
+  return (
+    <p className="m-0 text-center text-sm break-keep text-muted-foreground">
+      {t('aiArtifact.new.aiOff')}
+      {mayConnect && (
+        <>
+          {' '}
+          <Link to="/ai-settings" className="text-primary underline underline-offset-4">
+            {t('aiArtifact.new.aiSettings')}
+          </Link>
+        </>
+      )}
+    </p>
+  );
+}
+
+const LONGEST_WAIT_MS = 1500;
+
+/**
+ * What comes first depends on whether there is an AI, so this waits for the server's answer, but not for long.
+ * It is settled once. A form that is already on the screen may hold text, so a later answer does not take it away.
+ */
+function Choices() {
+  const { t } = useTranslation();
+  const { link } = artifactListNavigation(useLocation());
+  const [first, setFirst] = useState<'ai' | 'manual' | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const settle = (what: 'ai' | 'manual') => alive && setFirst(settled => settled ?? what);
+    void loadAiStatus().then(status => settle(status?.configured === false ? 'manual' : 'ai'));
+    const timer = window.setTimeout(() => settle('ai'), LONGEST_WAIT_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+  if (!first) return null;
+  const off = first === 'manual';
+  return (
+    <>
+      {!off && <CreateByAi examples={[1, 2, 3, 4, 5].map(number => t(`aiArtifact.ai.example${number}`))} />}
+      <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {KINDS.map(item => (
+          <li key={item}>
+            {CARDS[item].start ? (
+              <NewSaved kind={item} />
+            ) : (
+              <Link to={link(`/ai-artifacts/new?kind=${item}`)} className={CARD}>
+                <KindCard kind={item} />
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {off && <AiOff />}
+    </>
+  );
+}
+
 export default function NewArtifact() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
@@ -147,21 +223,7 @@ export default function NewArtifact() {
         <>
           <ArtifactToolbar title={<h1 className="text-base font-semibold">{t('aiArtifact.new.title')}</h1>} />
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:py-16">
-            <CreateByAi examples={[1, 2, 3, 4, 5].map(number => t(`aiArtifact.ai.example${number}`))} />
-            <h2 className="text-center text-2xl font-semibold">{t('aiArtifact.new.manual')}</h2>
-            <ul className="grid gap-3 sm:grid-cols-2">
-              {KINDS.map(item => (
-                <li key={item}>
-                  {CARDS[item].start ? (
-                    <NewSaved kind={item} />
-                  ) : (
-                    <Link to={link(`/ai-artifacts/new?kind=${item}`)} className={CARD}>
-                      <KindCard kind={item} />
-                    </Link>
-                  )}
-                </li>
-              ))}
-            </ul>
+            <Choices />
           </div>
         </>
       )}

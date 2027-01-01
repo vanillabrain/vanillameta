@@ -12,7 +12,7 @@ The first screen reads five lists: `GET /v1/dashboard/library?view=active`, `/v1
 UI: open /dashboard, assert the `내 아티팩트` heading and the `목록` / `그리드` controls, search a title in
 `제목으로 찾기`, then `검색 조건 초기화`.
 
-For file artifacts, upload HTML, PDF, and PPTX through the hub dialog (`파일 자산 업로드`), then open the
+For file artifacts, upload HTML, PDF, and PPTX through the hub dialog (`더 보기` > `파일 올리기`), then open the
 new list row and prove the resulting detail at `/artifacts/files/<id>`.
 HTML must render in an iframe with `sandbox=""` and no script side effects. PDF must expose an
 `application/pdf` object and downloadable bytes; PPTX intentionally shows metadata and download

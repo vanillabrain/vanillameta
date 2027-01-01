@@ -39,7 +39,7 @@ it('connects both file workflows without invoking AI or installing a sample', ()
   render(<GettingStarted />);
   fireEvent.click(screen.getByRole('button', { name: '매출·환불 파일 연결' }));
   expect(mocks.navigate).toHaveBeenLastCalledWith('/commerce?import=1');
-  fireEvent.click(screen.getByRole('button', { name: '일반 CSV·JSON·Parquet 분석' }));
+  fireEvent.click(screen.getByRole('button', { name: '파일 분석하기' }));
   expect(mocks.navigate).toHaveBeenLastCalledWith('/data/file');
   expect(mocks.post).not.toHaveBeenCalled();
 });
@@ -59,7 +59,7 @@ it('drops the database card when only local-file engines remain connectable', as
   mocks.get.mockResolvedValue({ data: { data: [{ type: 'sqlite', engine: 'sqlite3' }] } });
   render(<GettingStarted />);
   await waitFor(() => expect(screen.queryByRole('button', { name: '데이터 연결 관리' })).toBeNull());
-  expect(screen.getByRole('button', { name: '일반 CSV·JSON·Parquet 분석' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '파일 분석하기' })).toBeTruthy();
 });
 it('keeps the database card when the type list cannot be read', async () => {
   mocks.get.mockRejectedValue(new Error('offline'));
@@ -86,7 +86,7 @@ it('blocks repeated activation while pending and rejects an invalid success payl
         resolve = r;
       }),
   );
-  render(<GettingStarted returning />);
+  render(<GettingStarted />);
   const button = screen.getByRole('button', { name: '샘플 대시보드 보기' });
   fireEvent.click(button);
   fireEvent.click(button);

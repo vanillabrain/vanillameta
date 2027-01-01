@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +9,7 @@ import ImgCardList from '@/components/ImgCardList';
 import ConfirmCancelButton from '@/components/button/ConfirmCancelButton';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
+import { SettingsCard, SettingsSection } from '@/components/settings/SettingsPage';
 import DatabaseService from '@/api/databaseService';
 import { STATUS } from '@/constant';
 import { getDatabaseIcon } from '@/widget/utils/iconUtil';
@@ -19,8 +20,6 @@ import { SnackbarContext } from '@/contexts/AlertContext';
 import { LoadingContext } from '@/contexts/LoadingContext';
 import SnowflakeDatabaseForm from '@/pages/Data/DataSource/form/SnowflakeDatabaseForm';
 import OracleDatabaseForm from '@/pages/Data/DataSource/form/OracleDatabaseForm';
-
-const stepTitleClassName = 'mb-4 block text-base font-semibold text-foreground sm:text-lg';
 
 /** Engines that read a file of this server. They are always listed. */
 const FILE_ENGINES = ['duckdb', 'sqlite', 'sqlite3', 'better-sqlite3'];
@@ -268,6 +267,8 @@ function DataSource() {
     setFormData({ type: item.type, ...(['pg', 'mysql2'].includes(item.engine) && { default: { ssl: TLS_UNCHECKED } }) });
   };
 
+  const onlyFiles = typeList.length > 0 && typeList.every(({ engine }) => FILE_ENGINES.includes(engine));
+
   const handleCancelClick = () => {
     navigate('/data');
   };
@@ -293,7 +294,7 @@ function DataSource() {
         return <SnowflakeDatabaseForm testConnect={testConnect} formData={formData} setFormData={setFormData} />;
       case undefined:
         return (
-          <p className="flex min-h-40 items-center justify-center rounded-lg border border-dashed border-border bg-background px-4 text-sm text-muted-foreground">
+          <p className="flex min-h-40 items-center justify-center rounded-2xl border border-dashed border-border bg-background px-4 text-sm text-muted-foreground">
             {t('dataSource.selectType')}
           </p>
         );
@@ -313,10 +314,10 @@ function DataSource() {
           cancelProps={{ onClick: handleCancelClick }}
         />
       }
-      className="p-0"
+      contained
     >
       {isModifyMode && sourceError ? (
-        <Notice severity="error" className="m-4 flex flex-wrap items-center gap-3">
+        <Notice severity="error" className="flex flex-wrap items-center gap-3">
           <span className="break-words">{t('dataSource.accessUnavailable')}</span>
           <Button variant="ghost" size="sm" onClick={() => navigate('/data')}>
             {t('data.cancel')}
@@ -325,35 +326,42 @@ function DataSource() {
       ) : savedDatabase?.engine === 'duckdb' ? (
         <Navigate to={fileReplacementPath(sourceId)} replace />
       ) : savedDatabase && FILE_ENGINES.includes(savedDatabase.engine) ? (
-        <div className="p-4 sm:p-6">{fileSourceGuide()}</div>
+        fileSourceGuide()
       ) : isModifyMode &&
         savedDatabase &&
         typeList.length > 0 &&
         !typeList.some(item => item.type === savedDatabase.type) ? (
-        <Notice severity="info" className="m-4 flex flex-wrap items-center gap-3">
+        <Notice severity="info" className="flex flex-wrap items-center gap-3">
           <span className="break-words">{t('dataSource.typeUnavailable')}</span>
           <Button variant="ghost" size="sm" onClick={() => navigate('/data')}>
             {t('data.cancel')}
           </Button>
         </Notice>
       ) : (
-        <div className="w-full">
-          <div className="px-4 py-6 sm:px-6">
-            <span className={stepTitleClassName}>{t('dataSource.step1')}</span>
+        <div className="flex w-full min-w-0 flex-col gap-8">
+          {!isModifyMode && (
+            <SettingsCard className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+              <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
+                <h2 className="m-0 text-base leading-6 font-semibold">{t('dataSource.fileTitle')}</h2>
+                <p className="m-0 leading-6 break-keep text-muted-foreground">{t('dataSource.fileHint')}</p>
+                {onlyFiles && <p className="m-0 leading-6 break-keep text-muted-foreground">{t('dataSource.onlyFiles')}</p>}
+              </div>
+              <Button asChild variant={onlyFiles ? 'default' : 'outline'}>
+                <Link to="/data/file">{t('dataSource.uploadFile')}</Link>
+              </Button>
+            </SettingsCard>
+          )}
+          <SettingsSection title={t('dataSource.step1')}>
             <ImgCardList
               data={typeList}
               selectedType={dataType}
               setSelectedType={setDataType}
               handleTypeClick={handleTypeClick}
             />
-            {typeList.length > 0 && typeList.every(({ engine }) => FILE_ENGINES.includes(engine)) && (
-              <p className="mt-4 text-sm text-muted-foreground">{t('dataSource.onlyFiles')}</p>
-            )}
-          </div>
-          <div className="border-t border-border bg-muted px-4 py-6 sm:px-6">
-            <span className={stepTitleClassName}>{t('dataSource.step2')}</span>
+          </SettingsSection>
+          <SettingsSection title={t('dataSource.step2')} description={t('dataSource.step2Hint')}>
             {dbType()}
-          </div>
+          </SettingsSection>
         </div>
       )}
     </PageTitleBox>

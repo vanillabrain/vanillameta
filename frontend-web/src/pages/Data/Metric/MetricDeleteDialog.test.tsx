@@ -39,7 +39,7 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-const ready = () => screen.findByText('현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.');
+const ready = () => screen.findByText('이 지표를 쓰는 곳이 없습니다. 삭제하면 지표 목록에서 사라집니다.');
 function Harness({ selected = target, deleted = vi.fn() }: any) {
   const [open, setOpen] = useState(true);
   return (
@@ -63,7 +63,7 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   const deleted = vi.fn();
   render(<Harness deleted={deleted} />);
   await ready();
-  expect(screen.getByRole('dialog', { name: '지표 삭제 영향' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '지표 삭제' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith('/metric/7/delete-impact', undefined, {
     signal: expect.anything(),
@@ -101,7 +101,7 @@ it('names the artifacts that read the metric where they can be opened, and never
   expect(await screen.findByText(/이 지표를 읽는 아티팩트: 3개/)).toBeTruthy();
   expect(screen.getByRole('link', { name: '주간 현황' }).getAttribute('href')).toBe('/ai-artifacts/abc');
   expect(screen.getByText(/이름을 보여 주지 않는 것: 2개/)).toBeTruthy();
-  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
+  expect(screen.queryByText(/이 지표를 쓰는 곳이 없습니다/)).toBeNull();
   expect(button('지표 삭제').disabled).toBe(false);
 });
 it('says so when an artifact does not show which metrics it reads', async () => {
@@ -110,7 +110,7 @@ it('says so when an artifact does not show which metrics it reads', async () => 
   api.get.mockResolvedValueOnce(response(impact({ artifacts: { reading: { count: 0, open: [] }, unclear } })));
   render(<Harness />);
   expect(await screen.findByText(/알 수 없는 아티팩트: 1개/)).toBeTruthy();
-  expect(screen.queryByText(/현재 확인한 사용처가 없습니다/)).toBeNull();
+  expect(screen.queryByText(/이 지표를 쓰는 곳이 없습니다/)).toBeNull();
 });
 it.each(Object.keys(metricDeletionDependencyLabels))('blocks %s without auto-stopping any reference', async kind => {
   api.get.mockResolvedValueOnce(
@@ -122,7 +122,7 @@ it.each(Object.keys(metricDeletionDependencyLabels))('blocks %s without auto-sto
     ),
   );
   render(<Harness />);
-  await screen.findByText(/사용처 설정이 남아 있어 삭제할 수 없습니다/);
+  await screen.findByText(/쓰는 곳이 남아 있어 삭제할 수 없습니다/);
   expect(screen.getByText(metricDeletionDependencyLabels[kind])).toBeTruthy();
   expect(screen.getByText('2개')).toBeTruthy();
   expect(button('지표 삭제').disabled).toBe(true);
@@ -345,7 +345,7 @@ it('withdraws old private title and pending intent before the session-change clo
   api.del.mockRejectedValueOnce(new Error('unknown result'));
   click('지표 삭제');
   await screen.findByText(/삭제 결과를 확인하지 못했습니다/);
-  expect(screen.getByText(/로그인 간 요청 복구는 지원하지 않습니다/)).toBeTruthy();
+  expect(screen.getByText(/다시 로그인하면 이 확인을 이어 갈 수 없습니다/)).toBeTruthy();
   api.get.mockRejectedValue({ response: { status: 403 } });
   act(() => {
     setToken('account-B');
@@ -412,7 +412,7 @@ it('preserves unknown intent and private title through a healthy same-actor toke
     setToken(token(2), true);
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
-  expect(screen.getByRole('dialog', { name: '지표 삭제 영향' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '지표 삭제' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
   expect(button('같은 요청으로 삭제 결과 확인').disabled).toBe(false);
   expect(api.get).toHaveBeenCalledTimes(1);
@@ -483,8 +483,8 @@ it('explains independent cancellation for active export jobs and never cancels t
     ),
   );
   render(<Harness />);
-  await screen.findByText(/별도로 명시 취소한 뒤 사용처를 다시 읽어 주세요/);
-  expect(screen.getByText(/완료·실패·취소된 출력 작업의 파일과 기록은 삭제를 차단하지 않습니다/)).toBeTruthy();
+  await screen.findByText(/출력 작업은 취소한 뒤 «사용처 다시 읽기»를 눌러 주세요/);
+  expect(screen.getByText(/이미 끝난 출력 작업은 삭제를 막지 않습니다/)).toBeTruthy();
   expect(button('지표 삭제').disabled).toBe(true);
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.del).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, expect, it, afterEach, beforeEach } from 'vitest';
@@ -35,9 +35,12 @@ vi.mock('react-i18next', async () => {
   return {
     useTranslation: () => ({
       t: (key: string, values: Record<string, string | number> = {}) => {
-        const text = key.startsWith('artifact.')
-          ? Object.entries(ko.artifact).find(([name]) => name === key.slice(9))?.[1] ?? key
-          : key;
+        const text =
+          key === 'aiArtifact.sharedBy'
+            ? ko.aiArtifact.sharedBy
+            : key.startsWith('artifact.')
+            ? Object.entries(ko.artifact).find(([name]) => name === key.slice(9))?.[1] ?? key
+            : key;
         return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values[name] ?? ''));
       },
     }),
@@ -133,6 +136,22 @@ const deferred = () => {
 const readsOf = (path: string) => api.get.mock.calls.filter(call => call[0] === path).length;
 const libraryReads = () => readsOf('/dashboard/library');
 const supplementaryReads = () => [readsOf('/documents'), readsOf('/artifacts/files'), readsOf('/ai-artifacts')];
+/** Opens the ⋯ menu of a row, or of the page without a title, and returns one of its items. */
+const inMenu = (name: string, title?: string) => {
+  if (!screen.queryByRole('menu')) {
+    const more = screen.getByRole('button', { name: title ? `${title} · 더 보기` : '더 보기' });
+    more.focus();
+    fireEvent.keyDown(more, { key: 'Enter' });
+  }
+  return within(screen.getByRole('menu')).getByRole('menuitem', { name });
+};
+const closeMenu = () => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+const choose = (title: string, name: string) => fireEvent.click(inMenu(name, title));
+const blocked = (title: string, name: string) => {
+  const disabled = inMenu(name, title).getAttribute('aria-disabled') === 'true';
+  closeMenu();
+  return disabled;
+};
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 function Destination() {
@@ -193,8 +212,8 @@ afterEach(() => {
 });
 
 it.each([
-  ['AI 대시보드 만들기', '/studio/new'],
-  ['nav.dashboard', '/dashboard/create?createType=dashboard'],
+  ['list.dashboardByAi', '/studio/new'],
+  ['list.dashboardByHand', '/dashboard/create?createType=dashboard'],
   ['list.recommend', '/dashboard/create?createType=recommend'],
 ])('routes the %s menu to its intended workflow', async (name, destination) => {
   show();
@@ -220,17 +239,18 @@ it('releases the loading overlay on a save handoff and preserves broad dashboard
 it('preserves title, Studio, rename and delete actions in the new authorized list', async () => {
   show();
   await screen.findByText('Alpha analysis');
-  expect(screen.getByRole('link', { name: 'Alpha analysis · Studio 열기' }).getAttribute('href')).toBe(
-    '/dashboard/45/studio',
-  );
+  expect(inMenu('스튜디오 열기', 'Alpha analysis').getAttribute('href')).toBe('/dashboard/45/studio');
+  closeMenu();
   expect(screen.getByText('Beta dashboard').closest('a')?.getAttribute('href')).toBe('/dashboard/28');
-  expect(screen.queryByRole('link', { name: 'Beta dashboard · Studio 열기' })).toBeNull();
-  click('Beta dashboard · 삭제');
+  inMenu('편집', 'Beta dashboard');
+  expect(screen.queryByRole('menuitem', { name: '스튜디오 열기' })).toBeNull();
+  closeMenu();
+  choose('Beta dashboard', '삭제');
   await screen.findByText('현재 확인한 사용처 설정이 없습니다. 삭제하면 원본 대시보드를 되돌릴 수 없습니다.');
   expect(api.del).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  click('Beta dashboard · 수정');
+  choose('Beta dashboard', '편집');
   expect(await screen.findByText(/이동 완료 \/dashboard\/modify/)).toBeTruthy();
   expect(
     api.get.mock.calls.every(call =>
@@ -243,21 +263,21 @@ it('preserves title, Studio, rename and delete actions in the new authorized lis
 it('shows creating an AI artifact as the one filled home action, first in reading order', async () => {
   show();
   await screen.findByText('Alpha analysis');
-  const create = screen.getByRole('link', { name: 'aiArtifact.new.title' });
+  const create = screen.getByRole('link', { name: '새로 만들기' });
   const add = button('list.addDashboard');
-  const upload = button('fileArtifact.upload');
+  const more = button('더 보기');
   expect(create.getAttribute('href')).toContain('/ai-artifacts/new');
   expect(create.className).toContain('bg-primary');
   expect(add.className).not.toContain('bg-primary');
-  expect(upload.className).not.toContain('bg-primary');
+  expect(more.className).not.toContain('bg-primary');
   expect(create.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(add.compareDocumentPosition(upload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(add.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 it('defaults to active, archives with the confirmed organization/version, and restores from the archive', async () => {
   show();
   await screen.findByText('Alpha analysis');
   expect(api.get).toHaveBeenCalledWith('/dashboard/library', { view: 'active' }, { signal: expect.anything() });
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   await waitFor(() => expect(screen.queryByText('Alpha analysis')).toBeNull());
   expect(api.put).toHaveBeenCalledWith('/dashboard/45/library', {
     archived: true,
@@ -270,7 +290,7 @@ it('defaults to active, archives with the confirmed organization/version, and re
   click('보관함');
   await screen.findByText('Archived analysis');
   api.put.mockResolvedValueOnce(receipt({ dashboardId: 9, archived: false, version: 5 }));
-  click('Archived analysis · 복원');
+  choose('Archived analysis', '복원');
   await waitFor(() => expect(screen.queryByText('Archived analysis')).toBeNull());
   expect(api.put).toHaveBeenLastCalledWith('/dashboard/9/library', {
     archived: false,
@@ -278,7 +298,7 @@ it('defaults to active, archives with the confirmed organization/version, and re
     expectedOrganizationId: 7,
     expectedActorId: 7,
   });
-  expect(button('기본 목록')).toBeTruthy();
+  expect(button('내 아티팩트').getAttribute('aria-pressed')).toBe('false');
 });
 it('keeps legacy no-organization accounts readable without archive controls', async () => {
   api.get.mockImplementation(
@@ -287,10 +307,11 @@ it('keeps legacy no-organization accounts readable without archive controls', as
   );
   show();
   await screen.findByText('Alpha analysis');
-  expect(screen.queryByRole('button', { name: / · 보관$/ })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Alpha analysis · Studio 열기' })).toBeTruthy();
+  expect(inMenu('스튜디오 열기', 'Alpha analysis')).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: '보관' })).toBeNull();
+  closeMenu();
   click('보관함');
-  await screen.findByText('보관한 항목이 없습니다.');
+  await screen.findByText('보관한 아티팩트가 없습니다.');
   expect(screen.queryByText('Alpha analysis')).toBeNull();
   expect(api.put).not.toHaveBeenCalled();
 });
@@ -301,19 +322,19 @@ it.each(['unknown', '409'])('keeps filters and locks repeat writes after %s unti
   fireEvent.change(screen.getByLabelText('아티팩트 유형'), { target: { value: 'analysis' } });
   fireEvent.change(screen.getByLabelText('아티팩트 정렬'), { target: { value: 'title' } });
   api.put.mockRejectedValueOnce(kind === '409' ? { response: { status: 409 } } : new Error('lost write reply'));
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   await screen.findByRole('alert');
   expect((screen.getByLabelText('아티팩트 제목 검색') as HTMLInputElement).value).toBe('Alpha');
   expect((screen.getByLabelText('아티팩트 유형') as HTMLSelectElement).value).toBe('analysis');
   expect((screen.getByLabelText('아티팩트 정렬') as HTMLSelectElement).value).toBe('title');
-  expect(button('Alpha analysis · 보관').disabled).toBe(true);
-  click('Alpha analysis · 보관');
+  expect(blocked('Alpha analysis', '보관')).toBe(true);
+  choose('Alpha analysis', '보관');
   expect(api.put).toHaveBeenCalledTimes(1);
   api.get.mockResolvedValueOnce(library('active', [{ ...alpha, library: { archived: false, version: 8 } }]));
   click('목록 다시 읽기');
-  await waitFor(() => expect(button('Alpha analysis · 보관').disabled).toBe(false));
+  await waitFor(() => expect(blocked('Alpha analysis', '보관')).toBe(false));
   api.put.mockResolvedValueOnce(receipt({ version: 9 }));
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
   expect(api.put).toHaveBeenLastCalledWith('/dashboard/45/library', {
     archived: true,
@@ -379,7 +400,7 @@ it('ignores old account read and write responses after a login generation change
   show();
   await screen.findByText('Alpha analysis');
   api.put.mockReturnValueOnce(pending.promise);
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'Other account' }], 22, true, 22));
   act(() => {
     changeLogin();
@@ -389,14 +410,14 @@ it('ignores old account read and write responses after a login generation change
   await act(async () => pending.resolve(receipt()));
   expect(screen.getByText('Other account')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(button('Other account · 보관').disabled).toBe(false);
+  expect(blocked('Other account', '보관')).toBe(false);
 });
 it('fences an older write when a refreshed list establishes a different organization', async () => {
   const pending = deferred();
   const { client } = show();
   await screen.findByText('Alpha analysis');
   api.put.mockReturnValueOnce(pending.promise);
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   expect(api.put).toHaveBeenCalledWith('/dashboard/45/library', {
     archived: true,
     expectedVersion: 2,
@@ -410,10 +431,10 @@ it('fences an older write when a refreshed list establishes a different organiza
   await screen.findByText('Current organization');
   await act(async () => pending.resolve(receipt()));
   expect(screen.getByText('Current organization')).toBeTruthy();
-  expect(button('Current organization · 보관').disabled).toBe(true);
+  expect(blocked('Current organization', '보관')).toBe(true);
   api.get.mockResolvedValueOnce(library('active', [{ ...alpha, title: 'Current organization' }], 22));
   click('목록 다시 읽기');
-  await waitFor(() => expect(button('Current organization · 보관').disabled).toBe(false));
+  await waitFor(() => expect(blocked('Current organization', '보관')).toBe(false));
 });
 it.each([{ version: 2 }, { version: 1 }, { organizationId: 22 }, { dashboardId: 28 }, { archived: false }])(
   'rejects an inconsistent archive receipt: %j',
@@ -443,16 +464,16 @@ it('reports pending archive state, blocks double writes and does not pretend an 
   show();
   await screen.findByText('Alpha analysis');
   api.put.mockReturnValueOnce(pending.promise);
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   expect(screen.getByText('보관·복원 처리 중…')).toBeTruthy();
   expect(button('보관함').disabled).toBe(true);
-  expect(button('Alpha analysis · 보관').disabled).toBe(true);
-  click('Alpha analysis · 보관');
+  expect(blocked('Alpha analysis', '보관')).toBe(true);
+  choose('Alpha analysis', '보관');
   expect(api.put).toHaveBeenCalledTimes(1);
   await act(async () => pending.resolve(receipt({ version: 2 })));
   await screen.findByRole('alert');
   expect(screen.getByText('Alpha analysis')).toBeTruthy();
-  expect(button('Alpha analysis · 보관').disabled).toBe(true);
+  expect(blocked('Alpha analysis', '보관')).toBe(true);
   expect(screen.queryByText('보관·복원 처리 중…')).toBeNull();
   expect(api.put).toHaveBeenCalledTimes(1);
 });
@@ -651,7 +672,7 @@ it('keeps unknown writes blocked when explicit reload fails, then uses the new c
   show();
   await screen.findByText('Alpha analysis');
   api.put.mockRejectedValueOnce({ response: { status: 409 } });
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   await screen.findByRole('alert');
   api.get.mockRejectedValueOnce(new Error('offline'));
   click('목록 다시 읽기');
@@ -660,9 +681,9 @@ it('keeps unknown writes blocked when explicit reload fails, then uses the new c
   expect(api.put).toHaveBeenCalledTimes(1);
   api.get.mockResolvedValueOnce(library('active', [{ ...alpha, library: { archived: false, version: 0 } }], 22));
   click('목록 다시 읽기');
-  await waitFor(() => expect(button('Alpha analysis · 보관').disabled).toBe(false));
+  await waitFor(() => expect(blocked('Alpha analysis', '보관')).toBe(false));
   api.put.mockResolvedValueOnce(receipt({ organizationId: 22, version: 1 }));
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
   expect(api.put).toHaveBeenLastCalledWith('/dashboard/45/library', {
     archived: true,
@@ -758,7 +779,7 @@ it('fences late fallback writes after a different token becomes current', async 
   await screen.findByText('Alpha analysis');
   const pending = deferred();
   api.put.mockReturnValueOnce(pending.promise);
-  click('Alpha analysis · 보관');
+  choose('Alpha analysis', '보관');
   api.get.mockResolvedValueOnce(library('active', [{ ...beta, title: 'Fallback current account' }], 22, true, 22));
   act(() => {
     localStorage.setItem('accessToken', JSON.stringify('account-B-token'));
@@ -767,7 +788,7 @@ it('fences late fallback writes after a different token becomes current', async 
   await screen.findByText('Fallback current account');
   await act(async () => pending.resolve(receipt()));
   expect(screen.getByText('Fallback current account')).toBeTruthy();
-  expect(button('Fallback current account · 보관').disabled).toBe(false);
+  expect(blocked('Fallback current account', '보관')).toBe(false);
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -790,8 +811,8 @@ it('keeps one scope and one mutation callback in StrictMode with malformed optio
   expect(personalLibrarySessionScope()).not.toBe(session);
   const pending = deferred();
   api.put.mockReturnValueOnce(pending.promise);
-  click('StrictMode next login · 보관');
-  click('StrictMode next login · 보관');
+  choose('StrictMode next login', '보관');
+  choose('StrictMode next login', '보관');
   expect(api.put).toHaveBeenCalledTimes(1);
   await act(async () => pending.resolve(receipt({ dashboardId: 28, organizationId: 22, version: 1 })));
   await waitFor(() => expect(screen.queryByText('StrictMode next login')).toBeNull());
@@ -875,7 +896,7 @@ it.each([undefined, null, 0, -1, 1.5, '7'])(
     show();
     await screen.findByText('목록을 확인하지 못했습니다. 목록을 다시 읽어 주세요.');
     expect(screen.queryByText('Alpha analysis')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Alpha analysis · 보관' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Alpha analysis · 더 보기' })).toBeNull();
     await expect(savePersonalLibrary(alpha, 7, actorId as any)).rejects.toThrow();
     expect(api.put).not.toHaveBeenCalled();
   },
@@ -886,7 +907,7 @@ it('sends the server-confirmed actor rather than the decoded JWT claim with the 
   show();
   await screen.findByText('Beta dashboard');
   api.put.mockResolvedValueOnce(receipt({ dashboardId: 28, version: 1 }));
-  click('Beta dashboard · 보관');
+  choose('Beta dashboard', '보관');
   await waitFor(() => expect(screen.queryByText('Beta dashboard')).toBeNull());
   expect(api.put).toHaveBeenCalledWith('/dashboard/28/library', {
     archived: true,
@@ -904,7 +925,7 @@ it('pins the confirmed actor in the body even if the interceptor would receive a
     setToken(TOKEN_B, true);
     throw { response: { status: 409 } };
   });
-  click('Beta dashboard · 보관');
+  choose('Beta dashboard', '보관');
   await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
   expect(api.put).toHaveBeenCalledWith('/dashboard/28/library', {
     archived: true,
@@ -919,7 +940,7 @@ it('refreshes the library only after a shared dialog confirms a deletion receipt
   const { client } = show();
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   await screen.findByText('Beta dashboard');
-  click('Beta dashboard · 삭제');
+  choose('Beta dashboard', '삭제');
   await screen.findByText('현재 확인한 사용처 설정이 없습니다. 삭제하면 원본 대시보드를 되돌릴 수 없습니다.');
   expect(invalidate).not.toHaveBeenCalled();
   expect(api.del).not.toHaveBeenCalled();
@@ -940,7 +961,7 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
   const { client } = show();
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   await screen.findByText('Beta dashboard');
-  click('Beta dashboard · 삭제');
+  choose('Beta dashboard', '삭제');
   await screen.findByText('현재 확인한 사용처 설정이 없습니다. 삭제하면 원본 대시보드를 되돌릴 수 없습니다.');
   api.del.mockRejectedValueOnce(new Error('committed but receipt lost'));
   fireEvent.click(screen.getByRole('button', { name: '대시보드 삭제' }));
@@ -952,7 +973,7 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
     return emptySupplementary(path) ?? library(params.view);
   });
   fireEvent.click(screen.getByRole('button', { name: '닫기' }));
-  click('Alpha analysis · 삭제');
+  choose('Alpha analysis', '삭제');
   expect(screen.getByRole('dialog', { name: '대시보드 삭제 영향' })).toBeTruthy();
   expect(screen.getByText(/원래 대상의 미확정 요청을 보존했습니다/)).toBeTruthy();
   expect(screen.getByText(/Beta dashboard · 사용처 설정을 먼저 확인합니다/)).toBeTruthy();
@@ -968,7 +989,7 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
   expect(api.del.mock.calls[1]).toEqual(['/dashboard/28', { data: original }]);
   expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboards'] });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  await screen.findByRole('button', { name: 'Alpha analysis · 삭제' });
+  await screen.findByRole('button', { name: 'Alpha analysis · 더 보기' });
   api.get.mockResolvedValueOnce(
     response({
       dashboardId: 45,
@@ -979,7 +1000,7 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
       dependencies: Object.keys(deletionDependencyLabels).map(kind => ({ kind, count: 0 })),
     }),
   );
-  click('Alpha analysis · 삭제');
+  choose('Alpha analysis', '삭제');
   await screen.findByText('현재 확인한 사용처 설정이 없습니다. 삭제하면 원본 대시보드를 되돌릴 수 없습니다.');
   expect((screen.getByRole('button', { name: '대시보드 삭제' }) as HTMLButtonElement).disabled).toBe(false);
   expect(api.get).toHaveBeenLastCalledWith('/dashboard/45/delete-impact', undefined, { signal: expect.anything() });
@@ -988,10 +1009,10 @@ it('keeps the always-mounted dialog frozen across unknown-close and another card
 
 it('loads the archived URL scope and retains search and grid while switching to active', async () => {
   show('/dashboard?artifactView=archived&artifactDisplay=grid&artifactQuery=analysis');
-  expect(await screen.findByRole('link', { name: 'Archived analysis · 열기' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: 'Archived analysis' })).toBeTruthy();
   expect(api.get.mock.calls.some(([url, params]) => url === '/dashboard/library' && params.view === 'archived')).toBe(true);
-  click('기본 목록');
-  expect(await screen.findByRole('link', { name: 'Alpha analysis · 열기' })).toBeTruthy();
+  click('내 아티팩트');
+  expect(await screen.findByRole('link', { name: 'Alpha analysis' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '그리드' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.getByDisplayValue('analysis')).toBeTruthy();
   expect(api.get.mock.calls.some(([url, params]) => url === '/dashboard/library' && params.view === 'active')).toBe(true);
@@ -1055,11 +1076,15 @@ it('does not call the shared tab empty while shared AI artifacts are still loadi
   click('공유받음');
   await flush();
   expect(
-    screen.queryByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+    screen.queryByText(
+      '아직 공유받은 아티팩트가 없습니다. 동료가 공유한 보고서, 대시보드, 문서·슬라이드 등이 여기에 보입니다. 연결 문서와 권한으로 열린 대시보드는 ‘내 아티팩트’에 있습니다.',
+    ),
   ).toBeNull();
   await act(async () => pending.resolve({ items: [] }));
   expect(
-    await screen.findByText('공유받은 분석·보고서·AI 아티팩트가 없습니다. 받은 자료는 읽기 전용으로 표시됩니다.'),
+    await screen.findByText(
+      '아직 공유받은 아티팩트가 없습니다. 동료가 공유한 보고서, 대시보드, 문서·슬라이드 등이 여기에 보입니다. 연결 문서와 권한으로 열린 대시보드는 ‘내 아티팩트’에 있습니다.',
+    ),
   ).toBeTruthy();
 });
 
@@ -1172,4 +1197,44 @@ it('keeps hub controls and report links mounted through visibility checks and cl
   expect(button('그리드')).toBe(grid);
   fireEvent.click(grid);
   expect(grid.getAttribute('aria-pressed')).toBe('true');
+});
+
+it.each([
+  ['보고서', '/reports'],
+  ['docConnection.title', '/documents'],
+  ['aiConnections.title', '/ai-connections'],
+  ['조직 분석', '/organizations'],
+])('reaches %s from the page menu', async (name, destination) => {
+  show();
+  await screen.findByText('Alpha analysis');
+  fireEvent.click(inMenu(name));
+  expect(await screen.findByText('이동 완료 ' + destination)).toBeTruthy();
+});
+
+it('opens the upload from the page menu and hands the focus back when it closes', async () => {
+  show();
+  await screen.findByText('Alpha analysis');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(inMenu('fileArtifact.upload'));
+  await screen.findByRole('dialog', { name: 'fileArtifact.upload' });
+  click('fileArtifact.cancel');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(button('더 보기')));
+});
+
+it('moves between the three lists and keeps only the archive in the address', async () => {
+  serveByAccount([RECEIVED], async () => receivedBy('Received dashboard'));
+  show('/dashboard?artifactView=archived');
+  await screen.findByText('Archived analysis');
+  expect(button('보관함').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText(/보관하면 내 목록에서만/)).toBeTruthy();
+  click('공유받음');
+  await screen.findByText('Received dashboard');
+  expect(screen.queryByText('Archived analysis')).toBeNull();
+  expect(screen.queryByText(/보관하면 내 목록에서만/)).toBeNull();
+  expect(screen.getByRole('link', { name: 'Received dashboard' }).getAttribute('href')).toBe('/dashboard/5');
+  click('보관함');
+  expect((await screen.findByRole('link', { name: 'Archived analysis' })).getAttribute('href')).toContain('archived');
+  click('내 아티팩트');
+  expect((await screen.findByRole('link', { name: 'Alpha analysis' })).getAttribute('href')).toBe('/dashboard/45');
 });

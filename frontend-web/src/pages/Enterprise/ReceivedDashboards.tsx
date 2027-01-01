@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Inbox } from 'lucide-react';
-import { SettingsCard } from '@/components/settings/SettingsPage';
+import { ReloadButton, SettingsCard } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { fetchReceivedDashboards, ReceivedDashboard } from '@/api/deliveryService';
@@ -56,6 +56,9 @@ export default function ReceivedDashboards() {
           받은 자료를 읽는 중…
         </p>
       )}
+      <div className="-mb-2 flex justify-end">
+        <ReloadButton label="받은 자료 다시 읽기" disabled={busy} onClick={() => void load()} />
+      </div>
       <SettingsCard>
         {entries.length === 0 && (
           <div className="flex flex-col items-center gap-3 px-5 py-12 text-center text-muted-foreground">
@@ -99,16 +102,11 @@ export default function ReceivedDashboards() {
           ))}
         </ul>
       </SettingsCard>
-      <div className="flex flex-wrap items-center gap-2">
-        {next !== null && (
-          <Button variant="outline" disabled={busy} onClick={() => void load(next)}>
-            받은 자료 다음 구간
-          </Button>
-        )}
-        <Button variant="ghost" disabled={busy} onClick={() => void load()}>
-          받은 자료 다시 읽기
+      {next !== null && (
+        <Button variant="outline" className="self-start" disabled={busy} onClick={() => void load(next)}>
+          받은 자료 다음 구간
         </Button>
-      </div>
+      )}
     </div>
   );
 }

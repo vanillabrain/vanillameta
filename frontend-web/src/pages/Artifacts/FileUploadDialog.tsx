@@ -10,12 +10,22 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 export default function FileUploadDialog({
   artifact,
   onSaved,
+  open: openedBy,
+  onOpenChange,
+  returnFocus,
 }: {
   artifact?: FileArtifactDetail;
   onSaved: (detail: FileArtifactDetail) => void;
+  /** Leave out to let the dialog bring its own button. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  returnFocus?: React.RefObject<HTMLElement>;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const controlled = openedBy !== undefined;
+  const open = controlled ? openedBy : ownOpen;
+  const setOpen = (value: boolean) => (controlled ? onOpenChange?.(value) : setOwnOpen(value));
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
@@ -69,13 +79,20 @@ export default function FileUploadDialog({
         }
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline" className="h-10">
-          {label}
-        </Button>
-      </DialogTrigger>
+      {!controlled && (
+        <DialogTrigger asChild>
+          <Button variant="outline" className="h-10">
+            {label}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent
         className="max-h-[90vh] min-w-0 overflow-y-auto sm:max-w-lg"
+        onCloseAutoFocus={event => {
+          if (!returnFocus?.current) return;
+          event.preventDefault();
+          returnFocus.current.focus();
+        }}
         onEscapeKeyDown={event => {
           if (busy) event.preventDefault();
         }}
@@ -84,9 +101,7 @@ export default function FileUploadDialog({
         }}
       >
         <DialogTitle className="pr-8">{label}</DialogTitle>
-        <DialogDescription>
-          {artifact ? t('fileArtifact.uploadHint') : `${t('fileArtifact.uploadHint')} ${t('fileArtifact.hubHint')}`}
-        </DialogDescription>
+        <DialogDescription className="break-keep">{t('fileArtifact.uploadHint')}</DialogDescription>
         <form onSubmit={save} className="flex min-w-0 flex-col gap-4">
           <FieldGroup>
             {!artifact && (

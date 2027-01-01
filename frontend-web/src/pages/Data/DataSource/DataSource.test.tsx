@@ -88,7 +88,7 @@ const fillAndTest = () => {
     // (even shadowing `form.name`), jsdom does not, so mirror that here.
     Object.defineProperty(form, name, { value: input, configurable: true });
   }
-  fireEvent.click(screen.getByRole('button', { name: 'TEST CONNECT' }));
+  fireEvent.click(screen.getByRole('button', { name: 'dataSource.testConnect' }));
 };
 
 it('tells the user a type this environment refuses is unavailable', async () => {
@@ -157,12 +157,16 @@ it('says who decides which databases can be connected, only while none can', asy
   mocks.types.mockResolvedValue({ data: { data: [SQLITE] } });
   renderPage();
   expect(await screen.findByText('dataSource.onlyFiles')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'dataSource.uploadFile' }).getAttribute('href')).toBe('/data/file');
+  fireEvent.click(screen.getByText('SQLite'));
+  expect(screen.getByText('dataSource.managedFile')).toBeTruthy();
   cleanup();
 
   mocks.types.mockResolvedValue({ data: { data: [SQLITE, MYSQL] } });
   renderPage();
   await screen.findByText('MySQL');
   expect(screen.queryByText('dataSource.onlyFiles')).toBeNull();
+  expect(screen.getByRole('link', { name: 'dataSource.uploadFile' })).toBeTruthy();
 });
 
 // The form is chosen by the saved `type`, so a listed row with the same engine does not make it editable.

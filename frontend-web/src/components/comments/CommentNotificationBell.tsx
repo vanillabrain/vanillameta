@@ -102,6 +102,7 @@ export default function CommentNotificationBell({ className }: { className?: str
   const [items, setItems] = useState<CommentNotification[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [loadingMore, setLoadingMore] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -112,6 +113,7 @@ export default function CommentNotificationBell({ className }: { className?: str
 
   const load = async (after?: string) => {
     setError('');
+    if (after) setLoadingMore(true);
     try {
       const page = await commentNotificationApi.list(after);
       if (!mounted.current) return;
@@ -119,6 +121,8 @@ export default function CommentNotificationBell({ className }: { className?: str
       setCursor(page.nextCursor);
     } catch {
       if (mounted.current) setError('알림을 불러오지 못했습니다.');
+    } finally {
+      if (after && mounted.current) setLoadingMore(false);
     }
   };
 
@@ -226,7 +230,13 @@ export default function CommentNotificationBell({ className }: { className?: str
             </ul>
           )}
           {cursor && (
-            <Button type="button" variant="ghost" className="w-full rounded-none text-xs" onClick={() => load(cursor)}>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full rounded-none text-xs"
+              disabled={loadingMore}
+              onClick={() => load(cursor)}
+            >
               이전 알림 더 보기
             </Button>
           )}

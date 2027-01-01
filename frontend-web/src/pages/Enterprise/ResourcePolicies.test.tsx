@@ -79,9 +79,7 @@ it('pages the owned resources with the returned cursor and stops at the last pag
   fireEvent.click(screen.getByRole('button', { name: '다음 20개 더 보기' }));
   await screen.findByText('주문 소스');
   expect(api.get).toHaveBeenNthCalledWith(2, '/enterprise/resources', { after: 'source:5' }, expect.anything());
-  await waitFor(() =>
-    expect((screen.getByRole('button', { name: '다음 20개 더 보기' }) as HTMLButtonElement).disabled).toBe(true),
-  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: '다음 20개 더 보기' })).toBeNull());
 });
 
 it('reads the stored grants and the current organization staff only for the selected resource', async () => {
@@ -143,6 +141,7 @@ it('lets the admin retry a failed staff read before picking a new recipient', as
   fireEvent.click(screen.getByRole('button', { name: '직원 목록 다시 불러오기' }));
   await screen.findByRole('option', { name: 'synthetic-9' });
   expect(api.get).toHaveBeenNthCalledWith(4, '/enterprise/members', {}, expect.anything());
+  expect(screen.queryByRole('button', { name: '다음 20명 더 보기' })).toBeNull();
 });
 
 it('refuses source publishing and keeps edit/publish/export behind read', async () => {

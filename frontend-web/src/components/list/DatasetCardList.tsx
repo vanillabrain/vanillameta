@@ -42,6 +42,7 @@ export const DatasetCardList = (props: DatasetCardListProps) => {
                 type="button"
                 variant="ghost"
                 aria-label={t(isViewMode ? 'data.selectItem' : 'data.previewItem', { name })}
+                title={name}
                 aria-pressed={isViewMode ? selectedData?.id === item.id : undefined}
                 onClick={event => {
                   event.stopPropagation();
@@ -49,13 +50,14 @@ export const DatasetCardList = (props: DatasetCardListProps) => {
                 }}
                 className="h-auto min-w-0 flex-1 justify-start truncate p-0 text-left font-medium text-foreground hover:bg-transparent"
               >
-                {name}
+                <span className="truncate">{name}</span>
               </Button>
 
               {!isViewMode && (
                 <div className="flex shrink-0 flex-row items-center justify-end gap-1">
                   <ModifyButton
-                    aria-label={t('data.editItem', { name })}
+                    aria-label={t(isTableView ? 'data.datasetFrom' : 'data.editItem', { name })}
+                    title={t(isTableView ? 'data.addDataset' : 'data.edit')}
                     width="20"
                     height="20"
                     fill="#767676"
@@ -69,6 +71,7 @@ export const DatasetCardList = (props: DatasetCardListProps) => {
                   {!isTableView && (
                     <DeleteButton
                       aria-label={t('data.deleteItem', { name })}
+                      title={t('data.delete')}
                       width="20"
                       height="20"
                       fill="#767676"

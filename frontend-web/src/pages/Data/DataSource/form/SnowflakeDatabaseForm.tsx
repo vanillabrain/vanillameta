@@ -34,7 +34,7 @@ const SnowflakeDatabaseForm = props => {
 
   return (
     <form
-      className="mx-auto w-full max-w-[560px] rounded-lg border border-border bg-background p-5 sm:p-6"
+      className="mx-auto w-full max-w-[560px] rounded-2xl border border-border bg-background p-5 sm:p-6"
       onSubmit={handleSubmit}
     >
       <div className="flex flex-col gap-4">
@@ -53,14 +53,14 @@ const SnowflakeDatabaseForm = props => {
           onChange={handleChange}
         />
         <TextField
-          label="Username"
+          label={t('dataSource.user')}
           name="username"
           value={formData?.snowflake?.username || ''}
           required
           onChange={handleChange}
         />
         <TextField
-          label="Password"
+          label={t('dataSource.password')}
           name="password"
           type="password"
           value={formData?.snowflake?.password || ''}
@@ -68,7 +68,7 @@ const SnowflakeDatabaseForm = props => {
           onChange={handleChange}
         />
         <TextField
-          label="Database"
+          label={t('dataSource.databaseName')}
           name="database"
           value={formData?.snowflake?.database || ''}
           required
@@ -89,7 +89,7 @@ const SnowflakeDatabaseForm = props => {
           required
           onChange={handleChange}
         />
-        <SubmitButton label="TEST CONNECT" type="submit" />
+        <SubmitButton label={t('dataSource.testConnect')} type="submit" />
       </div>
     </form>
   );

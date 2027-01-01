@@ -8,7 +8,7 @@ import PageTitleBox from '@/components/PageTitleBox';
 import BoardList from '@/components/BoardList';
 import WidgetService from '@/api/widgetService';
 import { LoadingContext } from '@/contexts/LoadingContext';
-import { MAX_WIDTH, STATUS } from '@/constant';
+import { STATUS } from '@/constant';
 import { SnackbarContext } from '@/contexts/AlertContext';
 import Seo from '@/seo/Seo';
 import { Button } from '@/components/ui/button';
@@ -80,30 +80,13 @@ const Widget = () => {
     );
   };
 
-  // 목록이 없을때 보여줄 화면
-  const getEmptyView = () => {
-    return (
-      <div className="mx-auto w-full" style={{ maxWidth: MAX_WIDTH }}>
-        <div className="mb-3 mt-6 flex w-full flex-row justify-between px-4 pr-4 sm:px-5 sm:pr-44">
-          <span className="text-xs leading-5 font-medium text-muted-foreground">{t('list.name')}</span>
-          <span className="text-xs leading-5 font-medium text-muted-foreground">{t('list.modifiedAt')}</span>
-        </div>
-        <div className="flex w-full items-center justify-center rounded-lg border border-border bg-card px-4 py-10">
-          <span className="text-center text-sm font-medium text-muted-foreground">
-            {t('list.noWidget')}
-            <br className="sm:hidden" /> {t('list.createWidgetHint')}
-          </span>
-        </div>
-      </div>
-    );
-  };
-
   return (
     <div className="flex h-full w-full flex-auto flex-col">
       <Seo title={title} />
 
       {!widgetId ? (
         <PageTitleBox
+          contained
           title={title}
           button={
             <Button asChild>
@@ -114,12 +97,14 @@ const Widget = () => {
             </Button>
           }
         >
-          {noData ? (
-            getEmptyView()
-          ) : (
-            <>
-              <BoardList postList={widgetList} handleDeleteSelect={removeWidget} />
-            </>
+          {!noData && <BoardList postList={widgetList} handleDeleteSelect={removeWidget} />}
+          {noData && !isFetching && !isError && (
+            <div className="flex flex-col items-center gap-4 rounded-xl border border-border px-4 py-12 text-center">
+              <p className="m-0 text-sm text-muted-foreground">{t('list.noWidget')}</p>
+              <Button asChild variant="outline">
+                <RouterLink to="create">{t('widget.create')}</RouterLink>
+              </Button>
+            </div>
           )}
         </PageTitleBox>
       ) : (

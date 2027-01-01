@@ -98,8 +98,8 @@ it('opens impact without deleting and refreshes metrics only after confirmed rec
   setup();
   await screen.findByText(metric.name);
   fireEvent.click(screen.getByRole('button', { name: `data.deleteItem ${metric.name}` }));
-  await screen.findByRole('dialog', { name: '지표 삭제 영향' });
-  await screen.findByText('현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.');
+  await screen.findByRole('dialog', { name: '지표 삭제' });
+  await screen.findByText('이 지표를 쓰는 곳이 없습니다. 삭제하면 지표 목록에서 사라집니다.');
   expect(api.del).not.toHaveBeenCalled();
   const reads = api.get.mock.calls.filter(([path]) => path === '/metric').length;
   fireEvent.click(screen.getByRole('button', { name: '지표 삭제' }));
@@ -121,7 +121,7 @@ it('preserves unknown deletion across closing without list refresh or new impact
   setup();
   await screen.findByText(metric.name);
   fireEvent.click(screen.getByRole('button', { name: `data.deleteItem ${metric.name}` }));
-  await screen.findByText('현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.');
+  await screen.findByText('이 지표를 쓰는 곳이 없습니다. 삭제하면 지표 목록에서 사라집니다.');
   fireEvent.click(screen.getByRole('button', { name: '지표 삭제' }));
   await screen.findByText(/삭제 결과를 확인하지 못했습니다/);
   const count = api.get.mock.calls.length;
@@ -176,7 +176,7 @@ it('hides stale metrics after a failed explicit cache refresh', async () => {
   await act(async () => {
     await client.invalidateQueries({ queryKey: ['metrics'] });
   });
-  await screen.findByRole('button', { name: '목록 다시 읽기' });
+  await screen.findByRole('button', { name: 'data.retry' });
   expect(screen.queryByText(metric.name)).toBeNull();
 });
 it('says that no metric is registered only once an empty list was read', async () => {
@@ -190,8 +190,22 @@ it('says that no metric is registered only once an empty list was read', async (
   await act(async () => {
     await client.invalidateQueries({ queryKey: ['metrics'] });
   });
-  await screen.findByRole('button', { name: '목록 다시 읽기' });
+  await screen.findByRole('button', { name: 'data.retry' });
   expect(screen.queryByText('metric.empty')).toBeNull();
+});
+it('leads from an empty list to making a metric, or to adding data while there is none', async () => {
+  api.get.mockImplementation(async path => response(path === '/database' ? [{ id: 3, name: 'Database A' }] : []));
+  const { unmount } = setup();
+  await screen.findByText('metric.emptyHint');
+  fireEvent.click(screen.getByRole('button', { name: 'metric.addFirst' }));
+  expect(screen.getByRole('dialog', { name: 'metric.add' })).toBeTruthy();
+  unmount();
+
+  api.get.mockResolvedValue(response([]));
+  setup();
+  await screen.findByText('metric.emptyNoData');
+  expect(screen.getByRole('link', { name: 'data.addSource' }).getAttribute('href')).toBe('/data/source/create');
+  expect(screen.queryByRole('button', { name: 'metric.addFirst' })).toBeNull();
 });
 it('does not read or mutate without a token', async () => {
   localStorage.clear();
@@ -207,7 +221,7 @@ it('drops unknown deletion on a new login and never exposes the old target to th
   setup();
   await screen.findByText(metric.name);
   fireEvent.click(screen.getByRole('button', { name: `data.deleteItem ${metric.name}` }));
-  await screen.findByText('현재 확인한 사용처가 없습니다. 삭제한 지표는 사용 목록에서 제외됩니다.');
+  await screen.findByText('이 지표를 쓰는 곳이 없습니다. 삭제하면 지표 목록에서 사라집니다.');
   fireEvent.click(screen.getByRole('button', { name: '지표 삭제' }));
   await screen.findByText(/삭제 결과를 확인하지 못했습니다/);
   api.get.mockResolvedValue(response([]));
@@ -382,9 +396,9 @@ it('says what each saved metric calculates as the form for a proposal does, in o
     'metric.proposal.SUM 금액 · ____',
     expect.stringContaining('metric.proposal.COUNT'),
     'metric.proposal.inTable shop.orders',
-    'MAX(금액 · ____) FROM uploaded_data',
-    'SUM(금액 · ____) FROM uploaded_data GROUP BY branch',
-    'SUM(금액 · ____) FROM uploaded_data GROUP BY 지점 · __',
+    'metric.proposal.inTable uploaded_data',
+    'metric.calc.by metric.proposal.inTable uploaded_data',
+    'metric.calc.by metric.proposal.inTable uploaded_data',
   ]);
   expect(api.get.mock.calls.map(([path]) => path).sort()).toEqual(['/database', '/metric']);
 });

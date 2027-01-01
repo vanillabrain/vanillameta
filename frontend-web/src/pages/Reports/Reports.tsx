@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import ConfirmDelete from '@/components/ConfirmDelete';
 import { Button } from '@/components/ui/button';
+import { ReloadButton } from '@/components/settings/SettingsPage';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import { reportApi } from './reportApi';
 import { useProtectedReport } from './useProtectedReport';
@@ -42,17 +43,19 @@ export default function Reports() {
     />
   );
   return (
-    <main className="private-reports bg-background text-foreground">
-      <nav className="report-toolbar">
-        <Link to={navigation.listHref}>아티팩트로 돌아가기</Link>
-        <Button variant="outline" className="h-10" onClick={reload}>
-          목록 새로고침
-        </Button>
-      </nav>
-      <h1>내 보고서</h1>
-      <p className="text-muted-foreground">
-        작성한 본문과 저장 당시의 숫자를 함께 보존합니다. 새 보고서는 본인이 소유한 저장 Studio에서 시작하세요. 받은 보고서는
-        아티팩트 목록의 공유받음에서 확인할 수 있습니다.
+    <main className="private-reports contained flex-1 bg-background text-foreground">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5 text-sm text-muted-foreground">
+          <Link to={navigation.listHref} className="font-medium">
+            아티팩트
+          </Link>
+          <span aria-hidden="true">/</span>
+          <h1 className="text-foreground">내 보고서</h1>
+        </div>
+        <ReloadButton label="목록 새로고침" onClick={reload} />
+      </div>
+      <p className="mt-1 text-sm text-muted-foreground">
+        글과 그때의 숫자를 함께 저장한 보고서입니다. 받은 보고서는 아티팩트의 ‘공유받음’에 있습니다.
       </p>
       {failure && <p role="alert">{failure}</p>}
       {state.kind === 'loading' && <p role="status">보고서를 불러오는 중입니다.</p>}
@@ -73,7 +76,15 @@ export default function Reports() {
                 ))}
               </ul>
             ) : (
-              <p className="mt-6">아직 저장된 보고서가 없습니다. Studio의 ‘비공개 보고서 작성’을 선택하세요.</p>
+              <div className="mt-6 flex flex-col items-center gap-4 rounded-xl border border-border p-10 text-center">
+                <p className="max-w-lg text-sm break-keep text-muted-foreground">
+                  아직 저장된 보고서가 없습니다. 내가 만든 대시보드를 열고 ‘Studio 편집’에 들어가 ‘비공개 보고서 작성’을
+                  누르면 보고서를 쓸 수 있습니다.
+                </p>
+                <Button asChild variant="outline">
+                  <Link to={navigation.listHref}>대시보드 고르러 가기</Link>
+                </Button>
+              </div>
             )}
             {state.data.unavailable.length > 0 && (
               <section aria-labelledby="unavailable-reports" className="mt-10">

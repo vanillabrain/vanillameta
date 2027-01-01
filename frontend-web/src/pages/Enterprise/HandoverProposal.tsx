@@ -283,9 +283,11 @@ export default function HandoverProposal({ context }: { context: EnterpriseConte
           <Button variant="outline" disabled={busy || !!pending} onClick={() => loadCandidates()}>
             본인 후보 불러오기
           </Button>
-          <Button variant="ghost" disabled={busy || !!pending || !page?.nextAfterId} onClick={() => loadCandidates(true)}>
-            다음 20개
-          </Button>
+          {!!page?.nextAfterId && (
+            <Button variant="ghost" disabled={busy || !!pending} onClick={() => loadCandidates(true)}>
+              다음 20개
+            </Button>
+          )}
         </div>
         {page && (
           <ul className="flex min-w-0 flex-col gap-2">

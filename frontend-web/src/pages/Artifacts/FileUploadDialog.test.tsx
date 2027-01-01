@@ -53,3 +53,13 @@ it('keeps invalid file feedback inside the dialog', async () => {
   expect(screen.getByRole('alert').textContent).toBe('fileArtifact.invalidFile');
   expect(fileArtifactService.upload).not.toHaveBeenCalled();
 });
+
+it('is opened and closed by its owner without a button of its own', async () => {
+  const onOpenChange = vi.fn();
+  const view = render(<FileUploadDialog open={false} onOpenChange={onOpenChange} onSaved={vi.fn()} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  view.rerender(<FileUploadDialog open onOpenChange={onOpenChange} onSaved={vi.fn()} />);
+  expect(screen.getByRole('dialog', { name: 'fileArtifact.upload' })).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'fileArtifact.cancel' }));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});

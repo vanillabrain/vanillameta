@@ -4,7 +4,7 @@
 Create from a file, sample or stored source, duplicate and resize blocks, add a saved Pivot, common filter, save, publish, remix.
 
 ## How to get to it (user POV)
-Create at /studio/new (/dashboard > `대시보드 추가` > `AI 대시보드 만들기`). Edit at /dashboard/<id>/studio.
+Create at /studio/new (/dashboard > `대시보드 만들기` > `AI로 만들기`). Edit at /dashboard/<id>/studio.
 
 ## Driving it with Playwright
 Needs a ready server DuckDB source. Creating on screen needs AI. Without AI, build the dashboard through

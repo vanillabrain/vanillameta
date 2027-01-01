@@ -55,8 +55,7 @@ const deferred = () => {
   });
   return { promise, resolve };
 };
-const ready = () =>
-  screen.findByText('현재 확인한 사용처가 없습니다. 소스 연결 정보를 영구 삭제하며 파일 정리는 별도로 실행합니다.');
+const ready = () => screen.findByText('이 데이터 소스를 쓰는 곳이 없습니다. 지금 삭제할 수 있습니다.');
 function Harness({ selected = target, deleted = vi.fn() }: any) {
   const [open, setOpen] = useState(true);
   const [client] = useState(() => new QueryClient());
@@ -84,7 +83,7 @@ it('reads only metadata on explicit opening, shows the local title, and deletes 
   const deleted = vi.fn();
   render(<Harness deleted={deleted} />);
   await ready();
-  expect(screen.getByRole('dialog', { name: '소스 삭제 영향' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '데이터 소스 삭제' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
   expect(api.get).toHaveBeenCalledWith('/database/7/delete-impact', undefined, { signal: expect.anything() });
   expect(api.del).not.toHaveBeenCalled();
@@ -121,7 +120,7 @@ it.each(Object.keys(sourceDeletionDependencyLabels))('blocks %s without auto-sto
     ),
   );
   render(<Harness />);
-  await screen.findByText(/사용처 설정이 남아 있어 삭제할 수 없습니다/);
+  await screen.findByText(/쓰는 곳이 남아 있어 삭제할 수 없습니다/);
   expect(screen.getByText(sourceDeletionDependencyLabels[kind])).toBeTruthy();
   expect(screen.getByText('2개')).toBeTruthy();
   expect(button('소스 삭제').disabled).toBe(true);
@@ -367,7 +366,7 @@ it('withdraws old private title and pending intent before the session-change clo
   api.del.mockRejectedValueOnce(new Error('unknown result'));
   click('소스 삭제');
   await screen.findByText(/삭제 결과를 확인하지 못했습니다/);
-  expect(screen.getByText(/미확정 삭제 요청의 로그인 간 복구는 지원하지 않습니다/)).toBeTruthy();
+  expect(screen.getByText(/다시 로그인하면 이 확인을 이어 갈 수 없습니다/)).toBeTruthy();
   api.get.mockRejectedValue({ response: { status: 403 } });
   act(() => {
     setToken('account-B');
@@ -434,7 +433,7 @@ it('preserves unknown intent and private title through a healthy same-actor toke
     setToken(token(2), true);
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
-  expect(screen.getByRole('dialog', { name: '소스 삭제 영향' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: '데이터 소스 삭제' })).toBeTruthy();
   expect(screen.getByText(/Existing target title/)).toBeTruthy();
   expect(button('같은 요청으로 삭제 결과 확인').disabled).toBe(false);
   expect(api.get).toHaveBeenCalledTimes(1);
@@ -480,9 +479,9 @@ it('keeps confirmed metadata deletion open for a separate explicit managed-file 
   api.post.mockImplementation(async (_path, body) => receipt(body, { cleanup: { status: 'complete', managedFiles: 2 } }));
   render(<Harness deleted={deleted} />);
   await ready();
-  expect(screen.getByText('정리 대상 관리 파일 2개')).toBeTruthy();
+  expect(screen.getByText('서버에 올린 파일 2개')).toBeTruthy();
   click('소스 삭제');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   expect(deleted).toHaveBeenCalledOnce();
   expect(api.post).not.toHaveBeenCalled();
   const original = api.del.mock.calls[0][1].data;
@@ -491,7 +490,7 @@ it('keeps confirmed metadata deletion open for a separate explicit managed-file 
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.post).not.toHaveBeenCalled();
   click('파일 정리');
-  await screen.findByText('관리 파일 2개 · 파일 정리 완료');
+  await screen.findByText('서버에 올린 파일 2개 · 파일 정리 완료');
   expect(api.post).toHaveBeenCalledWith('/database/deletions/41/cleanup', { requestId: original.requestId });
   expect(button('파일 정리').disabled).toBe(true);
   expect(api.del).toHaveBeenCalledOnce();
@@ -515,7 +514,7 @@ it.each(['pending', 'retry_required'])(
     render(<Harness />);
     await ready();
     click('소스 삭제');
-    await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+    await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
     click('파일 정리');
     await waitFor(() => expect(button('파일 정리').disabled).toBe(false));
     expect(api.post).toHaveBeenCalledOnce();
@@ -530,7 +529,7 @@ it('keeps the same receipt after unknown cleanup and allows explicit retry after
   render(<Harness />);
   await ready();
   click('소스 삭제');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   click('파일 정리');
   await screen.findByText(/파일 정리 결과를 확인하지 못했습니다/);
   const call = api.post.mock.calls[0];
@@ -542,7 +541,7 @@ it('keeps the same receipt after unknown cleanup and allows explicit retry after
     receipt(api.del.mock.calls[0][1].data, { cleanup: { status: 'complete', managedFiles: 2 } }),
   );
   click('파일 정리');
-  await screen.findByText('관리 파일 2개 · 파일 정리 완료');
+  await screen.findByText('서버에 올린 파일 2개 · 파일 정리 완료');
   expect(api.post.mock.calls[1]).toEqual(call);
   expect(api.del).toHaveBeenCalledOnce();
 });
@@ -556,7 +555,7 @@ it('does not double-submit cleanup in StrictMode or accept a receipt from anothe
   );
   await ready();
   click('소스 삭제');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   click('파일 정리');
   click('파일 정리');
   expect(api.post).toHaveBeenCalledOnce();
@@ -566,8 +565,8 @@ it('does not double-submit cleanup in StrictMode or accept a receipt from anothe
     ),
   );
   await screen.findByText(/파일 정리 결과를 확인하지 못했습니다/);
-  expect(screen.queryByText('관리 파일 2개 · 파일 정리 완료')).toBeNull();
-  expect(screen.getByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41')).toBeTruthy();
+  expect(screen.queryByText('서버에 올린 파일 2개 · 파일 정리 완료')).toBeNull();
+  expect(screen.getByText('소스 #7 삭제 완료 · 기록 #41')).toBeTruthy();
 });
 it('resumes server history manually after a fresh mount without automatic deletion or cleanup', async () => {
   api.get.mockResolvedValueOnce(
@@ -576,16 +575,17 @@ it('resumes server history manually after a fresh mount without automatic deleti
   render(<Harness selected={null} />);
   expect(api.get).not.toHaveBeenCalled();
   click('파일 정리 기록 읽기');
-  await screen.findByRole('button', { name: '영수증 #41 확인' });
+  await screen.findByRole('button', { name: '기록 #41 확인' });
   expect(api.get).toHaveBeenCalledWith('/database/deletions', undefined, { signal: expect.anything() });
   expect(api.del).not.toHaveBeenCalled();
   expect(api.post).not.toHaveBeenCalled();
   api.get.mockResolvedValueOnce(receipt());
-  click('영수증 #41 확인');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  click('기록 #41 확인');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   expect(api.get).toHaveBeenLastCalledWith('/database/deletions/41', undefined, { signal: expect.anything() });
   expect(api.post).not.toHaveBeenCalled();
-  expect(button('소스 삭제').disabled).toBe(true);
+  expect(screen.getByRole('dialog', { name: '삭제한 데이터의 남은 파일' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '소스 삭제' })).toBeNull();
 });
 it('hides stale server history after failure and never projects server private fields', async () => {
   api.get.mockResolvedValueOnce(
@@ -598,12 +598,12 @@ it('hides stale server history after failure and never projects server private f
   );
   render(<Harness selected={null} />);
   click('파일 정리 기록 읽기');
-  await screen.findByRole('button', { name: '영수증 #41 확인' });
+  await screen.findByRole('button', { name: '기록 #41 확인' });
   expect(screen.queryByText(/Secret receipt title|private\/hidden/)).toBeNull();
   api.get.mockRejectedValueOnce(new Error('offline'));
   click('파일 정리 기록 읽기');
   await screen.findByText(/파일 정리 기록을 읽지 못했습니다/);
-  expect(screen.queryByRole('button', { name: '영수증 #41 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '기록 #41 확인' })).toBeNull();
 });
 it('hides receipt and ignores late cleanup after changing login', async () => {
   const pending = deferred();
@@ -611,13 +611,13 @@ it('hides receipt and ignores late cleanup after changing login', async () => {
   render(<Harness />);
   await ready();
   click('소스 삭제');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   click('파일 정리');
   act(() => {
     setToken('account-B');
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
-  expect(screen.queryByText(/소스 #7 연결 정보/)).toBeNull();
+  expect(screen.queryByText(/소스 #7 삭제 완료/)).toBeNull();
   await act(async () =>
     pending.resolve(receipt(api.del.mock.calls[0][1].data, { cleanup: { status: 'complete', managedFiles: 2 } })),
   );
@@ -665,7 +665,7 @@ it('rejects late history results after a login boundary without showing former s
   );
   click('삭제 창 다시 열기');
   expect(screen.queryByText(/소스 #7/)).toBeNull();
-  expect(screen.queryByRole('button', { name: '영수증 #41 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '기록 #41 확인' })).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
   expect(api.del).not.toHaveBeenCalled();
 });
@@ -676,14 +676,14 @@ it('keeps a confirmed cleanup receipt through healthy token refresh and collapse
   render(<Harness />);
   await ready();
   click('소스 삭제');
-  await screen.findByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41');
+  await screen.findByText('소스 #7 삭제 완료 · 기록 #41');
   act(() => {
     setToken(token(2), true);
     window.dispatchEvent(new StorageEvent('storage', { key: 'accessToken' }));
   });
   click('닫기');
   click('삭제 창 다시 열기');
-  expect(screen.getByText('소스 #7 연결 정보 삭제 확정 · 영수증 #41')).toBeTruthy();
+  expect(screen.getByText('소스 #7 삭제 완료 · 기록 #41')).toBeTruthy();
   expect(button('파일 정리').disabled).toBe(false);
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.del).toHaveBeenCalledOnce();
@@ -711,7 +711,7 @@ it('uses exactly ten dependency kinds including shared files and ready unexpired
     ),
   );
   render(<Harness />);
-  await screen.findByText(/미만료 완료 출력 파일과 다른 소스의 파일 참조도 삭제를 차단합니다/);
+  await screen.findByText(/기한이 남은 출력 파일이 있거나 다른 소스가 같은 파일을 쓰고 있어도 삭제할 수 없습니다/);
   expect(button('소스 삭제').disabled).toBe(true);
   expect(api.post).not.toHaveBeenCalled();
 });
@@ -723,12 +723,12 @@ it('loads older pending receipts only on explicit load-more with a descending cu
   );
   render(<Harness selected={null} />);
   click('파일 정리 기록 읽기');
-  await screen.findByRole('button', { name: '영수증 #41 확인' });
+  await screen.findByRole('button', { name: '기록 #41 확인' });
   expect(api.get).toHaveBeenCalledOnce();
   api.get.mockResolvedValueOnce(response({ actorId: 19, organizationId: 3, entries: [older], nextBeforeId: null }));
   click('이전 파일 정리 기록 더 읽기');
-  await screen.findByRole('button', { name: '영수증 #40 확인' });
-  expect(screen.getByRole('button', { name: '영수증 #41 확인' })).toBeTruthy();
+  await screen.findByRole('button', { name: '기록 #40 확인' });
+  expect(screen.getByRole('button', { name: '기록 #41 확인' })).toBeTruthy();
   expect(api.get).toHaveBeenLastCalledWith('/database/deletions', { beforeId: 41 }, { signal: expect.anything() });
   expect(screen.queryByRole('button', { name: '이전 파일 정리 기록 더 읽기' })).toBeNull();
   expect(api.del).not.toHaveBeenCalled();
@@ -746,9 +746,9 @@ it('hides history when a later page reports a changed server organization', asyn
   );
   render(<Harness selected={null} />);
   click('파일 정리 기록 읽기');
-  await screen.findByRole('button', { name: '영수증 #41 확인' });
+  await screen.findByRole('button', { name: '기록 #41 확인' });
   api.get.mockResolvedValueOnce(response({ actorId: 19, organizationId: 4, entries: [], nextBeforeId: null }));
   click('이전 파일 정리 기록 더 읽기');
   await screen.findByText(/파일 정리 기록을 읽지 못했습니다/);
-  expect(screen.queryByRole('button', { name: '영수증 #41 확인' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '기록 #41 확인' })).toBeNull();
 });

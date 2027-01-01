@@ -32,3 +32,22 @@ it('links the upper title and keeps the page title as the reload action', () => 
   expect(screen.getByRole('link', { name: 'Data' }).getAttribute('href')).toBe('/data');
   expect(screen.getByRole('button', { name: 'Metrics' })).toBeTruthy();
 });
+
+it('keeps the title and the content in one column only when asked', () => {
+  const columnOf = (text: string) => screen.getByText(text).closest('[class*="max-w-[1160px]"]');
+  const view = mount(
+    <PageTitleBox title="Metrics" contained>
+      <div>Metric body</div>
+    </PageTitleBox>,
+  );
+  expect(columnOf('Metrics')).toBeTruthy();
+  expect(columnOf('Metric body')).toBeTruthy();
+  view.unmount();
+  mount(
+    <PageTitleBox title="Metrics">
+      <div>Metric body</div>
+    </PageTitleBox>,
+  );
+  expect(columnOf('Metrics')).toBeNull();
+  expect(columnOf('Metric body')).toBeNull();
+});

@@ -30,7 +30,7 @@ const BigQueryDatabaseForm = props => {
 
   return (
     <form
-      className="mx-auto w-full max-w-[560px] rounded-lg border border-border bg-background p-5 sm:p-6"
+      className="mx-auto w-full max-w-[560px] rounded-2xl border border-border bg-background p-5 sm:p-6"
       onSubmit={handleSubmit}
     >
       <div className="flex flex-col gap-4">
@@ -56,7 +56,7 @@ const BigQueryDatabaseForm = props => {
           onChange={handleChange}
         />
         <TextField label="Schema" name="schema" value={formData?.bigquery?.schema || ''} required onChange={handleChange} />
-        <SubmitButton label="TEST CONNECT" type="submit" />
+        <SubmitButton label={t('dataSource.testConnect')} type="submit" />
       </div>
     </form>
   );

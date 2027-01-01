@@ -129,6 +129,17 @@ it('handles empty/no membership and configuration without enabling connect', asy
   await screen.findByText('No documents connected yet.');
   expect(screen.getByRole('button', { name: 'Connect Google document' }).hasAttribute('disabled')).toBe(true);
 });
+it('keeps the other ways to bring a document when the list cannot be read', async () => {
+  vi.mocked(documentService.list).mockRejectedValueOnce(new Error('offline'));
+  render(
+    <MemoryRouter>
+      <Documents />
+    </MemoryRouter>,
+  );
+  await screen.findByRole('alert');
+  expect(screen.getByRole('link', { name: 'Import from Sheets' }).getAttribute('href')).toBe('/documents/sheets');
+  expect(screen.getByRole('link', { name: 'Connect Microsoft document' }).getAttribute('href')).toBe('/documents/microsoft');
+});
 it('allows explicit reload after list failure', async () => {
   vi.mocked(documentService.list).mockRejectedValueOnce(new Error('offline'));
   render(

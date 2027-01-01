@@ -1,14 +1,14 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import PageTitleBox from '@/components/PageTitleBox';
 import DataGrid from '@/components/datagrid';
 import Seo from '@/seo/Seo';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { SettingsCard } from '@/components/settings/SettingsPage';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Notice } from '@/components/ui/notice';
@@ -57,7 +57,7 @@ const EMPTY_FORM: MetricDefinition = {
 };
 
 /**
- * 시맨틱 레이어 — 재사용 가능한 메트릭(지표) 정의 관리 페이지
+ * 재사용 가능한 지표 정의 관리 페이지
  */
 const Metric = () => {
   const [, refresh] = useState(0);
@@ -128,6 +128,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
     refetchOnWindowFocus: false,
   });
   const databases = databaseQuery.isError ? [] : databaseQuery.data ?? [];
+  const hasNoData = databaseQuery.isSuccess && databases.length === 0;
   const createMutation = useMutation({
     mutationFn: (data: MetricDefinition) => MetricService.createMetric(data),
   });
@@ -188,8 +189,9 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
   const calculation = (m: any) => {
     const { aggregation, expression: column, columnLabel, tableName, groupBy, groupByLabel } = m;
     if (isChangeable(m)) return calculationOf(t, { ...companyTable(m), aggregation, column, columnLabel });
-    const grouped = groupBy ? ` GROUP BY ${groupByLabel ?? groupBy}` : '';
-    return `${aggregation}(${columnLabel ?? column}) FROM ${tableName}${grouped}`;
+    const words = t(`metric.calc.${aggregation}`, { column: columnLabel ?? column });
+    const whole = t('metric.proposal.inTable', { table: tableName, words });
+    return groupBy ? t('metric.calc.by', { calculation: whole, by: groupByLabel ?? groupBy }) : whole;
   };
   const proposed = !!proposal && proposal !== 'broken';
   const showValue = (metric: ListedMetric) => {
@@ -226,35 +228,49 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
           </Button>
         </div>
       }
-      className="h-full w-full p-0"
+      contained
     >
       <Seo title={t('metric.title')} />
-      <div className="flex flex-col gap-6 px-4 py-6 sm:px-6">
-        <span className="text-sm text-muted-foreground">{t('metric.description')}</span>
+      <div className="flex min-w-0 flex-col gap-6">
+        <p className="m-0 max-w-[68ch] text-sm leading-6 break-keep text-muted-foreground">{t('metric.description')}</p>
 
         {proposal === 'broken' && <Notice severity="warning">{t('metric.proposal.broken')}</Notice>}
         {metricQuery.isError && (
           <p role="alert">
-            지표 목록을 읽지 못했습니다.{' '}
+            {t('metric.listFailed')}{' '}
             <Button size="sm" variant="outline" onClick={() => void metricQuery.refetch()}>
-              목록 다시 읽기
+              {t('data.retry')}
             </Button>
           </p>
         )}
         {metricQuery.isSuccess && metrics.length === 0 && (
-          <span className="text-sm text-muted-foreground">{t('metric.empty')}</span>
+          <SettingsCard className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+            <p className="m-0 text-base font-semibold">{t('metric.empty')}</p>
+            <p className="m-0 max-w-[46ch] leading-6 break-keep text-muted-foreground">
+              {t(hasNoData ? 'metric.emptyNoData' : 'metric.emptyHint')}
+            </p>
+            {hasNoData ? (
+              <Button asChild className="mt-3">
+                <Link to="/data/source/create">{t('data.addSource')}</Link>
+              </Button>
+            ) : (
+              <Button className="mt-3" onClick={() => setDialogOpen(true)}>
+                {t('metric.addFirst')}
+              </Button>
+            )}
+          </SettingsCard>
         )}
 
         <ul className="grid list-none grid-cols-1 gap-3 p-0 xl:grid-cols-2">
           {metrics.map((m: any) => (
             <li key={m.id} className="min-w-0 list-none">
-              <Card className="h-full gap-3 rounded-lg border border-border p-4 ring-0 sm:p-5">
+              <SettingsCard className="h-full p-4 sm:p-5">
                 <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-semibold [overflow-wrap:anywhere]">{m.name}</p>
                     <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {calculation(m)}
-                      {m.description && m.description !== m.name ? ` — ${m.description}` : ''}
+                      {m.description && m.description !== m.name ? ` · ${m.description}` : ''}
                     </p>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -278,6 +294,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     )}
                     <DeleteButton
                       aria-label={t('data.deleteItem', { name: m.name })}
+                      title={t('data.delete')}
                       size="icon-sm"
                       width="20"
                       height="20"
@@ -288,7 +305,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     />
                   </div>
                 </div>
-              </Card>
+              </SettingsCard>
             </li>
           ))}
         </ul>
@@ -392,7 +409,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                   <SelectContent position="popper">
                     {AGGREGATIONS.map(a => (
                       <SelectItem key={a} value={a}>
-                        {a}
+                        {t(`metric.form.calc.${a}`)}
                       </SelectItem>
                     ))}
                   </SelectContent>

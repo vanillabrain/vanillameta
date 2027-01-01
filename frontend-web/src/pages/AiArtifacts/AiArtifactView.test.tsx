@@ -879,7 +879,7 @@ it('makes an empty document and opens it to write in', async () => {
   vi.mocked(aiArtifactService.create).mockResolvedValue({ ...briefing, revision: 1 });
   vi.mocked(aiArtifactService.detail).mockResolvedValue({ ...briefing, revision: 1, content: { markdown: '' } });
   show('/ai-artifacts/new');
-  fireEvent.click(screen.getByRole('button', { name: /aiArtifact.new.document/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /aiArtifact.new.document/ }));
 
   expect(await screen.findByRole('textbox', { name: 'aiArtifact.document.body' })).toBeTruthy();
   expect(aiArtifactService.create).toHaveBeenCalledWith('document', 'aiArtifact.document.untitled', { markdown: '' });

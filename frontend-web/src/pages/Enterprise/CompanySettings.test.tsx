@@ -16,6 +16,7 @@ const open = async () => {
   render(<CompanySettings />);
   return (await screen.findByLabelText('회사 시간대')) as HTMLInputElement;
 };
+const offered = () => screen.queryAllByRole('option').map(option => option.textContent);
 const saveButton = () => screen.getByRole('button', { name: '저장' }) as HTMLButtonElement;
 const type = (field: HTMLInputElement, value: string) => fireEvent.change(field, { target: { value } });
 
@@ -52,9 +53,13 @@ it('says UTC is used for want of a setting, and not when UTC was chosen', async 
 it('offers the zones by name and shows the present time in the chosen one', async () => {
   api.get.mockResolvedValueOnce(settings(null));
   const field = await open();
-  expect(Array.from(field.list.options, option => option.value)).toEqual(expect.arrayContaining(['UTC', 'Asia/Seoul']));
+  type(field, 'utc');
+  expect(offered()).toContain('UTC');
+  type(field, 'new york');
+  expect(offered()).toEqual(['America/New_York']);
 
   type(field, 'Asia/Seoul');
+  expect(offered()).toEqual([]);
   expect(screen.getByText(/Asia\/Seoul의 지금 시각: 2026년 12월 28일 월요일 .*12:30/)).toBeTruthy();
   type(field, 'America/New_York');
   expect(screen.getByText(/America\/New_York의 지금 시각: 2026년 12월 27일 일요일 .*10:30/)).toBeTruthy();
@@ -65,6 +70,63 @@ it('does not save a name that is no time zone', async () => {
   type(await open(), 'Seou');
   expect(screen.getByText('목록에서 시간대를 골라 주세요.')).toBeTruthy();
   expect(saveButton().disabled).toBe(true);
+});
+
+it.each(['Seoul', '서울', 'KST', 'kst'])('offers Asia/Seoul for %s and saves it once picked', async words => {
+  api.get.mockResolvedValueOnce(settings(null));
+  api.put.mockResolvedValueOnce(settings('Asia/Seoul', false, 2));
+  const field = await open();
+  type(field, words);
+  expect(field.getAttribute('aria-expanded')).toBe('true');
+  expect(offered()).toContain('Asia/Seoul');
+
+  fireEvent.click(screen.getByRole('option', { name: 'Asia/Seoul' }));
+  expect(field.value).toBe('Asia/Seoul');
+  expect(field.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(saveButton());
+  await screen.findByText('저장했습니다.');
+  expect(api.put.mock.calls[0][1]).toMatchObject({ timeZone: 'Asia/Seoul' });
+});
+
+it('picks a match with the arrow keys and Enter without sending the form', async () => {
+  api.get.mockResolvedValueOnce(settings(null));
+  const field = await open();
+  const active = () => document.getElementById(field.getAttribute('aria-activedescendant') ?? '')?.textContent;
+  type(field, 'america/new');
+  type(field, 'europe/');
+  const names = offered();
+  expect(active()).toBe(names[0]);
+  fireEvent.keyDown(field, { key: 'ArrowUp' });
+  expect(active()).toBe(names[names.length - 1]);
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  expect(active()).toBe(names[1]);
+  expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+  expect(field.value).toBe(names[1]);
+  expect(offered()).toEqual([]);
+  expect(api.put).not.toHaveBeenCalled();
+});
+
+it('closes the matches on Escape and on leaving the field', async () => {
+  api.get.mockResolvedValueOnce(settings(null));
+  const field = await open();
+  type(field, 'Seo');
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(offered()).toEqual([]);
+  expect(field.value).toBe('Seo');
+  fireEvent.keyDown(field, { key: 'ArrowDown' });
+  expect(offered()).toContain('Asia/Seoul');
+  fireEvent.blur(field);
+  expect(offered()).toEqual([]);
+});
+
+it('saves the listed spelling of a name typed in small letters', async () => {
+  api.get.mockResolvedValueOnce(settings(null));
+  api.put.mockResolvedValueOnce(settings('Asia/Seoul', false, 2));
+  type(await open(), 'asia/seoul');
+  fireEvent.click(saveButton());
+  await screen.findByText('저장했습니다.');
+  expect(api.put.mock.calls[0][1]).toMatchObject({ timeZone: 'Asia/Seoul' });
 });
 
 it('saves both settings with the version that was read', async () => {

@@ -112,6 +112,7 @@ it('enforces a twenty-item selection across explicit cursor pages and clears con
   disclose();
   click('다음 20개');
   expect(await screen.findByRole('checkbox', { name: /소스 #21 / })).toHaveProperty('disabled', true);
+  expect(screen.queryByRole('button', { name: '다음 20개' })).toBeNull();
   expect(api.get).toHaveBeenLastCalledWith(
     '/enterprise/handover/candidates',
     { kind: 'source', afterId: 20 },

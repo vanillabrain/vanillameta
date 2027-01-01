@@ -54,7 +54,7 @@ test('저장 탐색 지표 삭제 차단 → 보기 명시 삭제 → 다시 읽
       canDelete: false,
       dependencies: expect.arrayContaining([{ kind: 'exploreViews', count: 1 }]),
     });
-    const dialog = page.getByRole('dialog', { name: '지표 삭제 영향' });
+    const dialog = page.getByRole('dialog', { name: '지표 삭제' });
     await expect(dialog.getByRole('button', { name: '지표 삭제', exact: true })).toBeDisabled();
     for (const width of [390, 768, 1440]) {
       await page.setViewportSize({ width, height: 1000 });

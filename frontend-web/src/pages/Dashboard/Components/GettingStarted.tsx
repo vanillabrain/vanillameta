@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Notice } from '@/components/ui/notice';
 import { useNavigate } from 'react-router-dom';
 import { post } from '@/helpers/apiHelper';
@@ -56,7 +55,19 @@ const sampleHelp = (response: unknown, requestId: string): string | null => {
   return explanation;
 };
 
-export default function GettingStarted({ returning = false }: { returning?: boolean }) {
+function StartCard({ title, description, children }: React.PropsWithChildren<{ title: string; description: string }>) {
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-3 rounded-xl border border-border p-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="m-0 text-sm leading-6 font-semibold">{title}</h3>
+        <p className="m-0 text-[13px] leading-5 break-keep text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export default function GettingStarted() {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -178,69 +189,52 @@ export default function GettingStarted({ returning = false }: { returning?: bool
     }
   };
   return (
-    <section aria-labelledby="getting-started-title" className="mb-6">
-      <h2 id="getting-started-title" className="mb-2 text-2xl font-bold">
-        {returning ? '새로운 분석을 시작해 볼까요?' : '어떤 데이터를 분석해 볼까요?'}
-      </h2>
-      <p className="mb-4 text-sm text-muted-foreground">
-        파일·샘플·저장된 데이터를 고르고 질문으로 차트를 제안받으세요. 계산을 확인하고 수정한 뒤 비공개로 저장합니다.
-      </p>
-      <Button className="mb-4 self-start" onClick={() => navigate('/studio/new')}>
-        질문으로 대시보드 만들기
-      </Button>
-      <div className="flex flex-col gap-4 md:flex-row">
-        <Card className="min-w-0 flex-1">
-          <CardHeader className="gap-2">
-            <h3 className="text-base leading-snug font-semibold">매출·환불 샘플</h3>
-            <p className="text-sm text-muted-foreground">37개 주문의 결제·환불 추이와 채널별 성과를 둘러보세요.</p>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <p className="text-xs text-muted-foreground">
-              Analytics Engineering 합성 데이터 일부 · CC BY 4.0 · USD/UTC. 실제 고객 매출이 아닙니다.
-            </p>
-            <Button className="self-start" onClick={openSample} aria-disabled={busy}>
-              {busy ? '샘플 준비 중…' : '샘플 대시보드 보기'}
+    <section aria-label="새 분석 시작하기" className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="m-0 max-w-[62ch] text-sm leading-6 break-keep text-muted-foreground">
+          데이터를 고르고 궁금한 것을 물으면 차트를 제안합니다. 확인하고 고친 뒤 저장하세요. 저장한 대시보드는 나만 볼 수
+          있습니다.
+        </p>
+        <Button onClick={() => navigate('/studio/new')}>질문으로 대시보드 만들기</Button>
+      </div>
+      <div className="grid gap-4 md:grid-flow-col md:auto-cols-fr">
+        <StartCard title="샘플로 둘러보기" description="주문 37건의 결제와 환불 추이를 채널별로 봅니다.">
+          <Button variant="outline" onClick={openSample} aria-disabled={busy}>
+            {busy ? '샘플 준비 중…' : '샘플 대시보드 보기'}
+          </Button>
+          <p role="status" aria-live="polite" className="sr-only">
+            {busy ? '데이터를 준비하고 있습니다. 잠시 기다려 주세요.' : ''}
+          </p>
+          <p className="m-0 text-xs leading-5 text-muted-foreground">
+            실제 고객 매출이 아닙니다. Analytics Engineering 합성 데이터 일부 · CC BY 4.0 · USD/UTC
+          </p>
+        </StartCard>
+        <StartCard
+          title="내 파일로 시작"
+          description="CSV, JSON, Parquet 파일을 올려 분석합니다. 매출·환불 분석에는 주문, 결제, 환불 CSV가 필요합니다."
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => navigate('/data/file')}>
+              파일 분석하기
             </Button>
-            <p role="status" aria-live="polite" className="text-xs text-muted-foreground">
-              {busy ? '데이터를 확인하고 저장하고 있습니다. 잠시 기다려 주세요.' : '다시 열면 저장된 샘플을 사용합니다.'}
-            </p>
-          </CardContent>
-        </Card>
-        <Card className="min-w-0 flex-1">
-          <CardHeader className="gap-2">
-            <h3 className="text-base leading-snug font-semibold">내 파일로 시작</h3>
-            <p className="text-sm text-muted-foreground">
-              매출·환불은 주문·결제·환불 CSV를 준비하세요. 고객 CSV는 선택입니다.
-            </p>
-          </CardHeader>
-          <CardContent className="flex flex-col items-start gap-2">
-            <Button onClick={() => navigate('/explore')}>SQL 없이 차트 만들기</Button>
             <Button variant="outline" onClick={() => navigate('/commerce?import=1')}>
               매출·환불 파일 연결
             </Button>
-            <Button variant="ghost" onClick={() => navigate('/data/file')}>
-              일반 CSV·JSON·Parquet 분석
+            <Button variant="ghost" onClick={() => navigate('/explore')}>
+              저장된 데이터로 차트 만들기
             </Button>
-          </CardContent>
-        </Card>
+          </div>
+        </StartCard>
         {databaseConnectable && (
-          <Card className="min-w-0 flex-1">
-            <CardHeader className="gap-2">
-              <h3 className="text-base leading-snug font-semibold">데이터베이스 연결</h3>
-              <p className="text-sm text-muted-foreground">
-                기존 연결 설정과 연결 테스트를 이용합니다. 종류별로 서버·드라이버 설정이 필요합니다.
-              </p>
-            </CardHeader>
-            <CardContent>
-              <Button variant="outline" onClick={() => navigate('/data')}>
-                데이터 연결 관리
-              </Button>
-            </CardContent>
-          </Card>
+          <StartCard title="데이터베이스 연결" description="회사 데이터베이스를 연결합니다. 서버 주소와 계정이 필요합니다.">
+            <Button variant="outline" onClick={() => navigate('/data')}>
+              데이터 연결 관리
+            </Button>
+          </StartCard>
         )}
       </div>
       {error && (
-        <Notice severity="error" className="mt-4 [overflow-wrap:anywhere]">
+        <Notice severity="error" className="[overflow-wrap:anywhere]">
           {error}
           <div className="mt-2 flex flex-row flex-wrap gap-2">
             <Button variant="ghost" onClick={openSample} aria-disabled={busy}>
@@ -276,7 +270,6 @@ export default function GettingStarted({ returning = false }: { returning?: bool
           )}
         </Notice>
       )}
-      <p className="mt-4 text-xs text-muted-foreground">데이터 연결 → Explore 탐색 → Studio 편집 → 게시·복제</p>
     </section>
   );
 }
