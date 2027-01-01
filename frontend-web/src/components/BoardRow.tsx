@@ -55,7 +55,7 @@ function ActionMenu({ title, actions }: { title: string; actions: BoardAction[] 
         <Button
           variant="ghost"
           size="icon"
-          className="relative z-10 -mr-2 text-muted-foreground"
+          className="relative z-10 -mr-2 text-muted-foreground max-sm:size-11"
           aria-label={`${title} · ${t('artifact.more')}`}
         >
           <MoreHorizontal aria-hidden="true" />

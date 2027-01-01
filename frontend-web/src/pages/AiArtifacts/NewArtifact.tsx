@@ -151,19 +151,20 @@ function Choices() {
   const { t } = useTranslation();
   const { link } = artifactListNavigation(useLocation());
   const status = useAiStatus();
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState<'answered' | 'late' | null>(null);
   useEffect(() => {
     let alive = true;
-    const show = () => alive && setAsked(true);
-    void loadAiStatus().then(show);
-    const timer = window.setTimeout(show, LONGEST_WAIT_MS);
+    const show = (how: 'answered' | 'late') => alive && setAsked(shown => shown ?? how);
+    void loadAiStatus().then(() => show('answered'));
+    const timer = window.setTimeout(() => show('late'), LONGEST_WAIT_MS);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
   }, []);
   if (!asked) return null;
-  const off = status?.configured === false;
+  // A form that is already on the screen may hold text, so a late answer does not take it away.
+  const off = status?.configured === false && asked === 'answered';
   return (
     <>
       {!off && <CreateByAi examples={[1, 2, 3, 4, 5].map(number => t(`aiArtifact.ai.example${number}`))} />}

@@ -15,7 +15,7 @@ export function ReloadButton({
       size="icon-sm"
       aria-label={label}
       title={label}
-      className={cn('shrink-0 text-muted-foreground', className)}
+      className={cn('shrink-0 text-muted-foreground max-sm:size-11', className)}
       {...props}
     >
       <RotateCw aria-hidden="true" />

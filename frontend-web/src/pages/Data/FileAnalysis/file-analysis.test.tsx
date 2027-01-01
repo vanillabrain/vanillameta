@@ -490,6 +490,16 @@ describe('dropping a file', () => {
   const csv = () => new File(['amount\n150'], 'dropped.csv');
   const drop = (...files: File[]) => fireEvent.drop(screen.getByTestId('file-drop'), { dataTransfer: { files } });
 
+  it('lets the file picked before be picked again after another one was dropped', async () => {
+    await mountReady();
+    const input = document.querySelector('input[type=file]') as HTMLInputElement;
+    const cleared = vi.spyOn(input, 'value', 'set');
+    fireEvent.change(input, { target: { files: [new File(['amount'], 'picked.csv')] } });
+    expect(screen.getByText('picked.csv')).toBeTruthy();
+    // The browser reports a change only when the field is empty.
+    expect(cleared).toHaveBeenCalledWith('');
+  });
+
   it('takes a dropped file as if it was chosen', async () => {
     await mountReady();
     expect(screen.queryByText('fileAnalysis.next')).toBeNull();

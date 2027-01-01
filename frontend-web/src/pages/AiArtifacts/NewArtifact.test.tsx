@@ -1,5 +1,5 @@
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HelmetProvider } from 'react-helmet-async';
 import { MemoryRouter } from 'react-router-dom';
@@ -86,4 +86,16 @@ it('offers making by hand even when the server never says whether there is an AI
   get.mockImplementation(() => new Promise(() => undefined));
   show();
   expect(await screen.findByRole('heading', { name: 'aiArtifact.new.manual' }, { timeout: 4000 })).toBeTruthy();
+});
+
+it('keeps what was typed when the answer that there is no AI comes late', async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  get.mockImplementation((url: string) =>
+    url === '/ai/status' ? new Promise(resolve => (answer = resolve)) : Promise.resolve({ data: [] }),
+  );
+  show();
+  const box = (await screen.findByRole('textbox', undefined, { timeout: 4000 })) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: '주간 보고' } });
+  await act(async () => answer({ data: { configured: false } }));
+  expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('주간 보고');
 });

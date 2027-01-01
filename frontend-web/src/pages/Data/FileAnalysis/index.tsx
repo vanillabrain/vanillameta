@@ -150,13 +150,12 @@ const FileAnalysis = () => {
     setYField(prev => (numeric.includes(prev) ? prev : numeric[0] || ''));
   };
 
-  /** Returns false when the file is of a kind that is not supported. */
   const chooseFile = (file?: File) => {
-    if (!file || loading || saving) return true;
+    if (!file || loading || saving) return;
     const ext = file.name.split('.').pop().toLowerCase();
     if (!['csv', 'parquet', 'json'].includes(ext)) {
       alert.error(t('fileAnalysis.fileTypeError'));
-      return false;
+      return;
     }
     setFileName(file.name);
     setSelectedFile(file);
@@ -165,11 +164,12 @@ const FileAnalysis = () => {
     setColumns([]);
     setNumericFields([]);
     setQuery('');
-    return true;
   };
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    if (!chooseFile(event.target.files?.[0])) event.target.value = '';
+    chooseFile(event.target.files?.[0]);
+    // Picking the same file again has to count as a change, such as after another one was dropped.
+    event.target.value = '';
   };
 
   const handleDrop = (event: React.DragEvent) => {
