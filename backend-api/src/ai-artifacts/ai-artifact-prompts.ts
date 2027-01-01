@@ -137,7 +137,8 @@ const CREATE_SYSTEM = [
 /** The owner's decision of 2027-01-01. The MCP description of vm_update_artifact says the same. */
 const ONLY_ASKED = [
   'Everything the person did not ask to change stays as it is, the title included.',
-  'This holds also when your change makes another place wrong or out of date, such as a summary, a heading or a speaker note that still gives the old date, length or number. Leave that place as it is, and say in the reply which place no longer fits and that you can change it too. The person decides. Only what is counted from the changed part follows by itself: a total or a share of the same numbers, and page numbers.',
+  'A request that names a place ("only the schedule", "the title of slide 3") is about that place alone. A request about a fact itself ("move the event to 5 March", "rename the company") asks for every place that states it, in a design on the boards that the request is about.',
+  'A named place stays the limit also when your change makes another place wrong or out of date, such as a summary, a heading or a speaker note that still gives the old date, length or number. Leave that place as it is, and say in the reply which place no longer fits and that you can change it too. The person decides. Only what is counted from the changed part follows by itself: a total or a share of the same numbers, and page numbers. What the change needs to keep working follows too: the script, the style and the formulas that use the changed part.',
 ];
 
 /** A small edit written as blocks takes seconds where the whole page takes half a minute. */
