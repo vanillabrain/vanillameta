@@ -6,7 +6,7 @@
 
 - **빠른 시작 스택(`docker-compose.yml`)은 사내 운영용이 아니다.** `NODE_ENV=dev`, `127.0.0.1` 바인딩, 데모 계정, 개발용 비밀값, 스키마 동기화를 쓴다. 사내 서버에는 `deploy/docker-compose.prod.yml`을 쓴다.
 - **열기 전에 정할 것(소유자 승인):** 서버와 도메인, 서버를 인터넷에 둘지 사내망에만 둘지(§2의 3), 서버 AI의 제공자와 월 토큰 상한, 서버 밖 백업 위치와 비밀값을 보관할 곳.
-- **확인한 것(2026-12-29, 운영 스택 예행연습):** 첫 설치, 초대 가입, 조직과 등급, AI 설정, 대화로 만들기, 공유, 공개 링크, MCP 승인과 생성, 버전 올리기와 되돌리기, 백업 복원, 재부팅. 결과와 한계는 [증빙](../testing/internal-team-deploy.md)에 있다. **확인하지 않은 것:** 실제 서버와 도메인, amd64 이미지, 실제 AI 모델, 운영 스택에 실제 Claude Code 연결.
+- **확인한 것(2026-12-29와 2027-01-01, 운영 스택 예행연습):** amd64 이미지, 첫 설치, 초대 가입, 조직과 등급, AI 설정, 대화로 만들기, 공유, 공개 링크, MCP 승인과 생성, 버전 올리기와 되돌리기, 백업 복원, 재부팅. 결과와 한계는 [증빙](../testing/internal-team-deploy.md)에 있다. **확인하지 않은 것:** 실제 서버와 도메인, 실제 AI 모델, 운영 스택에 실제 Claude Code 연결.
 - **이 스택에서는 사내 DB를 데이터 소스로 연결할 수 없다.** 업로드한 파일과 샘플만 쓴다(`ALLOWED_SOURCE_TYPES`, 사설 주소 차단). 사내 데이터는 파일로 올린다.
 
 ## 1. 어떤 AI를 쓸지에 따라 달라지는 것
@@ -57,12 +57,16 @@ AI_API_KEY=
 BOOTSTRAP_ADMIN_USER_ID=companyadmin
 SIGNUP_MODE=invite
 
+# 주소 하나가 한 경로를 1분에 부를 수 있는 횟수. 기본 120은 팀이 공인 IP 하나를 같이 쓰면 모자란다(아래).
+THROTTLE_LIMIT=600
+
 MCP_PUBLIC_API_URL=https://ai.company.internal/v1
 MCP_PUBLIC_WEB_URL=https://ai.company.internal/
 MCP_OAUTH_CLIENTS_JSON='[{"id":"claude-code","name":"Claude Code","redirectUris":["http://localhost:8765/callback"],"scopes":["sources:read","documents:read","reports:read","comments:read","comments:write","comments:resolve","dashboards:read","dashboards:write","dashboards:delete","artifacts:read","artifacts:write","artifacts:restore","artifacts:images","artifacts:copy","artifacts:read-shared","artifacts:share","week-reports:read","week-reports:write"]}]'
 ```
 
 - **`BOOTSTRAP_ADMIN_USER_ID`는 이 변경 전의 `deploy/docker-compose.prod.yml`이 API에 전달하지 않았다.** 그래서 운영 스택에서는 관리 모드를 켤 수 없었고 초대받은 누구나 자기 조직을 만들 수 있었다. 이 문서와 함께 compose에 전달 줄을 추가했고, 예행연습에서 다른 구성원이 조직을 만들지 못하는 것을 확인했다. 이 변수가 없으면 "관리자가 구성원과 등급을 관리한다"는 전제가 서지 않는다.
+- **`THROTTLE_LIMIT`는 사람이 아니라 접속한 주소마다 센다.** 사무실이나 VPN에서 공인 IP 하나로 나오면 팀 전체가 한 사람으로 세어진다. 예행연습에서 지표 30개짜리 현황을 5명이 함께 여는 것과 같은 150번을 보냈더니 기본값 120에서는 30번이 거절됐고, 600에서는 하나도 거절되지 않았다. 로그인(분당 20회)과 가입(분당 10회) 한도는 이 값과 따로다.
 - **`guest`를 넣지 않는다.** 운영은 DB에 `guest` 계정이 있으면 부팅을 거부하는데, 환경변수 값 자체는 막지 않는다. `guest` 계정이 없을 때 이 값이 `guest`면 경고만 남기고 부팅되고, 초대 코드를 가진 사람이 `guest`로 가입하면 그 사람이 관리자가 되며 **다음 재시작부터 서버가 뜨지 않는다.**
 - **새 설치 전용이다.** 이미 조직이 있으면 관리자가 조직을 만들 수 없고(조직이 0개일 때만 만든다), 조직이 둘 이상이면 대기 화면에 조직 번호가 채워지지 않으며, 조직 밖 기존 사용자는 바로 `ORGANIZATION_REQUIRED`(403)를 받는다. 기존 설치에서 켜기 전에 조직 수와 소속을 먼저 확인한다.
 - 관리 모드 값은 **계정이 아직 없을 때 `SIGNUP_MODE=open`이면 부팅이 거부된다**(먼저 가입하는 사람이 관리자가 되는 것을 막는다). `invite`(기본)로 둔다.
