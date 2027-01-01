@@ -42,6 +42,8 @@ export default function StaffDepartureImpact({ context }: Props) {
   const [listing, setListing] = useState(false);
   const [listError, setListError] = useState('');
   const listRead = useRef<AbortController | null>(null);
+  /** From the last list that was read, and kept while another one is loading or has failed. */
+  const listVersion = useRef<number | null>(null);
   /** Kept whole, so a later search that does not match this person keeps the choice. */
   const [selected, setSelected] = useState<EnterpriseMember | null>(null);
   const [result, setResult] = useState<Impact | null>(null);
@@ -64,6 +66,7 @@ export default function StaffDepartureImpact({ context }: Props) {
     clear();
     setQuery('');
     setPage(null);
+    listVersion.current = null;
     setListing(false);
     setListError('');
     setSelected(null);
@@ -85,6 +88,7 @@ export default function StaffDepartureImpact({ context }: Props) {
     try {
       const next = await fetchMembers(after, { signal: controller.signal }, q || undefined);
       if (controller.signal.aborted) return;
+      listVersion.current = next.organizationVersion;
       setPage(current => {
         const shown = after === undefined ? [] : current?.entries ?? [];
         const ids = new Set(shown.map(member => member.id));
@@ -98,7 +102,7 @@ export default function StaffDepartureImpact({ context }: Props) {
   };
   const load = async () => {
     if (!open || !admin || !organization || !selected || busy) return;
-    const version = page?.organizationVersion ?? organization.version;
+    const version = listVersion.current ?? organization.version;
     clear();
     const read = generation.current;
     const controller = new AbortController();

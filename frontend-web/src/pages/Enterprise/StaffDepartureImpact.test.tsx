@@ -340,4 +340,9 @@ it('reads the counts at the version the staff list was read at', async () => {
   choose();
   load();
   await screen.findByText(/버전 5 · 조회 시각/);
+  api.get.mockRejectedValueOnce({ response: { status: 503 } });
+  search('ops');
+  await screen.findByRole('alert');
+  load();
+  await screen.findByText(/버전 5 · 조회 시각/);
 });
