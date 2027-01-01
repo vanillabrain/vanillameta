@@ -52,3 +52,10 @@ it('gets the weights of all slides before they are shown', () => {
   );
   expect(load.mock.calls.map(([font]) => font.slice(0, 3)).sort()).toEqual(['400', '600', '700', '900']);
 });
+
+it('reads a deck full of unfinished font rules without stopping the page', () => {
+  const load = vi.fn<(font: string) => Promise<unknown[]>>(async () => []);
+  const started = performance.now();
+  loadWeights({ fonts: { load } } as unknown as Document, `<p>${'font:'.repeat(38000)}</p>`);
+  expect(performance.now() - started).toBeLessThan(1000);
+});

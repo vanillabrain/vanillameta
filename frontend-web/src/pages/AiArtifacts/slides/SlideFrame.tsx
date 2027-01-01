@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { boardPage, putFaces } from '../design/boardPage';
 import type { BoardSize } from '../design/boards';
@@ -97,8 +98,9 @@ export default function SlideFrame({
     tell.current?.(page);
     if (ready) return;
     void waitAtMost(faces.then(() => drawn(page))).then(() => {
+      // Seen first: what waits for this frame takes its picture as soon as it is told.
+      flushSync(() => setReady(true));
       finish.current();
-      setReady(true);
     });
   }, [page, slide, images]);
 
