@@ -1,4 +1,3 @@
-import { register as registerServiceWorker } from './serviceWorkerRegistration';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -64,5 +63,3 @@ if (rootElement.hasChildNodes()) {
 } else {
   ReactDOM.createRoot(rootElement).render(app);
 }
-
-registerServiceWorker();

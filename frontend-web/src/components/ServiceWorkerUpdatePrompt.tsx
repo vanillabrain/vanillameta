@@ -4,17 +4,13 @@ import CloseIcon from '@mui/icons-material/Close';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import * as serviceWorkerRegistration from '../serviceWorkerRegistration';
 
-interface ServiceWorkerUpdatePromptProps {
-  registration?: ServiceWorkerRegistration;
-}
-
-const ServiceWorkerUpdatePrompt: React.FC<ServiceWorkerUpdatePromptProps> = () => {
+const ServiceWorkerUpdatePrompt: React.FC = () => {
   const [showReload, setShowReload] = useState(false);
-  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
+  const [registration, setRegistration] = useState<ServiceWorkerRegistration | null>(null);
 
-  const onSWUpdate = (registration: ServiceWorkerRegistration) => {
+  const onSWUpdate = (updated: ServiceWorkerRegistration) => {
     setShowReload(true);
-    setWaitingWorker(registration.waiting);
+    setRegistration(updated);
   };
 
   useEffect(() => {
@@ -22,9 +18,16 @@ const ServiceWorkerUpdatePrompt: React.FC<ServiceWorkerUpdatePromptProps> = () =
   }, []);
 
   const reloadPage = () => {
-    waitingWorker?.postMessage({ type: 'SKIP_WAITING' });
     setShowReload(false);
-    window.location.reload();
+    const waiting = registration?.waiting;
+    // Another tab has taken it already.
+    if (!waiting) {
+      window.location.reload();
+      return;
+    }
+    // Loaded before the new one is in charge, the page would come from the old one again.
+    navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true });
+    waiting.postMessage({ type: 'SKIP_WAITING' });
   };
 
   const handleClose = (_event?: React.SyntheticEvent | Event, reason?: string) => {

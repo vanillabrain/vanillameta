@@ -62,6 +62,8 @@ function registerValidSW(swUrl: string, config?: Config) {
   navigator.serviceWorker
     .register(swUrl)
     .then(registration => {
+      // Found on an earlier visit, and not taken yet. `updatefound` does not come again for it.
+      if (registration.waiting && navigator.serviceWorker.controller) config?.onUpdate?.(registration);
       registration.onupdatefound = () => {
         const installingWorker = registration.installing;
         if (installingWorker == null) {
