@@ -4,6 +4,7 @@
 #   KEEP=1 scripts/docker-e2e.sh          # 끝난 뒤 스택을 남겨 둔다(직접 열어 볼 때)
 #   E2E_SKIP_UP=1 scripts/docker-e2e.sh   # 이미 떠 있는 스택에 e2e 만 다시 돌린다(개발용)
 #   E2E_ONLY='로그인|데이터' scripts/docker-e2e.sh   # 케이스 이름이 정규식에 맞는 것만
+#   E2E_HOST=127.0.0.1 scripts/docker-e2e.sh   # 같은 브라우저에서 다른 시험이 localhost 를 쓸 때(쿠키는 포트를 가리지 않아 서로 로그인을 지운다)
 # 이 스크립트가 만든 프로젝트(vm-quickstart-e2e)만 정리한다. 다른 컨테이너는 건드리지 않는다.
 # 필요한 것: docker compose, ego-browser(ego lite).
 set -euo pipefail
@@ -13,6 +14,7 @@ ROOT=$(pwd)
 
 PROJECT=vm-quickstart-e2e
 PORT=${E2E_PORT:-13100}
+BASE="http://${E2E_HOST:-localhost}:$PORT"
 TIMEOUT=${E2E_TIMEOUT:-900}
 
 if docker compose version >/dev/null 2>&1; then
@@ -30,7 +32,7 @@ export VM_BIND=127.0.0.1
 # 개발자의 .env 가 모드를 바꿔도 이 시나리오는 관리 모드(guest 가 조직 admin)를 전제한다.
 export BOOTSTRAP_ADMIN_USER_ID=guest
 export VM_WEB_PORT=$PORT
-export CORS_ORIGIN="http://localhost:$PORT"
+export CORS_ORIGIN="$BASE"
 compose() { "${COMPOSE[@]}" -p "$PROJECT" "$@"; }
 
 # 원격 MCP 를 e2e 전용 OAuth 클라이언트 하나로 켠다. e2e 가 이 redirect 포트에서 잠시 콜백을 받는다(포트가 겹치면 E2E_MCP_PORT 로 바꾼다).
@@ -40,8 +42,8 @@ MCP_SCOPES='["sources:read","documents:read","reports:read","comments:read","com
 # 허용 범위가 좁은 두 번째 클라이언트: 광고 범위는 두 클라이언트 범위의 합집합이고, 좁은 쪽은 넓은 범위를 받지 못한다.
 MCP_NARROW_ID=e2e-reader
 MCP_NARROW_SCOPES='["sources:read","documents:read"]'
-export MCP_PUBLIC_API_URL="http://localhost:$PORT/v1"
-export MCP_PUBLIC_WEB_URL="http://localhost:$PORT/"
+export MCP_PUBLIC_API_URL="$BASE/v1"
+export MCP_PUBLIC_WEB_URL="$BASE/"
 export MCP_OAUTH_CLIENTS_JSON="[{\"id\":\"$MCP_CLIENT_ID\",\"name\":\"E2E 클라이언트\",\"redirectUris\":[\"$MCP_REDIRECT\"],\"scopes\":$MCP_SCOPES},{\"id\":\"$MCP_NARROW_ID\",\"name\":\"E2E 읽기 클라이언트\",\"redirectUris\":[\"$MCP_REDIRECT\"],\"scopes\":$MCP_NARROW_SCOPES}]"
 
 SCRIPT=$(mktemp)
@@ -58,7 +60,7 @@ cleanup() {
   if [ "${E2E_SKIP_UP:-0}" = "1" ]; then
     :
   elif [ "${KEEP:-0}" = "1" ]; then
-    echo "스택을 남겼습니다: http://localhost:$PORT  (정리: ${COMPOSE[*]} -p $PROJECT down -v)"
+    echo "스택을 남겼습니다: $BASE  (정리: ${COMPOSE[*]} -p $PROJECT down -v)"
   else
     compose down -v --remove-orphans >/dev/null 2>&1 || true
   fi
@@ -74,7 +76,7 @@ fi
 
 # ego-browser 스크립트는 환경변수와 작업 디렉터리를 물려받지 않으므로 설정을 코드 앞에 붙인다.
 {
-  E2E_BASE="http://localhost:$PORT" E2E_ROOT="$ROOT" E2E_SHOTS_DIR="$SHOTS" E2E_MCP_CLIENT="$MCP_CLIENT_ID" \
+  E2E_BASE="$BASE" E2E_ROOT="$ROOT" E2E_SHOTS_DIR="$SHOTS" E2E_MCP_CLIENT="$MCP_CLIENT_ID" \
     E2E_MCP_NARROW="$MCP_NARROW_ID" E2E_MCP_NARROW_SCOPES="$MCP_NARROW_SCOPES" \
     E2E_MCP_REDIRECT="$MCP_REDIRECT" E2E_MCP_SCOPES="$MCP_SCOPES" E2E_FILTER="${E2E_ONLY:-}" python3 - <<'PY'
 import json, os
