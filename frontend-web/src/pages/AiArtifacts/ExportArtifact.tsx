@@ -80,7 +80,7 @@ export default function ExportArtifact({
       xlsx: () => {
         const sheet = seen?.sheet();
         if (!sheet) throw new Error('No values yet');
-        return blobOf(excelFile(title, sheet, sheet.values, sheet.live), EXCEL_MIME);
+        return blobOf(excelFile(title, sheet, sheet.values, sheet.live, sheet.amounts), EXCEL_MIME);
       },
       pdf: print,
     },
