@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +12,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
+import { SettingsCard, SettingsSection } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
@@ -23,6 +25,7 @@ import {
   testAiSettings,
 } from '@/api/aiSettingsService';
 import { ModelPicker } from './pickers';
+import ProviderMark from './ProviderMark';
 
 /** As the server allows. */
 const LONGEST_NAME = 80;
@@ -90,145 +93,160 @@ export default function AddedAis({
     });
 
   return (
-    <section aria-label={t('adminAi.others.title')} className="flex flex-col gap-4 border-t border-border pt-5">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-lg font-semibold">{t('adminAi.others.title')}</h2>
-        <p className="text-sm text-muted-foreground">{t('adminAi.others.intro')}</p>
-      </div>
-      {view.models.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {view.models.map(item => (
-            <li key={item.id} className="flex items-center gap-3 rounded-lg border border-border p-3 text-sm">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium break-words">{item.name}</p>
-                <p className="text-xs break-all text-muted-foreground">
-                  {t(`adminAi.providers.${item.provider}`)} · {item.model}
-                  {item.baseUrl && ` · ${item.baseUrl}`}
-                </p>
-                {view.source === 'settings' && !item.usable && (
-                  <p className="text-xs text-destructive">{t('adminAi.others.unusable')}</p>
-                )}
-              </div>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button type="button" variant="outline" size="sm" disabled={view.readOnly || busy !== null}>
-                    {t('adminAi.others.remove')}
-                    <span className="sr-only">{item.name}</span>
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>{t('adminAi.others.removeTitle', { name: item.name })}</AlertDialogTitle>
-                    <AlertDialogDescription>{t('adminAi.others.removeText')}</AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>{t('adminAi.others.cancel')}</AlertDialogCancel>
-                    <AlertDialogAction onClick={() => void remove(item.id)}>{t('adminAi.others.remove')}</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </li>
-          ))}
-        </ul>
+    <SettingsSection
+      title={t('adminAi.others.title')}
+      description={t('adminAi.others.intro')}
+      action={
+        !view.readOnly &&
+        !adding && (
+          <Button type="button" variant="outline" onClick={() => setAdding(true)}>
+            <Plus aria-hidden="true" />
+            {t('adminAi.others.add')}
+          </Button>
+        )
+      }
+    >
+      {view.models.length === 0 && !adding && (
+        <SettingsCard className="px-5 py-8 text-center text-muted-foreground">{t('adminAi.others.none')}</SettingsCard>
       )}
-      {!view.readOnly && !adding && (
-        <Button type="button" variant="outline" className="self-start" onClick={() => setAdding(true)}>
-          {t('adminAi.others.add')}
-        </Button>
+      {view.models.length > 0 && (
+        <SettingsCard>
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {view.models.map(item => (
+              <li key={item.id} className="flex items-center gap-4 px-5 py-4 text-sm">
+                <ProviderMark provider={item.provider} />
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 font-medium break-words">{item.name}</p>
+                  <p className="m-0 mt-0.5 text-xs break-all text-muted-foreground">
+                    {t(`adminAi.providers.${item.provider}`)} · {item.model}
+                    {item.baseUrl && ` · ${item.baseUrl}`}
+                  </p>
+                  {view.source === 'settings' && !item.usable && (
+                    <p className="m-0 mt-0.5 text-xs text-destructive">{t('adminAi.others.unusable')}</p>
+                  )}
+                </div>
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button type="button" variant="outline" size="sm" disabled={view.readOnly || busy !== null}>
+                      {t('adminAi.others.remove')}
+                      <span className="sr-only">{item.name}</span>
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{t('adminAi.others.removeTitle', { name: item.name })}</AlertDialogTitle>
+                      <AlertDialogDescription>{t('adminAi.others.removeText')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>{t('adminAi.others.cancel')}</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => void remove(item.id)}>
+                        {t('adminAi.others.remove')}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </li>
+            ))}
+          </ul>
+        </SettingsCard>
       )}
       {!view.readOnly && adding && (
-        <form
-          aria-label={t('adminAi.others.add')}
-          className="flex flex-col gap-4"
-          onSubmit={event => {
-            event.preventDefault();
-            if (busy === null) void add();
-          }}
-        >
-          <TextField
-            select
-            label={t('adminAi.providerLabel')}
-            value={form.provider}
-            disabled={busy !== null}
-            onChange={event =>
-              setForm({
-                ...form,
-                provider: event.target.value as AiSettingsProvider,
-                apiKey: '',
-                model: '',
-                name: form.named ? form.name : '',
-              })
-            }
+        <SettingsCard>
+          <form
+            aria-label={t('adminAi.others.add')}
+            className="flex flex-col"
+            onSubmit={event => {
+              event.preventDefault();
+              if (busy === null) void add();
+            }}
           >
-            {AI_PROVIDERS.map(provider => (
-              <option key={provider} value={provider}>
-                {t(`adminAi.providers.${provider}`)}
-              </option>
-            ))}
-          </TextField>
-          {compatible && (
-            <TextField
-              label={t('adminAi.baseUrlLabel')}
-              helperText={t('adminAi.baseUrlHelper')}
-              value={form.baseUrl}
-              disabled={busy !== null}
-              onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
-            />
-          )}
-          <TextField
-            type="password"
-            autoComplete="off"
-            label={t('adminAi.keyLabel')}
-            helperText={t(sharesKey ? 'adminAi.others.keyShared' : 'adminAi.keyNewHelper')}
-            value={form.apiKey}
-            disabled={busy !== null}
-            onChange={event => setForm({ ...form, apiKey: event.target.value })}
-          />
-          <ModelPicker
-            provider={form.provider}
-            baseUrl={form.baseUrl}
-            apiKey={form.apiKey}
-            keySaved={saved.apiKeySaved && sharesKey}
-            value={form.model}
-            helperText={t('adminAi.others.modelHelper')}
-            disabled={busy !== null}
-            onChange={(model, name) =>
-              setForm(now => ({ ...now, model, name: now.named ? now.name : name.slice(0, LONGEST_NAME) }))
-            }
-          />
-          <TextField
-            label={t('adminAi.others.name')}
-            helperText={t('adminAi.others.nameHelper')}
-            value={form.name}
-            disabled={busy !== null}
-            onChange={event => setForm({ ...form, name: event.target.value, named: event.target.value !== '' })}
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void test()}>
-              {t(busy === 'test' ? 'adminAi.testing' : 'adminAi.test')}
-            </Button>
-            <Button type="submit" disabled={busy !== null}>
-              {t(busy === 'add' ? 'adminAi.saving' : 'adminAi.others.add')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={busy !== null}
-              onClick={() => {
-                setForm(EMPTY);
-                setAdding(false);
-              }}
-            >
-              {t('adminAi.others.cancel')}
-            </Button>
-          </div>
-        </form>
+            <div className="grid min-w-0 items-start gap-x-5 gap-y-6 p-5 sm:grid-cols-2">
+              <TextField
+                select
+                label={t('adminAi.providerLabel')}
+                value={form.provider}
+                disabled={busy !== null}
+                onChange={event =>
+                  setForm({
+                    ...form,
+                    provider: event.target.value as AiSettingsProvider,
+                    apiKey: '',
+                    model: '',
+                    name: form.named ? form.name : '',
+                  })
+                }
+              >
+                {AI_PROVIDERS.map(provider => (
+                  <option key={provider} value={provider}>
+                    {t(`adminAi.providers.${provider}`)}
+                  </option>
+                ))}
+              </TextField>
+              {compatible && (
+                <TextField
+                  label={t('adminAi.baseUrlLabel')}
+                  helperText={t('adminAi.baseUrlHelper')}
+                  value={form.baseUrl}
+                  disabled={busy !== null}
+                  onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
+                />
+              )}
+              <TextField
+                type="password"
+                autoComplete="off"
+                label={t('adminAi.keyLabel')}
+                helperText={t(sharesKey ? 'adminAi.others.keyShared' : 'adminAi.keyNewHelper')}
+                value={form.apiKey}
+                disabled={busy !== null}
+                onChange={event => setForm({ ...form, apiKey: event.target.value })}
+              />
+              <ModelPicker
+                provider={form.provider}
+                baseUrl={form.baseUrl}
+                apiKey={form.apiKey}
+                keySaved={saved.apiKeySaved && sharesKey}
+                value={form.model}
+                helperText={t('adminAi.others.modelHelper')}
+                disabled={busy !== null}
+                onChange={(model, name) =>
+                  setForm(now => ({ ...now, model, name: now.named ? now.name : name.slice(0, LONGEST_NAME) }))
+                }
+              />
+              <TextField
+                label={t('adminAi.others.name')}
+                helperText={t('adminAi.others.nameHelper')}
+                value={form.name}
+                disabled={busy !== null}
+                onChange={event => setForm({ ...form, name: event.target.value, named: event.target.value !== '' })}
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4">
+              <Button type="button" variant="outline" disabled={busy !== null} onClick={() => void test()}>
+                {t(busy === 'test' ? 'adminAi.testing' : 'adminAi.test')}
+              </Button>
+              <Button type="submit" disabled={busy !== null}>
+                {t(busy === 'add' ? 'adminAi.saving' : 'adminAi.others.add')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy !== null}
+                onClick={() => {
+                  setForm(EMPTY);
+                  setAdding(false);
+                }}
+              >
+                {t('adminAi.others.cancel')}
+              </Button>
+            </div>
+          </form>
+        </SettingsCard>
       )}
       {notice && (
         <Notice severity={notice.severity} role="status">
           {notice.text}
         </Notice>
       )}
-    </section>
+    </SettingsSection>
   );
 }

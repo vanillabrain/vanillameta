@@ -29,13 +29,19 @@ const row = (recipientId: number, recipientName: string, status: 'active' | 'sus
 });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
 
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(aiArtifactService.adminShares).mockResolvedValue({ items: [], nextOffset: null });
+  vi.mocked(aiArtifactService.adminLinks).mockResolvedValue({ items: [], nextOffset: null });
+});
 afterEach(cleanup);
 
-it('reads nothing until the administrator opens it', () => {
+it('reads each list once and says when nothing is shared', async () => {
   render(<AiArtifactShares />);
 
-  expect(aiArtifactService.adminShares).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.getAllByRole('status')).toHaveLength(2));
+  expect(aiArtifactService.adminShares).toHaveBeenCalledTimes(1);
+  expect(aiArtifactService.adminLinks).toHaveBeenCalledTimes(1);
 });
 
 it('lists the shares, loads more, and revokes one', async () => {
@@ -45,7 +51,6 @@ it('lists the shares, loads more, and revokes one', async () => {
   vi.mocked(aiArtifactService.revoke).mockResolvedValue(undefined);
   render(<AiArtifactShares />);
 
-  click('AI 아티팩트 공유 열기');
   await screen.findByRole('button', { name: 'Alpha briefing · mate 회수' });
   click('공유 더 보기');
   await screen.findByRole('button', { name: 'Alpha briefing · peer 회수' });
@@ -64,14 +69,13 @@ it('keeps the row and says so when revocation fails', async () => {
   vi.mocked(aiArtifactService.revoke).mockRejectedValue(new Error('500'));
   render(<AiArtifactShares />);
 
-  click('AI 아티팩트 공유 열기');
   fireEvent.click(await screen.findByRole('button', { name: 'Alpha briefing · mate 회수' }));
 
   await screen.findByRole('alert');
   expect(screen.getByRole('button', { name: 'Alpha briefing · mate 회수' })).toBeTruthy();
 });
 
-it('lists the links outside the company only when opened, and revokes one', async () => {
+it('lists the links outside the company and revokes one', async () => {
   vi.mocked(aiArtifactService.adminLinks).mockResolvedValue({
     items: [linkRow('Alpha briefing', 'active', null), linkRow('Beta notes', 'expired', '2026-12-20T00:00:00.000Z')],
     nextOffset: null,
@@ -79,8 +83,6 @@ it('lists the links outside the company only when opened, and revokes one', asyn
   vi.mocked(aiArtifactService.revokeLink).mockResolvedValue(undefined);
   render(<AiArtifactShares />);
 
-  expect(aiArtifactService.adminLinks).not.toHaveBeenCalled();
-  click('AI 아티팩트 회사 밖 링크 열기');
   await screen.findByRole('button', { name: 'Alpha briefing · 회사 밖 링크 회수' });
   expect(screen.getByText('만료 없음')).toBeTruthy();
   expect(screen.getByText('만료됨')).toBeTruthy();
@@ -100,20 +102,8 @@ it('keeps a link row and says so when its revocation fails', async () => {
   vi.mocked(aiArtifactService.revokeLink).mockRejectedValue(new Error('500'));
   render(<AiArtifactShares />);
 
-  click('AI 아티팩트 회사 밖 링크 열기');
   fireEvent.click(await screen.findByRole('button', { name: 'Alpha briefing · 회사 밖 링크 회수' }));
 
   expect((await screen.findByRole('alert')).textContent).toBe('회수하지 못했습니다. 다시 시도해 주세요.');
   expect(screen.getByRole('button', { name: 'Alpha briefing · 회사 밖 링크 회수' })).toBeTruthy();
-});
-
-it('does not start a second read when reopened before the first one answered', () => {
-  vi.mocked(aiArtifactService.adminShares).mockReturnValue(new Promise(() => undefined));
-  render(<AiArtifactShares />);
-
-  click('AI 아티팩트 공유 열기');
-  click('AI 아티팩트 공유 접기');
-  click('AI 아티팩트 공유 열기');
-
-  expect(aiArtifactService.adminShares).toHaveBeenCalledTimes(1);
 });

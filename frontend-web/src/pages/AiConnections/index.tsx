@@ -1,12 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Unplug } from 'lucide-react';
+import { Check, ChevronDown, Copy, RefreshCw, Unplug } from 'lucide-react';
 import { aiConnectionsService, AiConnection, AiConnectionList } from '@/api/aiConnectionsService';
 import { personalLibrarySessionScope } from '@/api/personalLibraryService';
+import { Monogram, Pill, SettingsCard, SettingsPage, SettingsSection } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { ConnectionFrame, scopeLabelKey, useConnectionScope } from './shared';
+import { Notice } from '@/components/ui/notice';
+import { scopeLabelKey, useConnectionScope } from './shared';
 
 function Disconnect({ connection, scope, onRevoked }: { connection: AiConnection; scope: string; onRevoked: () => void }) {
   const { t } = useTranslation();
@@ -42,7 +43,7 @@ function Disconnect({ connection, scope, onRevoked }: { connection: AiConnection
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" className="h-10" disabled={connection.revoked}>
+        <Button variant="outline" size="sm" disabled={connection.revoked}>
           <Unplug />
           {t('aiConnections.disconnect')}
         </Button>
@@ -90,7 +91,7 @@ function Disconnect({ connection, scope, onRevoked }: { connection: AiConnection
 
 type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; data: AiConnectionList };
 function Connections({ scope }: { scope: string | null }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [read, setRead] = useState(0);
   const reloadButton = useRef<HTMLButtonElement>(null);
@@ -131,83 +132,142 @@ function Connections({ scope }: { scope: string | null }) {
       </>
     );
   if (state.kind === 'loading') return <p role="status">{t('aiConnections.loading')}</p>;
+  const { configured, organization, resourceUrl, connections } = state.data;
   return (
     <>
-      {!state.data.configured && <p role="status">{t('aiConnections.notConfigured')}</p>}
-      <p>
-        {t('aiConnections.organization')}: {state.data.organization?.name ?? t('aiConnections.membershipRequired')}
-      </p>
-      {state.data.resourceUrl && (
-        <p className="break-all text-sm text-muted-foreground">
-          {t('aiConnections.resource')}: {state.data.resourceUrl}
-        </p>
+      {!configured && (
+        <Notice severity="warning" role="status">
+          {t('aiConnections.notConfigured')}
+        </Notice>
       )}
-      <p className="text-sm text-muted-foreground">{t('aiConnections.startHint')}</p>
-      <p className="text-sm text-muted-foreground">{t('aiConnections.tokenLifetime')}</p>
-      {state.data.connections.length === 0 ? (
-        <p>{t('aiConnections.empty')}</p>
-      ) : (
-        <ul className="divide-y rounded-xl border border-border">
-          {state.data.connections.map(connection => (
-            <li key={connection.id} className="flex items-start justify-between gap-6 p-6">
-              <div className="flex min-w-0 flex-col gap-2">
-                <h2 className="font-semibold">{connection.clientName}</h2>
-                <p className="text-sm text-muted-foreground">{connection.clientId}</p>
-                <ul className="text-sm">
-                  {connection.scopes.map(scopeName => (
-                    <li key={scopeName}>{scopeLabelKey(scopeName) ? t(scopeLabelKey(scopeName)) : scopeName}</li>
-                  ))}
-                </ul>
-                <p className="text-sm">
-                  {t('aiConnections.created')}: {new Date(connection.createdAt).toLocaleString()}
-                </p>
-                <p className="text-sm">
-                  {t('aiConnections.grantExpires')}: {new Date(connection.expiresAt).toLocaleString()}
-                </p>
-                {connection.revoked && (
-                  <p role="status" className="text-sm">
-                    {t('aiConnections.revoked')}
-                  </p>
-                )}
-              </div>
-              <Disconnect
-                key={`${connection.id}-${read}`}
-                connection={connection}
-                scope={scope}
-                onRevoked={() =>
-                  setState(previous =>
-                    previous.kind === 'ready'
-                      ? {
-                          kind: 'ready',
-                          data: {
-                            ...previous.data,
-                            connections: previous.data.connections.map(item =>
-                              item.id === connection.id ? { ...item, revoked: true } : item,
-                            ),
-                          },
-                        }
-                      : previous,
-                  )
-                }
-              />
-            </li>
-          ))}
-        </ul>
+      {!organization && (
+        <Notice severity="warning" role="status">
+          {t('aiConnections.membershipRequired')}
+        </Notice>
       )}
-      <Button ref={reloadButton} id="ai-connections-reload" variant="outline" className="h-10 self-start" onClick={reload}>
-        {t('aiConnections.reload')}
-      </Button>
-      <Link to="/dashboard" className="text-sm underline">
-        {t('nav.artifacts')}
-      </Link>
+      {resourceUrl && (
+        <SettingsSection title={t('aiConnections.howTitle')} description={t('aiConnections.startHint')}>
+          <SettingsCard className="flex min-w-0 items-center gap-3 p-4">
+            <code className="min-w-0 flex-1 rounded-lg bg-muted px-3 py-2 text-[13px] break-all">{resourceUrl}</code>
+            <CopyAddress address={resourceUrl} />
+          </SettingsCard>
+        </SettingsSection>
+      )}
+      <SettingsSection
+        title={t('aiConnections.listTitle')}
+        description={t('aiConnections.tokenLifetime')}
+        action={
+          <Button ref={reloadButton} id="ai-connections-reload" variant="ghost" onClick={reload}>
+            <RefreshCw aria-hidden="true" />
+            {t('aiConnections.reload')}
+          </Button>
+        }
+      >
+        <SettingsCard>
+          {connections.length === 0 && (
+            <p className="m-0 px-5 py-10 text-center text-muted-foreground">{t('aiConnections.empty')}</p>
+          )}
+          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+            {connections.map(connection => {
+              const ended = connection.revoked
+                ? 'revoked'
+                : Date.parse(connection.expiresAt) <= Date.now()
+                ? 'lapsed'
+                : null;
+              return (
+                <li key={connection.id} className="flex min-w-0 flex-wrap items-start gap-4 px-5 py-4">
+                  <Monogram name={connection.clientName} square />
+                  <div className="min-w-0 flex-1 basis-60">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="m-0 text-sm font-semibold wrap-anywhere">{connection.clientName}</h3>
+                      {ended ? (
+                        <Pill role="status">{t(`aiConnections.${ended}`)}</Pill>
+                      ) : (
+                        <Pill tone="good">{t('aiConnections.connected')}</Pill>
+                      )}
+                    </div>
+                    <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">
+                      {t('aiConnections.created')} {when(connection.createdAt, i18n.language)} ·{' '}
+                      {t('aiConnections.grantExpires')} {when(connection.expiresAt, i18n.language)}
+                    </p>
+                    <details className="group mt-2">
+                      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded text-[13px] font-medium text-foreground/80 outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                        {t('aiConnections.scopeCount', { count: connection.scopes.length })}
+                        <ChevronDown aria-hidden="true" className="size-4 transition-transform group-open:rotate-180" />
+                      </summary>
+                      <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-[13px] text-muted-foreground">
+                        {connection.scopes.map(scopeName => (
+                          <li key={scopeName} className="flex gap-2">
+                            <Check aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                            <span>{scopeLabelKey(scopeName) ? t(scopeLabelKey(scopeName)) : scopeName}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="m-0 mt-2 text-xs break-all text-muted-foreground">{connection.clientId}</p>
+                    </details>
+                  </div>
+                  <Disconnect
+                    key={`${connection.id}-${read}`}
+                    connection={connection}
+                    scope={scope}
+                    onRevoked={() =>
+                      setState(previous =>
+                        previous.kind === 'ready'
+                          ? {
+                              kind: 'ready',
+                              data: {
+                                ...previous.data,
+                                connections: previous.data.connections.map(item =>
+                                  item.id === connection.id ? { ...item, revoked: true } : item,
+                                ),
+                              },
+                            }
+                          : previous,
+                      )
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </SettingsCard>
+      </SettingsSection>
     </>
   );
 }
+
+function CopyAddress({ address }: { address: string }) {
+  const { t } = useTranslation();
+  const [said, setSaid] = useState<'copied' | 'copyFailed' | null>(null);
+  const copy = () =>
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(address))
+      .then(
+        () => setSaid('copied'),
+        () => setSaid('copyFailed'),
+      );
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <span role="status" className="text-xs text-muted-foreground">
+        {said && t(`aiConnections.${said}`)}
+      </span>
+      <Button variant="outline" onClick={() => void copy()}>
+        <Copy aria-hidden="true" />
+        {t('aiConnections.copy')}
+      </Button>
+    </div>
+  );
+}
+
+const when = (at: string, language: string) =>
+  new Date(at).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
+
 export default function AiConnections() {
+  const { t } = useTranslation();
   const scope = useConnectionScope();
   return (
-    <ConnectionFrame>
+    <SettingsPage title={t('aiConnections.title')} description={t('aiConnections.privacy')}>
       <Connections key={scope ?? 'signed-out'} scope={scope} />
-    </ConnectionFrame>
+    </SettingsPage>
   );
 }

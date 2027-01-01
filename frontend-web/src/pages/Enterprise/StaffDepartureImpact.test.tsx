@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StaffDepartureImpact from './StaffDepartureImpact';
@@ -187,10 +188,16 @@ it('integrates only the fetched staff list and remounts without fetching impact 
           : null,
     }),
   );
-  render(<Enterprise />);
-  await screen.findByText('로그인 ID employee-42');
+  render(
+    <MemoryRouter initialEntries={['/organization/handover']}>
+      <Routes>
+        <Route path="/organization/:section" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('button', { name: '퇴사·인계 전 확인 열기' });
   open();
-  expect(screen.getAllByRole('option', { name: /employee-/ })).toHaveLength(2);
+  expect(await screen.findAllByRole('option', { name: /employee-/ })).toHaveLength(2);
   choose();
   load();
   await screen.findByText(/조회 시각/);

@@ -26,7 +26,7 @@ export default function Deliveries(props: Props) {
   }, []);
   const [open, setOpen] = useState(false);
   return (
-    <section className="min-w-0 rounded-md border p-3" aria-label="수신자 조회 공유">
+    <section className="min-w-0 rounded-xl border border-border px-4 py-3" aria-label="수신자 조회 공유">
       <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
         조회 공유 {open ? '접기' : '열기'}
       </Button>
@@ -237,7 +237,7 @@ function DeliveryPanel({ dashboardId, selfId, organizationId, session }: Props &
         </Notice>
       )}
       {attempt && (
-        <div className="space-y-2 rounded-md border p-3" aria-label="보존한 공유 요청">
+        <div className="space-y-2 rounded-xl border border-border px-4 py-3" aria-label="보존한 공유 요청">
           <p>이전 공유 요청을 보존했습니다. 최신 관계 조회는 이 요청을 지우지 않습니다.</p>
           <p className="break-all">요청 번호: {attempt.input.requestId}</p>
           <p className="break-words">수신자 번호: {attempt.input.recipients.map(r => r.recipientId).join(', ')}</p>

@@ -6,14 +6,11 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => api);
 const entry = (dashboardId = 20) => ({ dashboardId, title: `공유 대시보드 ${dashboardId}`, version: 1 });
 const page = (entries = [entry()], nextAfterId: number | null = null) => ({ data: { entries, nextAfterId } });
-const open = () => fireEvent.click(screen.getByRole('button', { name: '받은 자료 열기' }));
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
-it('reads only after opening and links only to the existing protected dashboard route', async () => {
+it('links only to the existing protected dashboard route', async () => {
   api.get.mockResolvedValueOnce(page());
   render(<ReceivedDashboards />);
-  expect(api.get).not.toHaveBeenCalled();
-  open();
   const link = await screen.findByRole('link', { name: '대시보드 20 열기' });
   expect(link.getAttribute('href')).toBe('/dashboard/20');
   expect(api.get).toHaveBeenCalledWith('/enterprise/deliveries/dashboard/received', {});
@@ -26,7 +23,6 @@ it('continues from an empty filtered page using the scanned cursor and appends o
     .mockResolvedValueOnce(page([entry(120)], 140))
     .mockResolvedValueOnce(page([entry(141)]));
   render(<ReceivedDashboards />);
-  open();
   await screen.findByText(/이번 구간/);
   fireEvent.click(screen.getByRole('button', { name: '받은 자료 다음 구간' }));
   await screen.findByText('공유 대시보드 120');
@@ -42,7 +38,6 @@ it('hides stale titles on a failed page and explicitly restarts from the beginni
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(page([]));
   render(<ReceivedDashboards />);
-  open();
   await screen.findByText('공유 대시보드 20');
   fireEvent.click(screen.getByRole('button', { name: '받은 자료 다음 구간' }));
   await screen.findByText(/다시 읽어/);
@@ -62,10 +57,7 @@ it('ignores an old answer after close and remount for another account', async ()
     )
     .mockResolvedValueOnce(page([entry(30)]));
   const view = render(<ReceivedDashboards key="account-one" />);
-  open();
-  fireEvent.click(screen.getByRole('button', { name: '받은 자료 접기' }));
   view.rerender(<ReceivedDashboards key="account-two" />);
-  open();
   await screen.findByText('공유 대시보드 30');
   await act(async () => resolve(page()));
   expect(screen.queryByText('공유 대시보드 20')).toBeNull();
@@ -79,7 +71,6 @@ it('rejects invalid destinations, backward cursors, duplicate rows and excessive
   ]) {
     api.get.mockResolvedValueOnce(invalid);
     const view = render(<ReceivedDashboards />);
-    open();
     await screen.findByText(/다시 읽어/);
     expect(screen.queryByRole('link')).toBeNull();
     view.unmount();
@@ -99,7 +90,6 @@ it('survives StrictMode effect replay and discards the first slower answer', asy
       <ReceivedDashboards />
     </React.StrictMode>,
   );
-  open();
   await screen.findByText('공유 대시보드 30');
   await act(async () => first(page()));
   expect(screen.queryByText('공유 대시보드 20')).toBeNull();
@@ -116,7 +106,6 @@ it('offers own-source remix only when the server explicitly permits independent 
     },
   });
   render(<ReceivedDashboards />);
-  open();
   const link = await screen.findByRole('link', { name: '대시보드 20 내 소스로 복제' });
   expect(link.getAttribute('href')).toBe('/received/20/remix');
   expect(screen.queryByRole('link', { name: '대시보드 21 내 소스로 복제' })).toBeNull();

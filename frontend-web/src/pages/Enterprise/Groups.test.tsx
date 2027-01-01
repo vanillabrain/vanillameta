@@ -13,7 +13,6 @@ const group = (version = 2) => ({
   members: [{ id: 2, userId: 'employee-2', current: true, active: true }],
 });
 const summary = () => ({ id: 7, name: 'Ops', active: true, version: 2 });
-const open = () => fireEvent.click(screen.getByRole('button', { name: '그룹 관리 열기' }));
 const choose = async () => {
   const button = await screen.findByRole('button', { name: 'Ops · #7 · 활성' });
   await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
@@ -49,10 +48,8 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
-it('reads only after opening, previews roster changes and requires explicit group-wide consent', async () => {
-  render(<Groups organizationId={1} />);
-  expect(api.get).not.toHaveBeenCalled();
-  open();
+it('previews roster changes and requires explicit group-wide consent', async () => {
+  render(<Groups />);
   await choose();
   fireEvent.click(screen.getByRole('checkbox', { name: '그룹 구성원 3' }));
   expect(screen.getByText(/변경 미리보기: 추가 1명 · 제외 0명/)).toBeTruthy();
@@ -69,8 +66,7 @@ it('reads only after opening, previews roster changes and requires explicit grou
 });
 it('preserves a conflicted draft until explicit latest-group reload', async () => {
   api.post.mockRejectedValueOnce({ response: { status: 409 } });
-  render(<Groups organizationId={1} />);
-  open();
+  render(<Groups />);
   await choose();
   fireEvent.change(screen.getByRole('textbox', { name: '그룹 이름' }), { target: { value: 'Draft name' } });
   fireEvent.click(screen.getByRole('checkbox', { name: '그룹 구성원 3' }));
@@ -97,8 +93,7 @@ it('allows removal of departed members without exposing their old login and bloc
           : { ...group(), members: [group().members[0], { id: 9, userId: null, current: false, active: false }] },
     }),
   );
-  render(<Groups organizationId={1} />);
-  open();
+  render(<Groups />);
   await choose();
   expect(screen.getByText(/직원 #9 \(소속 확인 필요\)/)).toBeTruthy();
   expect((screen.getByRole('checkbox', { name: '그룹 구성원 3' }) as HTMLInputElement).disabled).toBe(true);
@@ -110,8 +105,7 @@ it('allows removal of departed members without exposing their old login and bloc
 });
 it('creates a group explicitly and preserves its name on an uncertain/duplicate creation error', async () => {
   api.post.mockRejectedValueOnce(new Error('lost'));
-  render(<Groups organizationId={1} />);
-  open();
+  render(<Groups />);
   await screen.findByRole('button', { name: 'Ops · #7 · 활성' });
   fireEvent.change(screen.getByRole('textbox', { name: '새 그룹 이름' }), { target: { value: 'New group' } });
   fireEvent.click(screen.getByRole('button', { name: '그룹 만들기' }));
@@ -134,13 +128,11 @@ it('drops late detail answers after close and reopens with the current group', a
     }
     return get(url, ...args);
   });
-  render(<Groups organizationId={1} />);
-  open();
+  const view = render(<Groups key="first" />);
   const button = await screen.findByRole('button', { name: 'Ops · #7 · 활성' });
   fireEvent.click(button);
   await waitFor(() => expect(reads).toBe(1));
-  fireEvent.click(screen.getByRole('button', { name: '그룹 관리 접기' }));
-  open();
+  view.rerender(<Groups key="again" />);
   await choose();
   await screen.findByDisplayValue('Fresh');
   await act(async () => finish({ data: group() }));
@@ -149,10 +141,9 @@ it('drops late detail answers after close and reopens with the current group', a
 it('handles StrictMode loading and never writes an unchanged group', async () => {
   render(
     <React.StrictMode>
-      <Groups organizationId={1} />
+      <Groups />
     </React.StrictMode>,
   );
-  open();
   await choose();
   acknowledge();
   expect((screen.getByRole('button', { name: '그룹 변경 저장' }) as HTMLButtonElement).disabled).toBe(true);
@@ -162,8 +153,7 @@ it('keeps the exact creation request after response loss and resolves the origin
   api.post
     .mockRejectedValueOnce(new Error('lost'))
     .mockResolvedValueOnce({ data: { ...group(4), name: 'Renamed after creation', replayed: true } });
-  render(<Groups organizationId={1} />);
-  open();
+  render(<Groups />);
   await screen.findByRole('button', { name: 'Ops · #7 · 활성' });
   fireEvent.change(screen.getByRole('textbox', { name: '새 그룹 이름' }), { target: { value: 'Original name' } });
   fireEvent.click(screen.getByRole('button', { name: '그룹 만들기' }));

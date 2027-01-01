@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import ConfirmDelete from '@/components/ConfirmDelete';
+import { Pill, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '@/components/settings/SettingsPage';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
@@ -17,6 +19,7 @@ import {
 } from '@/api/aiSettingsService';
 import { useConnectionScope } from '@/pages/AiConnections/shared';
 import AddedAis from './AddedAis';
+import ProviderMark from './ProviderMark';
 import { DEFAULT_LIMIT, LimitPicker, ModelPicker } from './pickers';
 
 type Form = { provider: AiSettingsProvider; model: string; baseUrl: string; limit: string; apiKey: string };
@@ -36,13 +39,16 @@ const formFrom = (view: AiSettingsView): Form => {
   };
 };
 
+const savedTime = (at: string, language: string) =>
+  new Date(at).toLocaleString(language, { dateStyle: 'medium', timeStyle: 'short' });
+
 export default function AdminAiSettings() {
   const session = useConnectionScope();
   return <SettingsForm key={session ?? 'signed-out'} />;
 }
 
 function SettingsForm() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [view, setView] = useState<AiSettingsView | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'forbidden' | 'unmanaged' | 'error'>('loading');
   const [form, setForm] = useState<Form>({ provider: 'anthropic', model: '', baseUrl: '', limit: '', apiKey: '' });
@@ -69,23 +75,23 @@ function SettingsForm() {
     };
   }, []);
 
-  if (loadState === 'loading')
+  if (loadState !== 'ready' || !view)
     return (
-      <p role="status" className="p-6 text-sm text-muted-foreground">
-        {t('adminAi.loading')}
-      </p>
-    );
-  if (loadState === 'forbidden' || loadState === 'unmanaged')
-    return (
-      <Notice severity="warning" role="status" className="m-6">
-        {t(loadState === 'forbidden' ? 'adminAi.forbidden' : 'adminAi.unmanaged')}
-      </Notice>
-    );
-  if (loadState === 'error' || !view)
-    return (
-      <Notice severity="error" role="status" className="m-6">
-        {t('adminAi.loadFailed')}
-      </Notice>
+      <SettingsPage title={t('adminAi.title')} description={t('adminAi.intro')}>
+        {loadState === 'loading' ? (
+          <p role="status" className="m-0 text-sm text-muted-foreground">
+            {t('adminAi.loading')}
+          </p>
+        ) : loadState === 'forbidden' || loadState === 'unmanaged' ? (
+          <Notice severity="warning" role="status">
+            {t(loadState === 'forbidden' ? 'adminAi.forbidden' : 'adminAi.unmanaged')}
+          </Notice>
+        ) : (
+          <Notice severity="error" role="status">
+            {t('adminAi.loadFailed')}
+          </Notice>
+        )}
+      </SettingsPage>
     );
 
   const readOnly = view.readOnly;
@@ -142,127 +148,122 @@ function SettingsForm() {
   };
 
   const effective = view.effective;
+  const inUse = view.configured && effective.provider;
+  const savedBy = saved && t('adminAi.updatedBy', { by: saved.updatedBy, at: savedTime(saved.updatedAt, i18n.language) });
   return (
-    <main className="mx-auto flex w-full max-w-[720px] flex-col gap-5 p-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold text-foreground">{t('adminAi.title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('adminAi.intro')}</p>
-      </header>
-
+    <SettingsPage title={t('adminAi.title')} description={t('adminAi.intro')}>
       {readOnly && (
         <Notice severity={view.environmentInvalid ? 'warning' : 'info'} role="status">
           {t(view.environmentInvalid ? 'adminAi.envInvalid' : 'adminAi.envReadOnly')}
         </Notice>
       )}
-      {view.configured && effective.provider && (
-        <p role="status" className="text-sm text-foreground">
-          {t('adminAi.current', {
-            provider: t(`adminAi.providers.${effective.provider}`, { defaultValue: effective.provider }),
-            model: effective.model,
-          })}
-        </p>
-      )}
-      {!readOnly && !view.configured && !saved && (
-        <Notice severity="info" role="status">
-          {t('adminAi.notConfigured')}
+      {!readOnly && !view.configured && (
+        <Notice severity={saved ? 'warning' : 'info'} role="status">
+          {t(saved ? 'adminAi.unusable' : 'adminAi.notConfigured')}
         </Notice>
       )}
-      {!readOnly && !view.configured && saved && (
-        <Notice severity="warning" role="status">
-          {t('adminAi.unusable')}
-        </Notice>
-      )}
-      {saved && (
-        <p className="text-xs text-muted-foreground">
-          {t('adminAi.updatedBy', { by: saved.updatedBy, at: saved.updatedAt })}
-        </p>
+      {inUse && (
+        <SettingsCard className="flex min-w-0 flex-wrap items-center gap-4 p-5">
+          <ProviderMark provider={effective.provider} className="size-12" />
+          <div className="min-w-0 flex-1">
+            <p className="m-0 text-base leading-6 font-semibold wrap-anywhere text-foreground">{effective.model}</p>
+            <p className="m-0 text-[13px] text-muted-foreground">
+              {t(`adminAi.providers.${effective.provider}`, { defaultValue: effective.provider })}
+              {savedBy && ` · ${savedBy}`}
+            </p>
+          </div>
+          <Pill tone="good" role="status">
+            {t('adminAi.inUse')}
+          </Pill>
+        </SettingsCard>
       )}
 
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={event => {
-          event.preventDefault();
-          if (!readOnly && busy === null) void run('save');
-        }}
-      >
-        <TextField
-          select
-          label={t('adminAi.providerLabel')}
-          value={form.provider}
-          disabled={readOnly || busy !== null}
-          onChange={event => {
-            const provider = event.target.value as AiSettingsProvider;
-            // A key and a model belong to one provider.
-            setForm({ ...form, provider, apiKey: '', model: provider === saved?.provider ? saved.model : '' });
-          }}
-        >
-          {PROVIDERS.map(provider => (
-            <option key={provider} value={provider}>
-              {t(`adminAi.providers.${provider}`)}
-            </option>
-          ))}
-        </TextField>
-        {form.provider === 'openai-compatible' && (
-          <TextField
-            label={t('adminAi.baseUrlLabel')}
-            helperText={t('adminAi.baseUrlHelper')}
-            value={form.baseUrl}
-            disabled={readOnly || busy !== null}
-            // The model list is asked for as soon as there is a key, so none may be there for a half-typed address.
-            onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
-          />
-        )}
-        <TextField
-          type="password"
-          autoComplete="off"
-          label={t('adminAi.keyLabel')}
-          helperText={
-            !saved?.apiKeySaved
-              ? t('adminAi.keyNewHelper')
-              : keyNeeded
-              ? t('adminAi.keyNeededHelper')
-              : t('adminAi.keyKeepHelper')
-          }
-          value={form.apiKey}
-          disabled={readOnly || busy !== null}
-          onChange={event => setForm({ ...form, apiKey: event.target.value })}
-        />
-        <ModelPicker
-          provider={form.provider}
-          baseUrl={form.baseUrl}
-          apiKey={form.apiKey}
-          keySaved={Boolean(saved?.apiKeySaved) && !keyNeeded && !readOnly}
-          value={form.model}
-          helperText={t('adminAi.modelHelper')}
-          disabled={readOnly || busy !== null}
-          onChange={model => setForm(now => ({ ...now, model }))}
-        />
-        <LimitPicker
-          value={form.limit}
-          disabled={readOnly || busy !== null}
-          onChange={limit => setForm(now => ({ ...now, limit }))}
-        />
-
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={readOnly || busy !== null} onClick={() => void run('test')}>
-            {busy === 'test' ? t('adminAi.testing') : t('adminAi.test')}
-          </Button>
-          <Button type="submit" disabled={readOnly || busy !== null}>
-            {busy === 'save' ? t('adminAi.saving') : t('adminAi.save')}
-          </Button>
-          {saved && (
-            <Button type="button" variant="ghost" disabled={readOnly || busy !== null} onClick={() => void run('clear')}>
-              {t('adminAi.clear')}
-            </Button>
-          )}
-        </div>
-      </form>
-
-      {notice && (
-        <Notice severity={notice.severity === 'error' ? 'error' : 'success'} role="status">
-          {notice.text}
-        </Notice>
-      )}
+      <SettingsSection title={t('adminAi.defaultTitle')} description={t('adminAi.defaultHint')}>
+        <SettingsCard>
+          <form
+            className="flex flex-col"
+            onSubmit={event => {
+              event.preventDefault();
+              if (!readOnly && busy === null) void run('save');
+            }}
+          >
+            <div className="grid min-w-0 items-start gap-x-5 gap-y-6 p-5 sm:grid-cols-2">
+              <TextField
+                select
+                label={t('adminAi.providerLabel')}
+                value={form.provider}
+                disabled={readOnly || busy !== null}
+                onChange={event => {
+                  const provider = event.target.value as AiSettingsProvider;
+                  // A key and a model belong to one provider.
+                  setForm({ ...form, provider, apiKey: '', model: provider === saved?.provider ? saved.model : '' });
+                }}
+              >
+                {PROVIDERS.map(provider => (
+                  <option key={provider} value={provider}>
+                    {t(`adminAi.providers.${provider}`)}
+                  </option>
+                ))}
+              </TextField>
+              {form.provider === 'openai-compatible' && (
+                <TextField
+                  label={t('adminAi.baseUrlLabel')}
+                  helperText={t('adminAi.baseUrlHelper')}
+                  value={form.baseUrl}
+                  disabled={readOnly || busy !== null}
+                  // The model list is asked for as soon as there is a key, so none may be there for a half-typed address.
+                  onChange={event => setForm({ ...form, baseUrl: event.target.value, apiKey: '' })}
+                />
+              )}
+              <TextField
+                type="password"
+                autoComplete="off"
+                label={t('adminAi.keyLabel')}
+                helperText={
+                  !saved?.apiKeySaved
+                    ? t('adminAi.keyNewHelper')
+                    : keyNeeded
+                    ? t('adminAi.keyNeededHelper')
+                    : t('adminAi.keyKeepHelper')
+                }
+                value={form.apiKey}
+                disabled={readOnly || busy !== null}
+                onChange={event => setForm({ ...form, apiKey: event.target.value })}
+              />
+              <ModelPicker
+                provider={form.provider}
+                baseUrl={form.baseUrl}
+                apiKey={form.apiKey}
+                keySaved={Boolean(saved?.apiKeySaved) && !keyNeeded && !readOnly}
+                value={form.model}
+                helperText={t('adminAi.modelHelper')}
+                disabled={readOnly || busy !== null}
+                onChange={model => setForm(now => ({ ...now, model }))}
+              />
+              <LimitPicker
+                value={form.limit}
+                disabled={readOnly || busy !== null}
+                onChange={limit => setForm(now => ({ ...now, limit }))}
+              />
+            </div>
+            {notice && (
+              <div className="px-5 pb-5">
+                <Notice severity={notice.severity === 'error' ? 'error' : 'success'} role="status">
+                  {notice.text}
+                </Notice>
+              </div>
+            )}
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4">
+              <Button type="button" variant="outline" disabled={readOnly || busy !== null} onClick={() => void run('test')}>
+                {busy === 'test' ? t('adminAi.testing') : t('adminAi.test')}
+              </Button>
+              <Button type="submit" disabled={readOnly || busy !== null}>
+                {busy === 'save' ? t('adminAi.saving') : t('adminAi.save')}
+              </Button>
+            </div>
+          </form>
+        </SettingsCard>
+      </SettingsSection>
 
       <AddedAis
         view={view}
@@ -272,6 +273,23 @@ function SettingsForm() {
           void refreshAiStatus();
         }}
       />
-    </main>
+      {saved && !readOnly && (
+        <SettingsSection title={t('adminAi.clear')}>
+          <SettingsCard>
+            <SettingsRow title={t('adminAi.clear')} description={t('adminAi.clearHint')}>
+              <ConfirmDelete
+                label={t('adminAi.clear')}
+                title={t('adminAi.clearTitle')}
+                description={t('adminAi.clearHint')}
+                busy={busy !== null}
+                onConfirm={() => void run('clear')}
+              >
+                {t('adminAi.others.remove')}
+              </ConfirmDelete>
+            </SettingsRow>
+          </SettingsCard>
+        </SettingsSection>
+      )}
+    </SettingsPage>
   );
 }

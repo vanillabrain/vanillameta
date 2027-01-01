@@ -4,6 +4,9 @@ import {
   clearClassificationCreate,
 } from '@/api/classificationCreateStorage';
 import React, { useEffect, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
+import { Pill, SettingsCard } from '@/components/settings/SettingsPage';
+import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
@@ -25,8 +28,7 @@ export default function Classifications(props: Props) {
   return <Registry key={`${props.actorId}:${props.organizationId}:${session}`} {...props} session={session} />;
 }
 function Registry({ actorId, organizationId, session }: Props & { session: string | null }) {
-  const [open, setOpen] = useState(false),
-    [page, setPage] = useState<ClassificationPage | null>(null);
+  const [page, setPage] = useState<ClassificationPage | null>(null);
   const [query, setQuery] = useState(''),
     [name, setName] = useState('');
   const [edit, setEdit] = useState<{ entry: Classification; name: string; active: boolean } | null>(null);
@@ -48,6 +50,7 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
   useEffect(
     () => () => {
       generation.current += 1;
+      gate.current = false;
     },
     [],
   );
@@ -169,122 +172,149 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
       setEdit(null);
       setNotice('분류 변경을 저장했습니다. 기존 소스의 이름과 연결은 자동 갱신하지 않습니다.');
     });
+  useEffect(() => load(), []);
+  const found = page?.entries.filter(e => e.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? [];
   return (
-    <section aria-label="조직 공통 분류" className="mt-4 min-w-0 rounded-lg border p-3 text-sm">
-      <Button
-        variant="outline"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(v => !v);
-          if (!open && !page) load();
-        }}
-      >
-        공통 분류
-      </Button>
-      {open && (
-        <div className="mt-3 min-w-0 space-y-3">
-          <p>
-            분류는 정리용 업무 정보입니다. 기존 소스·조건·게시를 자동 변경하지 않습니다. 검색은 불러온 목록에만 적용됩니다.
-          </p>
-          {storageWarning && <Notice severity="warning">{storageWarning}</Notice>}
-          {error && <Notice severity="error">{error}</Notice>}
-          {notice && <p role="status">{notice}</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" disabled={busy || !!pending} onClick={() => load()}>
-              분류 목록 다시 읽기
+    <div aria-busy={busy} className="flex min-w-0 flex-col gap-4 text-sm">
+      {storageWarning && <Notice severity="warning">{storageWarning}</Notice>}
+      {error && <Notice severity="error">{error}</Notice>}
+      {notice && (
+        <Notice severity="info" role="status">
+          {notice}
+        </Notice>
+      )}
+      {page?.canManage && (
+        <SettingsCard className="flex flex-col gap-4 p-5">
+          <div className="flex min-w-0 flex-wrap items-end gap-2">
+            <TextField
+              className="min-w-0 flex-1"
+              label="새 공통 분류 이름"
+              maxLength={80}
+              value={name}
+              disabled={busy || !!pending}
+              onChange={e => setName(e.target.value)}
+            />
+            <Button disabled={busy || storageReadFailed || (!pending && !name.trim())} onClick={create}>
+              {pending ? '같은 생성 요청 확인' : '분류 만들기'}
             </Button>
-            {page?.nextAfterId && (
-              <Button variant="outline" disabled={busy || !!pending} onClick={() => load(true)}>
-                분류 더 불러오기
-              </Button>
-            )}
           </div>
-          <TextField label="불러온 분류 검색" value={query} onChange={e => setQuery(e.target.value)} />
-          {page && (
-            <>
-              <p>
-                현재 조직 {page.organizationId} · {page.canManage ? '관리 가능' : '조회 전용'}
+          {pending && (
+            <div className="flex flex-col items-start gap-2">
+              <p role="status" className="m-0 text-muted-foreground">
+                결과가 미확정입니다. 이름·조직·UUID를 고정해 같은 요청만 재확인합니다. 기록을 버려도 이미 생성된 서버 분류는
+                삭제되지 않습니다.
               </p>
-              {page.canManage && (
-                <div className="flex min-w-0 flex-wrap items-end gap-2">
-                  <TextField
-                    className="min-w-0 flex-1"
-                    label="새 공통 분류 이름"
-                    maxLength={80}
-                    value={name}
-                    disabled={busy || !!pending}
-                    onChange={e => setName(e.target.value)}
-                  />
-                  <Button disabled={busy || storageReadFailed || (!pending && !name.trim())} onClick={create}>
-                    {pending ? '같은 생성 요청 확인' : '분류 만들기'}
-                  </Button>
-                </div>
-              )}
-              {pending && (
-                <div className="space-y-2">
-                  <p role="status">
-                    결과가 미확정입니다. 이름·조직·UUID를 고정해 같은 요청만 재확인합니다. 기록을 버려도 이미 생성된 서버
-                    분류는 삭제되지 않습니다.
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (clearStored()) setPending(null);
+                }}
+              >
+                미확정 생성 요청 버리기
+              </Button>
+            </div>
+          )}
+        </SettingsCard>
+      )}
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="relative min-w-0 flex-1 sm:max-w-sm">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            aria-label="불러온 분류 검색"
+            placeholder="불러온 목록에서 찾기"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            className="bg-card pl-9"
+          />
+        </div>
+        {page && !page.canManage && <Pill>조회 전용</Pill>}
+      </div>
+      <SettingsCard>
+        {found.length === 0 && (
+          <p className="m-0 px-5 py-10 text-center text-muted-foreground">
+            {busy
+              ? '분류 목록을 읽는 중…'
+              : !page
+              ? '분류 목록을 보여 줄 수 없습니다.'
+              : query
+              ? '검색된 분류가 없습니다.'
+              : '아직 공통 분류가 없습니다.'}
+          </p>
+        )}
+        <ul className="m-0 flex min-w-0 list-none flex-col divide-y divide-border p-0">
+          {found.map(e => (
+            <li key={e.id} aria-label={`공통 분류 ${e.id}`} className="flex min-w-0 flex-col gap-4 px-5 py-3.5">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 font-medium wrap-anywhere">{e.name}</p>
+                  <p className="m-0 mt-0.5 text-xs text-muted-foreground">
+                    #{e.id} · 버전 {e.version}
                   </p>
+                </div>
+                <Pill tone={e.active ? 'good' : 'plain'}>{e.active ? '활성' : '비활성'}</Pill>
+                {page.canManage && (
                   <Button
                     variant="outline"
-                    disabled={busy}
-                    onClick={() => {
-                      if (clearStored()) setPending(null);
-                    }}
+                    size="sm"
+                    aria-label="분류 편집"
+                    disabled={busy || !!pending}
+                    onClick={() => setEdit({ entry: e, name: e.name, active: e.active })}
                   >
-                    미확정 생성 요청 버리기
+                    변경
                   </Button>
+                )}
+              </div>
+              {edit?.entry.id === e.id && (
+                <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-muted/50 p-4">
+                  <TextField
+                    label="분류 이름"
+                    maxLength={80}
+                    value={edit.name}
+                    disabled={busy}
+                    onChange={event => setEdit({ ...edit, name: event.target.value })}
+                  />
+                  <label className="flex min-h-9 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      aria-label="분류 활성"
+                      className="size-4 accent-primary"
+                      checked={edit.active}
+                      disabled={busy}
+                      onChange={event => setEdit({ ...edit, active: event.target.checked })}
+                    />
+                    분류 활성
+                  </label>
+                  <div className="flex gap-2">
+                    <Button disabled={busy || !edit.name.trim()} onClick={save}>
+                      분류 변경 저장
+                    </Button>
+                    <Button variant="ghost" disabled={busy} onClick={() => setEdit(null)}>
+                      취소
+                    </Button>
+                  </div>
                 </div>
               )}
-              <ul className="min-w-0 space-y-2">
-                {page.entries
-                  .filter(e => e.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
-                  .map(e => (
-                    <li key={e.id} aria-label={`공통 분류 ${e.id}`} className="min-w-0 space-y-2 rounded-md border p-3">
-                      <p className="break-words [overflow-wrap:anywhere]">
-                        {e.name} · ID {e.id} · 버전 {e.version} · {e.active ? '활성' : '비활성'}
-                      </p>
-                      {page.canManage && (
-                        <Button
-                          variant="outline"
-                          disabled={busy || !!pending}
-                          onClick={() => setEdit({ entry: e, name: e.name, active: e.active })}
-                        >
-                          분류 편집
-                        </Button>
-                      )}
-                      {edit?.entry.id === e.id && (
-                        <div className="min-w-0 space-y-2">
-                          <TextField
-                            label="분류 이름"
-                            maxLength={80}
-                            value={edit.name}
-                            disabled={busy}
-                            onChange={event => setEdit({ ...edit, name: event.target.value })}
-                          />
-                          <label className="flex min-h-9 items-center gap-2">
-                            <input
-                              type="checkbox"
-                              aria-label="분류 활성"
-                              checked={edit.active}
-                              disabled={busy}
-                              onChange={event => setEdit({ ...edit, active: event.target.checked })}
-                            />
-                            분류 활성
-                          </label>
-                          <Button disabled={busy || !edit.name.trim()} onClick={save}>
-                            분류 변경 저장
-                          </Button>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
-    </section>
+            </li>
+          ))}
+        </ul>
+      </SettingsCard>
+      <div className="flex flex-wrap gap-2">
+        {page?.nextAfterId && (
+          <Button variant="outline" disabled={busy || !!pending} onClick={() => load(true)}>
+            분류 더 불러오기
+          </Button>
+        )}
+        <Button variant="ghost" disabled={busy || !!pending} onClick={() => load()}>
+          분류 목록 다시 읽기
+        </Button>
+      </div>
+      <p className="m-0 text-xs leading-5 break-keep text-muted-foreground">
+        분류는 정리용 이름입니다. 바꿔도 이미 만든 소스, 조건, 게시는 저절로 바뀌지 않습니다.
+      </p>
+    </div>
   );
 }

@@ -274,7 +274,7 @@ export function StudioRemixFlow({
             {!(failure?.gone && !received) && (
               <Button asChild variant="ghost" className={pendingSave.current ? 'pointer-events-none opacity-50' : undefined}>
                 <a
-                  href={received ? '/organization' : path}
+                  href={received ? '/organization/received' : path}
                   aria-disabled={!!pendingSave.current || undefined}
                   tabIndex={pendingSave.current ? -1 : undefined}
                   onClick={event => {

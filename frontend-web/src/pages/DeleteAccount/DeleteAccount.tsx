@@ -3,6 +3,7 @@ import { useAlert } from 'react-alert';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router-dom';
 import authService from '@/api/authService';
+import { SettingsPage } from '@/components/settings/SettingsPage';
 import ConfirmDelete from '@/components/ConfirmDelete';
 import { Button } from '@/components/ui/button';
 import { Notice } from '@/components/ui/notice';
@@ -18,7 +19,7 @@ const PLACES = {
   commerceSources: '/commerce',
   reports: '/reports',
   publicLinks: '/dashboard',
-  organization: '/organization',
+  organization: '/organization/handover',
 };
 /** Screens the server closes to a person without an organization, in an installation that manages one. */
 const CLOSED_OUTSIDE = ['dashboards', 'sources', 'publicLinks'];
@@ -92,13 +93,10 @@ function DeleteAccountForm() {
     : [];
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8 sm:px-6">
-      <header className="flex flex-col gap-2">
-        <h1 className="m-0 text-2xl font-semibold">{t('deleteAccount.title')}</h1>
-        {userState.userId && (
-          <p className="m-0 text-sm text-muted-foreground">{t('deleteAccount.account', { userId: userState.userId })}</p>
-        )}
-      </header>
+    <SettingsPage
+      title={t('deleteAccount.title')}
+      description={userState.userId ? t('deleteAccount.account', { userId: userState.userId }) : undefined}
+    >
       {error && (
         <Notice severity="error" role="alert">
           {error}
@@ -117,17 +115,17 @@ function DeleteAccountForm() {
       )}
       {!loadFailed && left.length > 0 && (
         <section aria-labelledby="delete-account-blocked" className="flex flex-col gap-3">
-          <h2 id="delete-account-blocked" className="m-0 text-lg font-semibold">
+          <h2 id="delete-account-blocked" className="m-0 text-base font-semibold">
             {t('deleteAccount.blockedTitle')}
           </h2>
           <p className="m-0 text-sm text-muted-foreground">{t('deleteAccount.blockedIntro')}</p>
-          <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-lg border border-border p-0">
+          <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-2xl border border-border bg-card p-0">
             {left.map(([name, count]) => {
               const known = name in PLACES;
               const closed = blockers?.needsOrganization && CLOSED_OUTSIDE.includes(name);
               const label = known ? t(`deleteAccount.holdings.${name}`) : name;
               return (
-                <li key={name} className="flex items-center gap-4 p-4">
+                <li key={name} className="flex items-center gap-4 px-5 py-4">
                   <div className="min-w-0 flex-1">
                     <p className="m-0 text-sm font-semibold">
                       {label}
@@ -160,8 +158,11 @@ function DeleteAccountForm() {
         </Button>
       )}
       {!loadFailed && blockers && left.length === 0 && (
-        <section aria-labelledby="delete-account-ready" className="flex flex-col gap-4">
-          <h2 id="delete-account-ready" className="m-0 text-lg font-semibold">
+        <section
+          aria-labelledby="delete-account-ready"
+          className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5"
+        >
+          <h2 id="delete-account-ready" className="m-0 text-base font-semibold">
             {t('deleteAccount.readyTitle')}
           </h2>
           <Notice severity="warning">{t('deleteAccount.removed')}</Notice>
@@ -185,6 +186,6 @@ function DeleteAccountForm() {
           </div>
         </section>
       )}
-    </main>
+    </SettingsPage>
   );
 }

@@ -15,14 +15,11 @@ const item = (id = 4) => ({
   read: false,
 });
 const page = (entries = [item()], nextBeforeId: number | null = null) => ({ data: { entries, nextBeforeId } });
-const open = () => fireEvent.click(screen.getByRole('button', { name: '내 알림 열기' }));
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
-it('does not read when collapsed, marks and removes explicitly, then reads persisted state after remount', async () => {
+it('marks and removes explicitly, then reads persisted state after remount', async () => {
   api.get.mockResolvedValueOnce(page()).mockResolvedValueOnce(page([]));
   const view = render(<Notifications organizationId={1} />);
-  expect(api.get).not.toHaveBeenCalled();
-  open();
   await screen.findByText(/대시보드 #7/);
   expect(api.post).not.toHaveBeenCalled();
   api.post.mockResolvedValueOnce({ data: { id: 4, read: true, removed: false } });
@@ -40,7 +37,6 @@ it('does not read when collapsed, marks and removes explicitly, then reads persi
   ]);
   view.unmount();
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText('표시할 알림이 없습니다.');
   expect(api.post).toHaveBeenCalledTimes(2);
 });
@@ -48,7 +44,6 @@ it('keeps the entry after a lost write response and allows an identical retry', 
   api.get.mockResolvedValue(page());
   api.post.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({ data: { id: 4, read: false, removed: true } });
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/대시보드 #7/);
   fireEvent.click(screen.getByRole('button', { name: '알림 4 목록 제거' }));
   await screen.findByText(/같은 동작/);
@@ -67,10 +62,7 @@ it('drops a late answer after closing and changing organization', async () => {
     )
     .mockResolvedValueOnce(page([]));
   const view = render(<Notifications organizationId={1} />);
-  open();
-  fireEvent.click(screen.getByRole('button', { name: '내 알림 접기' }));
   view.rerender(<Notifications organizationId={2} />);
-  open();
   await screen.findByText('표시할 알림이 없습니다.');
   await act(async () => resolve(page()));
   expect(screen.queryByText(/대시보드 #7/)).toBeNull();
@@ -81,7 +73,6 @@ it('paginates and hides stale rows when a further read fails, then restarts expl
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce(page([item(5)]));
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/대시보드 #7/);
   fireEvent.click(screen.getByRole('button', { name: '이전 알림 더 보기' }));
   await screen.findByText(/다시 읽어/);
@@ -93,7 +84,6 @@ it('paginates and hides stale rows when a further read fails, then restarts expl
 it('rejects malformed or out-of-order payloads instead of rendering partial notifications', async () => {
   api.get.mockResolvedValueOnce(page([item(2), item(3)]));
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/다시 읽어/);
   expect(screen.queryByText(/대시보드 #7/)).toBeNull();
 });
@@ -105,12 +95,10 @@ it('ignores an old mutation response after reopening and reading a fresh inbox',
       finish = resolve;
     }),
   );
-  render(<Notifications organizationId={1} />);
-  open();
+  const view = render(<Notifications key="first" organizationId={1} />);
   await screen.findByText(/대시보드 #7/);
   fireEvent.click(screen.getByRole('button', { name: '알림 4 목록 제거' }));
-  fireEvent.click(screen.getByRole('button', { name: '내 알림 접기' }));
-  open();
+  view.rerender(<Notifications key="again" organizationId={1} />);
   await screen.findByText(/대시보드 #7/);
   await act(async () => finish({ data: { id: 4, read: false, removed: true } }));
   expect(screen.getByText(/대시보드 #7/)).toBeTruthy();
@@ -127,10 +115,9 @@ it('labels group sharing and revocation as historical incidents without implying
     },
   });
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/대시보드 #7 그룹 공유 회수/);
   expect(screen.getByText(/대시보드 #7 그룹 조회 공유/)).toBeTruthy();
-  expect(screen.getByText(/현재 접근 권한은 자료를 열 때 다시 확인/)).toBeTruthy();
+  expect(screen.getByText(/접근 권한은 자료를 열 때 다시 확인합니다/)).toBeTruthy();
   expect(api.post).not.toHaveBeenCalled();
   api.post.mockResolvedValueOnce({ data: { id: 6, read: true, removed: false } });
   fireEvent.click(screen.getByRole('button', { name: '알림 6 읽음' }));
@@ -141,7 +128,6 @@ it('labels group sharing and revocation as historical incidents without implying
 it('rejects malformed group context rather than rendering a source permission as a group share', async () => {
   api.get.mockResolvedValueOnce({ data: { entries: [{ ...item(), viaGroup: true }], nextBeforeId: null } });
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/알림을 확인하지 못했습니다/);
   expect(screen.queryByText(/대시보드 #7/)).toBeNull();
 });
@@ -201,12 +187,10 @@ it('shows export results and historical versions, and only changes explicit inbo
   const cancelled = { ...item(7), resourceKind: 'export', eventType: 'cancelled', resourceId: 33, version: 11 };
   api.get.mockResolvedValueOnce(page([ready, failed, cancelled]));
   const view = render(<Notifications organizationId={1} />);
-  expect(api.get).not.toHaveBeenCalled();
-  open();
   await screen.findByText(/파일 작업 #31 완료 · 버전 8/);
   expect(screen.getByText(/파일 작업 #32 실패 · 버전 5/)).toBeTruthy();
   expect(screen.getByText(/파일 작업 #33 취소 · 버전 11/)).toBeTruthy();
-  expect(screen.getByText(/알림은 과거 사건이며 현재 작업 상태·파일 유효성·접근 권한을 증명하지 않습니다/)).toBeTruthy();
+  expect(screen.getByText(/지난 일의 기록이라 지금의 작업 상태, 파일, 접근 권한과 다를 수 있습니다/)).toBeTruthy();
   expect(screen.queryByRole('link')).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
   api.post.mockResolvedValueOnce({ data: { id: 9, read: true, removed: false } });
@@ -231,8 +215,6 @@ it('shows export results and historical versions, and only changes explicit inbo
   api.get.mockResolvedValueOnce(page([{ ...ready, read: true }, cancelled]));
   view.unmount();
   render(<Notifications organizationId={1} />);
-  expect(api.get).toHaveBeenCalledTimes(1);
-  open();
   await screen.findByText(/파일 작업 #31 완료 · 버전 8/);
   expect((screen.getByRole('button', { name: '알림 9 읽음' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByText(/파일 작업 #32/)).toBeNull();
@@ -245,7 +227,6 @@ it('shows export results and historical versions, and only changes explicit inbo
 it('fails closed in the actual inbox for a crosskind export event', async () => {
   api.get.mockResolvedValueOnce(page([{ ...item(), resourceKind: 'source', eventType: 'ready' }]));
   render(<Notifications organizationId={1} />);
-  open();
   await screen.findByText(/알림을 확인하지 못했습니다/);
   expect(screen.queryByText(/소스 #7/)).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
@@ -256,7 +237,6 @@ it.each(['shared', 'unshared'])(
   async eventType => {
     api.get.mockResolvedValueOnce(page([{ ...item(), resourceKind: 'source', eventType }]));
     render(<Notifications organizationId={1} />);
-    open();
     await screen.findByText(/알림을 확인하지 못했습니다/);
     expect(screen.queryByText(/소스 #7/)).toBeNull();
     expect(api.post).not.toHaveBeenCalled();

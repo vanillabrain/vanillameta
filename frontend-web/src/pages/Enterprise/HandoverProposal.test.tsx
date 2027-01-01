@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import HandoverProposal from './HandoverProposal';
@@ -294,7 +295,13 @@ it('discards foreign/malformed replies, role/scope changes, unmounts and late UU
 });
 it('integrates the panel for ordinary members without fetching candidates or request records', async () => {
   api.get.mockResolvedValue({ data: context() });
-  render(<Enterprise />);
+  render(
+    <MemoryRouter initialEntries={['/organization/handover']}>
+      <Routes>
+        <Route path="/organization/:section" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
   await screen.findByRole('button', { name: '업무 자료 인계 열기' });
   open();
   expect(api.get.mock.calls.every(call => call[0] === '/enterprise/context')).toBe(true);

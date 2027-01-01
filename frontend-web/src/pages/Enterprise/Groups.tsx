@@ -1,22 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
+import { Pill, SettingsCard } from '@/components/settings/SettingsPage';
+import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
 import { createGroup, fetchGroup, fetchGroups, GroupDetail, GroupSummary, saveGroup } from '@/api/groupService';
 import { EnterpriseApiError, EnterpriseMember, enterpriseError, fetchMembers } from '@/api/enterpriseService';
 
-export default function Groups({ organizationId }: { organizationId: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <section aria-label="동적 그룹 관리" className="mt-4 min-w-0 rounded-lg border p-3 text-sm">
-      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(v => !v)}>
-        그룹 관리 {open ? '접기' : '열기'}
-      </Button>
-      {open && <GroupPanel key={organizationId} />}
-    </section>
-  );
-}
-function GroupPanel() {
+export default function Groups() {
   const [groups, setGroups] = useState<GroupSummary[]>([]),
     [directory, setDirectory] = useState<EnterpriseMember[]>([]);
   const [next, setNext] = useState<number | null>(null),
@@ -145,74 +137,89 @@ function GroupPanel() {
   const changed = !!current && (added > 0 || removed > 0 || name.trim() !== current.name || active !== current.active);
   const locked = busy || stale;
   return (
-    <div className="mt-3 min-w-0 space-y-3">
-      <p className="break-words text-xs text-muted-foreground">
-        팀 이름과 별개인 그룹입니다. 구성원·활성을 바꾸면 이 그룹의 모든 자원 권한에 다음 요청부터 반영됩니다. 비활성/이탈
-        연결은 보존되며 재활성·재소속 시 권한이 돌아올 수 있습니다.
-      </p>
-      <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
-        그룹·직원 목록 읽기 (초안 초기화)
-      </Button>
+    <div aria-busy={busy} className="flex min-w-0 flex-col gap-4 text-sm">
       {error && <Notice severity="error">{error} 초안을 유지했습니다. 최신 상태를 읽고 변경을 다시 검토해 주세요.</Notice>}
-      {notice && <p role="status">{notice}</p>}
-      {busy && <p role="status">그룹 처리 중…</p>}
-      <div className="flex min-w-0 flex-wrap items-end gap-2">
-        <TextField
-          label="새 그룹 이름"
-          value={newName}
-          maxLength={100}
-          disabled={busy || !!pendingCreate.current}
-          onChange={e => setNewName(e.target.value)}
-        />
-        <Button
-          size="sm"
-          disabled={busy || (!pendingCreate.current && stale) || !newName.trim()}
-          onClick={() => void create()}
-        >
-          {pendingCreate.current ? '같은 그룹 생성 요청 확인' : '그룹 만들기'}
-        </Button>
-      </div>
-      {pendingCreate.current && (
-        <div className="space-y-2">
-          <p className="break-words text-xs">
-            미확정 생성 요청을 보존했습니다. 같은 요청으로 확인하면 이름 변경 뒤에도 원래 그룹을 찾습니다.
-          </p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              pendingCreate.current = null;
-              setError('');
-              setNotice('이전 요청을 자동 재실행하지 않습니다. 목록을 읽고 새 이름/요청을 검토하세요.');
-            }}
-          >
-            그룹 생성 요청 새로 작성
+      {notice && (
+        <Notice severity="info" role="status">
+          {notice}
+        </Notice>
+      )}
+      <SettingsCard className="flex flex-col gap-4 p-5">
+        <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <TextField
+            className="min-w-0 flex-1"
+            label="새 그룹 이름"
+            value={newName}
+            maxLength={100}
+            disabled={busy || !!pendingCreate.current}
+            onChange={e => setNewName(e.target.value)}
+          />
+          <Button disabled={busy || (!pendingCreate.current && stale) || !newName.trim()} onClick={() => void create()}>
+            {pendingCreate.current ? '같은 그룹 생성 요청 확인' : '그룹 만들기'}
           </Button>
         </div>
-      )}
-      <ul className="min-w-0 space-y-1">
-        {groups.map(group => (
-          <li key={group.id}>
+        {pendingCreate.current && (
+          <div className="space-y-2">
+            <p className="break-words text-xs">
+              미확정 생성 요청을 보존했습니다. 같은 요청으로 확인하면 이름 변경 뒤에도 원래 그룹을 찾습니다.
+            </p>
             <Button
               size="sm"
-              variant="ghost"
-              className="h-auto min-h-8 max-w-full whitespace-normal break-all text-left"
+              variant="outline"
               disabled={busy}
-              onClick={() => void choose(group.id)}
+              onClick={() => {
+                pendingCreate.current = null;
+                setError('');
+                setNotice('이전 요청을 자동 재실행하지 않습니다. 목록을 읽고 새 이름/요청을 검토하세요.');
+              }}
             >
-              {group.name} · #{group.id} · {group.active ? '활성' : '비활성'}
+              그룹 생성 요청 새로 작성
             </Button>
-          </li>
-        ))}
-      </ul>
-      {next !== null && (
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void more(false)}>
-          그룹 더 보기
+          </div>
+        )}
+      </SettingsCard>
+      <SettingsCard className="overflow-hidden">
+        {groups.length === 0 && (
+          <p role="status" className="m-0 px-5 py-10 text-center text-muted-foreground">
+            {busy ? '그룹을 읽는 중…' : error ? '그룹 목록을 보여 줄 수 없습니다.' : '아직 그룹이 없습니다.'}
+          </p>
+        )}
+        <ul className="m-0 flex min-w-0 list-none flex-col divide-y divide-border p-0">
+          {groups.map(group => (
+            <li key={group.id}>
+              <Button
+                variant="ghost"
+                className={cn(
+                  'h-auto min-h-14 w-full justify-start gap-4 rounded-none px-5 py-3 text-left whitespace-normal',
+                  current?.id === group.id && 'bg-accent hover:bg-accent',
+                )}
+                disabled={busy}
+                aria-label={`${group.name} · #${group.id} · ${group.active ? '활성' : '비활성'}`}
+                onClick={() => void choose(group.id)}
+              >
+                <span className="min-w-0 flex-1 wrap-anywhere">
+                  {group.name}
+                  <span className="block text-xs font-normal text-muted-foreground">#{group.id}</span>
+                </span>
+                <Pill tone={group.active ? 'good' : 'plain'}>{group.active ? '활성' : '비활성'}</Pill>
+                <ChevronRight aria-hidden="true" className="text-muted-foreground" />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </SettingsCard>
+      <div className="flex flex-wrap gap-2">
+        {next !== null && (
+          <Button variant="outline" disabled={busy} onClick={() => void more(false)}>
+            그룹 더 보기
+          </Button>
+        )}
+        <Button variant="ghost" disabled={busy} aria-label="그룹·직원 목록 읽기 (초안 초기화)" onClick={() => void load()}>
+          목록 다시 읽기
         </Button>
-      )}
+      </div>
       {current && (
-        <div className="min-w-0 space-y-3 rounded-md border p-3" aria-label="그룹 구성 편집">
+        <SettingsCard role="region" className="flex flex-col gap-4 p-5" aria-label="그룹 구성 편집">
           <p className="text-xs text-muted-foreground">
             그룹 #{current.id} · 현재 버전 {current.version} · 선택 {ids.length}/200명
           </p>
@@ -238,7 +245,7 @@ function GroupPanel() {
             />
             그룹 활성
           </label>
-          <ul className="max-h-64 min-w-0 space-y-1 overflow-y-auto">
+          <ul className="m-0 flex max-h-72 min-w-0 list-none flex-col gap-1 overflow-y-auto rounded-xl border border-border p-3">
             {choices.map(member => (
               <li key={member.id}>
                 <label className="flex min-h-8 min-w-0 items-center gap-2">
@@ -285,8 +292,12 @@ function GroupPanel() {
               현재 그룹 다시 읽기 (초안 초기화)
             </Button>
           </div>
-        </div>
+        </SettingsCard>
       )}
+      <p className="m-0 text-xs leading-5 break-keep text-muted-foreground">
+        그룹은 팀 이름과 따로 둡니다. 구성원이나 활성을 바꾸면 이 그룹의 모든 자원 권한에 다음 요청부터 반영됩니다.
+        비활성이거나 떠난 사람의 연결은 남아 있어, 다시 활성이 되거나 돌아오면 권한도 돌아올 수 있습니다.
+      </p>
     </div>
   );
 }

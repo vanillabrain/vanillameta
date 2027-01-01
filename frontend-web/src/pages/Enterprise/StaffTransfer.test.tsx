@@ -1,4 +1,5 @@
 import React from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import StaffTransfer from './StaffTransfer';
@@ -207,16 +208,19 @@ it('integrates server search into the actual staff list and subsequent cursor pa
           : null,
     }),
   );
-  render(<Enterprise />);
-  await screen.findByText('로그인 ID Other');
-  const search = screen.getByLabelText('직원 검색');
-  expect(document.getElementById(search.getAttribute('aria-describedby') || '')?.textContent).toContain(
-    '현재 조직의 내부 직원 번호',
+  render(
+    <MemoryRouter initialEntries={['/organization/members']}>
+      <Routes>
+        <Route path="/organization/:section" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
   );
+  await screen.findByText('Other');
+  expect(screen.getByLabelText('직원 검색').getAttribute('placeholder')).toContain('직원 번호');
   input('직원 검색', 'Ops');
   fireEvent.click(screen.getByRole('button', { name: '직원 검색 적용' }));
-  await screen.findByText('로그인 ID Ops-21');
-  expect(screen.queryByText('로그인 ID Other')).toBeNull();
+  await screen.findByText('Ops-21');
+  expect(screen.queryByText('Other')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '다음 20명 더 보기' }));
   await screen.findByText('직원 번호 #22');
   expect(api.get).toHaveBeenCalledWith('/enterprise/members', { afterId: 21, q: 'Ops' }, {});
@@ -235,8 +239,14 @@ it('refreshes organization context alongside the staff list before allowing a fr
   api.post.mockImplementation((url: string) =>
     url.endsWith('/review') ? Promise.resolve({ data: reviewed() }) : Promise.reject({ response: { status: 409 } }),
   );
-  render(<Enterprise />);
-  await screen.findByRole('heading', { name: '직원 목록' });
+  render(
+    <MemoryRouter initialEntries={['/organization/handover']}>
+      <Routes>
+        <Route path="/organization/:section" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByRole('button', { name: '조직 이동 열기' });
   await open();
   input('직원이 전달한 이동 코드', code);
   await reviewCode();

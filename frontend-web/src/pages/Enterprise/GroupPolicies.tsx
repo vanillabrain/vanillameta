@@ -11,7 +11,7 @@ const labels = { read: '읽기', edit: '편집', publish: '게시', export: '내
 export default function GroupPolicies({ kind, resourceId }: { kind: ResourceKind; resourceId: number }) {
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label="그룹 자원 권한" className="min-w-0 rounded-md border p-3 text-sm">
+    <section aria-label="그룹 자원 권한" className="min-w-0 rounded-xl border border-border px-4 py-3 text-sm">
       <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(v => !v)}>
         그룹 권한 {open ? '접기' : '열기'}
       </Button>

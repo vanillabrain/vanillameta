@@ -44,7 +44,6 @@ const receipt = (
   value: ReturnType<typeof rights>,
 ) => ({ kind, resourceId, recipientId, version, rights: value });
 
-const openPanel = () => fireEvent.click(screen.getByRole('button', { name: '자원별 권한 관리 열기' }));
 const resourceButton = (kindLabel: string, label: string, id: number) =>
   screen.getByRole('button', { name: `권한 관리: ${kindLabel} ${label} #${id}` });
 const rightsBox = (label: string) => screen.getByRole('checkbox', { name: label }) as HTMLInputElement;
@@ -62,16 +61,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it('keeps the grant editor collapsed until an admin opens it, and reads nothing before then', async () => {
+it('reads the owned resources once when the screen opens', async () => {
   api.get.mockResolvedValueOnce(raw(resourcePage([resource('dashboard', 12, '매출 대시보드')])));
   render(<ResourcePolicies organizationId={7} />);
 
-  const toggle = screen.getByRole('button', { name: '자원별 권한 관리 열기' });
-  expect(toggle.getAttribute('aria-expanded')).toBe('false');
-  expect(api.get).not.toHaveBeenCalled();
-
-  openPanel();
-  expect(screen.getByRole('button', { name: '자원별 권한 접기' }).getAttribute('aria-expanded')).toBe('true');
   await screen.findByText('매출 대시보드');
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.get).toHaveBeenCalledWith('/enterprise/resources', {}, expect.anything());
@@ -81,7 +74,6 @@ it('pages the owned resources with the returned cursor and stops at the last pag
   api.get.mockResolvedValueOnce(raw(resourcePage([resource('dashboard', 12, '매출 대시보드')], 'source:5')));
   api.get.mockResolvedValueOnce(raw(resourcePage([resource('source', 5, '주문 소스')], null)));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
 
   fireEvent.click(screen.getByRole('button', { name: '다음 20개 더 보기' }));
@@ -97,7 +89,6 @@ it('reads the stored grants and the current organization staff only for the sele
   api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [grant(9, 'synthetic-9', 2, rights(true, true))])));
   api.get.mockResolvedValueOnce(raw(memberPage([member(9, 'synthetic-9'), member(11, 'synthetic-11', false)])));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   expect(api.get).toHaveBeenCalledTimes(1);
 
@@ -119,7 +110,6 @@ it('shows the reading admin in the staff page but never offers their own account
   api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [grant(9, 'synthetic-me', 2, rights(true))])));
   api.get.mockResolvedValueOnce(raw(memberPage([member(9, 'synthetic-me'), member(11, 'synthetic-other')])));
   render(<ResourcePolicies organizationId={7} selfRecipientId={9} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('로그인 ID synthetic-me');
@@ -142,7 +132,6 @@ it('lets the admin retry a failed staff read before picking a new recipient', as
   api.get.mockRejectedValueOnce(offline());
   api.get.mockResolvedValueOnce(raw(memberPage([member(9, 'synthetic-9')])));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('아직 이 자원에 부여된 권한이 없습니다.');
@@ -161,7 +150,6 @@ it('refuses source publishing and keeps edit/publish/export behind read', async 
   api.get.mockResolvedValueOnce(raw(policyList('source', 5, [])));
   api.get.mockResolvedValueOnce(raw(memberPage([member(9, 'synthetic-9')])));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('주문 소스');
   fireEvent.click(resourceButton('데이터 소스', '주문 소스', 5));
   await screen.findByText('아직 이 자원에 부여된 권한이 없습니다.');
@@ -198,7 +186,6 @@ it('sends a new grant as version 0 only after an explicit summary and consent, a
   api.get.mockResolvedValueOnce(raw(memberPage([member(9, 'synthetic-9')])));
   api.post.mockResolvedValueOnce(raw(receipt('dashboard', 12, 9, 1, rights(true, true, false, true))));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('아직 이 자원에 부여된 권한이 없습니다.');
@@ -241,7 +228,6 @@ it('compares an existing grant against its stored version and saves only a confi
   api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [grant(9, 'synthetic-9', 2, rights(true))])));
   api.post.mockResolvedValueOnce(raw(receipt('dashboard', 12, 9, 3, rights(true, false, false, true))));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('로그인 ID synthetic-9');
@@ -271,7 +257,6 @@ it('revokes every right of a stored grant whose target is gone from the staff li
   api.get.mockResolvedValueOnce(raw(memberPage([member(11, 'synthetic-11')])));
   api.post.mockResolvedValueOnce(raw(receipt('dashboard', 12, 9, 6, rights(false))));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('로그인 ID synthetic-9');
@@ -303,7 +288,6 @@ it('keeps the draft and the agreement when the write never reaches the server', 
   api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [grant(9, 'synthetic-9', 2, rights(true))])));
   api.post.mockRejectedValueOnce(offline());
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('로그인 ID synthetic-9');
@@ -330,7 +314,6 @@ it('holds a conflicted draft until the grants are re-read, then saves against th
   api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [grant(9, 'synthetic-9', 2, rights(true))])));
   api.post.mockRejectedValueOnce(status(409));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
   await screen.findByText('로그인 ID synthetic-9');
@@ -370,7 +353,6 @@ it('hides the former resources and grants when the server refuses the owner chec
   api.get.mockResolvedValueOnce(raw(resourcePage([resource('dashboard', 12, '매출 대시보드')])));
   api.get.mockRejectedValueOnce(status(403));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('매출 대시보드');
   fireEvent.click(resourceButton('대시보드', '매출 대시보드', 12));
 
@@ -395,7 +377,6 @@ it('drops a late grants answer for a resource the admin already left', async () 
     return Promise.reject(new Error('unexpected request'));
   });
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('자원A');
   fireEvent.click(resourceButton('대시보드', '자원A', 12));
   fireEvent.click(resourceButton('대시보드', '자원B', 13));
@@ -418,7 +399,6 @@ it('cancels the in-flight grants read when the panel unmounts', async () => {
     return new Promise(() => undefined);
   });
   const view = render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('자원A');
   fireEvent.click(resourceButton('대시보드', '자원A', 12));
   await waitFor(() => expect(signals).toHaveLength(1));
@@ -437,7 +417,6 @@ it('offers the source availability control only for a selected source, and reads
   api.get.mockResolvedValueOnce(raw(policyList('source', 5, [])));
   api.get.mockResolvedValueOnce(raw({ sourceId: 5, active: true, version: 2 }));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   await screen.findByText('주문 소스');
 
   fireEvent.click(resourceButton('데이터 소스', '주문 소스', 5));
@@ -474,7 +453,6 @@ it('offers dashboard lifecycle alongside source lifecycle without reading until 
     api.get.mockResolvedValueOnce(raw(resourcePage([resource('dashboard', 12, '관리 대시보드')])));
     api.get.mockResolvedValueOnce(raw(policyList('dashboard', 12, [])));
     render(<ResourcePolicies organizationId={7} />);
-    openPanel();
     await screen.findByText('관리 대시보드');
     fireEvent.click(resourceButton('대시보드', '관리 대시보드', 12));
     await screen.findByText('아직 이 자원에 부여된 권한이 없습니다.');
@@ -527,7 +505,6 @@ it('shows whose a source of another member is, opens its rights, and leaves its 
   api.get.mockResolvedValueOnce(raw(resourcePage([theirs])));
   api.get.mockResolvedValueOnce(raw(policyList('source', 9, [grant(9, 'mate', 1, rights(true))])));
   render(<ResourcePolicies organizationId={7} />);
-  openPanel();
   expect(await screen.findByText('maker 님의 데이터')).toBeTruthy();
 
   fireEvent.click(resourceButton('데이터 소스', '주문 소스', 9));

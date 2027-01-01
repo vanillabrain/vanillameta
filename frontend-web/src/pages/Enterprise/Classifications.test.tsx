@@ -21,13 +21,11 @@ afterEach(() => {
 });
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name, exact: true }));
 const open = async () => {
-  click('공통 분류');
-  await screen.findByText(/매출 · ID 4/);
+  await screen.findByRole('listitem', { name: '공통 분류 4' });
 };
-it('loads only when opened, allows member listing/search and hides management controls', async () => {
+it('allows member listing/search and hides management controls', async () => {
   api.get.mockResolvedValue(page({ canManage: false }));
   render(<Classifications actorId={1} organizationId={7} />);
-  expect(api.get).not.toHaveBeenCalled();
   await open();
   expect(screen.queryByLabelText('새 공통 분류 이름')).toBeNull();
   expect(screen.queryByRole('button', { name: '분류 편집' })).toBeNull();
@@ -64,15 +62,16 @@ it('creates and edits with verified actor/org fences and exact CAS, preserving d
   ]);
 });
 it('freezes unknown create results across closing/reopening and retries the same UUID/body', async () => {
-  render(<Classifications actorId={1} organizationId={7} />);
+  const view = render(<Classifications actorId={1} organizationId={7} />);
   await open();
   fireEvent.change(screen.getByLabelText('새 공통 분류 이름'), { target: { value: '분류 신규' } });
   api.post.mockResolvedValueOnce({ data: { unknown: true } });
   click('분류 만들기');
   await screen.findByRole('button', { name: '같은 생성 요청 확인' });
   const frozen = structuredClone(api.post.mock.lastCall?.[1]);
-  click('공통 분류');
-  click('공통 분류');
+  view.unmount();
+  render(<Classifications actorId={1} organizationId={7} />);
+  await screen.findByRole('button', { name: '같은 생성 요청 확인' });
   expect((screen.getByLabelText('새 공통 분류 이름') as HTMLInputElement).disabled).toBe(true);
   api.post.mockImplementationOnce(async (_url, body) => ({
     data: { actorId: 1, organizationId: 7, entry: { ...entry, id: 6, name: body.name }, replayed: true },
@@ -91,18 +90,18 @@ it('discards another actor/org or auth-generation pending state without replayin
   api.post.mockRejectedValueOnce(new Error('offline'));
   click('분류 만들기');
   await screen.findByRole('button', { name: '같은 생성 요청 확인' });
+  api.get.mockResolvedValue(page({ actorId: 2, organizationId: 8, entries: [{ ...entry, name: '둘째 조직 분류' }] }));
   rerender(<Classifications actorId={2} organizationId={8} />);
   expect(screen.queryByText('비공개 초안')).toBeNull();
   expect(screen.queryByRole('button', { name: '같은 생성 요청 확인' })).toBeNull();
   expect(api.post).toHaveBeenCalledTimes(1);
-  api.get.mockResolvedValue(page({ actorId: 2, organizationId: 8 }));
-  click('공통 분류');
-  await screen.findByText(/현재 조직 8/);
+  await screen.findByText('둘째 조직 분류');
+  api.get.mockReturnValue(new Promise(() => undefined));
   act(() => {
     api.epoch = 'session-2';
     window.dispatchEvent(new Event('storage'));
   });
-  expect(screen.queryByText(/현재 조직 8/)).toBeNull();
+  expect(screen.queryByText('둘째 조직 분류')).toBeNull();
 });
 it('paginates only loaded ranges and rejects a mismatched read context before showing entries', async () => {
   api.get
@@ -111,7 +110,7 @@ it('paginates only loaded ranges and rejects a mismatched read context before sh
   render(<Classifications actorId={1} organizationId={7} />);
   await open();
   click('분류 더 불러오기');
-  await screen.findByText(/재고 · ID 9/);
+  await screen.findByText('재고');
   expect(api.get.mock.lastCall).toEqual(['/enterprise/classifications', { afterId: 4 }]);
   api.get.mockResolvedValueOnce(page({ actorId: 2, organizationId: 8, entries: [{ ...entry, name: '다른 조직 비공개' }] }));
   click('분류 목록 다시 읽기');
@@ -134,7 +133,6 @@ it('persists before POST and reload restores only an explicit same-body confirma
   api.get.mockResolvedValue(page({ entries: [{ ...entry, id: 6, name: frozen.name }] }));
   render(<Classifications actorId={1} organizationId={7} />);
   expect(api.post).toHaveBeenCalledTimes(1);
-  click('공통 분류');
   await screen.findByRole('button', { name: '같은 생성 요청 확인' });
   expect(api.post).toHaveBeenCalledTimes(1);
   api.post.mockImplementationOnce(async (_url, request) => ({
@@ -252,19 +250,19 @@ it('never inserts an off-page historical replay and reads renamed inactive state
   expect(screen.queryByRole('listitem', { name: '공통 분류 9' })).toBeNull();
   api.get.mockResolvedValueOnce(page({ entries: [{ id: 9, name: '변경 이름', version: 3, active: false }] }));
   click('분류 더 불러오기');
-  await screen.findByText(/변경 이름 · ID 9 · 버전 3 · 비활성/);
+  const renamed = await screen.findByRole('listitem', { name: '공통 분류 9' });
+  expect(renamed.textContent).toMatch(/변경 이름.*버전 3.*비활성/);
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
 it('does not replace an already loaded current entry with its historical creation receipt', async () => {
   api.get.mockResolvedValueOnce(page({ entries: [{ ...entry, name: '최신 이름', active: false, version: 3 }] }));
   render(<Classifications actorId={1} organizationId={7} />);
-  click('공통 분류');
-  await screen.findByText(/최신 이름 · ID 4/);
+  await screen.findByText('최신 이름');
   fireEvent.change(screen.getByLabelText('새 공통 분류 이름'), { target: { value: '매출' } });
   api.post.mockResolvedValueOnce({ data: { actorId: 1, organizationId: 7, entry, replayed: true } });
   click('분류 만들기');
   await screen.findByText(/과거 생성 영수증/);
-  expect(screen.getByText(/최신 이름 · ID 4 · 버전 3 · 비활성/)).toBeTruthy();
+  expect(screen.getByRole('listitem', { name: '공통 분류 4' }).textContent).toMatch(/최신 이름.*버전 3.*비활성/);
 });
 it('leaves a paginated range unchanged after fresh create and loads the new row once in sorted order', async () => {
   api.get.mockResolvedValueOnce(page({ nextAfterId: 4 }));

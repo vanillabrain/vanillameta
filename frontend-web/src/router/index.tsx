@@ -46,6 +46,8 @@ const FileAnalysis = React.lazy(() => import('@/pages/Data/FileAnalysis'));
 const Metric = React.lazy(() => import('@/pages/Data/Metric'));
 const Enterprise = React.lazy(() => import('@/pages/Enterprise'));
 const AdminAiSettings = React.lazy(() => import('@/pages/AdminAiSettings/AdminAiSettings'));
+const Account = React.lazy(() => import('@/pages/Account'));
+const SettingsLayout = React.lazy(() => import('@/layouts/Settings'));
 const DeleteAccount = React.lazy(() => import('@/pages/DeleteAccount/DeleteAccount'));
 const Login = React.lazy(() => import('@/pages/Login'));
 const SignUp = React.lazy(() => import('@/pages/SignUp'));
@@ -79,7 +81,13 @@ function Router() {
         >
           <Route index element={<Navigate to="/dashboard" replace={true} />} />
           <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/ai-connections" element={<AiConnections />} />
+          <Route element={<SettingsLayout />}>
+            <Route path="/account" element={<Account />} />
+            <Route path="/account/delete" element={<DeleteAccount />} />
+            <Route path="/organization/:section?" element={<Enterprise />} />
+            <Route path="/ai-connections" element={<AiConnections />} />
+            <Route path="/ai-settings" element={<AdminAiSettings />} />
+          </Route>
           <Route path="/ai-connections/approve/:ticket" element={<AiConnectionApprove />} />
           <Route path="/ai-artifacts/new" element={<NewArtifact />} />
           <Route path="/ai-artifacts/:id" element={<AiArtifactView />} />
@@ -117,9 +125,6 @@ function Router() {
           <Route path="/commerce/:projectId" element={<Commerce />} />
           <Route path="/data/file" element={<FileAnalysis />} />
           <Route path="/data/metric" element={<Metric />} />
-          <Route path="/organization" element={<Enterprise />} />
-          <Route path="/account/delete" element={<DeleteAccount />} />
-          <Route path="/ai-settings" element={<AdminAiSettings />} />
           <Route path="/data/source/create" element={<DataSource />} />
           <Route path="/data/source/modify" element={<DataSource />}>
             <Route path=":sourceId" element={<DataSource />} />

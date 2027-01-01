@@ -187,12 +187,12 @@ function DashboardLifecyclePanel({ dashboardId, organizationId, dashboardLabel, 
   return (
     <section
       aria-label="대시보드 활성 상태"
-      className="flex min-w-0 flex-col gap-3 rounded-md border border-border p-3 text-sm"
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border px-4 py-3 text-sm"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <Button
           size="sm"
-          variant="ghost"
+          variant="outline"
           className={tools}
           aria-expanded={open}
           aria-controls={panelId}

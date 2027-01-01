@@ -258,7 +258,7 @@ function RecoveryPanel({ scope, pending, storageError, onOpen, onDiscard }: Prop
         </Button>
       </details>
       <Button asChild size="sm" variant="outline">
-        <a href="/organization">받은 자료로 돌아가기</a>
+        <a href="/organization/received">받은 자료로 돌아가기</a>
       </Button>
     </section>
   );

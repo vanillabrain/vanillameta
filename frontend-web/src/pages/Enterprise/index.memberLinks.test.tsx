@@ -1,8 +1,18 @@
 import React from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import Enterprise from './index';
+
+/** The screen at its real address, as the router gives it. */
+const show = (section = '') =>
+  render(
+    <MemoryRouter initialEntries={[`/organization/${section}`]}>
+      <Routes>
+        <Route path="/organization/:section?" element={<Enterprise />} />
+      </Routes>
+    </MemoryRouter>,
+  );
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), del: vi.fn() }));
 vi.mock('@/helpers/apiHelper', () => ({ get: api.get, post: api.post, patch: api.patch, del: api.del }));
@@ -66,7 +76,7 @@ const openEdit = async (id: number) => {
 
 it('asks for the links once, with the grade loss, when the change takes away the publish right', async () => {
   serveDirectory([member(4, 'editor')], async id => raw(linksPayload(id, 0, [])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'contributor' } });
@@ -78,7 +88,7 @@ it('asks for the links once, with the grade loss, when the change takes away the
 
 it('sends no request when the change keeps the publish right', async () => {
   serveDirectory([member(4, 'editor')], async id => raw(linksPayload(id, 0, [])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'admin' } });
@@ -89,7 +99,7 @@ it('sends no request when the change keeps the publish right', async () => {
 
 it('asks with the account loss when active is taken away, and the account wins over the grade', async () => {
   serveDirectory([member(4, 'editor')], async id => raw(linksPayload(id, 0, [])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.click(within(row).getByLabelText('계정 활성'));
@@ -108,7 +118,7 @@ it('lists the links the change closes, with the number that is not listed', asyn
       ]),
     ),
   );
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'viewer' } });
@@ -122,7 +132,7 @@ it('lists the links the change closes, with the number that is not listed', asyn
 
 it('shows no notice when the change closes no link', async () => {
   serveDirectory([member(4, 'editor')], async id => raw(linksPayload(id, 0, [])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'viewer' } });
@@ -135,7 +145,7 @@ it('shows no notice when the change closes no link', async () => {
 
 it('says the links could not be read, and that saving is still possible', async () => {
   serveDirectory([member(4, 'editor')], async () => Promise.reject(new Error('network')));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'viewer' } });
@@ -150,7 +160,7 @@ it('ignores a late answer for the person who was edited before', async () => {
   serveDirectory([member(4, 'editor'), member(5, 'editor')], async id =>
     id === 4 ? late.promise : raw(linksPayload(id, 1, [{ kind: 'file', title: 'Current', expiresAt: null }])),
   );
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const first = await openEdit(4);
   fireEvent.change(within(first).getByLabelText(/^역할$/), { target: { value: 'viewer' } });
@@ -168,7 +178,7 @@ it('ignores a late answer for the person who was edited before', async () => {
 
 it('cancels the read when the edit is closed', async () => {
   serveDirectory([member(4, 'editor')], async () => new Promise(() => undefined));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const row = await openEdit(4);
   fireEvent.change(within(row).getByLabelText(/^역할$/), { target: { value: 'viewer' } });
@@ -181,7 +191,7 @@ it('cancels the read when the edit is closed', async () => {
 
 it('sends no request for a person who is already inactive or already without the publish right', async () => {
   serveDirectory([member(6, 'viewer'), member(7, 'editor', false)], async id => raw(linksPayload(id, 0, [])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
 
   const viewer = await openEdit(6);
   fireEvent.change(within(viewer).getByLabelText(/^역할$/), { target: { value: 'contributor' } });
@@ -197,7 +207,8 @@ it('sends no request for a person who is already inactive or already without the
 it('warns that a person who joins as viewer or contributor loses the public links, and only for those roles', async () => {
   serveContext(adminContext());
   api.get.mockResolvedValueOnce(raw(page([])));
-  render(<Enterprise />, { wrapper: MemoryRouter });
+  show('members');
+  fireEvent.click(await screen.findByRole('button', { name: '직원 추가' }));
 
   const addRole = (await screen.findAllByLabelText(/^역할$/))[0] as HTMLSelectElement;
   const warning = /이미 만든 공개 링크가 닫힙니다/;

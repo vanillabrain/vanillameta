@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { SettingsCard, SettingsSection } from '@/components/settings/SettingsPage';
 import { useTranslation } from 'react-i18next';
 import { CompanySettingsView, enterpriseError, fetchCompanySettings, saveCompanySettings } from '@/api/enterpriseService';
 import { Button } from '@/components/ui/button';
@@ -20,14 +21,10 @@ const timeIn = (timeZone: string, language: string) => {
 /** Settings of the whole server. Only a managed server has them, so the page shows this only there. */
 export default function CompanySettings() {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   return (
-    <section aria-label={t('companySettings.title')} className="mt-4 min-w-0 rounded-lg border p-3 text-sm">
-      <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-        {t(open ? 'companySettings.close' : 'companySettings.open')}
-      </Button>
-      {open && <SettingsForm />}
-    </section>
+    <SettingsSection title={t('companySettings.title')}>
+      <SettingsForm />
+    </SettingsSection>
   );
 }
 
@@ -100,86 +97,90 @@ function SettingsForm() {
   const zoneUsable = !!now || !zoneChanged;
   const changed = saved && (zoneChanged || mcp !== saved.mcpReportedNumbers);
   return (
-    <form
-      className="mt-3 flex max-w-xl flex-col gap-4"
-      onSubmit={event => {
-        event.preventDefault();
-        if (changed && zoneUsable && !busy) void save();
-      }}
-    >
-      {!saved && !message && <p role="status">{t('companySettings.loading')}</p>}
-      {saved && (
-        <>
-          <div className="flex flex-col gap-2">
-            <TextField
-              label={t('companySettings.zoneLabel')}
-              helperText={t('companySettings.zoneHint')}
-              placeholder={t('companySettings.zonePlaceholder')}
-              list={`${id}-zones`}
-              autoComplete="off"
-              value={zone}
-              error={!zoneUsable}
-              disabled={busy}
-              onChange={event => {
-                setZone(event.target.value);
-                setMessage(shown => (shown?.key === 'zoneRefused' ? null : shown));
-              }}
-            />
-            <datalist id={`${id}-zones`}>
-              {zones().map(name => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-            {!typed && (
-              <p>{t(`companySettings.${saved.timeZone ? 'zoneCleared' : 'zoneUnset'}`, { zone: saved.timeZone })}</p>
-            )}
-            <p>
-              {now
-                ? t('companySettings.now', { zone: typed || 'UTC', time: now })
-                : t(`companySettings.${zoneChanged ? 'zoneUnknown' : 'zoneNoClock'}`, { zone: typed })}
-            </p>
-          </div>
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <label htmlFor={`${id}-mcp`} className="font-medium">
-                {t('companySettings.mcpLabel')}
-              </label>
-              <p id={`${id}-mcp-hint`} className="text-muted-foreground">
-                {t('companySettings.mcpHint')}
+    <SettingsCard>
+      <form
+        className="flex flex-col gap-6 p-5"
+        onSubmit={event => {
+          event.preventDefault();
+          if (changed && zoneUsable && !busy) void save();
+        }}
+      >
+        {!saved && !message && <p role="status">{t('companySettings.loading')}</p>}
+        {saved && (
+          <>
+            <div className="flex max-w-md flex-col gap-2">
+              <TextField
+                label={t('companySettings.zoneLabel')}
+                helperText={t('companySettings.zoneHint')}
+                placeholder={t('companySettings.zonePlaceholder')}
+                list={`${id}-zones`}
+                autoComplete="off"
+                value={zone}
+                error={!zoneUsable}
+                disabled={busy}
+                onChange={event => {
+                  setZone(event.target.value);
+                  setMessage(shown => (shown?.key === 'zoneRefused' ? null : shown));
+                }}
+              />
+              <datalist id={`${id}-zones`}>
+                {zones().map(name => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+              {!typed && (
+                <p className="m-0 text-[13px]">
+                  {t(`companySettings.${saved.timeZone ? 'zoneCleared' : 'zoneUnset'}`, { zone: saved.timeZone })}
+                </p>
+              )}
+              <p className="m-0 text-[13px] text-muted-foreground">
+                {now
+                  ? t('companySettings.now', { zone: typed || 'UTC', time: now })
+                  : t(`companySettings.${zoneChanged ? 'zoneUnknown' : 'zoneNoClock'}`, { zone: typed })}
               </p>
             </div>
-            <Switch
-              id={`${id}-mcp`}
-              aria-describedby={`${id}-mcp-hint`}
-              checked={mcp}
-              disabled={busy}
-              onCheckedChange={setMcp}
-            />
-          </div>
-          <Button type="submit" size="sm" className="self-start" disabled={!changed || !zoneUsable || busy}>
-            {t('companySettings.save')}
+            <div className="flex items-start justify-between gap-6 border-t border-border pt-5">
+              <div className="min-w-0">
+                <label htmlFor={`${id}-mcp`} className="font-medium">
+                  {t('companySettings.mcpLabel')}
+                </label>
+                <p id={`${id}-mcp-hint`} className="m-0 mt-1 text-[13px] leading-5 break-keep text-muted-foreground">
+                  {t('companySettings.mcpHint')}
+                </p>
+              </div>
+              <Switch
+                id={`${id}-mcp`}
+                aria-describedby={`${id}-mcp-hint`}
+                checked={mcp}
+                disabled={busy}
+                onCheckedChange={setMcp}
+              />
+            </div>
+            <Button type="submit" className="self-start" disabled={!changed || !zoneUsable || busy}>
+              {t('companySettings.save')}
+            </Button>
+          </>
+        )}
+        {message && !(message.key === 'saved' && changed) && (
+          <Notice severity={message.severity} role={message.severity === 'error' ? 'alert' : 'status'}>
+            {t(`companySettings.${message.key}`)}
+          </Notice>
+        )}
+        {!saved && message && message.key !== 'forbidden' && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-start"
+            onClick={() => {
+              setMessage(null);
+              setAttempt(value => value + 1);
+            }}
+          >
+            {t('companySettings.reload')}
           </Button>
-        </>
-      )}
-      {message && !(message.key === 'saved' && changed) && (
-        <Notice severity={message.severity} role={message.severity === 'error' ? 'alert' : 'status'}>
-          {t(`companySettings.${message.key}`)}
-        </Notice>
-      )}
-      {!saved && message && message.key !== 'forbidden' && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="self-start"
-          onClick={() => {
-            setMessage(null);
-            setAttempt(value => value + 1);
-          }}
-        >
-          {t('companySettings.reload')}
-        </Button>
-      )}
-    </form>
+        )}
+      </form>
+    </SettingsCard>
   );
 }
