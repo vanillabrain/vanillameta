@@ -84,12 +84,36 @@ it('stays a readable file with characters XML or Excel would misread, and past c
 });
 
 it('shows every digit of a long whole number', () => {
-  const files = unzipSync(excelFile('x', { columns: ['a'], rows: [[123456789012], [1200], [0.5]] }));
+  const files = unzipSync(excelFile('x', { columns: ['주문 번호'], rows: [[123456789012], [1200], [0.5]] }));
   const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
   const formats = Array.from(read('xl/styles.xml').querySelectorAll('cellXfs > xf')).map(xf => xf.getAttribute('numFmtId'));
   const cells = Array.from(read('xl/worksheets/sheet1.xml').querySelectorAll('c')).slice(1);
   // 1 is Excel's built-in "0": a whole number with all its digits.
   expect(cells.map(cell => formats[Number(cell.getAttribute('s'))])).toEqual(['1', null, null]);
+});
+
+it('writes a comma at every thousand where the sheet shows one', () => {
+  const columns = ['부서', '금액 (원)', '비중 (%)', '연도', '사번'];
+  const rows = [
+    ['영업팀', 1240000, 11, 2026, 10234],
+    ['개발팀', 386000.5, 3.4, 2027, 10235],
+    ['합계', '=SUM(B2:B3)', 14.4, 2027, 10236],
+  ];
+  const values = [rows[0], rows[1], ['합계', 1626000.5, 14.4, 2027, 10236]];
+  const files = unzipSync(excelFile('x', { columns, rows }, values));
+  const read = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
+  const styles = read('xl/styles.xml');
+  const looks = Array.from(styles.querySelectorAll('cellXfs > xf'));
+  expect(Number(styles.querySelector('cellXfs').getAttribute('count'))).toBe(looks.length);
+  expect(Number(styles.querySelector('numFmts').getAttribute('count'))).toBe(styles.querySelectorAll('numFmt').length);
+  const formatOf = (at: string) => {
+    const cell = read('xl/worksheets/sheet1.xml').querySelector(`c[r="${at}"]`);
+    const id = looks[Number(cell.getAttribute('s'))].getAttribute('numFmtId');
+    return styles.querySelector(`numFmt[numFmtId="${id}"]`)?.getAttribute('formatCode') ?? id;
+  };
+  // 3 is Excel's built-in "#,##0".
+  expect(['B2', 'B3', 'B4'].map(formatOf)).toEqual(['3', '#,##0.0###', '#,##0.0###']);
+  expect(['C2', 'C3', 'D2', 'E2'].map(formatOf)).toEqual([null, null, null, null]);
 });
 
 it('gives the sheet a name Excel accepts', () => {

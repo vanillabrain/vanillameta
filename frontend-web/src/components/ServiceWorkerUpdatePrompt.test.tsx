@@ -5,7 +5,7 @@ import ServiceWorkerUpdatePrompt from './ServiceWorkerUpdatePrompt';
 
 const reload = vi.fn();
 const waiting = { postMessage: vi.fn() };
-let container: EventTarget & Record<string, unknown>;
+let container: EventTarget & { controller: object | null; register: ReturnType<typeof vi.fn> };
 let registration: Record<string, unknown>;
 
 beforeEach(() => {
