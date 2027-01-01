@@ -267,7 +267,8 @@ export const profileDialog = (page: Page) =>
 
 export async function openProfile(page: Page) {
   await accountMenu(page).click();
-  await menuItem(page, 'Edit account').click();
+  await page.getByRole('link', { name: 'My account', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Edit account', exact: true }).click();
   await expect(profileDialog(page)).toBeVisible();
 }
 

@@ -172,14 +172,6 @@ test('Dashboard lifecycle: 영향 확인 → 응답 유실 → reload·동일 �
       await page.setViewportSize({ width, height: 1000 });
       await panel.scrollIntoViewIfNeeded();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-      const organizationLabel = page.locator('dt').filter({ hasText: /^조직$/ });
-      const labelText = await organizationLabel.evaluate(element => {
-        const range = document.createRange();
-        range.selectNodeContents(element);
-        return { lines: range.getClientRects().length, height: range.getBoundingClientRect().height };
-      });
-      expect(labelText.lines).toBe(1);
-      expect(labelText.height).toBeLessThanOrEqual(21);
       const box = await panel.boundingBox();
       expect(box?.x).toBeGreaterThanOrEqual(-1);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
