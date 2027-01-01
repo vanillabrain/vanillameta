@@ -644,6 +644,8 @@ await kase('조직: 새 계정이 가입하면 로그인 화면으로 간다', a
 
 await kase('조직: 조직 밖 계정은 대기 안내를 보고 조직 번호가 자동으로 채워진다', async () => {
   await clickButton('확인').catch(() => {});
+  // 닫히는 동안에는 안내 창이 포커스를 잡고 있어 로그인 칸에 입력할 수 없다.
+  await page.waitForFunction(() => !document.querySelector('[role=dialog], [role=alertdialog]'), undefined, { timeout: 5000 });
   await page.fill('loc=css:input[name="userId"]', MEMBER.id);
   await page.fill('loc=css:input[name="userPwd"]', MEMBER.pw);
   await clickButton('Login');
