@@ -305,6 +305,18 @@ it('keeps the chosen person and their counts through a search that does not matc
   expect(screen.getByText(/직원 #42.*조회 시각/)).toBeTruthy();
 });
 
+it('keeps the newest state read for the chosen person, not the one they were chosen with', async () => {
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  choose();
+  api.get.mockResolvedValueOnce(roster([member(42, false)]));
+  search('42');
+  await screen.findByRole('option', { name: '#42 · employee-42 · 비활성' });
+  api.get.mockResolvedValueOnce(roster([]));
+  search('nobody');
+  await screen.findByText(/찾는 직원이 없습니다/);
+  expect(screen.getByRole('option', { name: '#42 · employee-42 · 비활성' })).toBeTruthy();
+});
 it('drops the answer to an older search', async () => {
   const old = deferred();
   render(<StaffDepartureImpact context={context()} />);

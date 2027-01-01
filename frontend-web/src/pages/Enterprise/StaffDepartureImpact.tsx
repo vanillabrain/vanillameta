@@ -89,6 +89,7 @@ export default function StaffDepartureImpact({ context }: Props) {
       const next = await fetchMembers(after, { signal: controller.signal }, q || undefined);
       if (controller.signal.aborted) return;
       listVersion.current = next.organizationVersion;
+      setSelected(chosen => next.entries.find(member => member.id === chosen?.id) ?? chosen);
       setPage(current => {
         const shown = after === undefined ? [] : current?.entries ?? [];
         const ids = new Set(shown.map(member => member.id));
