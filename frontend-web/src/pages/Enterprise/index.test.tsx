@@ -405,3 +405,23 @@ it('ordinary member can open self departure consent without directory or mutatio
   expect(api.get).toHaveBeenCalledTimes(1);
   expect(api.post).not.toHaveBeenCalled();
 });
+it('does not open the add form again when the list is read after the server refused an addition', async () => {
+  serveContext(context('admin'));
+  api.get.mockResolvedValueOnce(raw(page([])));
+  api.post.mockRejectedValueOnce(status(403));
+  show('members');
+
+  fireEvent.click(await screen.findByRole('button', { name: '직원 추가' }));
+  const form = within(await screen.findByRole('form', { name: '직원 추가' }));
+  fireEvent.change(form.getByLabelText(/^로그인 ID \(userId\)/), { target: { value: '555' } });
+  fireEvent.change(form.getByLabelText(/^연결 코드/), { target: { value: CODE } });
+  fireEvent.click(form.getByRole('checkbox'));
+  fireEvent.click(form.getByRole('button', { name: '직원 추가' }));
+
+  const again = await screen.findByRole('button', { name: '직원 목록 다시 불러오기' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  api.get.mockResolvedValueOnce(raw(page([member(4, loginId(41))])));
+  fireEvent.click(again);
+  await screen.findByText(loginId(41));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

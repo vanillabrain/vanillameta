@@ -207,6 +207,7 @@ export default function Enterprise() {
   /** A mutation or page request is applied only while its exact directory generation is still current. */
   const isCurrent = (generation: number) => directoryGeneration.current === generation;
   const denyDirectory = () => {
+    setAddOpen(false);
     setMembers([]);
     setNextAfterId(null);
     setEdit(null);
@@ -596,7 +597,7 @@ export default function Enterprise() {
 
   const addDialog = (
     <Dialog
-      open={addOpen && !membersDenied}
+      open={addOpen}
       onOpenChange={next => {
         if (!adding) setAddOpen(next);
       }}
