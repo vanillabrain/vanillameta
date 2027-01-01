@@ -27,7 +27,18 @@ const impact = (targetId = 42) => ({
   observedAt: '2026-10-19T01:00:00Z',
   counts: Object.fromEntries(DEPARTURE_COUNT_KEYS.map((key, index) => [key, index + 100])),
 });
-const open = () => fireEvent.click(screen.getByRole('button', { name: '퇴사·인계 전 확인 열기' }));
+const roster = (entries: ReturnType<typeof member>[], nextAfterId: number | null = null, organizationVersion = 3) => ({
+  data: { organizationVersion, entries, nextAfterId },
+});
+const impactReads = () => api.get.mock.calls.filter(([url]) => String(url).endsWith('/departure-impact'));
+const rosterReads = () => api.get.mock.calls.filter(([url]) => url === '/enterprise/members').map(call => call[1]);
+/** Answers the staff list and hands every impact read to `impactRead`. */
+const impactRead = vi.fn();
+const openOnly = () => fireEvent.click(screen.getByRole('button', { name: '퇴사·인계 전 확인 열기' }));
+const open = async () => {
+  openOnly();
+  await screen.findByRole('option', { name: /employee-42/ });
+};
 const choose = (id = 42) => fireEvent.change(screen.getByLabelText('영향 확인 직원'), { target: { value: String(id) } });
 const load = () => fireEvent.click(screen.getByRole('button', { name: '영향 건수 조회' }));
 const result = () => screen.queryByText(/조회 시각/);
@@ -40,27 +51,30 @@ const deferred = () => {
 };
 beforeEach(() => {
   vi.resetAllMocks();
-  api.get.mockResolvedValue({ data: impact() });
+  impactRead.mockResolvedValue({ data: impact() });
+  api.get.mockImplementation((url: string) =>
+    url === '/enterprise/members' ? Promise.resolve(roster(members)) : impactRead(url),
+  );
 });
 afterEach(cleanup);
-it('is admin-only, folded, never automatically fetches and offers only supplied members including inactive/self', () => {
-  const view = render(<StaffDepartureImpact context={context('member')} members={members} />);
+it('is admin-only, folded, and reads the staff but no counts when opened', async () => {
+  const view = render(<StaffDepartureImpact context={context('member')} />);
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.get).not.toHaveBeenCalled();
-  view.rerender(<StaffDepartureImpact context={context()} members={members} />);
+  view.rerender(<StaffDepartureImpact context={context()} />);
   expect(screen.queryByLabelText('영향 확인 직원')).toBeNull();
-  open();
+  await open();
   expect(screen.getAllByRole('option')).toHaveLength(3);
   expect(screen.getByRole('option', { name: '#43 · employee-43 · 비활성' })).toBeTruthy();
   choose();
-  expect(api.get).not.toHaveBeenCalled();
+  expect(impactReads()).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: '퇴사·인계 전 확인 접기' }));
-  open();
-  expect(api.get).not.toHaveBeenCalled();
+  await open();
+  expect(impactReads()).toHaveLength(0);
 });
 it('renders precisely eleven counts and limitations after explicit GET, with no mutations', async () => {
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
   await screen.findByText(/직원 #42.*조회 시각/);
@@ -73,20 +87,20 @@ it('renders precisely eleven counts and limitations after explicit GET, with no 
   expect(screen.getByText(/관계 건수는 현재 접근권이 아니며/)).toBeTruthy();
   expect(screen.getByText(/총합을 표시하지 않습니다/)).toBeTruthy();
   expect(screen.getByText(/실행 승인이 아닙니다/)).toBeTruthy();
-  expect(api.get).toHaveBeenCalledOnce();
-  expect(api.get.mock.calls[0][0]).toBe('/enterprise/members/42/departure-impact');
+  expect(impactReads()).toHaveLength(1);
+  expect(impactReads()[0][0]).toBe('/enterprise/members/42/departure-impact');
   expect(api.post).not.toHaveBeenCalled();
   expect(api.patch).not.toHaveBeenCalled();
   expect(api.del).not.toHaveBeenCalled();
 });
 it('clears success immediately on retry and error; a subsequent explicit retry can succeed', async () => {
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
   await screen.findByText(/조회 시각/);
   const retry = deferred();
-  api.get.mockReturnValueOnce(retry.promise);
+  impactRead.mockReturnValueOnce(retry.promise);
   load();
   expect(result()).toBeNull();
   await act(async () => retry.resolve({ ...impact(), organizationId: 8 }));
@@ -96,12 +110,12 @@ it('clears success immediately on retry and error; a subsequent explicit retry c
   load();
   await screen.findByText(/조회 시각/);
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(api.get).toHaveBeenCalledTimes(3);
+  expect(impactReads()).toHaveLength(3);
 });
 it('hides previous counts on a failed request and allows retry without restoring stale success', async () => {
-  api.get.mockRejectedValueOnce({ response: { status: 403 } });
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  impactRead.mockRejectedValueOnce({ response: { status: 403 } });
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
   await screen.findByRole('alert');
@@ -112,14 +126,14 @@ it('hides previous counts on a failed request and allows retry without restoring
 });
 it('drops a late prior-target response while allowing an explicit request for the new target', async () => {
   const old = deferred();
-  api.get.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ data: impact(43) });
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  impactRead.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ data: impact(43) });
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
   choose(43);
   expect(result()).toBeNull();
-  expect(api.get).toHaveBeenCalledOnce();
+  expect(impactReads()).toHaveLength(1);
   load();
   await screen.findByText(/직원 #43.*비활성.*조회 시각/);
   await act(async () => old.resolve(impact()));
@@ -127,8 +141,8 @@ it('drops a late prior-target response while allowing an explicit request for th
   expect(screen.getByText(/직원 #43.*조회 시각/)).toBeTruthy();
 });
 it('clears counts when changing target or closing; late closed-panel responses never appear on reopen', async () => {
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
   await screen.findByText(/조회 시각/);
@@ -136,43 +150,44 @@ it('clears counts when changing target or closing; late closed-panel responses n
   expect(result()).toBeNull();
   choose();
   const pending = deferred();
-  api.get.mockReturnValueOnce(pending.promise);
+  impactRead.mockReturnValueOnce(pending.promise);
   load();
   fireEvent.click(screen.getByRole('button', { name: '퇴사·인계 전 확인 접기' }));
   await act(async () => pending.resolve(impact()));
-  open();
+  await open();
   expect(result()).toBeNull();
-  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(impactReads()).toHaveLength(2);
 });
-it('invalidates reads across version/org changes, roster removal and unmount', async () => {
+it('invalidates reads across version/org changes and unmount', async () => {
   const pending = deferred();
-  api.get.mockReturnValueOnce(pending.promise);
-  const view = render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+  impactRead.mockReturnValueOnce(pending.promise);
+  const view = render(<StaffDepartureImpact context={context()} />);
+  await open();
   choose();
   load();
-  view.rerender(<StaffDepartureImpact context={context('admin', 4)} members={members} />);
+  api.get.mockImplementation((url: string) =>
+    url === '/enterprise/members' ? Promise.resolve(roster(members, null, 4)) : impactRead(url),
+  );
+  view.rerender(<StaffDepartureImpact context={context('admin', 4)} />);
   await act(async () => pending.resolve(impact()));
-  open();
+  await open();
   expect(result()).toBeNull();
-  expect(api.get).toHaveBeenCalledOnce();
+  expect(impactReads()).toHaveLength(1);
   choose();
-  api.get.mockResolvedValue({ data: { ...impact(), organizationVersion: 4 } });
+  impactRead.mockResolvedValue({ data: { ...impact(), organizationVersion: 4 } });
   load();
   await screen.findByText(/조회 시각/);
-  view.rerender(<StaffDepartureImpact context={context('admin', 4)} members={[]} />);
-  expect(result()).toBeNull();
-  view.rerender(<StaffDepartureImpact context={context('admin', 4, 8)} members={members} />);
-  open();
+  view.rerender(<StaffDepartureImpact context={context('admin', 4, 8)} />);
+  await open();
   expect(result()).toBeNull();
   const unmounted = deferred();
-  api.get.mockReturnValueOnce(unmounted.promise);
+  impactRead.mockReturnValueOnce(unmounted.promise);
   choose();
   load();
   view.unmount();
   await act(async () => unmounted.resolve({ ...impact(), organizationId: 8, organizationVersion: 4 }));
-  render(<StaffDepartureImpact context={context('admin', 4, 8)} members={members} />);
-  open();
+  render(<StaffDepartureImpact context={context('admin', 4, 8)} />);
+  await open();
   expect(result()).toBeNull();
 });
 it('integrates only the fetched staff list and remounts without fetching impact on context reload', async () => {
@@ -196,7 +211,7 @@ it('integrates only the fetched staff list and remounts without fetching impact 
     </MemoryRouter>,
   );
   await screen.findByRole('button', { name: '퇴사·인계 전 확인 열기' });
-  open();
+  await open();
   expect(await screen.findAllByRole('option', { name: /employee-/ })).toHaveLength(2);
   choose();
   load();
@@ -207,15 +222,15 @@ it('integrates only the fetched staff list and remounts without fetching impact 
   );
   fireEvent.click(screen.getByRole('button', { name: '조직·버전 다시 불러오기' }));
   await waitFor(() => expect(screen.getByRole('button', { name: '퇴사·인계 전 확인 열기' })).toBeTruthy());
-  open();
+  await open();
   expect(result()).toBeNull();
   expect(api.get.mock.calls.filter(call => call[0].endsWith('/departure-impact'))).toHaveLength(1);
 });
 
-it('keeps detailed caveats folded in an accessible region without requesting on disclosure', () => {
-  render(<StaffDepartureImpact context={context()} members={members} />);
+it('keeps detailed caveats folded in an accessible region without requesting on disclosure', async () => {
+  render(<StaffDepartureImpact context={context()} />);
   expect(screen.getByRole('region', { name: '퇴사·인계 영향 확인' })).toBeTruthy();
-  open();
+  await open();
   const disclosure = screen.getByText('집계 기준과 제외 범위').closest('details');
   expect(disclosure.open).toBe(false);
   expect(screen.getByText(/건수만 확인하며/).closest('details')).toBeNull();
@@ -223,17 +238,106 @@ it('keeps detailed caveats folded in an accessible region without requesting on 
   expect(screen.getByText(/고아 관계/).closest('details')).toBe(disclosure);
   expect(screen.getByText(/개인 저장 보기·기존 대시보드 게시\/공유·별도 BI 조직/).closest('details')).toBe(disclosure);
   fireEvent.click(screen.getByText('집계 기준과 제외 범위'));
-  expect(api.get).not.toHaveBeenCalled();
+  expect(impactReads()).toHaveLength(0);
 });
 
-it('links the member explanation outside the control row so it cannot offset input/button alignment', () => {
-  render(<StaffDepartureImpact context={context()} members={members} />);
-  open();
+it('links the member explanation outside the control row so it cannot offset input/button alignment', async () => {
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
   const select = screen.getByLabelText('영향 확인 직원');
   const button = screen.getByRole('button', { name: '영향 건수 조회' });
-  const explanation = screen.getByText(/직원 화면에 불러온 직원만 선택할 수 있습니다/);
+  const explanation = screen.getByText('직원 2명을 불러왔습니다.');
   expect(select.getAttribute('aria-describedby')).toBe(explanation.id);
   expect(explanation.tagName).toBe('P');
   expect(button.parentElement.contains(select)).toBe(true);
   expect(button.parentElement.contains(explanation)).toBe(false);
+});
+
+const twenty = Array.from({ length: 20 }, (_, index) => member(42 + index));
+const search = (q: string) => {
+  fireEvent.change(screen.getByLabelText('직원 찾기'), { target: { value: q } });
+  fireEvent.submit(screen.getByRole('form', { name: '영향 확인 직원 찾기' }));
+};
+
+it('finds somebody past the first page by search, without leaving the screen', async () => {
+  impactRead.mockResolvedValue({ data: impact(99) });
+  api.get.mockImplementation((url: string, query: { q?: string }) =>
+    url !== '/enterprise/members'
+      ? impactRead(url)
+      : Promise.resolve(query.q === 'employee-99' ? roster([member(99)]) : roster(twenty, 61)),
+  );
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  expect(screen.queryByRole('option', { name: /employee-99/ })).toBeNull();
+  search(' employee-99 ');
+  await screen.findByRole('option', { name: /employee-99/ });
+  expect(screen.queryByRole('option', { name: /employee-42/ })).toBeNull();
+  choose(99);
+  load();
+  await screen.findByText(/직원 #99.*조회 시각/);
+  expect(rosterReads()).toEqual([{}, { q: 'employee-99' }]);
+});
+
+it('adds the next page of the same search and stops at the last one', async () => {
+  api.get.mockImplementation((url: string, query: { afterId?: number }) =>
+    Promise.resolve(query.afterId === 61 ? roster([member(61), member(70)]) : roster(twenty, 61)),
+  );
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  search('ops');
+  fireEvent.click(await screen.findByRole('button', { name: '다음 20명 더 보기' }));
+  await screen.findByRole('option', { name: /employee-70/ });
+  expect(screen.getAllByRole('option', { name: /employee-61/ })).toHaveLength(1);
+  expect(rosterReads()[2]).toEqual({ afterId: 61, q: 'ops' });
+  expect(screen.queryByRole('button', { name: '다음 20명 더 보기' })).toBeNull();
+});
+
+it('keeps the chosen person and their counts through a search that does not match them', async () => {
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  choose();
+  load();
+  await screen.findByText(/조회 시각/);
+  api.get.mockResolvedValueOnce(roster([]));
+  search('nobody');
+  await screen.findByText(/찾는 직원이 없습니다/);
+  expect(screen.getByLabelText('영향 확인 직원')).toHaveProperty('value', '42');
+  expect(screen.getByText(/직원 #42.*조회 시각/)).toBeTruthy();
+});
+
+it('drops the answer to an older search', async () => {
+  const old = deferred();
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  api.get.mockReturnValueOnce(old.promise);
+  search('old');
+  api.get.mockResolvedValueOnce(roster([member(50)]));
+  search('new');
+  await screen.findByRole('option', { name: /employee-50/ });
+  await act(async () => old.resolve(roster([member(51)]).data));
+  expect(screen.queryByRole('option', { name: /employee-51/ })).toBeNull();
+  expect(screen.getByRole('option', { name: /employee-50/ })).toBeTruthy();
+});
+
+it('says why the staff could not be read and reads them again on the next search', async () => {
+  api.get.mockRejectedValueOnce({ response: { status: 503 } });
+  render(<StaffDepartureImpact context={context()} />);
+  openOnly();
+  await screen.findByRole('alert');
+  search('');
+  await screen.findByRole('option', { name: /employee-42/ });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('reads the counts at the version the staff list was read at', async () => {
+  api.get.mockImplementation((url: string) =>
+    Promise.resolve(
+      url === '/enterprise/members' ? roster(members, null, 5) : { data: { ...impact(), organizationVersion: 5 } },
+    ),
+  );
+  render(<StaffDepartureImpact context={context()} />);
+  await open();
+  choose();
+  load();
+  await screen.findByText(/버전 5 · 조회 시각/);
 });

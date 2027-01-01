@@ -920,17 +920,6 @@ export default function Enterprise() {
             <StaffDepartureImpact
               key={`departure:${organization.id}:${membership.userId}:${organization.version}:${contextRevision}`}
               context={context}
-              members={membersDenied || membersLoading || membersError ? [] : members}
-              membersHint={
-                <>
-                  {(membersDenied || membersError) && '직원 목록을 읽지 못했습니다. '}
-                  찾는 사람이 없으면{' '}
-                  <Link to="/organization/members" className="underline">
-                    직원 화면
-                  </Link>
-                  에서 찾거나 더 불러온 뒤 돌아오세요.
-                </>
-              }
             />
           )}
           <StaffDeparture
