@@ -72,6 +72,20 @@ function DocumentsList({ scope }: { scope: string | null }) {
   ].filter(Boolean);
   return (
     <DocumentFrame title={t('docConnection.title')} headingRef={headingRef}>
+      <div className="flex flex-wrap items-center gap-2">
+        {state.kind === 'ready' && (
+          <ConnectDialog
+            scope={scope}
+            disabled={!state.data.configured || state.data.organizationId === null || state.data.documents.length >= 20}
+          />
+        )}
+        <Button asChild variant="outline" className="h-10">
+          <Link to="/documents/sheets">{t('docConnection.sheets')}</Link>
+        </Button>
+        <Button asChild variant="outline" className="h-10">
+          <Link to="/documents/microsoft">{t('docConnection.microsoft')}</Link>
+        </Button>
+      </div>
       {state.kind === 'loading' && <p role="status">{t('docConnection.loading')}</p>}
       {state.kind === 'error' && (
         <>
@@ -84,18 +98,6 @@ function DocumentsList({ scope }: { scope: string | null }) {
       {state.kind === 'ready' && (
         <>
           {state.data.organizationId === null && <p>{t('docConnection.membershipRequired')}</p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <ConnectDialog
-              scope={scope}
-              disabled={!state.data.configured || state.data.organizationId === null || state.data.documents.length >= 20}
-            />
-            <Button asChild variant="outline" className="h-10">
-              <Link to="/documents/sheets">{t('docConnection.sheets')}</Link>
-            </Button>
-            <Button asChild variant="outline" className="h-10">
-              <Link to="/documents/microsoft">{t('docConnection.microsoft')}</Link>
-            </Button>
-          </div>
           {unset.length > 0 && (
             <p role="status" className="text-sm text-muted-foreground">
               {t('docConnection.notConfigured', { names: unset.join(', ') })}

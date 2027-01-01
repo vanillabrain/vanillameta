@@ -98,6 +98,7 @@ function ZoneField({
           <ul
             id={`${id}-list`}
             role="listbox"
+            tabIndex={-1}
             aria-label={listLabel}
             hidden={!shown}
             className="absolute top-full right-0 left-0 z-10 m-0 mt-1 max-h-60 list-none overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md"

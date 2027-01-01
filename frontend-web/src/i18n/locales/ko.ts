@@ -937,7 +937,8 @@ export default {
     scopeLabel: '목록 범위',
     mine: '내 아티팩트',
     sharedWithMe: '공유받음',
-    sharedEmpty: '아직 공유받은 아티팩트가 없습니다. 동료가 공유하면 여기에 보입니다.',
+    sharedEmpty:
+      '아직 공유받은 아티팩트가 없습니다. 동료가 공유한 보고서, 대시보드, 문서·슬라이드 등이 여기에 보입니다. 연결 문서와 권한으로 열린 대시보드는 ‘내 아티팩트’에 있습니다.',
     shared: '공유 중',
     pagination: '아티팩트 페이지',
     listLabel: '아티팩트 목록',

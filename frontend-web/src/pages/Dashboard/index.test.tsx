@@ -1075,9 +1075,17 @@ it('does not call the shared tab empty while shared AI artifacts are still loadi
   await screen.findByText('Alpha analysis');
   click('공유받음');
   await flush();
-  expect(screen.queryByText('아직 공유받은 아티팩트가 없습니다. 동료가 공유하면 여기에 보입니다.')).toBeNull();
+  expect(
+    screen.queryByText(
+      '아직 공유받은 아티팩트가 없습니다. 동료가 공유한 보고서, 대시보드, 문서·슬라이드 등이 여기에 보입니다. 연결 문서와 권한으로 열린 대시보드는 ‘내 아티팩트’에 있습니다.',
+    ),
+  ).toBeNull();
   await act(async () => pending.resolve({ items: [] }));
-  expect(await screen.findByText('아직 공유받은 아티팩트가 없습니다. 동료가 공유하면 여기에 보입니다.')).toBeTruthy();
+  expect(
+    await screen.findByText(
+      '아직 공유받은 아티팩트가 없습니다. 동료가 공유한 보고서, 대시보드, 문서·슬라이드 등이 여기에 보입니다. 연결 문서와 권한으로 열린 대시보드는 ‘내 아티팩트’에 있습니다.',
+    ),
+  ).toBeTruthy();
 });
 
 it('can read the shared AI artifacts again from the shared tab after a failure', async () => {

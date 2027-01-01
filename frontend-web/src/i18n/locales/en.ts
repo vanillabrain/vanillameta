@@ -957,7 +957,8 @@ export default {
     scopeLabel: 'List scope',
     mine: 'My artifacts',
     sharedWithMe: 'Shared with me',
-    sharedEmpty: 'Nothing is shared with you yet. Items a colleague shares appear here.',
+    sharedEmpty:
+      'Nothing is shared with you yet. Reports, dashboards, documents, slides and more that a colleague shares appear here. Linked documents and dashboards opened by permission are under My artifacts.',
     shared: 'Shared',
     pagination: 'Artifact pages',
     listLabel: 'Artifact list',
