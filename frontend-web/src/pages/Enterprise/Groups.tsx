@@ -178,6 +178,11 @@ export default function Groups() {
           </div>
         )}
       </SettingsCard>
+      {busy && groups.length > 0 && (
+        <p role="status" className="sr-only">
+          그룹 처리 중…
+        </p>
+      )}
       <SettingsCard className="overflow-hidden">
         {groups.length === 0 && (
           <p role="status" className="m-0 px-5 py-10 text-center text-muted-foreground">
@@ -214,8 +219,8 @@ export default function Groups() {
             그룹 더 보기
           </Button>
         )}
-        <Button variant="ghost" disabled={busy} aria-label="그룹·직원 목록 읽기 (초안 초기화)" onClick={() => void load()}>
-          목록 다시 읽기
+        <Button variant="ghost" disabled={busy} onClick={() => void load()}>
+          {current ? '목록 다시 읽기 (초안 초기화)' : '목록 다시 읽기'}
         </Button>
       </div>
       {current && (

@@ -28,7 +28,7 @@ it('allows member listing/search and hides management controls', async () => {
   render(<Classifications actorId={1} organizationId={7} />);
   await open();
   expect(screen.queryByLabelText('새 공통 분류 이름')).toBeNull();
-  expect(screen.queryByRole('button', { name: '분류 편집' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '분류 변경' })).toBeNull();
   fireEvent.change(screen.getByLabelText('불러온 분류 검색'), { target: { value: '없는 이름' } });
   expect(screen.queryByRole('listitem')).toBeNull();
   expect(api.get).toHaveBeenCalledTimes(1);
@@ -49,7 +49,7 @@ it('creates and edits with verified actor/org fences and exact CAS, preserving d
     requestId: expect.any(String),
   });
   const row = within(screen.getByRole('listitem', { name: '공통 분류 4' }));
-  fireEvent.click(row.getByRole('button', { name: '분류 편집' }));
+  fireEvent.click(row.getByRole('button', { name: '분류 변경' }));
   fireEvent.change(row.getByLabelText('분류 이름'), { target: { value: '매출 새 이름' } });
   fireEvent.click(row.getByRole('checkbox', { name: '분류 활성' }));
   api.post.mockRejectedValueOnce({ response: { status: 409 } });

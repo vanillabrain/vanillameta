@@ -51,6 +51,11 @@ export default function ReceivedDashboards() {
   return (
     <div className="flex min-w-0 flex-col gap-4" aria-busy={busy}>
       {error && <Notice severity="error">{error}</Notice>}
+      {busy && entries.length > 0 && (
+        <p role="status" className="sr-only">
+          받은 자료를 읽는 중…
+        </p>
+      )}
       <SettingsCard>
         {entries.length === 0 && (
           <div className="flex flex-col items-center gap-3 px-5 py-12 text-center text-muted-foreground">

@@ -310,6 +310,10 @@ it('saves a confirmed role and active change for the exact row', async () => {
   const row = (await screen.findByRole('button', { name: `로그인 ID ${loginId(41)} 변경` })).closest('li') as HTMLElement;
   expect(within(row).getByText('관리자')).toBeTruthy();
   expect(within(row).queryByLabelText(/^팀$/)).toBeNull();
+
+  // The next action takes the old message away, so it never hides the new one.
+  fireEvent.click(screen.getByRole('button', { name: '직원 추가' }));
+  expect(screen.queryByText('변경 내용을 저장했습니다.')).toBeNull();
 });
 
 it('hides the member list when the server refuses the staff read with 403', async () => {
@@ -362,6 +366,11 @@ it('withdraws the whole directory and its controls when a role write is refused 
   expect((screen.queryByRole('button', { name: '직원 추가' }) as HTMLButtonElement | null)?.disabled).not.toBe(false);
   expect(screen.queryByRole('button', { name: '다음 20명 더 보기' })).toBeNull();
   expect(api.patch).toHaveBeenCalledTimes(1);
+
+  // The refusal offers the way out that its message names.
+  api.get.mockResolvedValueOnce(raw(page([member(4, loginId(41))])));
+  fireEvent.click(screen.getByRole('button', { name: '직원 목록 다시 불러오기' }));
+  expect(await screen.findByText(loginId(41))).toBeTruthy();
 });
 
 it('drops a later page that belongs to a different organization version instead of mixing snapshots', async () => {

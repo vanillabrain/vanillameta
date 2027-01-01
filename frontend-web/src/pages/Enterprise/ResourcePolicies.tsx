@@ -505,7 +505,7 @@ export default function ResourcePolicies({
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="min-w-0 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(16_24_40/0.04)] flex flex-col gap-3 p-5">
-        <h3 className="m-0 text-base font-semibold text-foreground">권한을 관리할 자원</h3>
+        <h2 className="m-0 text-base font-semibold text-foreground">권한을 관리할 자원</h2>
         <p className="text-xs text-muted-foreground">{t('resourceRights.hint')}</p>
         {resourcesBusy && resources.length === 0 && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -588,7 +588,7 @@ export default function ResourcePolicies({
       {selected && (
         <div className="min-w-0 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgb(16_24_40/0.04)] flex flex-col gap-4 p-5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="m-0 text-base font-semibold text-foreground">선택한 자원 권한</h3>
+            <h2 className="m-0 text-base font-semibold text-foreground">선택한 자원 권한</h2>
             <span className="min-w-0 text-sm wrap-anywhere text-foreground">
               {KIND_LABEL[selected.kind]} {selected.label || '이름 없음'} #{selected.id}
               {selected.ownerName !== undefined && ` · ${t('resourceRights.owner', { name: selected.ownerName })}`}

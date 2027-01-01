@@ -172,7 +172,7 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
     }
     await page.goto('/organization/classifications');
     const row = page.getByLabel(`공통 분류 ${id}`, { exact: true });
-    await row.getByRole('button', { name: '분류 편집', exact: true }).click();
+    await row.getByRole('button', { name: '분류 변경', exact: true }).click();
     await row.getByLabel('분류 이름', { exact: true }).fill(renamed);
     const renaming = createResponse(page, `enterprise/classifications/${id}`);
     await row.getByRole('button', { name: '분류 변경 저장', exact: true }).click();
@@ -193,7 +193,7 @@ test('조직 공통 분류 → 두 소스 연결 → 이름 보존·명시 채�
     await geometry('source');
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/organization/classifications');
-    await row.getByRole('button', { name: '분류 편집', exact: true }).click();
+    await row.getByRole('button', { name: '분류 변경', exact: true }).click();
     await row.getByRole('checkbox', { name: '분류 활성', exact: true }).uncheck();
     const disabling = createResponse(page, `enterprise/classifications/${id}`);
     await row.getByRole('button', { name: '분류 변경 저장', exact: true }).click();

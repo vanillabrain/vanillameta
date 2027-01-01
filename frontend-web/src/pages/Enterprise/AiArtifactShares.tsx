@@ -66,6 +66,11 @@ function RevocableList<Row extends { artifactId?: string; title?: string; status
           {error}
         </p>
       )}
+      {busy && items.length > 0 && (
+        <p role="status" className="sr-only">
+          {`${noun} 처리 중…`}
+        </p>
+      )}
       <SettingsCard aria-busy={busy}>
         {!items.length && (
           <p role="status" className="m-0 px-5 py-10 text-center text-muted-foreground">

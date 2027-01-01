@@ -260,7 +260,7 @@ function Registry({ actorId, organizationId, session }: Props & { session: strin
                   <Button
                     variant="outline"
                     size="sm"
-                    aria-label="분류 편집"
+                    aria-label="분류 변경"
                     disabled={busy || !!pending}
                     onClick={() => setEdit({ entry: e, name: e.name, active: e.active })}
                   >

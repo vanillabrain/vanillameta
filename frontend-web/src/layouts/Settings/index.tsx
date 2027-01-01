@@ -24,8 +24,11 @@ import { useConnectionScope } from '@/pages/AiConnections/shared';
 
 const BACKGROUND = '#f5f7fa';
 
-/** `operator`: the administrator of a server that one company runs for itself. */
-type Reader = 'anyone' | 'member' | 'admin' | 'operator';
+/**
+ * `operator`: the administrator of a server that one company runs for itself.
+ * `served`: everybody but a person whom such a server has not added yet; it refuses them.
+ */
+type Reader = 'anyone' | 'member' | 'admin' | 'operator' | 'served';
 type Item = { to: string; key: string; icon: LucideIcon; reader: Reader };
 const GROUPS: { key: string; items: Item[] }[] = [
   {
@@ -34,7 +37,7 @@ const GROUPS: { key: string; items: Item[] }[] = [
       { to: '/account', key: 'account', icon: UserRound, reader: 'anyone' },
       { to: '/organization/notifications', key: 'notifications', icon: Bell, reader: 'member' },
       { to: '/organization/received', key: 'received', icon: Inbox, reader: 'member' },
-      { to: '/ai-connections', key: 'connections', icon: Plug, reader: 'anyone' },
+      { to: '/ai-connections', key: 'connections', icon: Plug, reader: 'served' },
     ],
   },
   {
@@ -94,6 +97,7 @@ function Settings() {
         ...group,
         items: group.items.filter(({ reader }) => {
           if (reader === 'anyone') return true;
+          if (reader === 'served') return !!membership || organization?.mode !== 'managed';
           if (!membership) return false;
           if (reader === 'member') return true;
           return membership.role === 'admin' && (reader === 'admin' || organization?.mode === 'managed');

@@ -231,7 +231,7 @@ it('links the member explanation outside the control row so it cannot offset inp
   open();
   const select = screen.getByLabelText('영향 확인 직원');
   const button = screen.getByRole('button', { name: '영향 건수 조회' });
-  const explanation = screen.getByText('현재 직원 목록에 불러온 직원만 선택할 수 있습니다.');
+  const explanation = screen.getByText(/직원 화면에 불러온 직원만 선택할 수 있습니다/);
   expect(select.getAttribute('aria-describedby')).toBe(explanation.id);
   expect(explanation.tagName).toBe('P');
   expect(button.parentElement.contains(select)).toBe(true);

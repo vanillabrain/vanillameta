@@ -46,11 +46,13 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
-it('offers a person without an organization only what they can open', async () => {
-  serve(null);
+it.each([
+  ['open', EVERYONE],
+  ['managed', EVERYONE.filter(to => to !== '/ai-connections')],
+])('offers a person without an organization on a server in the %s mode only what they can open', async (mode, expected) => {
+  serve(null, mode);
   show();
-  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
-  expect(entries()).toEqual(EVERYONE);
+  await waitFor(() => expect(entries()).toEqual(expected));
 });
 
 it('keeps to the common entries when the organization cannot be read', async () => {

@@ -481,11 +481,18 @@ export default function Enterprise() {
     }
   };
 
+  const clearNotices = () => {
+    setAddNotice('');
+    setEditNotice('');
+  };
+  // Leaving the screen closes the form, so coming back never opens it unasked.
+  useEffect(() => setAddOpen(false), [section]);
+
   const openEdit = (member: EnterpriseMember, focusTarget?: HTMLElement | null) => {
     setEdit({ member, team: member.team, role: member.role, active: member.active });
     setEditAck(false);
     setEditError('');
-    setEditNotice('');
+    clearNotices();
     setEditingRowId(member.id);
     if (focusTarget) editingRow.current = focusTarget;
   };
@@ -595,7 +602,7 @@ export default function Enterprise() {
       }}
     >
       <DialogTrigger asChild>
-        <Button disabled={membersDenied} onClick={() => setAddNotice('')}>
+        <Button disabled={membersDenied} onClick={() => clearNotices()}>
           <UserPlus aria-hidden="true" />
           직원 추가
         </Button>
@@ -913,6 +920,16 @@ export default function Enterprise() {
               key={`departure:${organization.id}:${membership.userId}:${organization.version}:${contextRevision}`}
               context={context}
               members={membersDenied || membersLoading || membersError ? [] : members}
+              membersHint={
+                <>
+                  {(membersDenied || membersError) && '직원 목록을 읽지 못했습니다. '}
+                  찾는 사람이 없으면{' '}
+                  <Link to="/organization/members" className="underline">
+                    직원 화면
+                  </Link>
+                  에서 찾거나 더 불러온 뒤 돌아오세요.
+                </>
+              }
             />
           )}
           <StaffDeparture
@@ -947,12 +964,15 @@ export default function Enterprise() {
             </Notice>
           )}
           {membersDenied ? (
-            <Notice severity="error">
+            <Notice severity="error" className="flex flex-wrap items-center gap-2">
               <span className="break-words">
                 {deniedReason
                   ? `${deniedReason} 직원 목록을 다시 불러온 뒤 권한을 확인해 주세요.`
                   : '직원 목록을 볼 권한이 없습니다. 권한을 확인한 뒤 다시 시도해 주세요.'}
               </span>
+              <Button variant="ghost" disabled={membersLoading} onClick={() => setMembersReload(value => value + 1)}>
+                직원 목록 다시 불러오기
+              </Button>
             </Notice>
           ) : (
             <>

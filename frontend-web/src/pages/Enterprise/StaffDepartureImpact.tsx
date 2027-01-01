@@ -12,7 +12,12 @@ import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
 
-type Props = { context: EnterpriseContext; members: EnterpriseMember[] };
+type Props = {
+  context: EnterpriseContext;
+  members: EnterpriseMember[];
+  /** How to reach somebody who is not in `members`. */
+  membersHint?: React.ReactNode;
+};
 const labels: Record<DepartureCountKey, string> = {
   sources: '전체 소스 (비활성 포함)',
   metrics: '소스 연결 지표 (비활성 포함)',
@@ -26,7 +31,7 @@ const labels: Record<DepartureCountKey, string> = {
   publications: 'Studio 게시 기록 (중지·만료 포함)',
   exportJobs: '조직 출력 작업 (종료 포함)',
 };
-export default function StaffDepartureImpact({ context, members }: Props) {
+export default function StaffDepartureImpact({ context, members, membersHint }: Props) {
   const memberHintId = useId();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState('');
@@ -137,7 +142,7 @@ export default function StaffDepartureImpact({ context, members }: Props) {
           </Button>
         </div>
         <p id={memberHintId} className="text-xs text-muted-foreground">
-          현재 직원 목록에 불러온 직원만 선택할 수 있습니다.
+          직원 화면에 불러온 직원만 선택할 수 있습니다. {membersHint}
         </p>
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer py-1">집계 기준과 제외 범위</summary>

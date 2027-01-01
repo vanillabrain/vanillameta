@@ -162,6 +162,9 @@ function SettingsForm() {
           {t(saved ? 'adminAi.unusable' : 'adminAi.notConfigured')}
         </Notice>
       )}
+      {savedBy && !(inUse && view.source === 'settings') && (
+        <p className="m-0 text-[13px] text-muted-foreground">{savedBy}</p>
+      )}
       {inUse && (
         <SettingsCard className="flex min-w-0 flex-wrap items-center gap-4 p-5">
           <ProviderMark provider={effective.provider} className="size-12" />
@@ -169,7 +172,7 @@ function SettingsForm() {
             <p className="m-0 text-base leading-6 font-semibold wrap-anywhere text-foreground">{effective.model}</p>
             <p className="m-0 text-[13px] text-muted-foreground">
               {t(`adminAi.providers.${effective.provider}`, { defaultValue: effective.provider })}
-              {savedBy && ` · ${savedBy}`}
+              {view.source === 'settings' && savedBy && ` · ${savedBy}`}
             </p>
           </div>
           <Pill tone="good" role="status">
