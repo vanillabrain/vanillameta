@@ -72,6 +72,7 @@ describe('UC023 creation lifecycle without writes', () => {
     });
     bi = {
       profile: jest.fn().mockResolvedValue(profile),
+      fileHeaders: jest.fn(() => new Map()),
       assertSourceAction: jest.fn(async () => undefined),
     };
     ai = { callLlm: jest.fn().mockResolvedValue(JSON.stringify(proposal)) };

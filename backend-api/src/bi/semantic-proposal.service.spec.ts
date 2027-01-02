@@ -72,6 +72,7 @@ describe('semantic proposal service read boundaries', () => {
     });
     bi = {
       profile: jest.fn().mockResolvedValue(profile),
+      fileHeaders: jest.fn(() => new Map()),
       assertSourceAction: jest.fn(async () => undefined),
     };
     ai = { callLlm: jest.fn().mockResolvedValue(JSON.stringify(proposal())) };
@@ -106,6 +107,18 @@ describe('semantic proposal service read boundaries', () => {
     expect(JSON.stringify(context)).not.toMatch(/RAW|private/);
     expect(bi.profile).toHaveBeenCalledTimes(2);
     expect(result).toHaveProperty('plan.measures.0.action', 'create');
+  });
+  it('says what this screen cannot make when the model finds the request unsupported', async () => {
+    ai.callLlm.mockResolvedValue('{"unsupported":true}');
+    const { clarification } = (await service.propose(
+      { sourceId: 7, prompt: '완료된 주문만 주별로 보여줘' },
+      10,
+      undefined,
+      0,
+    )) as any;
+    expect(clarification).toMatch(/아직 만들 수 없는 요청.*조건으로 거르기.*주·월로 묶기/);
+    // The panel shows no longer answer than this.
+    expect(clarification.length).toBeLessThanOrEqual(240);
   });
   it('authorizes before provider calls', async () => {
     bi.profile.mockRejectedValue(new ForbiddenException());

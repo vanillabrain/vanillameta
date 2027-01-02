@@ -41,6 +41,7 @@ import { User } from '../user/entities/user.entity';
 import { BiExploreService } from './bi-explore.service';
 import { BiService } from './bi.service';
 import { metricProposal } from './metric-proposal';
+import { SemanticProposalService } from './semantic-proposal.service';
 import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { SourceCatalogService } from './source-catalog.service';
 import { BOUNDARY_ZONES, WEEK_BOUNDARIES, weeksIn } from './week-boundary.fixture';
@@ -425,6 +426,73 @@ describe('UC051 source grants across Explore, catalog and export', () => {
       ['_______', '금액 & 세금'],
       ['___s__', '할인율 · ___s__'],
       ['plain', 'plain'],
+    ]);
+  });
+
+  it('talks with the model about a dashboard in the headers of the file, and compiles the columns of the data', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from(
+        '금액,지점,점수(점),점수[점],Total Amount\n1500,강남,1,2,3\n500,온라인,1,2,3\n',
+      ),
+    });
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
+    await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
+    const saved = await bi.createMetric({ ...metricBody(), column: '__' }, OWNER, 0);
+    const { dataVersion } = await bi.profile(1, OWNER);
+    const definition = {
+      label: '지점별 평균',
+      aggregation: 'AVG',
+      column: '금액',
+      unit: '원',
+      decimalPlaces: 0,
+      numberNotation: 'plain',
+    };
+    const callLlm = jest.fn().mockResolvedValue(
+      JSON.stringify({
+        schemaVersion: 1,
+        sourceId: 1,
+        sourceRevision: dataVersion,
+        title: '매출',
+        measures: [{ key: 'm', definition }],
+        dimensions: [{ key: 'd', column: '지점' }],
+        blocks: [{ key: 'b', measureKey: 'm', dimensionKey: 'd', chart: 'bar', title: '지점별' }],
+      }),
+    );
+    const preview = async ({ draft }: any) => {
+      const sql = `WITH source AS (SELECT * FROM uploaded_data) ${draft.widgets[0].sql}`;
+      return { data: (await worker.query(filename, sql)).datas };
+    };
+    const proposals = new SemanticProposalService(
+      bi,
+      db,
+      { callLlm } as any,
+      { preview } as any,
+      (bi as any).connection,
+    );
+    const proposed: any = await proposals.propose(
+      { sourceId: 1, prompt: '지점별 평균 금액' },
+      OWNER,
+      undefined,
+      0,
+    );
+    const told = JSON.parse(callLlm.mock.calls[0][1]);
+    expect(told.columns.map(({ name }: any) => name)).toEqual([
+      '금액',
+      '지점',
+      '점수(점)',
+      '점수[점]',
+      'Total_Amount',
+    ]);
+    expect(told.catalog).toMatchObject([{ metricId: saved.id, definition: { column: '금액' } }]);
+    expect(proposed.proposal.measures[0].definition.column).toBe('__');
+    expect(proposed.proposal.dimensions).toEqual([{ key: 'd', column: '___' }]);
+    const shown: any = await proposals.preview({ proposal: proposed.proposal }, OWNER, 0);
+    expect(shown.previewDigest).toBe(proposed.previewDigest);
+    expect(shown.columnLabels).toMatchObject({ __: '금액', Total_Amount: 'Total Amount' });
+    expect(shown.preview).toEqual([
+      { dimension: '강남', value: 1500 },
+      { dimension: '온라인', value: 500 },
     ]);
   });
 

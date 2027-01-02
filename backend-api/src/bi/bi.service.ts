@@ -1293,6 +1293,11 @@ export class BiService {
       throw error;
     }
   }
+  /** What the file of this profile calls the columns that got another name in the data. */
+  fileHeaders(profile: { sourceId: number; dataVersion: string }): ReadonlyMap<string, string> {
+    const cached = this.profiles.get(profile.sourceId);
+    return cached?.version === profile.dataVersion ? cached.headers : new Map();
+  }
   /**
    * The columns a metric can be grouped by, as the source catalog declares them: a text may be a date there. One
    * that nobody has named there goes by its header in the uploaded file.
@@ -1300,10 +1305,10 @@ export class BiService {
   async metricColumns(sourceId: unknown, actor: number) {
     const profile = await this.profile(sourceId, actor);
     const basis = await captureBusinessBasis(this.db.manager, profile.sourceId, profile);
-    const headers = this.profiles.get(profile.sourceId)?.headers;
+    const headers = this.fileHeaders(profile);
     const labelled = businessProfile(profile, basis).columns.map(column => {
       const { name, label = name } = column;
-      const header = headers?.get(name);
+      const header = headers.get(name);
       return label === name && header ? { ...column, label: header } : column;
     });
     return {
