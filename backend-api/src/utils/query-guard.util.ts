@@ -2,13 +2,20 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import { SQL_WORD_PART, isSqlWord } from './column-name.util';
 
 const READONLY_START = /^\s*(select|with|show|explain|describe|desc)\b/i;
-const WRITE_KEYWORD =
-  /^(insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock)$/iu;
+const KEYWORDS =
+  '(?:insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock)';
+const WRITE_KEYWORD = new RegExp(`^${KEYWORDS}$`, 'iu');
+// SQL Server ends 0x1F and 1e where the next letter cannot belong to them, and reads a keyword from there.
+const AFTER_NUMBER = new RegExp(
+  `(?<!${SQL_WORD_PART})(?:0x[0-9a-f]*|[0-9]+(?:[.][0-9]*)?e)${KEYWORDS}(?!${SQL_WORD_PART})`,
+  'iu',
+);
 const WORDS = new RegExp(`${SQL_WORD_PART}+`, 'gu');
 // A word starts with a letter or _, so a keyword can follow a number without a space.
 const NUMBER = /^[\p{M}\p{Nd}][\p{M}\p{Nd}_]*(?:e[\p{Nd}_]+)?/iu;
 /** A keyword inside a Korean word, such as the column call수, is not one for the engine either. */
 const writes = (sql: string) =>
+  AFTER_NUMBER.test(sql) ||
   (sql.match(WORDS) ?? []).some(word => WRITE_KEYWORD.test(word.replace(NUMBER, '')));
 
 /**
