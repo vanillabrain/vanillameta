@@ -10,6 +10,7 @@ import {
 import BusinessBasisDetails from './BusinessBasisDetails';
 import { chartColors, chartTheme } from '@/components/charts/chartTheme';
 import React, { useEffect, useRef, useState } from 'react';
+import { canHaveCondition, metricCondition, MetricCondition, withCondition } from '@/api/metricCondition';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Notice } from '@/components/ui/notice';
@@ -68,11 +69,13 @@ type Definition = {
   unit: string;
   decimalPlaces: number;
   numberNotation: 'plain' | 'compact';
+  where?: MetricCondition[];
 };
 type Metric = { id: number; label: string; definitionVersion: number; definition: Definition };
 type Preview = {
   rows: { value: unknown; dimension?: unknown }[];
   metric: Definition;
+  condition?: string;
   sourceRevision: string;
   definitionVersion: number;
   sqlGenerated: boolean;
@@ -258,6 +261,8 @@ export default function Explore() {
     (!ratio ||
       (numericColumns.some(column => column.name === definition.denominatorColumn) &&
         [1, 100].includes(definition.scale ?? 1)));
+  const condition = metricCondition(definition);
+  const previewLabel = preview && withCondition(preview.metric.label, preview.condition ?? metricCondition(preview.metric));
   const validChart = !!title.trim() && (chart === 'number' || dimensions.some(column => column.name === dimension));
   const changeDefinition = (patch: Partial<Definition>) => {
     invalidate();
@@ -384,7 +389,7 @@ export default function Explore() {
         filters="공통 필터 없음"
         metrics={
           definition.label
-            ? `${definition.label} · ${definition.aggregation}${
+            ? `${withCondition(definition.label, condition)} · ${definition.aggregation}${
                 definition.unit ? ' · ' + definition.unit : ' · 단위 미지정'
               }`
             : '지표를 선택하거나 정의하세요'
@@ -644,6 +649,14 @@ export default function Explore() {
                         </Select>
                       )}
                     </div>
+                    {condition && (
+                      <Notice severity={canHaveCondition(definition.aggregation) ? 'info' : 'warning'}>
+                        조건: {condition}.{' '}
+                        {canHaveCondition(definition.aggregation)
+                          ? '내용을 바꿔 새 지표로 저장해도 이 조건이 걸립니다.'
+                          : '합계 비율과 가중 평균에는 조건을 걸 수 없습니다. 다른 집계 방법을 선택해 주세요.'}
+                      </Notice>
+                    )}
                     {ratio && (
                       <Select
                         label="결과 배율"
@@ -823,7 +836,7 @@ export default function Explore() {
                               series: [
                                 {
                                   type: chart,
-                                  name: preview.metric.label,
+                                  name: previewLabel,
                                   data: preview.rows.map(row => (row.value == null ? null : Number(row.value))),
                                 },
                               ],
@@ -848,7 +861,7 @@ export default function Explore() {
                             </TableHead>
                           )}
                           <TableHead scope="col" className="h-auto border-b p-2 text-right tabular-nums wrap-anywhere">
-                            {preview.metric.label}
+                            {previewLabel}
                           </TableHead>
                         </TableRow>
                       </TableHeader>

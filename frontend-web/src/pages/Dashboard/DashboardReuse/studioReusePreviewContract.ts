@@ -106,6 +106,7 @@ export function validateStudioReusePreview(input: unknown): StudioReusePreviewV1
         'type',
         'title',
         'description',
+        'condition',
         'valueField',
         'categoryField',
         'decimalPlaces',
@@ -121,6 +122,7 @@ export function validateStudioReusePreview(input: unknown): StudioReusePreviewV1
         w.type === b.kind &&
           typeof w.valueField === 'string' &&
           text(w.valueField, 255) &&
+          (w.condition === undefined || text(w.condition, 4000)) &&
           (w.categoryField === undefined || text(w.categoryField, 255)) &&
           Array.isArray(w.fields) &&
           w.fields.length > 0 &&

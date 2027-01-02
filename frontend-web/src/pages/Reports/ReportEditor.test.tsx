@@ -45,6 +45,7 @@ const snapshot = () => ({
         kind: 'BOARD_NUMERIC',
         title: '매출 KPI',
         description: '',
+        condition: '주문상태가 완료',
         display: {},
         valueField: 'value',
         fields: [{ columnName: 'value', columnType: 'number' }],

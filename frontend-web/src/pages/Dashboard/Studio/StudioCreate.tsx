@@ -1,3 +1,4 @@
+import { metricCondition } from '@/api/metricCondition';
 import AnalysisBasis from '@/components/analysis/AnalysisBasis';
 import { BusinessBasisResult, fetchBusinessBasis } from '@/api/businessBasis';
 import BusinessBasisDetails from '../../Explore/BusinessBasisDetails';
@@ -523,9 +524,9 @@ export default function StudioCreate() {
               ? proposal.semanticProposal
                   .map(
                     item =>
-                      `${item.metric.label || item.title}${item.metric.unit ? ' · ' + item.metric.unit : ''}${
-                        item.metric.id ? ' · v' + item.metric.definitionVersion : ' · 새 지표'
-                      }`,
+                      `${[item.metric.label || item.title, metricCondition(item.metric)].filter(Boolean).join(' · ')}${
+                        item.metric.unit ? ' · ' + item.metric.unit : ''
+                      }${item.metric.id ? ' · v' + item.metric.definitionVersion : ' · 새 지표'}`,
                   )
                   .join(' / ')
               : selectedMetrics.length

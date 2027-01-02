@@ -28,6 +28,7 @@ type LegacyWidget = {
   blockId?: string;
   title: string;
   description: string;
+  condition?: string;
   type: StudioBlockKind;
   sql: string;
   valueField: string;
@@ -55,6 +56,14 @@ export type StudioDefinitions = {
     }
   >;
 };
+/** The basis that the server sent for exactly the metric that a block shows. */
+export const basisOfBlock = (block: StudioBlock, sourceId: number | undefined, basis?: SavedMetricBasis) =>
+  basis?.sourceId === sourceId &&
+  block.measureRefs.length === 1 &&
+  block.measureRefs[0].id === basis?.metricId &&
+  block.measureRefs[0].definitionVersion === basis?.definitionVersion
+    ? basis
+    : undefined;
 type Semantics = { measureRefs: StudioMeasureRef[]; dimensionRefs: StudioDimensionRef[] };
 export type StudioImportResult = {
   document: StudioDocumentV1;

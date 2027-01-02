@@ -24,6 +24,7 @@ import { applyChanges, cleanChanges } from './mcp-dashboard.changes';
 import { DashboardToolException, toDashboardFailure } from './mcp-dashboard.errors';
 import { ActorWindowLimiter, DASHBOARD_LIMITS } from './mcp-dashboard.limits';
 import { McpOAuthPrincipal, McpOAuthService } from './mcp-oauth.service';
+import { metricCondition, metricLabel } from '../bi/metric-condition';
 
 const LIST_PAGE = 50;
 const COMMENTABLE_PAGE = 50;
@@ -219,7 +220,10 @@ export class McpDashboardService {
       metrics: visible.map(({ id, definitionVersion, definition }) => ({
         id,
         definitionVersion,
-        label: definition.label,
+        label: metricLabel(definition),
+        ...(definition.where
+          ? { where: definition.where, condition: metricCondition(definition) }
+          : {}),
         aggregation: definition.aggregation,
         column: definition.column,
         ...(definition.denominatorColumn
@@ -263,6 +267,8 @@ export class McpDashboardService {
       blocks: (result.preview.widgets as any[]).map((widget, index) => ({
         index,
         title: widget.title,
+        description: widget.description,
+        ...(widget.condition ? { condition: widget.condition } : {}),
         type: widget.type,
         valueField: widget.valueField,
         categoryField: widget.categoryField,

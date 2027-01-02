@@ -5,6 +5,7 @@ import {
   validateStudioDateRange,
   validateStudioFilters,
 } from './studio-document';
+import { describeCondition } from '../bi/condition-note';
 import { PublicationSnapshot } from './studio-publication-contract';
 import { STUDIO_BREAKPOINTS, StudioDateRange, StudioDocumentV1 } from './studio-contract';
 
@@ -89,7 +90,8 @@ export function sanitizeStudioSnapshot(
     return {
       id: ids.get(block.id),
       title: block.title,
-      description: block.description,
+      description: describeCondition(block.description, widget.condition),
+      ...(widget.condition ? { condition: widget.condition } : {}),
       kind: block.kind,
       display,
       valueField: widget.valueField,

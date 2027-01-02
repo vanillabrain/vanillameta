@@ -1,7 +1,7 @@
 import { formatMetric } from '@/utils/formatMetric';
 import type { StudioPivotResult } from './studioPivot';
 import StudioMetricBasis from './StudioMetricBasis';
-import type { SavedMetricBasis } from './studioAdapter';
+import { basisOfBlock, SavedMetricBasis } from './studioAdapter';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
@@ -159,13 +159,7 @@ export default function StudioInspector({
       </div>
     );
 
-  const savedBasis =
-    metricBasis?.sourceId === sourceId &&
-    block.measureRefs.length === 1 &&
-    block.measureRefs[0].id === metricBasis?.metricId &&
-    block.measureRefs[0].definitionVersion === metricBasis?.definitionVersion
-      ? metricBasis
-      : undefined;
+  const savedBasis = basisOfBlock(block, sourceId, metricBasis);
   const decimals = decimalsOf(block);
   const decimalOptions = DECIMAL_OPTIONS.includes(decimals)
     ? DECIMAL_OPTIONS

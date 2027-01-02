@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { quoteColumn } from '../ai/dashboard-draft';
 import { validateBusinessTimeZone } from '../ai/dashboard-date-range';
+import { metricCondition, metricLabel } from './metric-condition';
 import { metricExpression } from './metric-expression';
 import {
   BusinessBasis,
@@ -66,7 +67,8 @@ export function compileMetricWidget(
     dimension,
     widget: {
       title,
-      description: definition.label,
+      description: metricLabel(definition),
+      ...(definition.where ? { condition: metricCondition(definition) } : {}),
       type: chart === 'number' ? 'BOARD_NUMERIC' : chart === 'bar' ? 'CHART_COLUMN' : 'CHART_LINE',
       sql,
       valueField: 'value',

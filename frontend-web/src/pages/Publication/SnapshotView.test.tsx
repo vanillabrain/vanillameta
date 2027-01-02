@@ -119,3 +119,24 @@ it('keeps report table and aggregate summary presentations in a source-reuse pre
   expect(calls.widget).not.toHaveBeenCalled();
   expect(calls.trend).not.toHaveBeenCalled();
 });
+
+it('says how a line groups its dates, and its condition when the description has none', () => {
+  const line = { type: 'CHART_LINE', valueField: 'v', categoryField: 't', datas: [], timeGrain: 'week' };
+  render(
+    <SnapshotView
+      snapshot={{
+        schemaVersion: 1,
+        title: '매출',
+        capturedAt: '2027-01-02T00:00:00.000Z',
+        scope: '전체 기간',
+        widgets: [
+          { ...line, blockId: 'a', title: 'A', description: '매출', condition: '주문상태가 완료' },
+          { ...line, blockId: 'b', title: 'B', description: '매출 · 지점이 강남점', condition: '지점이 강남점' },
+        ],
+        responsiveLayouts: {},
+      }}
+    />,
+  );
+  expect(screen.getByText('주별 · 주문상태가 완료')).toBeTruthy();
+  expect(screen.getByText('주별')).toBeTruthy();
+});

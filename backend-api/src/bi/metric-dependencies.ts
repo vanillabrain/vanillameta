@@ -1,3 +1,4 @@
+import { metricColumns } from './metric-condition';
 import { compileMetricFormula } from './metric-formula';
 import { metricExpression, metricFields } from './metric-expression';
 
@@ -12,11 +13,5 @@ export function metricDependencyColumns(definition: any, profile: any): string[]
   const fields = metricFields(definition, profile);
   if (definition.aggregation === 'FORMULA')
     return compileMetricFormula(fields.formula, profile, metricExpression).columns;
-  return [
-    ...new Set(
-      [fields.column, fields.denominatorColumn, fields.weightColumn].filter(
-        value => typeof value === 'string' && value !== '*',
-      ),
-    ),
-  ] as string[];
+  return metricColumns({ ...definition, ...fields });
 }

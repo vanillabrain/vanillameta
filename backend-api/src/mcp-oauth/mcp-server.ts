@@ -23,6 +23,7 @@ import { drawsA2ui } from './a2ui/capability';
 import { artifactListScreen, artifactScreen, type A2uiMessage } from './a2ui/screen';
 import { artifactListInput, artifactListPage } from './artifact-list-page';
 import { CommentLimitException, RequestReusedException } from '../reports/report-comment.service';
+import { CONDITION_LIMITS } from '../bi/metric-condition';
 import type { McpScope } from './config';
 import { DashboardToolException } from './mcp-dashboard.errors';
 import type { McpOAuthPrincipal, McpOAuthService } from './mcp-oauth.service';
@@ -312,6 +313,10 @@ function withoutConfirm<T extends { confirmWrite: true }>(input: T): Omit<T, 'co
 const uuid = () => z.string().uuid();
 const version = () => z.number().int().positive();
 const unit = () => z.number().int().min(0).max(1_000_000);
+const conditionValuesInput = z
+  .array(z.union([z.string().max(CONDITION_LIMITS.valueLength), z.number(), z.boolean()]))
+  .min(1)
+  .max(CONDITION_LIMITS.values);
 const confirmWrite = z
   .literal(true)
   .describe('Must be true: confirms the user asked for this write.');
@@ -473,7 +478,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_describe_source',
       {
         description:
-          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation). For a company database columns is empty, note says what can be done with it, the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. A column can have a label, the name that people gave it: use the label when you write about the column, and its name where a tool asks for a column. An html artifact shows the live value of a metric by its id, see vm_create_artifact. When none of them gives a number that is needed, see vm_propose_metric. Does not query raw rows.',
+          'Read column names and types of a currently permitted source, and the metrics saved for it (id, label, unit, aggregation, and condition when it counts only some rows). Never use a metric without the condition that was asked for in place of one with it, or the other way round, and name the condition wherever you show its number. For a company database columns is empty, note says what can be done with it, the metrics name their table, and tables lists the columns each can be grouped by; such metrics work in artifacts, not in dashboards. A column can have a label, the name that people gave it: use the label when you write about the column, and its name where a tool asks for a column. An html artifact shows the live value of a metric by its id, see vm_create_artifact. When none of them gives a number that is needed, see vm_propose_metric. Does not query raw rows.',
         inputSchema: z.object({ sourceId: z.number().int().positive() }).strict(),
         annotations: readAnnotations,
       },
@@ -483,7 +488,7 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
       'vm_propose_metric',
       {
         description:
-          'Propose a saved metric that is missing: use it when a page or a sheet needs a number that no metric from vm_describe_source gives. A period or a group is not a new metric (the sales of a week are the metric of the sales with per week), nor is a share or a difference of two metrics. This makes and stores nothing. It checks the fields and returns url, a form in the app that is filled in with them. Give the user that link: the metric exists only after a person has checked it there and pressed the button, and only then does vm_describe_source list its id. canConfirm says whether this user may do that; when it is false, tell them to send the link to sourceOwner, who owns the data. Never write that the metric exists before it is listed.',
+          'Propose a saved metric that is missing: use it when a page or a sheet needs a number that no metric from vm_describe_source gives. A period or a group is not a new metric (the sales of a week are the metric of the sales with per week), nor is a share or a difference of two metrics. A number of only some rows, such as the sales of completed orders, is one, with where. This makes and stores nothing. It checks the fields and returns url, a form in the app that is filled in with them. Give the user that link: the metric exists only after a person has checked it there and pressed the button, and only then does vm_describe_source list its id. canConfirm says whether this user may do that; when it is false, tell them to send the link to sourceOwner, who owns the data. Never write that the metric exists before it is listed.',
         inputSchema: z
           .object({
             sourceId: z.number().int().positive(),
@@ -505,6 +510,24 @@ export function buildMcpServer(principal: McpOAuthPrincipal, deps: McpServerDeps
               ),
             unit: z.string().max(12).optional().describe('Such as 원 or %.'),
             decimalPlaces: z.number().int().min(0).max(6).optional(),
+            where: z
+              .array(
+                z
+                  .object({
+                    column: z.string().min(1).max(255),
+                    only: conditionValuesInput.optional(),
+                    except: conditionValuesInput.optional(),
+                    min: z.number().optional(),
+                    max: z.number().optional(),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(CONDITION_LIMITS.conditions)
+              .optional()
+              .describe(
+                'Which rows count, when not all do. All conditions must hold, each on another column: {column, only: [values]}, {column, except: [values]}, or {column, min, max} with one or both for an amount. Not for dates, and not for a company database. Use the column names of vm_describe_source and the values exactly as they are in the data: you cannot see them here, so ask the user how a value is written when you do not know. They are checked when the metric is saved.',
+              ),
           })
           .strict(),
         annotations: readAnnotations,

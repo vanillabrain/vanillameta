@@ -3,6 +3,8 @@ import { validateStudioDocument } from '../dashboard-studio/studio-document';
 import { StudioBlock, StudioDocumentV1 } from '../dashboard-studio/studio-contract';
 import { studioDigest } from '../dashboard-studio/studio-legacy';
 import { canonicalMetricSql } from '../dashboard-studio/studio-remix-template';
+import { metricColumns, metricLabel } from './metric-condition';
+import { renameConditions } from './structured-reuse';
 import { validateExploreViewState } from './explore-view-state';
 import { metricLinkItems } from '../ai/metric-analysis-links';
 import { compatibleReuseColumn, remapDashboard, reuseColumns } from './dashboard-remap';
@@ -93,9 +95,7 @@ const same = (a: any, b: any) => studioDigest(a) === studioDigest(b);
 const fields = (d: any): string[] =>
   d.aggregation === 'FORMULA'
     ? d.formula.operands.flatMap(o => fields(o.definition))
-    : ['column', 'denominatorColumn', 'weightColumn', 'defaultDateColumn']
-        .map(k => d[k])
-        .filter(v => typeof v === 'string' && v !== '*');
+    : [...metricColumns(d), d.defaultDateColumn].filter(name => typeof name === 'string');
 const rangeColumns = (value: any) => (value?.column ? [value.column] : []);
 function unsupported(
   block: StudioBlock,
@@ -372,8 +372,16 @@ export function prepareStudioReusePlan(
       if (typeof e.block.defaultDateColumn === 'string')
         w.defaultDateColumn = map[e.block.defaultDateColumn];
       else if (e.block.defaultDateColumn === null) w.defaultDateColumn = null;
+      const [reference] = e.references;
+      if (reference) {
+        const key = keyFor(reference.id, reference.version);
+        const { definition } = graph.nodes.find(n => n.key === key);
+        const dimension = e.item.dimension && map[e.item.dimension];
+        const sql = canonicalMetricSql(definition, w.type, dimension, target);
+        renameConditions(w, reference.definition, definition, sql);
+      }
       return {
-        original: clone(e.block),
+        original: { ...clone(e.block), description: w.description ?? '' },
         chart: w,
         ...(e.references.length
           ? { metricKey: keyFor(e.references[0].id, e.references[0].version) }
@@ -398,7 +406,7 @@ export function prepareStudioReusePlan(
           const d = graph.nodes.find(n => n.key === key).definition;
           return {
             id: key,
-            label: String(d.label),
+            label: metricLabel(d),
             unit: typeof d.unit === 'string' ? d.unit : '',
             decimalPlaces: Number(d.decimalPlaces ?? 0),
             expression: '',

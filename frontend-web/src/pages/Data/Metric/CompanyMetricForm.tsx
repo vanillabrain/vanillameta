@@ -14,6 +14,7 @@ import {
   saveCompanyMetric,
   savedMetrics,
 } from '@/api/companyMetricService';
+import { withCondition } from '@/api/metricCondition';
 import { MetricMaking, MetricProposal, calculationOf } from '@/api/metricProposal';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -27,7 +28,7 @@ const once = { retry: false, refetchOnWindowFocus: false, gcTime: 0 } as const;
 type Props = {
   scope: string | null;
   /** A proposal, or a metric as it is now, to start from. Its source stays, and `columns` are there when that is a file. */
-  given?: { proposal: MetricProposal } & Pick<MetricMaking, 'name' | 'columns'>;
+  given?: { proposal: MetricProposal; condition?: string } & Pick<MetricMaking, 'name' | 'columns'>;
   /** The metric that is changed, instead of one more being made. */
   change?: { id: number; expectedRevision: string };
   onClose: () => void;
@@ -96,6 +97,8 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
     ? saved.data?.find(
         ({ definition }) =>
           definition.aggregation === aggregation &&
+          // Another condition counts other rows.
+          JSON.stringify(definition.where) === JSON.stringify(proposal?.where) &&
           (counts || definition.column === column) &&
           definition.schemaName === table?.schemaName &&
           (!table || definition.tableName === table.tableName),
@@ -116,6 +119,7 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
           label: label.trim(),
           aggregation,
           ...(counts ? {} : { column }),
+          ...(proposal?.where && { where: proposal.where }),
           unit: unit.trim(),
           decimalPlaces,
         });
@@ -239,8 +243,16 @@ const CompanyMetricForm = ({ scope, given, change, onClose, onMade, onShow }: Pr
         <p className="text-sm break-words">
           {t(change ? 'metric.change.willBe' : 'metric.proposal.willMake', {
             source: given.name,
-            calculation: calculationOf(t, { ...table, aggregation, column, columnLabel: chosen?.label }),
+            calculation: withCondition(
+              calculationOf(t, { ...table, aggregation, column, columnLabel: chosen?.label }),
+              given.condition,
+            ),
           })}
+        </p>
+      )}
+      {change && given?.condition && (
+        <p className="text-sm break-words text-muted-foreground">
+          {t('metric.change.condition', { condition: given.condition })}
         </p>
       )}
       {same && (

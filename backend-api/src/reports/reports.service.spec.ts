@@ -166,7 +166,7 @@ describe('private reports with SQLite transactions and native aggregate capture'
     const widgets = [
       {
         title: 'Revenue',
-        description: '',
+        description: '상태가 완료',
         type: 'BOARD_NUMERIC',
         sql: 'SELECT SUM("amount") AS value FROM source',
         valueField: 'value',
@@ -548,7 +548,7 @@ describe('private reports with SQLite transactions and native aggregate capture'
     expect(result.suggestion).toBe('초안 본문');
     const request = aiMock.generate.mock.calls[0][0];
     expect(request.caller).toMatchObject({ userId: 7, feature: 'report-body' });
-    expect(request.prompt).toContain('Revenue');
+    expect(request.prompt).toContain('- Revenue · 상태가 완료');
   });
   describe('applying suggestions on save', () => {
     const at = '2026-10-30T00:00:00.000Z';

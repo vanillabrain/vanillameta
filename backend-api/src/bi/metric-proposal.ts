@@ -1,5 +1,7 @@
+import { HttpException } from '@nestjs/common';
 import { z } from 'zod';
 import { DatabaseTableColumns } from './database-metric';
+import { MetricCondition, normalizeConditions } from './metric-condition';
 import { columnName } from '../utils/column-name.util';
 
 const proposalSchema = z.object({
@@ -21,7 +23,10 @@ const proposalSchema = z.object({
     .max(6)
     .nullish()
     .transform(places => places ?? 0),
+  where: z.array(z.unknown()).nullish(),
 });
+/** Programs that pass a link on cut longer ones, and without its end it has no condition. */
+const MAX_LINK = 2000;
 
 /** A saved metric that an AI suggests. Nothing is stored of it but these words: a person makes the metric. */
 export type MetricProposal = {
@@ -37,6 +42,8 @@ export type MetricProposal = {
   columnLabel?: string;
   unit: string;
   decimalPlaces: number;
+  /** Which rows count. Whether the file has the values is checked when the metric is saved. */
+  where?: MetricCondition[];
 };
 
 type NamedColumn = { name: string; label?: string; numeric?: boolean; nonAdditive?: boolean };
@@ -76,7 +83,7 @@ export function metricProposal(
 ): MetricProposal | string {
   const read = proposalSchema.safeParse(raw);
   if (!read.success) return `${read.error.issues[0].path.join('.') || 'metric'}: not valid`;
-  const { table: tableName, column, aggregation, ...shown } = read.data;
+  const { table: tableName, column, aggregation, where: asked, ...shown } = read.data;
   const table = tables?.find(known => known.name === tableName);
   if (tables && !tables.length)
     return 'table: no table of this company database can be used here yet. A person has to make a metric on it in the app first, on the page 데이터 > 메트릭. Tell the user.';
@@ -91,19 +98,34 @@ export function metricProposal(
       ? `column: this is a label. Use the name, which is ${labelled.join(' or ')}`
       : 'column: a number column of this source is needed';
   }
-  return {
+  let where: MetricCondition[] | undefined;
+  if (asked?.length) {
+    if (table) return 'where: a metric of a company database cannot have a condition yet';
+    try {
+      where = normalizeConditions(asked, columns);
+    } catch (error) {
+      if (error instanceof HttpException) return `where: ${error.message}`;
+      throw error;
+    }
+  }
+  const proposal: MetricProposal = {
     sourceId,
     ...(table && { schemaName: table.schemaName, tableName: table.tableName }),
     ...(shown as Pick<MetricProposal, 'label' | 'unit' | 'decimalPlaces'>),
     aggregation,
     ...(aggregation !== 'COUNT' && { column, columnLabel: shownName(field, all) }),
+    ...(where && { where }),
   };
+  return where && proposalPath(proposal).length > MAX_LINK
+    ? 'where: the link would be too long with these values. Propose fewer or shorter ones, or tell the user to make the metric in the app.'
+    : proposal;
 }
 
 /** Read by metricProposal.ts of the web app. All of it is behind the #, so it is in no access log. */
-export function proposalPath({ sourceId, decimalPlaces, ...texts }: MetricProposal): string {
+export function proposalPath({ sourceId, decimalPlaces, where, ...texts }: MetricProposal): string {
   const fields = new URLSearchParams({ sourceId: String(sourceId), ...texts });
   fields.set('decimalPlaces', String(decimalPlaces));
+  if (where) fields.set('where', JSON.stringify(where));
   // The app reads it from the source where the link opens, so that a link cannot call a column something else.
   fields.delete('columnLabel');
   return `/data/metric#${fields}`;

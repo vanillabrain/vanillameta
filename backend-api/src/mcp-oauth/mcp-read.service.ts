@@ -94,9 +94,10 @@ export class McpReadService {
         numeric: column.numeric === true,
         temporal: column.temporal === true,
       })),
-      metrics: metrics.map(({ id: metricId, label, definition }) => ({
+      metrics: metrics.map(({ id: metricId, label, condition, definition }) => ({
         id: metricId,
         label,
+        ...(condition ? { condition } : {}),
         unit: definition.unit || null,
         aggregation: definition.aggregation,
         ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),

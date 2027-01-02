@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { createHash } from 'crypto';
+import { metricColumns, metricCondition } from './metric-condition';
 import { metricFields } from './metric-expression';
 import { compileMetricWidget } from './structured-widget';
 import {
@@ -62,15 +63,6 @@ export function assertNewRatio(aggregation: string, column: string, denominatorC
       '같은 열끼리 나눈 비율은 항상 1(100%)로 고정되어 의미가 없습니다. 분모로 다른 숫자 열을 선택해 주세요.',
     );
 }
-export function metricColumns(value: any): string[] {
-  return [
-    ...new Set<string>(
-      [value.column, value.denominatorColumn, value.weightColumn].filter(
-        column => typeof column === 'string' && column !== '*',
-      ),
-    ),
-  ];
-}
 export function proposalBusinessColumns(value: any): string[] {
   return [
     ...new Set<string>([
@@ -108,7 +100,7 @@ export function normalizeMetric(
       : value?.aggregation === 'WEIGHTED_AVG'
       ? ['weightColumn']
       : [];
-  shape(value, [...base, ...extra, 'businessBasis'], [...base, ...extra]);
+  shape(value, [...base, ...extra, 'where', 'businessBasis'], [...base, ...extra]);
   if (
     !Number.isInteger(value.decimalPlaces) ||
     value.decimalPlaces < 0 ||
@@ -277,6 +269,7 @@ export function compileSemanticProposal(
       ...(reference
         ? { metricId: reference.id, definitionVersion: reference.definitionVersion }
         : {}),
+      ...(definition.where ? { condition: metricCondition(definition) } : {}),
       definition,
     });
   }
@@ -299,7 +292,7 @@ export function compileSemanticProposal(
   const blocks = list(input.blocks).map(b => {
     shape(
       b,
-      ['key', 'measureKey', 'dimensionKey', 'chart', 'title'],
+      ['key', 'measureKey', 'dimensionKey', 'chart', 'timeGrain', 'title'],
       ['key', 'measureKey', 'chart', 'title'],
     );
     const measureKey = aliases.get(b.measureKey);
@@ -307,7 +300,9 @@ export function compileSemanticProposal(
     const dimension = dimensions.find(d => d.key === b.dimensionKey);
     if (
       (b.chart === 'number' && b.dimensionKey !== undefined) ||
-      (b.chart !== 'number' && !dimension)
+      (b.chart !== 'number' && !dimension) ||
+      (b.timeGrain !== undefined &&
+        (b.chart !== 'line' || !['week', 'month'].includes(b.timeGrain)))
     )
       fail();
     usedMeasures.add(measureKey);
@@ -317,6 +312,7 @@ export function compileSemanticProposal(
       measureKey,
       ...(dimension ? { dimensionKey: dimension.key } : {}),
       chart: b.chart,
+      ...(b.timeGrain ? { timeGrain: b.timeGrain } : {}),
       title: text(b.title, 300),
     };
   });
@@ -341,17 +337,17 @@ export function compileSemanticProposal(
     databaseId: profile.sourceId,
     title: proposal.title,
     explanation: '구조화 지표·분류 제안',
-    widgets: blocks.map(
-      b =>
-        compileMetricWidget(
-          definitions.get(b.measureKey),
-          profile,
-          b.chart,
-          dimensions.find(d => d.key === b.dimensionKey)?.column,
-          b.title,
-          basis,
-        ).widget,
-    ),
+    widgets: blocks.map(b => ({
+      ...compileMetricWidget(
+        definitions.get(b.measureKey),
+        profile,
+        b.chart,
+        dimensions.find(d => d.key === b.dimensionKey)?.column,
+        b.title,
+        basis,
+      ).widget,
+      ...(b.timeGrain ? { timeGrain: b.timeGrain } : {}),
+    })),
   };
   return {
     proposal,

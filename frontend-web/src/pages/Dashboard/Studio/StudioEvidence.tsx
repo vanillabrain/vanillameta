@@ -1,5 +1,6 @@
 import React from 'react';
 import { Button } from '@/components/ui/button';
+import { grainText } from '@/api/metricCondition';
 import { StudioDocumentV1 } from './studioTypes';
 import { studioDateRangeSummary, studioFilterSummary } from './studioDocument';
 
@@ -47,7 +48,9 @@ const formula = (c: any): string | null => {
     if (!shortText(c.weightColumn)) return null;
     return `가중평균(${c.column}, ${c.weightColumn}) · ${c.unit || '단위 없음'}`;
   }
-  return `${c.aggregation}(${c.column}) · ${c.unit || '단위 없음'}`;
+  return `${c.aggregation}(${c.column})${typeof c.condition === 'string' ? ` · ${c.condition}` : ''} · ${
+    c.unit || '단위 없음'
+  }`;
 };
 /** Owner-only, read-only projection. Unknown/old/AI evidence is never silently upgraded to verified. */
 export default function StudioEvidence({ document, evidence, unverifiedAi = false, saved = false }: Props) {
@@ -190,7 +193,7 @@ export default function StudioEvidence({ document, evidence, unverifiedAi = fals
                       {item.resultStatus === 'unavailable'
                         ? '요청한 집계의 결과 확인 불가 · 해당 블록의 제한 안내를 확인해 주세요.'
                         : `반환된 집계 결과 ${item.aggregateRowCount}행 · 원본 행 수와 다릅니다.`}{' '}
-                      시간 집계: {block.display.timeGrain ?? 'auto'}
+                      시간 집계: {grainText(block.display.timeGrain) ?? '자동'}
                     </span>
                   </li>
                 );

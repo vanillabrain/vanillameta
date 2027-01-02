@@ -333,7 +333,7 @@ describe('new direct and legacy AI business creation actual SQLite/DuckDB', () =
       undefined,
       0,
     );
-    if (!('proposal' in generated)) throw new Error('Expected a generated proposal');
+    if (!('previewDigest' in generated)) throw new Error('Expected a generated proposal');
     const model = JSON.parse(ai.callLlm.mock.calls[0][1]);
     expect(model.columns.find(column => column.name === 'code')).toMatchObject({
       numeric: false,
@@ -357,7 +357,7 @@ describe('new direct and legacy AI business creation actual SQLite/DuckDB', () =
       undefined,
       0,
     );
-    if (!('proposal' in generated)) throw new Error('Expected a generated proposal');
+    if (!('previewDigest' in generated)) throw new Error('Expected a generated proposal');
     await addCatalog(2, 'number');
     const body = {
       proposal: generated.proposal,
@@ -428,7 +428,7 @@ describe('new direct and legacy AI business creation actual SQLite/DuckDB', () =
       undefined,
       0,
     );
-    if (!('proposal' in generated)) throw new Error('Expected proposal');
+    if (!('previewDigest' in generated)) throw new Error('Expected proposal');
     const original = query.getMockImplementation();
     let changed = false;
     query.mockImplementation(async (...args) => {

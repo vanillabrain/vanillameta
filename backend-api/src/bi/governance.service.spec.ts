@@ -23,6 +23,7 @@ import {
   BiDashboardPolicy,
   BiPolicyAudit,
 } from './governance.entity';
+import { GovernanceController } from './governance.controller';
 import { GovernanceService } from './governance.service';
 import { BiService } from './bi.service';
 import { ConditionReport, ConditionReportOccurrence } from './condition-report.entity';
@@ -361,6 +362,39 @@ describe('organization canonical queries over real SQLite metadata and DuckDB', 
     expect(JSON.stringify(await db.manager.find(BiPolicyAudit))).not.toMatch(
       /A_SECRET|B_SECRET|매출 보여줘|private-server/,
     );
+  });
+  it('tells whoever sets a policy which rows a block counts', async () => {
+    const dashboard = await db.manager.findOneByOrFail(Dashboard, { id: 1 });
+    const saved = JSON.parse(dashboard.structuredDefinition);
+    saved.items[0].definition.where = [{ column: 'company', only: ['A_SECRET'] }];
+    await db.manager.update(Dashboard, 1, { structuredDefinition: JSON.stringify(saved) });
+    const req = { user: { accessKeyData: { id: 1 } } };
+    const controller = new GovernanceController(service);
+    jest.spyOn(controller as any, 'actor').mockReturnValue(1);
+    const { data }: any = await controller.options(String(org.id), '1', req);
+    expect(data.blocks[0]).toMatchObject({ id: 'sales', condition: 'company이(가) A_SECRET' });
+    expect(data.blocks[1]).toEqual({ id: 'trend', title: '매출 추세', supported: true });
+  });
+  it('tells the AI which column limits a block, and not by which value', async () => {
+    const { authorized } = service as any;
+    jest.spyOn(service as any, 'authorized').mockImplementation((...args: any[]) => {
+      const work = args.pop();
+      return authorized.call(service, ...args, (scope: any) => {
+        scope.recipe.query.blocks.find(({ id }) => id === 'sales').metric.where = [
+          { column: 'revenue', min: 123 },
+        ];
+        return work(scope);
+      });
+    });
+    const { viewRevision }: any = await service.catalog(org.id, 1, 2);
+    const asked = { viewRevision, question: '큰 매출 보여줘' };
+    expect(value(await service.assistant(org.id, 1, asked, 2, undefined, 0))).toBe(150);
+    const [, context] = ai.callLlm.mock.calls[0];
+    expect(JSON.parse(context).blocks).toEqual([
+      expect.objectContaining({ id: 'sales', conditionOn: ['revenue'] }),
+      expect.not.objectContaining({ conditionOn: expect.anything() }),
+    ]);
+    expect(context).not.toContain('123');
   });
   it('rechecks revocation before releasing a held query and keeps subsequent catalog/export denied', async () => {
     const a: any = await service.catalog(org.id, 1, 2);

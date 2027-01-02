@@ -105,3 +105,12 @@ it('does not claim only the title changed when the presentation changed too', ()
     describeBlockChange(block({ display: { presentation: 'visual' } }), block({ display: { presentation: 'summary' } })),
   ).toBe('바뀐 내용: 표시 방식 차트 → 요약.');
 });
+
+it('names a changed condition and a changed grouping of dates', () => {
+  const where = [{ column: '상태', only: ['완료'] }];
+  const text = describeBlockChange(
+    block({ display: { timeGrain: 'week' } }),
+    block({ metric: { aggregation: 'SUM', column: 'amount', where }, display: { timeGrain: 'month' } }),
+  );
+  expect(text).toBe('바뀐 내용: 계산 SUM(amount) → SUM(amount) · 상태가 완료, 날짜 묶음 주별 → 월별.');
+});

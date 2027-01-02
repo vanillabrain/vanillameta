@@ -41,6 +41,7 @@ export type RecoveryItem = {
   definition?: Record<string, unknown>;
   savedDefinition?: Record<string, unknown>;
   metricId?: number;
+  condition?: string;
   chart?: string;
   dimension?: string;
 };
@@ -103,7 +104,16 @@ const DEFINITION_LABEL = '계산/차트 정의';
 
 const DASHBOARD_TITLE_LABEL = '대시보드 제목 · 제목';
 
-const MODEL_FIELDS = ['kind', 'copyOf', 'definition', 'savedDefinition', 'metricId', 'chart', 'dimension'] as const;
+const MODEL_FIELDS = [
+  'kind',
+  'copyOf',
+  'definition',
+  'savedDefinition',
+  'metricId',
+  'condition',
+  'chart',
+  'dimension',
+] as const;
 
 const asRecord = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;

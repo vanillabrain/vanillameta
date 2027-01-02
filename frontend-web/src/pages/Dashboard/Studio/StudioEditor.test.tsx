@@ -169,6 +169,42 @@ describe('studio editor rendering', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('says on a block which rows it counts and how it groups its dates, also without its basis', async () => {
+    const measureRefs = [{ id: 9, definitionVersion: '2' }];
+    const metricBasis = {
+      sourceId: 4,
+      metricId: 9,
+      definitionVersion: '2',
+      definition: { aggregation: 'SUM', column: 'amount', condition: '주문상태가 완료' },
+    };
+    const entry = definitions.entries.b1;
+    api.get.mockResolvedValue(
+      envelope({
+        document: doc({
+          blocks: [
+            block('b1', { title: '완료 매출', measureRefs }),
+            block('b2', { definitionKey: 'b2', title: '다른 매출', description: '매출 · 주문상태가 취소', measureRefs }),
+            block('b3', { definitionKey: 'b3', title: '강남 매출', measureRefs: [] }),
+          ],
+        }),
+        definitions: {
+          ...definitions,
+          entries: {
+            b1: { ...entry, metricBasis },
+            b2: entry,
+            b3: { ...entry, widget: { ...entry.widget, condition: '지점이 강남' } },
+          },
+        },
+      }),
+    );
+    render(<StudioEditor />);
+    await screen.findByRole('button', { name: '완료 매출 설정' });
+    const card = (name: string) => within(screen.getByRole('region', { name: `${name} 블록` }));
+    expect(card('완료 매출').getByText('주문상태가 완료')).toBeTruthy();
+    expect(card('다른 매출').getByText('매출 · 주문상태가 취소')).toBeTruthy();
+    expect(card('강남 매출').getByText('지점이 강남')).toBeTruthy();
+  });
+
   it('gates a reloaded unconfirmed save until explicit same-request confirmation and fresh read', async () => {
     const request = {
       requestId: 'recover-original',

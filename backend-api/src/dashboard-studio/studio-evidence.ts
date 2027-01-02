@@ -1,5 +1,6 @@
 import { StudioDocumentV1 } from './studio-contract';
 import { compileMetricFormula, FormulaNode } from '../bi/metric-formula';
+import { metricCondition } from '../bi/metric-condition';
 import { metricExpression } from '../bi/metric-expression';
 import { canonicalMetricSql } from './studio-remix-template';
 
@@ -103,11 +104,12 @@ export function buildStudioEvidence(input: {
       const calculation = linked
         ? definition.aggregation === 'FORMULA'
           ? formulaEvidence(definition, item, block, preview.widgets[index], input.schema ?? [])
-          : Object.fromEntries(
-              ['aggregation', 'column', 'denominatorColumn', 'weightColumn', 'scale', 'unit']
+          : Object.fromEntries([
+              ...['aggregation', 'column', 'denominatorColumn', 'weightColumn', 'scale', 'unit']
                 .filter(key => ['string', 'number'].includes(typeof definition[key]))
                 .map(key => [key, definition[key]]),
-            )
+              ...(definition.where ? [['condition', metricCondition(definition)]] : []),
+            ])
         : null;
       return {
         blockId: block.id,

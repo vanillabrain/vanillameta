@@ -91,6 +91,24 @@ export class SemanticProposalController {
     };
   }
   @Header('Cache-Control', 'no-store')
+  @UserThrottle('read')
+  @Get('condition-values')
+  async conditionValues(
+    @Query('sourceId') sourceId: string,
+    @Query('column') column: string | undefined,
+    @Req() req,
+  ) {
+    return {
+      status: 'SUCCESS',
+      data: await this.service.conditionValues(
+        sourceId,
+        column,
+        req.user.accessKeyData.id,
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
+    };
+  }
+  @Header('Cache-Control', 'no-store')
   @Post('preview')
   async preview(@Body() body: any, @Req() req) {
     return {

@@ -7,6 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { TextField } from '@/components/ui/text-field';
 import { useTranslation } from 'react-i18next';
 import DatabaseService from '@/api/databaseService';
+import { grainText, metricCondition } from '@/api/metricCondition';
 import { post } from '@/helpers/apiHelper';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import MetricTrend from './MetricTrend';
@@ -27,6 +28,8 @@ type Props = {
   onSaved: (id: number, intent?: { publication: true; revision?: string }) => void;
 };
 import DashboardStarters from './DashboardStarters';
+import ConditionChoices, { validConditionChoices } from './ConditionChoices';
+import PreviewConditions from './PreviewConditions';
 import { validDraft, validPreview, responseData, errorMessage } from '../dashboardPreview';
 
 function AiDashboardPanelContent({
@@ -42,6 +45,7 @@ function AiDashboardPanelContent({
   const { t } = useTranslation();
   const structuredCreation = dashboardId === undefined && !currentDraft;
   const [semanticPlan, setSemanticPlan] = useState<any>(null);
+  const [choices, setChoices] = useState<any>(null);
   const creationRequest = useRef<any>(null);
   const confirmedCreation = useRef<any>(null);
   const creationPublication = useRef(false);
@@ -61,10 +65,14 @@ function AiDashboardPanelContent({
   const activeRequest = useRef(false);
   const [starterRound, setStarterRound] = useState(0);
   const previewTitle = useRef<HTMLHeadingElement>(null);
+  const errorNotice = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (preview) previewTitle.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [preview]);
+  useEffect(() => {
+    if (error) errorNotice.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [error]);
 
   useEffect(() => {
     generationAbort.current?.abort();
@@ -72,6 +80,7 @@ function AiDashboardPanelContent({
     confirmedCreation.current = null;
     creationPublication.current = false;
     setSemanticPlan(null);
+    setChoices(null);
     session.current += 1;
     const token = session.current;
     activeRequest.current = false;
@@ -122,6 +131,7 @@ function AiDashboardPanelContent({
     confirmedCreation.current = null;
     creationPublication.current = false;
     setSemanticPlan(null);
+    setChoices(null);
     session.current += 1;
     activeRequest.current = false;
     setDraft(null);
@@ -145,17 +155,20 @@ function AiDashboardPanelContent({
   };
 
   /** With chosen questions there is nothing for a model to decide: they are a proposal already. */
-  const generate = async (chosen?: any) => {
-    if (activeRequest.current || !databaseId || (!chosen && !prompt.trim())) return;
+  const generate = async (chosen?: any, isAdjusted = false): Promise<boolean> => {
+    if (activeRequest.current || !databaseId || (!chosen && !prompt.trim())) return false;
     activeRequest.current = true;
     const token = session.current;
     const previous =
       !chosen && confirmedCreation.current?.proposal.sourceId === databaseId ? confirmedCreation.current : null;
+    // What is on the screen can still be saved when a change to it is refused.
+    const shown = isAdjusted ? creationRequest.current : null;
     setBusy('generate');
     creationRequest.current = null;
     creationPublication.current = false;
     setCanSave(false);
     setError('');
+    if (!chosen) setChoices(null);
     try {
       if (structuredCreation) {
         const controller = new AbortController();
@@ -172,7 +185,7 @@ function AiDashboardPanelContent({
                 options,
               ),
             );
-        if (token !== session.current) return;
+        if (token !== session.current) return false;
         if (
           typeof candidate?.clarification === 'string' &&
           candidate.clarification.trim() &&
@@ -180,12 +193,16 @@ function AiDashboardPanelContent({
           Object.keys(candidate).length === 1
         ) {
           setError(candidate.clarification);
-          return;
+          return false;
+        }
+        if (validConditionChoices(candidate, databaseId)) {
+          setChoices(candidate);
+          return false;
         }
         if (!chosen && !validSemanticCandidate(candidate, databaseId))
           throw new Error('The generated dashboard is incomplete. Please try again.');
         const result = responseData(await post('/bi/analysis-proposals/preview', { proposal: candidate.proposal }, options));
-        if (token !== session.current) return;
+        if (token !== session.current) return false;
         if (!validSemanticPreview(result, databaseId))
           throw new Error('The dashboard preview is incomplete. Please try again.');
         if (previous && candidate.saveRequested === true && result.previewDigest !== previous.previewDigest)
@@ -197,15 +214,20 @@ function AiDashboardPanelContent({
         };
         confirmedCreation.current = creationRequest.current;
         creationPublication.current = candidate.publicationRequested === true;
+        setChoices(null);
         setDraft(result.preview.draft);
         setPreview(result.preview);
-        setSemanticPlan({ ...result.plan, columnLabels: new Map(Object.entries(result.columnLabels ?? {})) });
+        setSemanticPlan({
+          ...result.plan,
+          proposal: result.proposal,
+          columnLabels: new Map(Object.entries(result.columnLabels ?? {})),
+        });
         setCanSave(true);
         if (candidate.saveRequested === true) {
           setBusy('save');
           await persist(token, creationRequest.current, creationPublication.current);
         }
-        return;
+        return true;
       }
       const candidate = responseData(
         await post(
@@ -219,24 +241,28 @@ function AiDashboardPanelContent({
           { timeout: 180000 },
         ),
       );
-      if (token !== session.current) return;
+      if (token !== session.current) return false;
       if (!validDraft(candidate) || Number(candidate.databaseId) !== databaseId)
         throw new Error('The generated dashboard is incomplete. Please try again.');
       setDraft(candidate);
       const nextPreview = responseData(
         await post('/ai/dashboard-preview', { draft: candidate, dashboardId, includeTrends: true }, { timeout: 180000 }),
       );
-      if (token !== session.current) return;
+      if (token !== session.current) return false;
       if (!validPreview(nextPreview) || Number(nextPreview.draft.databaseId) !== databaseId)
         throw new Error('The dashboard preview is incomplete. Please try again.');
       setDraft(nextPreview.draft);
       setPreview(nextPreview);
       setPrompt('');
       setCanSave(true);
+      return true;
     } catch (err) {
       if (token === session.current) {
         setError(errorMessage(err));
-        if ((err as any)?.response?.status === 409) {
+        if ((err as any)?.response?.status !== 409) {
+          creationRequest.current = shown;
+          setCanSave(!!shown);
+        } else {
           confirmedCreation.current = null;
           if (chosen) {
             setStarterRound(round => round + 1);
@@ -244,6 +270,7 @@ function AiDashboardPanelContent({
           }
         }
       }
+      return false;
     } finally {
       if (token === session.current) {
         activeRequest.current = false;
@@ -316,6 +343,28 @@ function AiDashboardPanelContent({
     await persist(token, creationRequest.current, creationPublication.current);
   };
 
+  const labelOf = (column: string) => semanticPlan?.columnLabels.get(column);
+  const noCondition = t('ai.noCondition', { defaultValue: 'No condition' });
+  const isByDate = (block: any) =>
+    !/^TIMESTAMP/i.test(semanticPlan.dimensions.find(({ key }) => key === block.dimensionKey)?.type ?? '');
+  const setGrain = (key: string, grain: string) =>
+    generate(
+      {
+        ...semanticPlan.proposal,
+        blocks: semanticPlan.proposal.blocks.map(({ timeGrain, ...block }) =>
+          block.key === key
+            ? {
+                ...block,
+                // «주별 매출» would name the grouping it had before.
+                title: block.title.replace(/(^|\s)(일별|주별|월별)(?=\s|$)/, `$1${grainText(grain || 'day')}`),
+                ...(grain ? { timeGrain: grain } : {}),
+              }
+            : { ...block, ...(timeGrain ? { timeGrain } : {}) },
+        ),
+      },
+      true,
+    );
+
   return (
     <Dialog
       open={open}
@@ -344,9 +393,12 @@ function AiDashboardPanelContent({
               })}
             </p>
             {error && (
-              <Notice severity="error" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {error}
-              </Notice>
+              <div ref={errorNotice}>
+                {' '}
+                <Notice severity="error" className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {error}
+                </Notice>
+              </div>
             )}
             <div className="flex min-w-0 flex-col gap-1.5">
               <Label id="ai-dashboard-source-label" htmlFor="ai-dashboard-source">
@@ -360,6 +412,7 @@ function AiDashboardPanelContent({
                   creationRequest.current = null;
                   confirmedCreation.current = null;
                   creationPublication.current = false;
+                  setChoices(null);
                   setCanSave(false);
                 }}
               >
@@ -406,6 +459,7 @@ function AiDashboardPanelContent({
                 setPrompt(event.target.value);
                 creationRequest.current = null;
                 setCanSave(false);
+                setChoices(null);
               }}
               placeholder={t('ai.dashboardPromptExample', {
                 defaultValue: 'Show total requests, average bid floor, and requests by device.',
@@ -431,6 +485,15 @@ function AiDashboardPanelContent({
                     defaultValue: !structuredCreation && draft ? 'Revise preview' : 'Generate preview',
                   })}
             </Button>
+            {choices && (
+              <ConditionChoices
+                key={JSON.stringify(choices.conditionChoices)}
+                proposal={choices.proposal}
+                choices={choices.conditionChoices}
+                disabled={!!busy}
+                onChoose={generate}
+              />
+            )}
             {preview && (
               <>
                 {!canSave && (
@@ -455,6 +518,15 @@ function AiDashboardPanelContent({
                     }개 재사용`}
                   </p>
                 )}
+                {semanticPlan && !choices && semanticPlan.proposal.sourceId === databaseId && (
+                  <PreviewConditions
+                    proposal={semanticPlan.proposal}
+                    measures={semanticPlan.measures}
+                    labels={labelOf}
+                    disabled={!!busy}
+                    onApply={proposal => generate(proposal, true)}
+                  />
+                )}
                 <details className="rounded border border-border p-3">
                   <summary className="cursor-pointer text-[13px]">계산 기준</summary>
                   {semanticPlan && (
@@ -463,14 +535,14 @@ function AiDashboardPanelContent({
                         <p key={m.key} className="text-xs [overflow-wrap:anywhere]">
                           {`${m.definition.label} · ${
                             m.action === 'reuse' ? '기존 지표 재사용' : '저장 시 새 지표 생성'
-                          } · ${m.definition.aggregation}(${
-                            semanticPlan.columnLabels.get(m.definition.column) ?? m.definition.column
-                          })`}
+                          } · ${m.definition.aggregation}(${labelOf(m.definition.column) ?? m.definition.column}) · ${
+                            metricCondition(m.definition, labelOf) ?? noCondition
+                          }`}
                         </p>
                       ))}
                       {semanticPlan.dimensions.map(d => (
                         <p key={d.key} className="text-xs [overflow-wrap:anywhere]">{`분류: ${
-                          d.label === d.column ? semanticPlan.columnLabels.get(d.column) ?? d.label : d.label
+                          d.label === d.column ? labelOf(d.column) ?? d.label : d.label
                         } · ${d.type}`}</p>
                       ))}
                     </div>
@@ -483,45 +555,74 @@ function AiDashboardPanelContent({
                   ))}
                 </details>
                 <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[repeat(2,minmax(0,1fr))]">
-                  {preview.widgets.map((widget, index) => (
-                    <div
-                      key={index}
-                      className={
-                        widget.type === 'BOARD_NUMERIC'
-                          ? 'min-w-0 rounded-lg border border-border'
-                          : 'col-span-full min-w-0 rounded-lg border border-border'
-                      }
-                    >
+                  {preview.widgets.map((widget, index) => {
+                    const block = semanticPlan?.proposal.blocks[index];
+                    return (
                       <div
-                        className="min-w-0"
-                        style={{
-                          height:
-                            widget.type === 'BOARD_NUMERIC'
-                              ? 150
-                              : Math.min(900, Math.max(360, widget.datas.length * 28 + 100)),
-                        }}
+                        key={index}
+                        className={
+                          widget.type === 'BOARD_NUMERIC'
+                            ? 'min-w-0 rounded-lg border border-border'
+                            : 'col-span-full min-w-0 rounded-lg border border-border'
+                        }
                       >
-                        <WidgetViewer
-                          title={widget.title}
-                          description={widget.description}
-                          widgetType={widget.type}
-                          widgetOption={analysisOptions(widget)}
-                          dataSet={widget.datas}
-                          isInvalidData={false}
-                        />
+                        <div
+                          className="min-w-0"
+                          style={{
+                            height:
+                              widget.type === 'BOARD_NUMERIC'
+                                ? 150
+                                : Math.min(900, Math.max(360, widget.datas.length * 28 + 100)),
+                          }}
+                        >
+                          <WidgetViewer
+                            title={widget.title}
+                            description={widget.description}
+                            widgetType={widget.type}
+                            widgetOption={analysisOptions(widget)}
+                            dataSet={widget.datas}
+                            isInvalidData={false}
+                          />
+                        </div>
+                        {block && (
+                          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-4 pb-3 text-xs text-muted-foreground">
+                            {/* The server writes a condition in the description, which the card shows. */}
+                            {!metricCondition(
+                              semanticPlan.measures.find(({ key }) => key === block.measureKey)?.definition,
+                            ) && <p>{noCondition}</p>}
+                            {block.chart === 'line' && (
+                              <TextField
+                                select
+                                className="w-auto"
+                                label={t('ai.grain', { defaultValue: 'Group dates by' })}
+                                value={block.timeGrain ?? ''}
+                                disabled={!!busy || !!choices || semanticPlan.proposal.sourceId !== databaseId}
+                                onChange={event => setGrain(block.key, event.target.value)}
+                              >
+                                <option value="">
+                                  {isByDate(block)
+                                    ? t('ai.grainDay', { defaultValue: 'Day' })
+                                    : t('ai.grainTime', { defaultValue: 'Each time' })}
+                                </option>
+                                <option value="week">{t('ai.grainWeek', { defaultValue: 'Week' })}</option>
+                                <option value="month">{t('ai.grainMonth', { defaultValue: 'Month' })}</option>
+                              </TextField>
+                            )}
+                          </div>
+                        )}
+                        {widget.type === 'BOARD_NUMERIC' && (
+                          <MetricTrend
+                            trend={widget.trend}
+                            unavailable={widget.trendUnavailable}
+                            title={widget.title}
+                            prefix={widget.prefix}
+                            suffix={widget.suffix}
+                            decimalPlaces={widget.decimalPlaces ?? 0}
+                          />
+                        )}
                       </div>
-                      {widget.type === 'BOARD_NUMERIC' && (
-                        <MetricTrend
-                          trend={widget.trend}
-                          unavailable={widget.trendUnavailable}
-                          title={widget.title}
-                          prefix={widget.prefix}
-                          suffix={widget.suffix}
-                          decimalPlaces={widget.decimalPlaces ?? 0}
-                        />
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

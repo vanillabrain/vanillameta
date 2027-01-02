@@ -186,3 +186,11 @@ it('UC-004 refuses an incomplete batch preview rather than exposing a partial sa
   await screen.findByText('일괄 미리보기를 모두 확인하지 못했습니다.');
   expect(screen.getByRole('button', { name: '지표·분석 일괄 저장' }).hasAttribute('disabled')).toBe(true);
 });
+it('says the condition that stays, and where it cannot stay', async () => {
+  const where = [{ column: '상태', only: ['완료'] }];
+  const props = { open: true, selectedWidget: 0, draft, dashboardId: 9, filters: [], trendGrain: 'auto' };
+  render(<MetricCalculationEditor {...props} metric={{ ...metric, definition: { ...metric.definition, where } }} />);
+  expect(screen.getByText(/상태가 완료.*그대로 남습니다/)).toBeTruthy();
+  await selectRadixOption(screen.getByRole('combobox', { name: '집계 방식' }), '가중 평균');
+  expect(screen.getByText(/상태가 완료.*조건을 걸 수 없습니다/)).toBeTruthy();
+});

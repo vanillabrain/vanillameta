@@ -111,12 +111,12 @@ describe('semantic proposal service read boundaries', () => {
   it('says what this screen cannot make when the model finds the request unsupported', async () => {
     ai.callLlm.mockResolvedValue('{"unsupported":true}');
     const { clarification } = (await service.propose(
-      { sourceId: 7, prompt: '완료된 주문만 주별로 보여줘' },
+      { sourceId: 7, prompt: '지난달 매출만 분기별로 보여줘' },
       10,
       undefined,
       0,
     )) as any;
-    expect(clarification).toMatch(/아직 만들 수 없는 요청.*조건으로 거르기.*주·월로 묶기/);
+    expect(clarification).toMatch(/아직 만들 수 없는 요청.*날짜로 거르기.*분기·연도로 묶기/);
     // The panel shows no longer answer than this.
     expect(clarification.length).toBeLessThanOrEqual(240);
   });

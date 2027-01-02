@@ -19,6 +19,7 @@ import { exploreViewRevision } from './explore-view-state';
 import { BiService } from './bi.service';
 import { validateStudioConditions } from '../dashboard-studio/studio-document';
 import type { StudioConditions } from '../dashboard-studio/studio-contract';
+import { metricLabel } from './metric-condition';
 
 /** One immutable wrapper and the actual native schema captured inside a file snapshot. */
 type ConditionQueryScope = {
@@ -192,7 +193,7 @@ export class BiExploreService {
             sourceId: profile.sourceId,
             metricId: measure.metricId,
             chart: 'number',
-            title: measure.definition.label,
+            title: metricLabel(measure.definition),
           },
           actor,
         );
@@ -1267,7 +1268,7 @@ export class BiExploreService {
     const basis = this.resultBases.get(result);
     if (!basis) throw new ConflictException('조회 기준을 다시 확인해 주세요.');
     const labels = new Map<number, string>(
-      basis.measures.map(m => [m.metricId, m.definition.label] as [number, string]),
+      basis.measures.map(m => [m.metricId, metricLabel(m.definition)] as [number, string]),
     );
     const { csv, rowCount, bytes } = toCsv(
       this.pivotEntries(result, labels),

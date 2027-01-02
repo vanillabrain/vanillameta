@@ -429,6 +429,16 @@ describe('McpDashboardService', () => {
       expect(result.nextAfterId).toBeNull();
     });
 
+    it('says which rows a metric with a condition counts', async () => {
+      const where = [{ column: '주문상태', only: ['완료'] }];
+      creation.specCatalog.mockResolvedValue([metric(12, { where, businessBasis: undefined })]);
+      expect((await service.metrics(principal(), 101)).metrics[0]).toMatchObject({
+        label: 'Metric 12 · 주문상태가 완료',
+        condition: '주문상태가 완료',
+        where,
+      });
+    });
+
     it('pages by id and refuses a source the account does not own, before the catalog is read', async () => {
       creation.specCatalog.mockResolvedValue(Array.from({ length: 60 }, (_, i) => metric(i + 1)));
       const first = await service.metrics(principal(), 101);

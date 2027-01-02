@@ -4,6 +4,7 @@ import {
   assertCatalogActor,
 } from './source-classifications';
 import { BusinessBasis, resolveBusinessBasis } from './semantic-business-basis';
+import { metricColumns } from './metric-condition';
 import { Metric } from '../metric/entities/metric.entity';
 import { lockMetricReferences } from '../metric/metric-write-lock';
 import { metricLinkItems, linkedMetricIndices } from '../ai/metric-analysis-links';
@@ -463,17 +464,12 @@ export class PublicationService {
         throw new ConflictException(
           '게시 지표의 고정 정의가 변경되었습니다. 다시 미리보기해 주세요.',
         );
-      const columns = [
-        item.definition.aggregation === 'COUNT' ? undefined : item.definition.column,
-        item.definition.denominatorColumn,
-        item.definition.weightColumn,
-      ].filter(Boolean);
       await resolveBusinessBasis(
         manager,
         sourceId,
         profile,
         item.definition.businessBasis,
-        columns,
+        metricColumns(item.definition),
       );
       await resolveBusinessBasis(
         manager,

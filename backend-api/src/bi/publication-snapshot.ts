@@ -9,6 +9,7 @@ export const PUBLICATION_MAX_ROWS = 2000;
 export const PUBLICATION_MAX_TREND_POINTS = 240;
 
 const WIDGET_TYPES = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
+const LINE_GRAINS = ['day', 'week', 'month'];
 const TREND_GRAINS = ['hour', 'day', 'week', 'month'];
 const BREAKPOINTS = ['mobile', 'tablet', 'desktop'] as const;
 const BREAKPOINT_COLUMNS = { mobile: 4, tablet: 8, desktop: 12 } as const;
@@ -27,9 +28,13 @@ export type PublicationWidget = {
   blockId: string;
   title: string;
   description: string;
+  /** Which rows the number counts, in words. */
+  condition?: string;
   type: string;
   valueField: string;
   categoryField?: string;
+  /** How a line groups its dates, where that was chosen. */
+  timeGrain?: string;
   prefix?: string;
   suffix?: string;
   decimalPlaces?: number;
@@ -149,6 +154,10 @@ export function sanitizePublicationWidget(
   if (type !== 'BOARD_NUMERIC')
     widget.categoryField = requiredText(input.categoryField, 255, message);
   if (type === 'BOARD_NUMERIC' && widget.datas.length !== 1) reject(message);
+  if (input.condition !== undefined)
+    widget.condition = requiredText(input.condition, 10000, message);
+  if (type === 'CHART_LINE' && LINE_GRAINS.includes(input.timeGrain) && !input.grainUnavailable)
+    widget.timeGrain = input.timeGrain;
   if (input.prefix !== undefined) widget.prefix = boundedText(input.prefix, 100, message);
   if (input.suffix !== undefined) widget.suffix = boundedText(input.suffix, 100, message);
   if (input.decimalPlaces !== undefined) {

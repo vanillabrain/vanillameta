@@ -56,6 +56,7 @@ export async function previewStudioReuse(
           'type',
           'title',
           'description',
+          'condition',
           'valueField',
           'categoryField',
           'decimalPlaces',

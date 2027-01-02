@@ -32,7 +32,8 @@ type Column = { name: string; type: string; numeric: boolean; temporal: boolean 
 type Metric = {
   id: number;
   label: string;
-  definition: { unit: string; decimalPlaces: number; numberNotation: 'plain' | 'compact' };
+  condition?: string;
+  definition: { label?: string; unit: string; decimalPlaces: number; numberNotation: 'plain' | 'compact' };
 };
 type Rect = { x: number; y: number; w: number; h: number };
 type LayoutMode = 'mobile' | 'tablet' | 'desktop';
@@ -58,6 +59,8 @@ type Item = {
   };
   title: string;
   metricId?: number;
+  /** Which rows its metric counts, in words. */
+  condition?: string;
   metricAvailable?: boolean;
   chart: 'number' | 'bar' | 'line';
   dimension?: string;
@@ -67,6 +70,8 @@ type Item = {
   width: 6 | 12;
   height: 3 | 5 | 7;
 };
+/** A draft by the AI has its own calculation: only its description can say which rows it counts. */
+const conditionOf = (item: Item) => (item.kind === 'draft' ? item.definition?.description : item.condition);
 type Editor = {
   dashboardId: number;
   title: string;
@@ -77,6 +82,7 @@ type Editor = {
   items: Item[];
 };
 type PreviewWidget = {
+  description?: string;
   trend?: FormattedMetricTrendData;
   trendUnavailable?: string;
   title: string;
@@ -512,6 +518,7 @@ function DashboardEditContent() {
       definition: undefined,
       kind: 'metric',
       metricId: metric.id,
+      condition: metric.condition,
       metricAvailable: true,
       chart: 'number',
       dimension: undefined,
@@ -528,8 +535,10 @@ function DashboardEditContent() {
         key,
         kind: 'metric',
         metricId: metric.id,
+        condition: metric.condition,
         metricAvailable: true,
-        title: metric.label,
+        // The label names the condition too, which goes with the metric and not with the title.
+        title: metric.definition.label ?? metric.label,
         chart: 'number',
         unit: metric.definition.unit ?? '',
         decimalPlaces: metric.definition.decimalPlaces ?? 0,
@@ -1283,6 +1292,9 @@ function DashboardEditContent() {
                     >
                       {label} · {item.title || '제목 없음'}
                     </h2>
+                    {conditionOf(item) && (
+                      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{conditionOf(item)}</p>
+                    )}
                     <details>
                       <summary className="cursor-pointer text-sm"> {label} 설정 </summary>
                       <div className="mt-4 flex flex-col gap-4">
@@ -1578,6 +1590,9 @@ function DashboardEditContent() {
                 {displayPreview.widgets.map((widget, index) => (
                   <Card key={items[index].key} className="min-w-0 gap-4 p-4">
                     <h3 className="text-lg [overflow-wrap:anywhere]">{widget.title}</h3>
+                    {widget.description && widget.description !== widget.title && (
+                      <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{widget.description}</p>
+                    )}
                     <div
                       className={cn('min-w-0', widget.type === 'BOARD_NUMERIC' && 'h-16')}
                       style={widget.type === 'BOARD_NUMERIC' ? undefined : { height: items[index].height * 60 }}

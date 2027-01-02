@@ -1182,6 +1182,8 @@ describe('T9 immutable semantic remix with real DuckDB and atomic metadata', () 
     ['MAX', {}, 300],
     ['RATIO_SUM', { denominatorColumn: 'weight', scale: 100 }, (500 / 3) * 100],
     ['WEIGHTED_AVG', { weightColumn: 'weight' }, 800 / 3],
+    ['SUM', { where: [{ column: 'channel', only: ['Site'] }] }, 300],
+    ['COUNT', { where: [{ column: 'channel', except: ['Site'] }] }, 1],
   ])(
     'captures and compiles canonical %s without copying SQL',
     async (aggregation, extra, expected) => {

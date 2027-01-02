@@ -54,6 +54,23 @@ const build = (over: any = {}) =>
   });
 
 describe('publication snapshot sanitizer', () => {
+  it('says the condition of a number and how a line groups its dates, only where there is one', () => {
+    const line = { type: 'CHART_LINE', categoryField: 'os', trend: undefined };
+    const shown = (over: object) => sanitizePublicationWidget(chart({ ...line, ...over }));
+    expect(shown({ timeGrain: 'week', condition: '주문상태가 완료' })).toMatchObject({
+      timeGrain: 'week',
+      condition: '주문상태가 완료',
+    });
+    for (const over of [
+      {},
+      { timeGrain: 'auto' },
+      { timeGrain: 'week', grainUnavailable: '묶을 수 없습니다.' },
+      { type: 'CHART_COLUMN', timeGrain: 'week' },
+    ]) {
+      expect(shown(over)).not.toHaveProperty('timeGrain');
+      expect(shown(over)).not.toHaveProperty('condition');
+    }
+  });
   it('projects only the allowlisted fields for a numeric block and never leaks source detail', () => {
     const { snapshot } = build();
     const serialized = JSON.stringify(snapshot);

@@ -1427,10 +1427,10 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
     },
   );
   // Requests the contract cannot express yet are refused before the model. The regex is literal, so a label
-  // or column that contains one of these words (for example a column named 월별) is refused too.
+  // or column that contains one of these words (for example a column named 분기별) is refused too.
   it.each([
     '가장 많이 팔린 카테고리 상위 3개와 전체 대비 비중을 보여줘',
-    '월별 매출 추이를 보여줘',
+    '연도별 매출 추이를 보여줘',
     '제품별 매출 상위 5개 막대 차트',
     '카테고리별 매출 점유율을 보여줘',
     'top 5 categories by revenue',
@@ -1568,7 +1568,7 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
             db.manager.count(StudioRun),
           ]);
           try {
-            const proposal = await propose({ sourceId, prompt: '월별 매출 추이를 보여줘' });
+            const proposal = await propose({ sourceId, prompt: '분기별 매출 추이를 보여줘' });
             expect(proposal.clarifications).toEqual([
               expect.objectContaining({ id: 'unsupportedRequest' }),
             ]);
@@ -1585,7 +1585,7 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
               ]),
             ).toEqual(before);
             const notice = proposal.clarifications[0].question;
-            if (canRecommendDaily) expect(notice).toMatch(/일\s*(?:단위|별)\s*추이/);
+            if (canRecommendDaily) expect(notice).toMatch(/일·주·월 단위 추이/);
             else {
               expect(notice).not.toMatch(/(?:나|또는|혹은)\s*일\s*(?:단위|별)\s*추이/);
               expect(notice).toMatch(/날짜/);
@@ -1784,7 +1784,7 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
     );
   });
   // Negative boundaries of the pre-model gate: each prompt below names a span, a column or a quoted label
-  // that merely contains a gated word, so it must still reach the model. Synonyms (월간, 주간, 점유 등 다른 표현)
+  // that merely contains a gated word, so it must still reach the model. Synonyms (연간, 점유 등 다른 표현)
   // are intentionally not covered by the gate yet, so no positive spec pins them.
   it.each([
     '가장 최근 3개월 매출을 channel별로 보여줘',
@@ -1799,7 +1799,7 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
     expect(p.preview).toBeDefined();
   });
   it('still gates an English grain word that stands alone (not inside an identifier)', async () => {
-    const p = await propose({ prompt: 'monthly 추이를 보여줘' });
+    const p = await propose({ prompt: 'yearly 추이를 보여줘' });
     expect(p.clarifications[0].id).toBe('unsupportedRequest');
     expect(llm.callLlm).not.toHaveBeenCalled();
   });
@@ -2154,10 +2154,10 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
     },
   );
   it.each([
-    [1, '선택한 블록을 월별 추이로 바꿔 줘'],
+    [1, '선택한 블록을 분기별 추이로 바꿔 줘'],
     [1, '선택한 블록을 전체 대비 비중으로 바꿔 줘'],
     [1, '선택한 블록을 상위 3개로 바꿔 줘'],
-    ['append', '새 블록 추가: 월별 추이'],
+    ['append', '새 블록 추가: 분기별 추이'],
     ['append', '새 블록 추가: 전체 대비 비중'],
     ['append', '새 블록 추가: 상위 3개'],
   ] as const)(

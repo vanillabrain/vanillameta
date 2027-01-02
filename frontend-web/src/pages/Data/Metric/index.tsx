@@ -270,7 +270,9 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     <p className="text-sm font-semibold [overflow-wrap:anywhere]">{m.name}</p>
                     <p className="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {calculation(m)}
-                      {m.description && m.description !== m.name ? ` · ${m.description}` : ''}
+                      {m.description && m.description !== m.name && !m.name.startsWith(`${m.description} · `)
+                        ? ` · ${m.description}`
+                        : ''}
                     </p>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -284,7 +286,7 @@ const MetricWorkspace = ({ scope }: { scope: string | null }) => {
                     </Button>
                     {isChangeable(m) && (
                       <Button
-                        aria-label={t('metric.change.openNamed', { name: m.description || m.name })}
+                        aria-label={t('metric.change.openNamed', { name: m.name })}
                         size="sm"
                         variant="outline"
                         onClick={() => setChanging(m)}

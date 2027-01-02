@@ -79,3 +79,10 @@ it.each(['minute', 'unknown'])('rejects unsupported numeric trend grain %s', gra
   value.blocks[0].widget.trend = { grain, points: [{ time: '2025-01-06T09:00:00Z', value: 2400 }] };
   expect(() => validateStudioReusePreview(value)).toThrow();
 });
+it('takes the condition of a metric, in words only', () => {
+  const v: any = mixedReusePreview();
+  v.blocks[0].widget.condition = '주문상태가 완료';
+  expect(validateStudioReusePreview(v)).toBeTruthy();
+  v.blocks[0].widget.condition = { only: [] };
+  expect(() => validateStudioReusePreview(v)).toThrow();
+});

@@ -27,6 +27,7 @@ import { metricsNamedBy } from './ai-artifact-metrics';
 import { AiArtifactWeekReport } from './ai-artifact-week-report.entity';
 import { recordArtifactEvent } from './ai-artifact-week.entity';
 import { lockArtifact } from './ai-artifacts.service';
+import { metricLabel } from '../bi/metric-condition';
 
 const weekSchema = z.string().date();
 export const reportedMetricSchema = z
@@ -306,12 +307,13 @@ export class AiArtifactWeekReportService {
     );
     return rows.map(row => {
       const metric = metrics.get(row.metricId);
-      const { label, unit, decimalPlaces } = definitionOf(metric);
+      const definition = definitionOf(metric);
+      const { unit, decimalPlaces } = definition;
       return {
         metricId: row.metricId,
         dateColumn: row.dateColumn,
         week: row.week,
-        label,
+        label: metricLabel(definition),
         unit: unit || null,
         decimalPlaces,
         value: row.value === null ? null : JSON.parse(row.value),

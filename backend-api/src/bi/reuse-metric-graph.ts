@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { randomUUID, createHash } from 'crypto';
 import { EntityManager } from 'typeorm';
 import { Metric } from '../metric/entities/metric.entity';
+import { normalizeConditions } from './metric-condition';
 import { metricExpression } from './metric-expression';
 import { pinMetricFormula } from './metric-formula';
 import type { CandidateMetricKey } from './bi-segment-engine';
@@ -112,6 +113,11 @@ export function createReuseMetricGraphBuilder(
       for (const field of ['column', 'denominatorColumn', 'weightColumn'])
         if (definition[field]) next[field] = column(definition[field]);
     }
+    if (definition.where)
+      next.where = normalizeConditions(
+        definition.where.map(condition => ({ ...condition, column: column(condition.column) })),
+        target.columns,
+      );
     if (typeof next.defaultDateColumn === 'string')
       next.defaultDateColumn = column(next.defaultDateColumn);
     metricExpression(next, target);

@@ -210,3 +210,10 @@ it('clears a question when the same JWT refreshes into a different policy scope'
   expect((screen.getByLabelText('허용된 분석에 질문') as HTMLTextAreaElement).value).toBe('');
   expect(api.post.mock.calls.at(-1)[1].viewRevision).toBe(next);
 });
+it('keeps the condition of a block, and refuses one that is not words', () => {
+  const block = { ...catalog.blocks[0], condition: '주문상태가 완료' };
+  const conditioned = validateViewCatalog({ ...catalog, blocks: [block] }, 11);
+  const shown = { ...result(), blocks: [{ ...result().blocks[0], condition: '주문상태가 완료' }] };
+  expect(validateViewResult(shown, conditioned).blocks[0].condition).toBe('주문상태가 완료');
+  expect(() => validateViewCatalog({ ...catalog, blocks: [{ ...block, condition: {} }] }, 11)).toThrow();
+});

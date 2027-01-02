@@ -246,6 +246,8 @@ function leafDefinition(
   profile: FormulaProfileLike,
 ): FormulaLeafDefinition {
   const input = object(value, 'operand definition');
+  if (input.where !== undefined)
+    throw new BadRequestException('조건이 있는 지표는 아직 계산 지표에 넣을 수 없습니다.');
   allowedKeys(input, LEAF_DEFINITION_KEYS, 'operand definition');
   if (input.schemaVersion !== 1) throw new BadRequestException('operand schemaVersion must be 1');
   const definitionVersion = positiveInteger(input.definitionVersion, 'operand definitionVersion');

@@ -3,6 +3,8 @@ import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { metricLinkItems } from '../ai/metric-analysis-links';
 import { canonicalMetricSql } from '../dashboard-studio/studio-remix-template';
+import { withCondition } from './condition-note';
+import { metricCondition } from './metric-condition';
 import { normalizeFormulaUnit } from './metric-formula';
 
 type Node = { id: number; definition: any };
@@ -57,6 +59,14 @@ export function declaredReuseCurrency(snapshot: any, analysis: any): string | un
   return [...units][0];
 }
 
+/** The order of its conditions and the words for them go by the names of their columns, which the copy may not have. */
+export function renameConditions(widget: any, before: any, after: any, sql: string) {
+  if (!after.where) return;
+  widget.sql = sql;
+  const renamed = withCondition(widget, metricCondition(after), [metricCondition(before)]);
+  Object.assign(widget, renamed);
+}
+
 /** Copy explicit frozen canonical links, including leaf formula operands. Never infer from SQL. */
 export function prepareStructuredReuse(
   snapshot: any,
@@ -95,11 +105,9 @@ export function prepareStructuredReuse(
       throw fail();
     const node = add(item.metricId, item.definitionVersion, item.definition);
     const targetDimension = dimension ? column(dimension) : undefined;
-    if (
-      remapped.widgets[index].sql !==
-      canonicalMetricSql(node.definition, widget.type, targetDimension, target)
-    )
-      throw fail();
+    const sql = canonicalMetricSql(node.definition, widget.type, targetDimension, target);
+    renameConditions(remapped.widgets[index], item.definition, node.definition, sql);
+    if (remapped.widgets[index].sql !== sql) throw fail();
     return {
       nodeId: node.id,
       ...(targetDimension ? { dimension: targetDimension } : {}),

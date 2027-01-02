@@ -153,3 +153,14 @@ it.each([
   expect(screen.queryByText('private SQL')).toBeNull();
   expect(JSON.stringify(p)).toBe(before);
 });
+it('says the condition and the grouping of a proposal, or that there is no condition', () => {
+  const metric = { aggregation: 'SUM', column: '금액', where: [{ column: '주문상태', except: ['취소'] }] };
+  const p = proposal(metric, 'CHART_LINE');
+  p.semanticProposal[0].dimension = { column: '주문일', type: 'DATE', schemaVersion: '1' };
+  p.semanticProposal[0].display = { timeGrain: 'week' };
+  const view = render(<StudioSemanticReview proposal={p} />);
+  expect(screen.getByText('새 지표 · SUM(금액) · 주문상태가 취소가 아닌 것')).toBeTruthy();
+  expect(screen.getByText(/차원: 주문일 .*· 주별/)).toBeTruthy();
+  view.rerender(<StudioSemanticReview proposal={proposal({ aggregation: 'SUM', column: '금액' })} />);
+  expect(screen.getByText('새 지표 · SUM(금액) · 조건 없음')).toBeTruthy();
+});

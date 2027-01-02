@@ -121,3 +121,17 @@ it('labels Pivot conditions with preview measures and units, falling back to sel
   expect(p.onOperation).not.toHaveBeenCalled();
   expect(JSON.stringify(selected)).toBe(before);
 });
+
+it('accepts and shows the condition of a saved metric, and says when there is none', () => {
+  const conditioned = { ...basis, definition: { aggregation: 'SUM', column: 'amount', condition: '주문상태가 완료' } };
+  const where = [{ column: '주문상태', only: ['완료'] }];
+  expect(validateStudioDefinitions(definitions(conditioned)).entries.b1.metricBasis).toEqual(conditioned);
+  expect(
+    validateStudioDefinitions(definitions({ ...basis, definition: { ...conditioned.definition, where } })),
+  ).toBeTruthy();
+  const view = render(<StudioInspector {...props()} metricBasis={conditioned as any} />);
+  open();
+  expect(screen.getByText('주문상태가 완료')).toBeTruthy();
+  view.rerender(<StudioInspector {...props()} />);
+  expect(screen.getByText('조건 없음')).toBeTruthy();
+});

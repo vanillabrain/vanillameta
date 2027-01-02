@@ -11,6 +11,7 @@ import { assertSafeColumn, assertSafeIdentifier } from '../utils/query-guard.uti
 import { isDatabaseMetric } from '../bi/database-metric';
 import { CreateMetricDto, MetricFilter, UpdateMetricDto } from './dto/metric.dto';
 import { Metric, MetricAggregation } from './entities/metric.entity';
+import { conditionSql, metricLabel } from '../bi/metric-condition';
 
 const ALLOWED_OPS = new Set(['=', '!=', '>', '>=', '<', '<=', 'LIKE', 'IN']);
 const MAX_GROUP_ROWS = 500;
@@ -272,12 +273,14 @@ export class MetricService {
     if (!Object.values(MetricAggregation).includes(metric.aggregation)) {
       throw new Error(`unsupported aggregation: ${metric.aggregation}`);
     }
+    const { where } = metric.definition ? JSON.parse(metric.definition) : ({} as any);
+    const counted = where ? conditionSql(metric.expression, where) : metric.expression;
     const selectExpr =
       metric.aggregation === MetricAggregation.COUNT
-        ? 'COUNT(*)'
+        ? `COUNT(${where ? conditionSql('1', where) : '*'})`
         : metric.aggregation === MetricAggregation.COUNT_DISTINCT
-        ? (assertSafeColumn(metric.expression), `COUNT(DISTINCT ${metric.expression})`)
-        : (assertSafeColumn(metric.expression), `${metric.aggregation}(${metric.expression})`);
+        ? (assertSafeColumn(metric.expression), `COUNT(DISTINCT ${counted})`)
+        : (assertSafeColumn(metric.expression), `${metric.aggregation}(${counted})`);
 
     if (metric.groupBy) assertSafeColumn(metric.groupBy);
 
@@ -325,7 +328,7 @@ export class MetricService {
   private parseFilters(metric: Metric): any {
     return {
       ...metric,
-      name: metric.definition ? JSON.parse(metric.definition).label : metric.name,
+      name: metric.definition ? metricLabel(JSON.parse(metric.definition)) : metric.name,
       filters: metric.filters ? JSON.parse(metric.filters as unknown as string) : [],
     };
   }

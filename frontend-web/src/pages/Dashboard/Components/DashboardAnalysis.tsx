@@ -1296,11 +1296,13 @@ function DashboardAnalysisContent({
                       : active.length || dateRange
                       ? `${period} · 선택한 필터 적용`
                       : '전체 기간 · 필터 없음'
-                  } · ${
-                    widget.type === 'BOARD_NUMERIC'
-                      ? widget.description?.replace(/전체 기간[^·]*· 필터 없음 · [\d,]+행/g, '원본 데이터 집계') || ''
-                      : `${widget.datas.length}개 항목`
-                  }`}
+                  } · ${[
+                    // It names the condition of a metric, on a chart as well as on a number.
+                    widget.description?.replace(/전체 기간[^·]*· 필터 없음 · [\d,]+행/g, '원본 데이터 집계'),
+                    widget.type !== 'BOARD_NUMERIC' && `${widget.datas.length}개 항목`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}`}
                   widgetType={widget.type}
                   widgetOption={analysisOptions(widget, numberNotation)}
                   dataSet={widget.datas}

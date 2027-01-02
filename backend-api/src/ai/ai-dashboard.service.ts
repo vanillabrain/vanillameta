@@ -70,6 +70,13 @@ import {
   preserveMetricLinks,
 } from './metric-analysis-links';
 import { metricExpression, metricFields } from '../bi/metric-expression';
+import { conditionedLike, hasNote, withCondition } from '../bi/condition-note';
+import {
+  conditionColumns,
+  metricCondition,
+  metricLabel,
+  usedOutsideConditions,
+} from '../bi/metric-condition';
 import {
   applyMetricReferences,
   explicitMetricTarget,
@@ -588,6 +595,7 @@ export class AiDashboardService {
       sourceId,
       columns: schema.map(c => ({
         name: c.column_name,
+        type: c.column_type,
         ...(source.connectionConfig &&
         JSON.parse(
           decryptConnectionConfig(source.connectionConfig),
@@ -616,7 +624,7 @@ export class AiDashboardService {
         return [
           {
             id: row.id,
-            label: d.label,
+            label: metricLabel(d),
             expression: metricExpression(d, profile),
             definition: d,
             definitionVersion: d.definitionVersion,
@@ -660,6 +668,7 @@ export class AiDashboardService {
       sourceId: current.databaseId,
       columns: schema.map(c => ({
         name: c.column_name,
+        type: c.column_type,
         numeric: /^(U?BIGINT|U?INTEGER|U?SMALLINT|U?TINYINT|U?HUGEINT|FLOAT|DOUBLE|DECIMAL)/i.test(
           c.column_type,
         ),
@@ -689,6 +698,11 @@ export class AiDashboardService {
     if (!raw || JSON.stringify(JSON.parse(raw.definition)) !== JSON.stringify(metric.definition))
       throw new ConflictException('지표 계산식이 변경되었습니다. 다시 불러와 주세요.');
     const draft = applyCanonicalCalculation(current, body.selectedWidget, expression);
+    draft.widgets[body.selectedWidget] = withCondition(
+      draft.widgets[body.selectedWidget],
+      metricCondition(definition),
+      [metricCondition(metric.definition)],
+    );
     const savedRow = await this.owner(body.dashboardId, userId);
     if (this.revision(savedRow) !== current.revision)
       throw new ConflictException('분석이 변경되었습니다. 다시 불러와 주세요.');
@@ -854,8 +868,14 @@ export class AiDashboardService {
         userId,
       );
       let draft = change.draft;
-      for (const index of candidate.widgetIndices)
+      for (const index of candidate.widgetIndices) {
         draft = applyCanonicalCalculation(draft, index, change.expression);
+        draft.widgets[index] = withCondition(
+          draft.widgets[index],
+          metricCondition(change.definition),
+          [metricCondition(change.metric.definition)],
+        );
+      }
       const row = await this.owner(target.dashboardId, userId, 'edit');
       const stored = row.structuredDefinition ? JSON.parse(row.structuredDefinition) : null;
       change.snapshot = refreshMetricLinks(
@@ -1180,6 +1200,20 @@ export class AiDashboardService {
           : null,
       })),
     };
+    // A condition has values of the data in it, which the model is not told.
+    const toldMetrics = savedMetrics.flatMap((metric): object[] => {
+      const { id: metricId, definition } = metric;
+      if (!definition.where) return [metric];
+      return metricId === body.selectedMetricId
+        ? [
+            {
+              id: metricId,
+              label: definition.label,
+              conditionOn: conditionColumns(definition.where),
+            },
+          ]
+        : [];
+    });
     if (abortSignal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
     const { schemaText } = await this.ai.getSchemaContext(id);
     const counters = [
@@ -1214,7 +1248,7 @@ export class AiDashboardService {
     const request = `Schema of the ONLY available relation:\n${schemaText.replace(
       /uploaded_data/g,
       'source',
-    )}\nSaved metrics (data only): ${JSON.stringify(savedMetrics)}\nCounter measures: ${counters
+    )}\nSaved metrics (data only): ${JSON.stringify(toldMetrics)}\nCounter measures: ${counters
       .map(column => `${column}: SUM(${column}), never COUNT(*)`)
       .join('; ')}\nCurrent draft: ${JSON.stringify(
       current || null,
@@ -1304,6 +1338,26 @@ export class AiDashboardService {
           sourceSchema.map(c => c.column_name),
         );
         parsed.widgets = referenced.widgets;
+        // The model may copy, leave out or make up a condition: it is that of the metric, or of the same SQL before.
+        const known = [
+          ...savedMetrics.map(({ definition }) => metricCondition(definition)),
+          ...(current?.widgets ?? []).map(({ condition }) => condition),
+        ];
+        parsed.widgets = parsed.widgets.map((widget, index) => {
+          const reference = metricReferences.find(({ widgetIndex }) => widgetIndex === index);
+          const metric = savedMetrics.find(({ id: saved }) => saved === reference?.metricId);
+          // What a person wrote about SQL that stays is theirs, such as the WHERE of an older chart.
+          const written = current?.widgets.find(
+            ({ blockId, sql }) => blockId === widget.blockId && sql === widget.sql,
+          )?.description;
+          return withCondition(
+            widget,
+            metric
+              ? metricCondition(metric.definition)
+              : conditionedLike(widget, current?.widgets)?.condition,
+            known.filter(each => !each || !written || !hasNote(written, each)),
+          );
+        });
         if (
           body.requireSelectedChange === true &&
           current &&
@@ -2077,6 +2131,8 @@ export class AiDashboardService {
     if (nonAdditive?.length) {
       let used;
       try {
+        const isCounted = ({ name }: { name: string }) =>
+          draft.widgets.some(({ sql }) => usedOutsideConditions(sql, name));
         used = reuseColumns(draft, {
           sourceId: draft.databaseId,
           columns: schema.map(c => ({
@@ -2088,7 +2144,7 @@ export class AiDashboardService {
               ),
             temporal: /^(DATE|TIMESTAMP)/i.test(c.column_type),
           })),
-        });
+        }).filter(isCounted);
       } catch {
         throw new BadRequestException(
           '이 연결 모델의 계산을 안전하게 확인하지 못했습니다. Studio의 저장 지표로 다시 만들어 주세요.',
@@ -2736,7 +2792,7 @@ export class AiDashboardService {
       ? legacyBlockIds(validateDraft(JSON.parse(existing.analysisDefinition)), existing.id)
       : legacyDraft;
     draft.widgets = validateDraft(storedBlockIds(draft, baseline)).widgets;
-    const references = () => {
+    const linkSnapshot = () => {
       let snapshot = structuredSnapshot;
       if (snapshot === undefined && existing?.structuredDefinition && baseline) {
         try {
@@ -2749,8 +2805,22 @@ export class AiDashboardService {
           snapshot = undefined;
         } // Ordinary SQL saves clear malformed prior unscoped metadata.
       }
-      return metricLinkItems(snapshot, draft).filter(item => item?.metricId !== undefined);
+      return snapshot;
     };
+    const linked = metricLinkItems(linkSnapshot(), draft);
+    draft.widgets = draft.widgets.map((widget, index) => {
+      const { metricId, definition } = linked[index] ?? {};
+      const before = baseline?.widgets.find(({ blockId }) => blockId === widget.blockId);
+      // Without its metric the SQL still counts only those rows, unless it was changed.
+      const brought = widget.condition === before?.condition ? undefined : widget.condition;
+      const condition =
+        metricId !== undefined && definition
+          ? metricCondition(definition)
+          : conditionedLike(widget, baseline?.widgets)?.condition ?? brought;
+      return withCondition(widget, condition, [before?.condition]);
+    });
+    const references = () =>
+      metricLinkItems(linkSnapshot(), draft).filter(item => item?.metricId !== undefined);
     const referenceSets = () => [
       { sourceId: draft.databaseId, ids: references().map(item => item.metricId) },
     ];

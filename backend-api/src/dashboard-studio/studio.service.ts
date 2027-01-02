@@ -10,6 +10,7 @@ import {
   rejectPivotRemix,
 } from './studio-pivot.service';
 import { resolveBusinessBasis } from '../bi/semantic-business-basis';
+import { metricColumns } from '../bi/metric-condition';
 import {
   latestConditionSemantics,
   resolveConditionSemantics,
@@ -710,23 +711,13 @@ export class StudioService {
         String(definition.definitionVersion) !== ref.definitionVersion
       )
         throw new ConflictException('지표 정의가 변경되었습니다. 최신 지표를 다시 확인해 주세요.');
-      usedBasisColumns.push(
-        ...[
-          definition.aggregation === 'COUNT' ? undefined : definition.column,
-          definition.denominatorColumn,
-          definition.weightColumn,
-        ].filter(Boolean),
-      );
+      usedBasisColumns.push(...metricColumns(definition));
       await resolveBusinessBasis(
         manager,
         sourceId,
         { columns: schema.map(c => ({ name: c.column_name, type: c.column_type })) },
         definition.businessBasis,
-        [
-          definition.aggregation === 'COUNT' ? undefined : definition.column,
-          definition.denominatorColumn,
-          definition.weightColumn,
-        ].filter(Boolean),
+        metricColumns(definition),
       );
     }
     await resolveBusinessBasis(
@@ -1917,7 +1908,16 @@ export class StudioService {
           const map = (value: string) => idMap[value] ?? value;
           const remapped = validateStudioDocument({
             ...document,
-            blocks: document.blocks.map(b => ({ ...b, id: map(b.id) })),
+            // The save wrote the condition of a metric beside what the person wrote.
+            blocks: document.blocks.map(b => ({
+              ...b,
+              id: map(b.id),
+              ...(isStudioPivot(b)
+                ? {}
+                : {
+                    description: saved.draft.widgets.find(w => w.blockId === map(b.id)).description,
+                  }),
+            })),
             layouts: Object.fromEntries(
               STUDIO_BREAKPOINTS.map(bp => [
                 bp,

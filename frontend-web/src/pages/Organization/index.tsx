@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { withCondition } from '@/api/metricCondition';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -458,13 +459,13 @@ export default function Organizations() {
                   {options.blocks.map(b => (
                     <label key={b.id} className="flex min-w-0 items-center gap-2 rounded-md border p-3 text-sm">
                       <Checkbox
-                        aria-label={`허용 블록: ${b.title}`}
+                        aria-label={`허용 블록: ${withCondition(b.title, b.condition)}`}
                         checked={blockIds.includes(b.id)}
                         disabled={!!busy || !b.supported}
                         onCheckedChange={() => toggle(blockIds, b.id, setBlockIds)}
                       />
                       <span className="min-w-0 break-words">
-                        {b.title}
+                        {withCondition(b.title, b.condition)}
                         {!b.supported ? ' · 구조화 계산 확인 필요' : ''}
                       </span>
                     </label>

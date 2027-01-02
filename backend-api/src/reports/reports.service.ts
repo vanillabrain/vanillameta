@@ -299,7 +299,9 @@ export class ReportsService {
       | undefined;
     const facts = (rendered?.blocks ?? [])
       .map(block => {
-        const title = typeof block.title === 'string' ? block.title : '';
+        const title = [block.title, block.condition ?? block.description]
+          .filter(part => typeof part === 'string' && part)
+          .join(' · ');
         const rows = Array.isArray(block.datas) ? block.datas : [];
         const valueField = typeof block.valueField === 'string' ? block.valueField : '';
         const values = rows

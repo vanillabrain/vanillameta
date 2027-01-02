@@ -23,7 +23,7 @@ vi.mock('react-i18next', () => ({
       [
         key,
         args?.page && [args.id, args.sheet, args.page].join(' '),
-        args?.name ?? args?.zone ?? args?.calculation ?? args?.table ?? args?.column ?? args?.owner,
+        args?.name ?? args?.zone ?? args?.calculation ?? args?.table ?? args?.column ?? args?.owner ?? args?.condition,
       ]
         .filter(Boolean)
         .join(' '),
@@ -415,7 +415,7 @@ describe('changing a metric', () => {
     unit: '원',
     decimalPlaces: 1,
   };
-  const row = { id: 8, name: 'bi_1', description: '매출', databaseId: 4, aggregation: 'SUM', expression: '__' };
+  const row = { id: 8, name: '매출', description: '매출', databaseId: 4, aggregation: 'SUM', expression: '__' };
   const columns = [
     { name: '__', label: '금액', numeric: true },
     { name: '___', label: '할인액', numeric: true },
@@ -474,6 +474,17 @@ describe('changing a metric', () => {
       },
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps the condition that the metric has, and says so', async () => {
+    const where = [{ column: '___', only: ['완료'] }];
+    api.put.mockResolvedValue(response({ id: 8, label: '매출 · 상태가 완료', definition: { ...definition, where } }));
+    await open({ definition: { ...definition, where } });
+    expect(screen.getByText('metric.change.condition 할인액이 완료')).toBeTruthy();
+    expect(screen.getByText('metric.change.willBe metric.proposal.SUM 금액 · 할인액이 완료')).toBeTruthy();
+    save();
+    await screen.findByRole('heading', { name: 'metric.evalResult 매출 · 상태가 완료' });
+    expect(api.put.mock.calls[0][1]).not.toHaveProperty('where');
   });
 
   it('leads to the file of the metric, which is replaced elsewhere', async () => {
@@ -665,6 +676,26 @@ describe('a proposed metric', () => {
     await screen.findByText(/metric.proposal.SUM 할인율 · ____/);
   });
 
+  it('says which rows a proposed metric counts, and saves it with them', async () => {
+    const where = [{ column: 'status', only: ['완료'] }];
+    const fields = { column: 'amount', where: JSON.stringify(where) };
+    const columns = [
+      { name: 'amount', numeric: true },
+      { name: 'status', label: '상태' },
+    ];
+    companyApi();
+    making({ columns, canMake: false });
+    const { unmount } = setup(link(fields));
+    expect(await screen.findByText(/metric.proposal.SUM amount · 상태가 완료/)).toBeTruthy();
+    unmount();
+    making({ columns });
+    setup(link(fields));
+    await screen.findByText('metric.proposal.willMake metric.proposal.SUM amount · 상태가 완료');
+    fireEvent.click(create());
+    await waitFor(() => expect(made()).toHaveLength(1));
+    expect(made()[0].where).toEqual(where);
+  });
+
   it('says that the same calculation is saved already, shows it, and lets the person go on', async () => {
     companyApi();
     making({});
@@ -674,8 +705,10 @@ describe('a proposed metric', () => {
       label: '지난 매출',
       definition: { sourceId: 5, ...onDatabase, aggregation: 'SUM', column: 'amount' },
     };
+    const where = [{ column: 'status', only: ['완료'] }];
+    const conditioned = { id: 9, label: '완료 매출', definition: { ...same.definition, where } };
     api.get.mockImplementation(async (path, ...rest) =>
-      path === '/bi/metrics' ? response([same]) : others?.(path, ...rest),
+      path === '/bi/metrics' ? response([conditioned, same]) : others?.(path, ...rest),
     );
     const { unmount } = setup(link(onDatabase));
     await screen.findByText('metric.proposal.same 지난 매출');

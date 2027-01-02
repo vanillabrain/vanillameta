@@ -377,3 +377,15 @@ it('says where metrics of a company database are made, which it cannot chart', a
   expect(api.navigate).toHaveBeenCalledWith('/data/metric');
   expect(screen.queryByText(/불러오지 못했습니다/)).toBeNull();
 });
+it('shows the condition of a saved metric on its form and its numbers, and keeps it in a new metric', async () => {
+  const where = [{ column: 'category', only: ['완료'] }];
+  api.metrics = [metric({ ...base, label: '매출', aggregation: 'SUM', unit: '원', where })];
+  await mount();
+  choose('저장된 지표', '10');
+  expect(screen.getByText(/조건: category이\(가\) 완료/)).toBeTruthy();
+  choose('차트 제목', '매출');
+  fireEvent.click(screen.getByRole('button', { name: '결과 미리보기' }));
+  expect(await screen.findByRole('columnheader', { name: '매출 · category이(가) 완료' })).toBeTruthy();
+  choose('지표 이름', '완료 매출');
+  expect((await save()).where).toEqual(where);
+});

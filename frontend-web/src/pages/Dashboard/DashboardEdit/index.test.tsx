@@ -1646,3 +1646,36 @@ it('UC027 retries a failed latest read and a second save conflict without losing
   expect(sessionStorage.getItem(key)).toBeNull();
   expect(api.post).toHaveBeenCalledTimes(6);
 });
+it('says which rows a chart counts, follows its metric, and never sends the words back', async () => {
+  const condition = '주문상태가 완료';
+  const conditioned = { ...editor.metrics[0], id: 11, label: `매출 · ${condition}`, condition };
+  api.get.mockResolvedValue(
+    success({
+      ...editor,
+      metrics: [editor.metrics[0], conditioned],
+      items: [{ ...item, kind: 'metric', metricId: 11, metricAvailable: true, condition }],
+    }),
+  );
+  await mount();
+  expect(screen.getByText(condition)).toBeTruthy();
+  const shown = preview();
+  api.post.mockResolvedValueOnce(
+    success({ ...shown, widgets: [{ ...shown.widgets[0], description: `매출 · ${condition}` }] }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '변경 결과 미리보기' }));
+  expect(await screen.findByText(`매출 · ${condition}`, { selector: 'p' })).toBeTruthy();
+  expect(api.post.mock.calls[0][1].items[0]).not.toHaveProperty('condition');
+  await choose('1번 차트 저장된 지표', '매출');
+  expect(screen.queryByText(condition)).toBeNull();
+});
+it('leaves the condition out of the title of an added chart, which stays when its metric changes', async () => {
+  const condition = '주문상태가 완료';
+  const label = `매출 · ${condition}`;
+  const definition = { ...editor.metrics[0].definition, label: '매출' };
+  api.get.mockResolvedValue(success({ ...editor, metrics: [editor.metrics[0], { id: 11, label, condition, definition }] }));
+  await mount();
+  await choose('추가할 저장된 지표', label);
+  fireEvent.click(screen.getByRole('button', { name: '지표 차트 추가' }));
+  expect(screen.getByRole('heading', { name: '2번 차트 · 매출' })).toBeTruthy();
+  expect(screen.getByText(condition)).toBeTruthy();
+});

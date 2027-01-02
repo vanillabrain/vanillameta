@@ -274,7 +274,7 @@ it('shows the columns of an upload by the headers of its file', async () => {
   };
   api.post.mockResolvedValueOnce(success(base)).mockResolvedValueOnce(success(shown));
   await start();
-  expect(await screen.findByText('합계 · 기존 지표 재사용 · SUM(금액)')).toBeTruthy();
+  expect(await screen.findByText('합계 · 기존 지표 재사용 · SUM(금액) · No condition')).toBeTruthy();
   expect(screen.getByText('분류: 지점 · VARCHAR')).toBeTruthy();
   expect(screen.getByText('분류: 고객 등급 · VARCHAR')).toBeTruthy();
   expect(screen.getByText('분류: constructor · VARCHAR')).toBeTruthy();
