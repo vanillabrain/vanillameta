@@ -3,11 +3,11 @@ import { SQL_WORD_PART, isSqlWord } from './column-name.util';
 
 const READONLY_START = /^\s*(select|with|show|explain|describe|desc)\b/i;
 const KEYWORDS =
-  '(?:insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock|deny|dbcc|reconfigure|shutdown)';
+  '(?:insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock|deny|dbcc|reconfigure|shutdown|kill|writetext|updatetext)';
 const WRITE_KEYWORD = new RegExp(`^${KEYWORDS}$`, 'iu');
 // SQL Server ends 0x1F and 1e where the next letter cannot belong to them, and reads a keyword from there.
 const AFTER_NUMBER = new RegExp(
-  `(?<!${SQL_WORD_PART})(?:0x[0-9a-f]*|[0-9][0-9_]*(?:[.][0-9_]*)?e[0-9_]*)(?:${KEYWORDS}|backup|restore)(?!${SQL_WORD_PART})`,
+  `(?<!${SQL_WORD_PART})(?:0x(?![0-9a-f]+(?!${SQL_WORD_PART}))[0-9a-f]*|[0-9][0-9_]*(?:[.][0-9_]*)?e[0-9_]*)(?:${KEYWORDS}|backup|restore)(?!${SQL_WORD_PART})`,
   'iu',
 );
 const WORDS = new RegExp(`${SQL_WORD_PART}+`, 'gu');
