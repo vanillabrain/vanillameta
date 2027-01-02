@@ -619,6 +619,16 @@ describe('a metric with a condition', () => {
       expect(others[0].condition).toBe('주문상태가 취소가 아닌 것');
     });
 
+    it('drops a false condition that the model adds beside the true one', async () => {
+      const id = await makeDashboard(notCancelled, '취소 빼고 지점별 매출');
+      await addMetric({ label: '취소 매출', where: [{ column: '주문상태', only: ['취소'] }] });
+      const except = '주문상태가 취소가 아닌 것';
+      const [total] = await generate(id, now =>
+        now.map(one => ({ ...one, description: `매출 · 주문상태가 취소 · ${except}` })),
+      );
+      expect(total).toMatchObject({ description: `매출 · ${except}`, condition: except });
+    });
+
     it('leaves what a person wrote about a chart of their own when another one is changed', async () => {
       const id = await makeDashboard({}, '매출');
       await addMetric({ label: '완료 매출', ...done });

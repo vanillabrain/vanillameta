@@ -53,6 +53,26 @@ it('knows a number that still counts like one before, and shows no condition tha
   expect(
     conditionedLike({ sql: word('a THEN b') }, [{ sql: word('a THEN c'), condition: DONE }]),
   ).toBeUndefined();
+  for (const [then, same] of [
+    ['THEN 0 ELSE "금액" END', false],
+    ['THEN "금액" ELSE "금액" END', false],
+    [`THEN "금액" WHEN "주문상태" = '취소' THEN "금액" END`, false],
+    ['THEN "금액" ELSE 0 END', true],
+    ['THEN "금액" ELSE NULL END', true],
+    ['then "수량" end', true],
+  ] as const)
+    expect([
+      then,
+      !!conditionedLike({ sql: sql.replace('THEN "금액" END', then) }, before),
+    ]).toEqual([then, same]);
+  const counted = sql.replace('SUM', 'COUNT').replace('"금액" END', '1 ELSE 0 END');
+  expect(conditionedLike({ sql: counted }, before)).toBeUndefined();
+  expect(
+    conditionedLike(
+      { sql: sql.replace('CASE WHEN "주문상태" = ', 'case\n when "주문상태"=') },
+      before,
+    ),
+  ).toBeDefined();
   const plain = 'SELECT SUM("금액") AS value FROM source';
   const draft = (one: string) => ({
     databaseId: 1,

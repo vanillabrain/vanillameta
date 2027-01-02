@@ -29,6 +29,9 @@ function withoutNote(text: string, note: string): string {
   return next === text ? text : withoutNote(next, note);
 }
 
+export const hasNote = (text: string, condition: string) =>
+  replaceNote(text, conditionNote(condition), '') !== text;
+
 /** What the person wrote with the condition beside it, once. `stale` are conditions that it may still name. */
 export function describeCondition(
   description: string,
@@ -64,14 +67,30 @@ export function withCondition<T extends Conditioned>(
   } as T;
 }
 
-/** Each condition once, with what tells only (THEN x) from except (THEN NULL ELSE x). A value can have THEN in it. */
-const cases = (sql: string): string[] => [
-  ...new Set(
-    String(sql).match(/CASE WHEN (?:'[^']*'|"[^"]*"|[^'"])*?\bTHEN\b(?: NULL ELSE\b)?/gi) ?? [],
-  ),
-];
-const sameCases = (one: string, other: string) =>
-  cases(one).sort().join('\n') === cases(other).sort().join('\n');
+const words = (sql: string): string[] =>
+  (String(sql).match(/'[^']*'|"[^"]*"|\w+|[^\s\w'"]/g) ?? []).map(word =>
+    /^['"]/.test(word) ? word : word.toUpperCase(),
+  );
+/** Each condition once, as SQL has it: only is THEN x, except is THEN NULL ELSE x, and another ELSE counts more rows. */
+function cases(sql: string): string[] {
+  const all = words(sql);
+  const sums = !all.some(word => /^(COUNT|AVG|MIN|MAX|MEDIAN)$/.test(word));
+  const found = new Set<string>();
+  let start = -1;
+  for (let at = 0; at < all.length; at++) {
+    if (all[at] === 'WHEN' && start < 0) start = all[at - 1] === 'CASE' ? at - 1 : at;
+    else if (all[at] === 'THEN' && start >= 0) {
+      if (all[at + 1] === 'NULL' && all[at + 2] === 'ELSE') at += 2;
+      found.add(all.slice(start, at + 1).join(' '));
+      start = -1;
+    } else if (all[at] === 'ELSE') {
+      const nothing = all[at + 1] === 'NULL' || (sums && all[at + 1] === '0');
+      if (!nothing || all[at + 2] !== 'END') found.add('ELSE');
+    }
+  }
+  return [...found].sort();
+}
+const sameCases = (one: string, other: string) => cases(one).join('\n') === cases(other).join('\n');
 /** Whether SQL can have a condition at all: one that someone only claims is not shown. */
 export const hasCases = (sql: string) => cases(sql).length > 0;
 /** The widget that this one still counts like: without a linked metric, its condition is known only from there. */

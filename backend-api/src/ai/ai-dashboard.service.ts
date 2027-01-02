@@ -70,7 +70,7 @@ import {
   preserveMetricLinks,
 } from './metric-analysis-links';
 import { metricExpression, metricFields } from '../bi/metric-expression';
-import { conditionNote, conditionedLike, withCondition } from '../bi/condition-note';
+import { conditionedLike, hasNote, withCondition } from '../bi/condition-note';
 import {
   conditionColumns,
   metricCondition,
@@ -1355,7 +1355,7 @@ export class AiDashboardService {
             metric
               ? metricCondition(metric.definition)
               : conditionedLike(widget, current?.widgets)?.condition,
-            known.filter(each => !each || !written?.includes(conditionNote(each))),
+            known.filter(each => !each || !written || !hasNote(written, each)),
           );
         });
         if (
