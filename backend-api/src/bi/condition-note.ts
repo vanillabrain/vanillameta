@@ -68,23 +68,38 @@ export function withCondition<T extends Conditioned>(
 }
 
 const words = (sql: string): string[] =>
-  (String(sql).match(/'[^']*'|"[^"]*"|\w+|[^\s\w'"]/g) ?? []).map(word =>
+  (String(sql).match(/'[^']*'|"[^"]*"|\d+\.\d+|\w+|[^\s\w'"]/g) ?? []).map(word =>
     /^['"]/.test(word) ? word : word.toUpperCase(),
   );
-/** Each condition once, as SQL has it: only is THEN x, except is THEN NULL ELSE x, and another ELSE counts more rows. */
+/**
+ * Each condition once, as SQL has it: only is THEN x, except is THEN NULL ELSE x.
+ * ELSE and TOTAL stand for what counts other rows too: another ELSE, and an aggregate with no condition in it.
+ */
 function cases(sql: string): string[] {
   const all = words(sql);
-  const sums = !all.some(word => /^(COUNT|AVG|MIN|MAX|MEDIAN)$/.test(word));
   const found = new Set<string>();
+  const open: { aggregate?: string; conditioned?: boolean }[] = [];
   let start = -1;
   for (let at = 0; at < all.length; at++) {
-    if (all[at] === 'WHEN' && start < 0) start = all[at - 1] === 'CASE' ? at - 1 : at;
-    else if (all[at] === 'THEN' && start >= 0) {
+    const word = all[at];
+    if (word === '(') {
+      const aggregate = /^(SUM|COUNT|AVG|MIN|MAX|MEDIAN)$/.test(all[at - 1]) && all[at - 1];
+      open.push(aggregate ? { aggregate } : {});
+    } else if (word === ')') {
+      const closed = open.pop();
+      if (closed?.aggregate && !closed.conditioned) found.add('TOTAL');
+      else if (closed?.conditioned && !closed.aggregate && open.length)
+        open[open.length - 1].conditioned = true;
+    } else if (word === 'WHEN' && start < 0) start = all[at - 1] === 'CASE' ? at - 1 : at;
+    else if (word === 'THEN' && start >= 0) {
       if (all[at + 1] === 'NULL' && all[at + 2] === 'ELSE') at += 2;
       found.add(all.slice(start, at + 1).join(' '));
       start = -1;
-    } else if (all[at] === 'ELSE') {
-      const nothing = all[at + 1] === 'NULL' || (sums && all[at + 1] === '0');
+      if (open.length) open[open.length - 1].conditioned = true;
+    } else if (word === 'ELSE') {
+      const around = [...open].reverse().find(({ aggregate }) => aggregate)?.aggregate;
+      const nothing =
+        all[at + 1] === 'NULL' || (around === 'SUM' && /^0(\.0+)?$/.test(all[at + 1]));
       if (!nothing || all[at + 2] !== 'END') found.add('ELSE');
     }
   }
@@ -92,7 +107,7 @@ function cases(sql: string): string[] {
 }
 const sameCases = (one: string, other: string) => cases(one).join('\n') === cases(other).join('\n');
 /** Whether SQL can have a condition at all: one that someone only claims is not shown. */
-export const hasCases = (sql: string) => cases(sql).length > 0;
+export const hasCases = (sql: string) => cases(sql).some(part => part.includes('WHEN '));
 /** The widget that this one still counts like: without a linked metric, its condition is known only from there. */
 export const conditionedLike = <T extends { sql: string; blockId?: string; condition?: string }>(
   widget: { sql: string; blockId?: string },
