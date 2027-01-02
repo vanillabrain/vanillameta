@@ -6,6 +6,7 @@ import { asData } from './ai-artifact-files';
 import { AiArtifactKind, KIND_FACTS } from './ai-artifact-kinds';
 import { metricReads } from './page-metric-reads';
 import { isFormula, SheetContent } from './sheet-cells';
+import { conditionColumns } from '../bi/metric-condition';
 
 /**
  * How an html artifact reads a saved metric. The web app answers the call (artifactMetrics.ts), and both the AI in
@@ -81,9 +82,11 @@ export async function metricsBlock(
     : null;
   const catalog = {
     source: source.name,
-    metrics: metrics.slice(0, MAX_METRICS).map(({ id, label, definition }) => ({
+    metrics: metrics.slice(0, MAX_METRICS).map(({ id, definition }) => ({
       id,
-      label,
+      label: definition.label,
+      // Its rows are limited by values of these columns, which the answer to the page names.
+      ...(definition.where ? { conditionOn: conditionColumns(definition.where) } : {}),
       unit: definition.unit || undefined,
       aggregation: definition.aggregation,
       ...(isDatabaseMetric(definition) ? metricTable(definition, tables) : {}),

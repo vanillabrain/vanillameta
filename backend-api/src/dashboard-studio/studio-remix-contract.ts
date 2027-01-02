@@ -1,3 +1,4 @@
+import type { MetricCondition } from '../bi/metric-condition';
 import type { BusinessBasis } from '../bi/semantic-business-basis';
 import {
   StudioBlockKind,
@@ -36,6 +37,7 @@ export type RemixTemplate = {
         denominatorColumn?: string;
         weightColumn?: string;
         scale?: number;
+        where?: MetricCondition[];
         unit: string;
         decimalPlaces: number;
         numberNotation: string;

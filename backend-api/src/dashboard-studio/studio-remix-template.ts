@@ -6,6 +6,7 @@ import {
   sliceBusinessBasis,
 } from '../bi/semantic-business-basis';
 import { quoteColumn } from '../ai/dashboard-draft';
+import { metricColumns } from '../bi/metric-condition';
 import { metricExpression, metricFields } from '../bi/metric-expression';
 import { StudioDocumentV1, STUDIO_BREAKPOINTS, StudioFilter } from './studio-contract';
 import {
@@ -191,9 +192,7 @@ export function captureRemixTemplate(
       )
         throw new Error();
       const names = [
-        ...(d.aggregation === 'COUNT' ? [] : [fields.column]),
-        fields.denominatorColumn,
-        fields.weightColumn,
+        ...metricColumns({ aggregation: d.aggregation, ...fields }),
         dimension?.name,
         ...(block.kind === 'BOARD_NUMERIC' && item.defaultDateColumn
           ? [item.defaultDateColumn]
@@ -222,11 +221,7 @@ export function captureRemixTemplate(
             ? {
                 businessBasis: sliceBusinessBasis(
                   d.businessBasis,
-                  [
-                    d.aggregation === 'COUNT' ? undefined : fields.column,
-                    fields.denominatorColumn,
-                    fields.weightColumn,
-                  ].filter(Boolean),
+                  metricColumns({ aggregation: d.aggregation, ...fields }),
                 ),
               }
             : {}),

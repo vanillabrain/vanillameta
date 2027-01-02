@@ -73,6 +73,7 @@ import {
 } from './structured-reuse';
 import { assertReuseCurrency, trustedReuseCurrency } from './reuse-units';
 import { sourceRevision } from './source-revision';
+import { metricLabel } from './metric-condition';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const TTL = 5 * 60 * 1000;
@@ -246,7 +247,10 @@ export class DashboardReuseService {
           title: e.block.title,
           kind: e.block.kind,
           columns: e.columns,
-          measures: e.references.map(r => ({ label: r.definition.label, unit: r.definition.unit })),
+          measures: e.references.map(r => ({
+            label: metricLabel(r.definition),
+            unit: r.definition.unit,
+          })),
           ...(e.block.pivot ? { conditions: e.block.pivot.state.segment.conditions } : {}),
           ...(e.unsupportedReason ? { unsupportedReason: e.unsupportedReason } : {}),
         })),
@@ -567,7 +571,7 @@ export class DashboardReuseService {
           const definition = JSON.parse(r.definition);
           return {
             id: r.id,
-            label: definition.label,
+            label: metricLabel(definition),
             definitionVersion: definition.definitionVersion,
             definition,
           };

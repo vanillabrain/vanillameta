@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { validateStudioDocument } from './studio-document';
 import { StudioDocumentV1, StudioBlock } from './studio-contract';
 import { linkedMetricIndices, metricLinkItems } from '../ai/metric-analysis-links';
+import { metricCondition } from '../bi/metric-condition';
 export const studioDigest = (value: unknown): string => {
   const canonical = (v: any): any =>
     Array.isArray(v)
@@ -142,7 +143,10 @@ function metricBasis(
     sourceId: document.sourceId,
     metricId: ref.id,
     definitionVersion: ref.definitionVersion,
-    definition,
+    definition: {
+      ...definition,
+      ...(item.definition.where ? { condition: metricCondition(item.definition) } : {}),
+    },
   };
 }
 export function studioDefinitions(document: StudioDocumentV1, analysis: any, snapshot?: any) {

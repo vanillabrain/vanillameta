@@ -4,6 +4,7 @@ import { Dashboard } from '../dashboard/entities/dashboard.entity';
 import { Metric } from '../metric/entities/metric.entity';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { UserMapping } from '../user/entities/user-mapping.entity';
+import { metricLabel } from './metric-condition';
 
 const PAGE_SIZE = 20;
 /** UC050: direct source references only; never a claim of complete downstream impact. */
@@ -41,8 +42,10 @@ export class SourceCatalogUsageService {
       for (const row of rows.slice(0, PAGE_SIZE)) {
         let title = row.name;
         try {
-          const label = JSON.parse(row.definition)?.label;
-          if (typeof label === 'string' && label.trim() && label.length <= 100) title = label;
+          const definition = JSON.parse(row.definition);
+          const label = definition?.label;
+          if (typeof label === 'string' && label.trim() && label.length <= 100)
+            title = metricLabel(definition);
         } catch {
           /* Legacy/corrupt descriptions retain their safe registered name. */
         }

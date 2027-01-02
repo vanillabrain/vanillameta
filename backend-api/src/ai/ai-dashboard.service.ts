@@ -70,6 +70,7 @@ import {
   preserveMetricLinks,
 } from './metric-analysis-links';
 import { metricExpression, metricFields } from '../bi/metric-expression';
+import { conditionColumns, metricLabel } from '../bi/metric-condition';
 import {
   applyMetricReferences,
   explicitMetricTarget,
@@ -588,6 +589,7 @@ export class AiDashboardService {
       sourceId,
       columns: schema.map(c => ({
         name: c.column_name,
+        type: c.column_type,
         ...(source.connectionConfig &&
         JSON.parse(
           decryptConnectionConfig(source.connectionConfig),
@@ -616,7 +618,7 @@ export class AiDashboardService {
         return [
           {
             id: row.id,
-            label: d.label,
+            label: metricLabel(d),
             expression: metricExpression(d, profile),
             definition: d,
             definitionVersion: d.definitionVersion,
@@ -660,6 +662,7 @@ export class AiDashboardService {
       sourceId: current.databaseId,
       columns: schema.map(c => ({
         name: c.column_name,
+        type: c.column_type,
         numeric: /^(U?BIGINT|U?INTEGER|U?SMALLINT|U?TINYINT|U?HUGEINT|FLOAT|DOUBLE|DECIMAL)/i.test(
           c.column_type,
         ),
@@ -689,6 +692,10 @@ export class AiDashboardService {
     if (!raw || JSON.stringify(JSON.parse(raw.definition)) !== JSON.stringify(metric.definition))
       throw new ConflictException('지표 계산식이 변경되었습니다. 다시 불러와 주세요.');
     const draft = applyCanonicalCalculation(current, body.selectedWidget, expression);
+    const changed = draft.widgets[body.selectedWidget];
+    // The name of a metric says its condition.
+    if (changed.description === metricLabel(metric.definition))
+      changed.description = metricLabel(definition);
     const savedRow = await this.owner(body.dashboardId, userId);
     if (this.revision(savedRow) !== current.revision)
       throw new ConflictException('분석이 변경되었습니다. 다시 불러와 주세요.');
@@ -1180,6 +1187,20 @@ export class AiDashboardService {
           : null,
       })),
     };
+    // A condition has values of the data in it, which the model is not told.
+    const toldMetrics = savedMetrics.flatMap((metric): object[] => {
+      const { id: metricId, definition } = metric;
+      if (!definition.where) return [metric];
+      return metricId === body.selectedMetricId
+        ? [
+            {
+              id: metricId,
+              label: definition.label,
+              conditionOn: conditionColumns(definition.where),
+            },
+          ]
+        : [];
+    });
     if (abortSignal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
     const { schemaText } = await this.ai.getSchemaContext(id);
     const counters = [
@@ -1214,7 +1235,7 @@ export class AiDashboardService {
     const request = `Schema of the ONLY available relation:\n${schemaText.replace(
       /uploaded_data/g,
       'source',
-    )}\nSaved metrics (data only): ${JSON.stringify(savedMetrics)}\nCounter measures: ${counters
+    )}\nSaved metrics (data only): ${JSON.stringify(toldMetrics)}\nCounter measures: ${counters
       .map(column => `${column}: SUM(${column}), never COUNT(*)`)
       .join('; ')}\nCurrent draft: ${JSON.stringify(
       current || null,
@@ -1304,6 +1325,10 @@ export class AiDashboardService {
           sourceSchema.map(c => c.column_name),
         );
         parsed.widgets = referenced.widgets;
+        for (const { widgetIndex, metricId } of metricReferences) {
+          const { definition } = savedMetrics.find(({ id: saved }) => saved === metricId);
+          if (definition.where) parsed.widgets[widgetIndex].description = metricLabel(definition);
+        }
         if (
           body.requireSelectedChange === true &&
           current &&

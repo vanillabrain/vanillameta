@@ -36,7 +36,8 @@ import {
   validateBasisBusinessDates,
   sliceBusinessBasis,
 } from './semantic-business-basis';
-import { metricColumns, proposalBusinessColumns } from './semantic-proposal';
+import { metricColumns } from './metric-condition';
+import { proposalBusinessColumns } from './semantic-proposal';
 
 @Injectable()
 export class SemanticCreationService {

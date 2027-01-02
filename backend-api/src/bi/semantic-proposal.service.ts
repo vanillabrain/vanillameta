@@ -14,10 +14,10 @@ import {
   compileSemanticProposal,
   semanticCatalog,
   shape,
-  metricColumns,
   proposalBusinessColumns,
   semanticDigest,
 } from './semantic-proposal';
+import { metricColumns } from './metric-condition';
 import { Database } from '../database/entities/database.entity';
 import { spokenColumns } from './spoken-columns';
 import { dashboardStarters } from './dashboard-starters';

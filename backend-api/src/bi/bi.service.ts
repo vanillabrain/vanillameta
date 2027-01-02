@@ -9,7 +9,8 @@ import {
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { setTimeout as wait } from 'timers/promises';
-import { dimensionDefinition, metricColumns, semanticDigest, shape } from './semantic-proposal';
+import { metricColumns, metricCondition, metricLabel } from './metric-condition';
+import { dimensionDefinition, semanticDigest, shape } from './semantic-proposal';
 import {
   BusinessBasis,
   captureBusinessBasis,
@@ -164,8 +165,14 @@ type LabelledColumn = {
 type MetricChange = { id: number; expectedRevision: unknown };
 
 /** What a metric calculates, without its name and the way it is shown. */
-const calculationOf = ({ schemaName, tableName, aggregation, column }: any) =>
-  JSON.stringify([schemaName, tableName, aggregation, aggregation === 'COUNT' ? null : column]);
+const calculationOf = ({ schemaName, tableName, aggregation, column, where }: any) =>
+  JSON.stringify([
+    schemaName,
+    tableName,
+    aggregation,
+    aggregation === 'COUNT' ? null : column,
+    where,
+  ]);
 
 /** A list with column names is not held up for longer than this. */
 const LABELS_WAIT_MS = 1000;
@@ -519,7 +526,10 @@ export class BiService {
     )
       throw new BadRequestException('합계, 개수, 평균 지표만 여기에서 바꿀 수 있습니다.');
     const { expectedRevision, ...asked } = body;
-    return this.createMetric({ ...asked, sourceId: metric.databaseId }, actor, authVersion, {
+    // Whoever does not send the condition may not know that there is one.
+    const { where } = JSON.parse(metric.definition);
+    const calculation = { ...(where ? { where } : {}), ...asked, sourceId: metric.databaseId };
+    return this.createMetric(calculation, actor, authVersion, {
       id: metric.id,
       expectedRevision,
     });
@@ -632,7 +642,7 @@ export class BiService {
             }),
           );
         });
-        return { id: row.id, label: definition.label, definitionVersion: 1, definition };
+        return { id: row.id, label: metricLabel(definition), definitionVersion: 1, definition };
       });
     }
     const profile = await this.profile(body?.sourceId, actor);
@@ -659,7 +669,7 @@ export class BiService {
     const aggregation = body.aggregation;
     const label = this.text(body.label, 100);
     const fields = metricFields(body, profile, basis);
-    const usedBasis = sliceBusinessBasis(basis, metricColumns(fields));
+    const usedBasis = sliceBusinessBasis(basis, metricColumns({ aggregation, ...fields }));
     if (
       !Number.isInteger(body.decimalPlaces) ||
       body.decimalPlaces < 0 ||
@@ -729,6 +739,8 @@ export class BiService {
       throw new BadRequestException(
         '회사 DB의 지표는 표 하나의 합계, 개수, 평균만 만들 수 있습니다. 계산식은 아직 쓸 수 없습니다.',
       );
+    if (body.where !== undefined)
+      throw new BadRequestException('회사 DB의 지표에는 아직 조건을 걸 수 없습니다.');
     if (typeof schemaName !== 'string' || typeof tableName !== 'string')
       throw new BadRequestException('지표로 만들 표를 선택해 주세요.');
     if (
@@ -865,9 +877,7 @@ export class BiService {
         profile.sourceId,
         profile,
         d.businessBasis,
-        [d.column, d.denominatorColumn, d.weightColumn].filter(
-          name => typeof name === 'string' && name !== '*',
-        ),
+        metricColumns(d),
       );
       operands.push({ id: row.id, definitionVersion: d.definitionVersion, definition: d });
     }
@@ -921,8 +931,9 @@ export class BiService {
         const definition = JSON.parse(r.definition);
         return {
           id: r.id,
-          label: definition.label,
+          label: metricLabel(definition),
           definitionVersion: definition.definitionVersion,
+          ...(definition.where ? { condition: metricCondition(definition) } : {}),
           definition,
         };
       });
@@ -1040,7 +1051,7 @@ export class BiService {
       ...(rootBasis ? { businessBasis: rootBasis } : {}),
       databaseId: profile.sourceId,
       title,
-      explanation: definition.label,
+      explanation: metricLabel(definition),
       widgets: [widget],
     };
     const snapshot = {
@@ -1157,7 +1168,9 @@ export class BiService {
           { per: group.per, timeZone },
         ),
     );
-    const values = this.valuesOf(metric, rows, dated, by !== undefined, value => {
+    const label = metricLabel(metric, name => columns.find(c => c.name === name)?.label);
+    const shown = { ...metric, label };
+    const values = this.valuesOf(shown, rows, dated, by !== undefined, value => {
       // DuckDB's decimals, and whole numbers past the safe range, come as text with every digit.
       if (value === null || typeof value === 'string')
         return exactValue(value, metric.decimalPlaces);
@@ -1454,6 +1467,7 @@ export class BiService {
     return {
       rows,
       metric: definition,
+      ...(definition.where ? { condition: metricCondition(definition) } : {}),
       sourceRevision: profile.dataVersion,
       definitionVersion: snapshot.definitionVersion,
       sqlGenerated: true,
@@ -1510,6 +1524,7 @@ export class BiService {
         kind: metricAvailable ? 'metric' : 'existing',
         title: widget.title,
         ...(stored?.metricId ? { metricId: stored.metricId, metricAvailable } : {}),
+        ...(stored?.definition?.where ? { condition: metricCondition(stored.definition) } : {}),
         chart,
         dimension: stored?.dimension,
         unit: (widget.suffix || '').trim(),
@@ -1630,7 +1645,13 @@ export class BiService {
               }
             : undefined,
         );
-        widget = prepared.draft.widgets[0];
+        const { timeGrain } = state.analysis.widgets[originalIndex] ?? {};
+        widget = {
+          ...prepared.draft.widgets[0],
+          ...(timeGrain && item.chart === 'line' && originalItem.dimension === item.dimension
+            ? { timeGrain }
+            : {}),
+        };
         snapshot = prepared.snapshot;
       } else if (item.kind === 'existing') {
         const index = state.items.findIndex(original => original.key === (item.copyOf ?? item.key));

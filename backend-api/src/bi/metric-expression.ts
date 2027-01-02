@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { MetricAggregation } from '../metric/entities/metric.entity';
 import { quoteColumn } from '../ai/dashboard-draft';
 import { compileMetricFormula, normalizeFormulaUnit } from './metric-formula';
+import { conditionSql, normalizeConditions } from './metric-condition';
 import { BusinessBasis, businessProfile } from './semantic-business-basis';
 
 /** Business projections never reinterpret a stored native metric's arithmetic. */
@@ -19,6 +20,10 @@ function nativeMetricProfile(profile: any) {
 export function metricFields(body: any, profile: any, basis: BusinessBasis = body.businessBasis) {
   profile = businessProfile(nativeMetricProfile(profile), basis);
   const aggregation = body.aggregation;
+  if (body.where !== undefined && ['FORMULA', 'RATIO_SUM', 'WEIGHTED_AVG'].includes(aggregation))
+    throw new BadRequestException(
+      '비율, 가중평균, 계산 지표에는 아직 조건을 걸 수 없습니다. 합계·평균·최소·최대·건수·고유 개수에 걸어 주세요.',
+    );
   if (aggregation === 'FORMULA') {
     if (body.column !== '*') throw new BadRequestException('계산 지표의 정의를 확인해 주세요.');
     const compiled = compileMetricFormula(body.formula, profile, metricExpression);
@@ -52,6 +57,7 @@ export function metricFields(body: any, profile: any, basis: BusinessBasis = bod
       fields.scale = body.scale;
     }
   }
+  if (body.where !== undefined) fields.where = normalizeConditions(body.where, profile.columns);
   return fields;
 }
 export function metricExpression(
@@ -71,9 +77,11 @@ export function metricExpression(
     const weight = quoteColumn(fields.weightColumn);
     return `CASE WHEN MIN(${weight}) < 0 THEN NULL ELSE SUM(CAST(${value} AS DOUBLE) * CAST(${weight} AS DOUBLE)) / NULLIF(SUM(CASE WHEN ${value} IS NOT NULL THEN CAST(${weight} AS DOUBLE) END), 0) END`;
   }
+  const counted = (operand: string) =>
+    fields.where ? conditionSql(operand === '*' ? '1' : operand, fields.where) : operand;
   return definition.aggregation === 'COUNT'
-    ? 'COUNT(*)'
+    ? `COUNT(${counted('*')})`
     : definition.aggregation === 'COUNT_DISTINCT'
-    ? `COUNT(DISTINCT ${value})`
-    : `${definition.aggregation}(${value})`;
+    ? `COUNT(DISTINCT ${counted(value)})`
+    : `${definition.aggregation}(${counted(value)})`;
 }

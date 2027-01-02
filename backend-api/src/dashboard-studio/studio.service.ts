@@ -10,6 +10,7 @@ import {
   rejectPivotRemix,
 } from './studio-pivot.service';
 import { resolveBusinessBasis } from '../bi/semantic-business-basis';
+import { metricColumns } from '../bi/metric-condition';
 import {
   latestConditionSemantics,
   resolveConditionSemantics,
@@ -710,23 +711,13 @@ export class StudioService {
         String(definition.definitionVersion) !== ref.definitionVersion
       )
         throw new ConflictException('지표 정의가 변경되었습니다. 최신 지표를 다시 확인해 주세요.');
-      usedBasisColumns.push(
-        ...[
-          definition.aggregation === 'COUNT' ? undefined : definition.column,
-          definition.denominatorColumn,
-          definition.weightColumn,
-        ].filter(Boolean),
-      );
+      usedBasisColumns.push(...metricColumns(definition));
       await resolveBusinessBasis(
         manager,
         sourceId,
         { columns: schema.map(c => ({ name: c.column_name, type: c.column_type })) },
         definition.businessBasis,
-        [
-          definition.aggregation === 'COUNT' ? undefined : definition.column,
-          definition.denominatorColumn,
-          definition.weightColumn,
-        ].filter(Boolean),
+        metricColumns(definition),
       );
     }
     await resolveBusinessBasis(

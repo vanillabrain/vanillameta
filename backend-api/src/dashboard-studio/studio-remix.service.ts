@@ -11,6 +11,7 @@ import {
   sliceBusinessBasis,
   assertBusinessBasisCurrent,
 } from '../bi/semantic-business-basis';
+import { metricColumns, metricLabel, normalizeConditions } from '../bi/metric-condition';
 import { serializeMetadataWork } from '../common/metadata-work';
 import {
   latestConditionSemantics,
@@ -191,13 +192,9 @@ export class StudioRemixService {
           sourceId,
           { columns: schema },
           block.businessBasis,
-          [
-            block.metric?.aggregation === 'COUNT' ? undefined : block.metric?.column,
-            block.metric?.denominatorColumn,
-            block.metric?.weightColumn,
-            block.dimension?.column,
-            block.defaultDateColumn,
-          ].filter(Boolean),
+          [...metricColumns(block.metric), block.dimension?.column, block.defaultDateColumn].filter(
+            Boolean,
+          ),
         );
       if (block.metric?.businessBasis)
         await resolveBusinessBasis(
@@ -205,11 +202,7 @@ export class StudioRemixService {
           sourceId,
           { columns: schema },
           block.metric.businessBasis,
-          [
-            block.metric.aggregation === 'COUNT' ? undefined : block.metric.column,
-            block.metric.denominatorColumn,
-            block.metric.weightColumn,
-          ].filter(Boolean),
+          metricColumns(block.metric),
         );
       if (block.dimension?.businessBasis)
         await resolveBusinessBasis(
@@ -331,13 +324,7 @@ export class StudioRemixService {
       const to = effective.columns.find(c => c.name === target);
       if (!to) return false;
       for (const block of t.blocks.filter(block => !body.excludedBlockIds.includes(block.id))) {
-        const operands = block.metric
-          ? [
-              block.metric.aggregation === 'COUNT' ? undefined : block.metric.column,
-              block.metric.denominatorColumn,
-              block.metric.weightColumn,
-            ].filter(Boolean)
-          : [];
+        const operands = metricColumns(block.metric);
         const contexts = [
           ...(block.businessBasis?.columns.some(c => c.column === name)
             ? [block.businessBasis]
@@ -533,13 +520,14 @@ export class StudioRemixService {
         for (const key of ['column', 'denominatorColumn', 'weightColumn'])
           if (metric[key] && !(key === 'column' && metric.aggregation === 'COUNT'))
             metric[key] = mapping[metric[key]];
-        const metricColumns = [
-          metric.aggregation === 'COUNT' ? undefined : metric.column,
-          metric.denominatorColumn,
-          metric.weightColumn,
-        ].filter(Boolean);
+        if (metric.where)
+          metric.where = normalizeConditions(
+            metric.where.map(condition => ({ ...condition, column: mapping[condition.column] })),
+            effective.columns,
+          );
+        const operands = metricColumns(metric);
         if (targetBusinessBasis)
-          metric.businessBasis = sliceBusinessBasis(targetBusinessBasis, metricColumns);
+          metric.businessBasis = sliceBusinessBasis(targetBusinessBasis, operands);
         return {
           blockId: b.id,
           ...(targetBusinessBasis
@@ -547,7 +535,7 @@ export class StudioRemixService {
                 businessBasis: sliceBusinessBasis(
                   targetBusinessBasis,
                   [
-                    ...metricColumns,
+                    ...operands,
                     b.dimension ? mapping[b.dimension.column] : undefined,
                     b.defaultDateColumn ? mapping[b.defaultDateColumn] : undefined,
                   ].filter(Boolean),
@@ -561,7 +549,10 @@ export class StudioRemixService {
               }
             : {}),
           title: b.title,
-          description: b.description,
+          description:
+            metric.where && b.description === metricLabel(b.metric)
+              ? metricLabel(metric)
+              : b.description,
           kind: b.kind,
           display: { ...b.display },
           metric,

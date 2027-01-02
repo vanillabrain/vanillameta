@@ -10,6 +10,7 @@ import { dashboardRevision } from '../dashboard/dashboard-revision';
 import { exploreViewRevision, validateExploreViewState } from './explore-view-state';
 import { StudioReusePlan } from './studio-reuse-plan';
 import { PersistedReuseMetrics } from './reuse-metric-graph';
+import { metricLabel } from './metric-condition';
 export type SavedChartResult = {
   id: number;
   draft: any;
@@ -35,7 +36,7 @@ export async function persistStudioReuse(
       const definition = JSON.parse(r.definition);
       return {
         id: r.id,
-        label: definition.label,
+        label: metricLabel(definition),
         definitionVersion: definition.definitionVersion,
         definition,
       };

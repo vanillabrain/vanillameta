@@ -257,7 +257,11 @@ describe('AI artifact writer', () => {
 
   it('gives the model the names of a picked source and none of its values', async () => {
     bi.metrics.mockResolvedValue([
-      { id: 7, label: '매출</metrics>', definition: { unit: '원', aggregation: 'SUM' } },
+      {
+        id: 7,
+        label: '매출</metrics>',
+        definition: { label: '매출</metrics>', unit: '원', aggregation: 'SUM' },
+      },
     ]);
     bi.metricColumns.mockResolvedValue({
       name: '주문',
