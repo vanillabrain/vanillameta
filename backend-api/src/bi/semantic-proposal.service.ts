@@ -20,6 +20,8 @@ import {
 } from './semantic-proposal';
 import { Database } from '../database/entities/database.entity';
 import { spokenColumns } from './spoken-columns';
+import { dashboardStarters } from './dashboard-starters';
+import { quoteColumn } from '../ai/dashboard-draft';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { catalogActorContext, assertCatalogActor } from './source-classifications';
 import {
@@ -268,6 +270,45 @@ export class SemanticProposalService {
     const compiled = await this.compile(bound, actor, signal, authVersion);
     await this.guard(context, actor);
     return { ...compiled, ...intent };
+  }
+  /** What can be asked of a source, for someone who does not know yet. No model is called. */
+  async starters(sourceId: unknown, actor: number, authVersion: number) {
+    const initial = await this.bi.profile(sourceId, actor);
+    return this.connection.withDuckDBSnapshot(initial.sourceId, async () => {
+      const context = await this.context(initial.sourceId, actor, undefined, authVersion);
+      const { profile, basis, spoken } = context;
+      const [distinct] = (
+        await this.connection.queryDuckDB(
+          profile.sourceId,
+          `SELECT ${profile.columns
+            .map(({ name, temporal }, i) =>
+              temporal
+                ? `COUNT(DISTINCT ${quoteColumn(name)}) AS d${i}`
+                : `approx_count_distinct(${quoteColumn(name)}) AS d${i}`,
+            )
+            .join(', ')} FROM uploaded_data`,
+        )
+      ).datas;
+      const { starters, proposal } = dashboardStarters({
+        sourceId: profile.sourceId,
+        sourceRevision: profile.dataVersion,
+        name: profile.name,
+        rows: Number(profile.rowCount),
+        columns: businessProfile(profile, basis).columns.map((column, i) => ({
+          ...column,
+          label:
+            column.label && column.label !== column.name
+              ? column.label
+              : spoken.labels.get(column.name) ?? column.name,
+          distinct: Number(distinct[`d${i}`]),
+        })),
+      });
+      await this.guard(context, actor);
+      return {
+        starters,
+        proposal: { ...proposal, ...(basis ? { businessBasis: basis } : {}) },
+      };
+    });
   }
   /** UC023: classify a follow-up against the frozen preview before any save is authorized. */
   async question(body: any, actor: number, signal: AbortSignal | undefined, authVersion: number) {

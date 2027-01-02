@@ -22,6 +22,7 @@ type Props = {
   initialDatabaseId?: number;
   onSaved: (id: number, intent?: { publication: true; revision?: string }) => void;
 };
+import DashboardStarters from './DashboardStarters';
 import { validDraft, validPreview, responseData, errorMessage } from '../dashboardPreview';
 
 function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, initialDatabaseId, onSaved }: Props) {
@@ -45,6 +46,11 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
   const initialDraft = useRef(currentDraft);
   initialDraft.current = currentDraft;
   const activeRequest = useRef(false);
+  const previewTitle = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (preview) previewTitle.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [preview]);
 
   useEffect(() => {
     generationAbort.current?.abort();
@@ -78,7 +84,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
           available.some(source => Number(source.id) === initialDatabaseId)
         ) {
           setDatabaseId(initialDatabaseId);
-        }
+        } else if (structuredCreation && available.length === 1) setDatabaseId(Number(available[0].id));
       })
       .catch(err => {
         if (token === session.current) setError(errorMessage(err));
@@ -121,11 +127,13 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
     creationPublication.current = false;
   };
 
-  const generate = async () => {
-    if (activeRequest.current || !databaseId || !prompt.trim()) return;
+  /** With chosen questions there is nothing for a model to decide: they are a proposal already. */
+  const generate = async (chosen?: any) => {
+    if (activeRequest.current || !databaseId || (!chosen && !prompt.trim())) return;
     activeRequest.current = true;
     const token = session.current;
-    const previous = confirmedCreation.current?.proposal.sourceId === databaseId ? confirmedCreation.current : null;
+    const previous =
+      !chosen && confirmedCreation.current?.proposal.sourceId === databaseId ? confirmedCreation.current : null;
     setBusy('generate');
     creationRequest.current = null;
     creationPublication.current = false;
@@ -136,15 +144,17 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
         const controller = new AbortController();
         generationAbort.current = controller;
         const options = { timeout: 180000, signal: controller.signal };
-        const candidate = responseData(
-          await post(
-            previous ? '/bi/analysis-proposals/question' : '/bi/analysis-proposals',
-            previous
-              ? { proposal: previous.proposal, previewDigest: previous.previewDigest, prompt: prompt.trim() }
-              : { sourceId: databaseId, prompt: prompt.trim() },
-            options,
-          ),
-        );
+        const candidate = chosen
+          ? { proposal: chosen }
+          : responseData(
+              await post(
+                previous ? '/bi/analysis-proposals/question' : '/bi/analysis-proposals',
+                previous
+                  ? { proposal: previous.proposal, previewDigest: previous.previewDigest, prompt: prompt.trim() }
+                  : { sourceId: databaseId, prompt: prompt.trim() },
+                options,
+              ),
+            );
         if (token !== session.current) return;
         if (
           typeof candidate?.clarification === 'string' &&
@@ -155,7 +165,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
           setError(candidate.clarification);
           return;
         }
-        if (!validSemanticCandidate(candidate, databaseId))
+        if (!chosen && !validSemanticCandidate(candidate, databaseId))
           throw new Error('The generated dashboard is incomplete. Please try again.');
         const result = responseData(await post('/bi/analysis-proposals/preview', { proposal: candidate.proposal }, options));
         if (token !== session.current) return;
@@ -172,7 +182,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
         creationPublication.current = candidate.publicationRequested === true;
         setDraft(result.preview.draft);
         setPreview(result.preview);
-        setSemanticPlan({ ...result.plan, columnLabels: result.columnLabels ?? {} });
+        setSemanticPlan({ ...result.plan, columnLabels: new Map(Object.entries(result.columnLabels ?? {})) });
         setCanSave(true);
         if (candidate.saveRequested === true) {
           setBusy('save');
@@ -334,6 +344,9 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
                 {t('ai.noSources', { defaultValue: 'No data sources are available. Add a data source first.' })}
               </p>
             )}
+            {structuredCreation && databaseId && (
+              <DashboardStarters key={databaseId} sourceId={databaseId} disabled={!!busy} onChoose={generate} />
+            )}
             <TextField
               id="ai-dashboard-prompt"
               multiline
@@ -359,7 +372,8 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
               </p>
             )}
             <Button
-              onClick={generate}
+              onClick={() => generate()}
+              variant={structuredCreation && !prompt.trim() ? 'outline' : 'default'}
               disabled={!!busy || !databaseId || !prompt.trim() || sourceLoading}
               className="self-stretch sm:self-start"
             >
@@ -380,8 +394,12 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
                     })}
                   </Notice>
                 )}
-                <h3 className="text-xl [overflow-wrap:anywhere]">{preview.draft.title}</h3>
-                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.draft.explanation}</p>
+                <h3 ref={previewTitle} className="scroll-mt-4 text-xl [overflow-wrap:anywhere]">
+                  {preview.draft.title}
+                </h3>
+                {!semanticPlan && (
+                  <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{preview.draft.explanation}</p>
+                )}
                 {semanticPlan && (
                   <p role="status" className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                     {`지표 ${new Set(semanticPlan.measures.map(m => m.identity)).size}개 · 분류 ${
@@ -400,13 +418,13 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
                           {`${m.definition.label} · ${
                             m.action === 'reuse' ? '기존 지표 재사용' : '저장 시 새 지표 생성'
                           } · ${m.definition.aggregation}(${
-                            semanticPlan.columnLabels[m.definition.column] ?? m.definition.column
+                            semanticPlan.columnLabels.get(m.definition.column) ?? m.definition.column
                           })`}
                         </p>
                       ))}
                       {semanticPlan.dimensions.map(d => (
                         <p key={d.key} className="text-xs [overflow-wrap:anywhere]">{`분류: ${
-                          d.label === d.column ? semanticPlan.columnLabels[d.column] ?? d.label : d.label
+                          d.label === d.column ? semanticPlan.columnLabels.get(d.column) ?? d.label : d.label
                         } · ${d.type}`}</p>
                       ))}
                     </div>

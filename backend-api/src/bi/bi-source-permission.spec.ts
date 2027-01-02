@@ -496,6 +496,49 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     ]);
   });
 
+  it('suggests a dashboard from a file without a model, and previews all of it', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'orders.csv',
+      buffer: Buffer.from(
+        '주문번호,주문일,지점,금액\n' +
+          [...Array(12)]
+            .map(
+              (_, i) => `${1001 + i},2026-12-0${1 + (i % 4)},${i % 3 ? '강남,100' : '온라인,50'}`,
+            )
+            .join('\n'),
+      ),
+    });
+    const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
+    await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
+    const preview = async ({ draft }: any) => {
+      const run = ({ sql }: any) =>
+        worker.query(filename, `WITH source AS (SELECT * FROM uploaded_data) ${sql}`);
+      const widgets = [];
+      for (const widget of draft.widgets)
+        widgets.push([widget.title, (await run(widget)).datas.map(({ value }) => Number(value))]);
+      return { data: widgets };
+    };
+    const callLlm = jest.fn();
+    const proposals = new SemanticProposalService(
+      bi,
+      db,
+      { callLlm } as any,
+      { preview } as any,
+      (bi as any).connection,
+    );
+    const { proposal } = await proposals.starters('1', OWNER, 0);
+    const shown: any = await proposals.preview({ proposal }, OWNER, 0);
+    expect(shown.preview).toEqual([
+      ['금액 합계', [1000]],
+      ['건수', [12]],
+      ['주문일별 금액 합계', [250, 250, 250, 250]],
+      ['지점별 금액 합계', [800, 200]],
+      ['지점별 건수', [8, 4]],
+    ]);
+    expect(callLlm).not.toHaveBeenCalled();
+    await expect(proposals.starters('1', OUTSIDER, 0)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   const listed = async (id: number) => {
     const metrics = new MetricService(db.getRepository(Metric), {} as any);
     const access = new SourceAccessService(db, policy);
