@@ -1953,6 +1953,8 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
       expect(made.clarifications ?? []).toEqual([]);
       expect(made.preview.widgets.map(({ datas }: any) => datas.length)).toEqual([1, 2]);
       expect(made.preview.widgets[0].datas).toEqual([{ value: 4 }]);
+      for (const name of ['SALES_합계', 'sales_합계'.normalize('NFD')])
+        expect((await ask(`컬럼 ${name}를 더해 줘`)).clarifications ?? []).toEqual([]);
       for (const prompt of ['컬럼 sales를 더해 줘', '열 `할인`을 더해 줘'])
         expect((await ask(prompt)).clarifications[0].id).toBe('missingColumns');
     } finally {

@@ -352,11 +352,14 @@ export class StudioCreationService {
   private explicitFields(prompt: string, columns: { name: string }[]): string[] {
     const fields = new Set<string>();
     // In "컬럼 sales를" the ASCII word is the field, but in "컬럼 sales_합계" it is only the start of a column.
+    const folded = (text: string) => text.normalize('NFC').toLowerCase();
     const isStart = (match: RegExpMatchArray, word: string) =>
       columns.some(
         ({ name }) =>
           name.length > word.length &&
-          prompt.startsWith(name, match.index + match[0].length - word.length),
+          folded(prompt.slice(match.index + match[0].length - word.length)).startsWith(
+            folded(name),
+          ),
       );
     for (const match of prompt.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)) fields.add(match[1]);
     for (const match of prompt.matchAll(
