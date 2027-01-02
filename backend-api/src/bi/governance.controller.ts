@@ -82,7 +82,12 @@ export class GovernanceController {
       dashboardRevision: analysis.revision,
       sourceRevision: profile.dataVersion,
       columns: profile.columns.map(c => ({ name: c.name, type: c.type })),
-      blocks: blocks.map(b => ({ id: b.id, title: b.title, supported: b.supported })),
+      blocks: blocks.map(({ id, title, supported, condition }) => ({
+        id,
+        title,
+        supported,
+        ...(condition ? { condition } : {}),
+      })),
     });
   }
   @Post(':orgId/dashboards/:dashboardId/policy') async policy(
