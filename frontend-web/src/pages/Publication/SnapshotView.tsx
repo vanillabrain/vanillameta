@@ -2,6 +2,7 @@ import React from 'react';
 import { Card } from '@/components/ui/card';
 import { Notice } from '@/components/ui/notice';
 import { cn } from '@/lib/utils';
+import { grainText } from '@/api/metricCondition';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import StudioReport from '../Dashboard/Studio/StudioReport';
 import MetricTrend from '../Dashboard/Components/MetricTrend';
@@ -50,6 +51,14 @@ export default function SnapshotView({
       '--block-col-md': rects.gridColumn.md,
     };
   };
+  /** How its dates are grouped, and which rows it counts where the description has lost it. */
+  const note = (widget: any) =>
+    [
+      grainText(widget.type === 'CHART_LINE' && widget.timeGrain),
+      !widget.description?.includes(widget.condition) && widget.condition,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   return (
     <section aria-label={context === 'reuse' ? '복사본 미리보기' : '게시 결과'} className="min-w-0">
       <h2 className="my-3 text-lg leading-snug font-semibold [overflow-wrap:anywhere]">{snapshot.title}</h2>
@@ -98,6 +107,7 @@ export default function SnapshotView({
                 />
               </div>
             )}
+            {note(widget) && <p className="px-4 py-2 text-xs break-words text-muted-foreground">{note(widget)}</p>}
             {widget.type === 'BOARD_NUMERIC' && widget.presentation !== 'summary' && (
               <MetricTrend
                 title={widget.title}
