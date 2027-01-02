@@ -1022,6 +1022,7 @@ export default {
     startersRun: 'Preview the {{count}} I picked',
     startersLoading: 'Looking through the data…',
     startersFailed: 'Could not load suggestions. Describe what you want below.',
+    metricNameTaken: 'It was not saved, because a metric with the same calculation was deleted before. Leave out the questions that use it and pick again.',
     startersRetry: 'Preview again',
     sourceGone: 'This data source can no longer be used. Close this and pick your data again.',
     startersOwn: 'Not here? Describe it to the AI',

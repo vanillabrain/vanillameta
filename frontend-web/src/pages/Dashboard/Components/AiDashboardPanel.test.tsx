@@ -558,6 +558,28 @@ it('shows the numbers of questions that were chosen before it opened, and says w
   );
   await screen.findByText(/can no longer be used/);
 });
+it.each([
+  ['PLAN_CHANGED', 1, /PLAN_CHANGED/],
+  ['METRIC_NAME_CONFLICT', 0, /was deleted before/],
+])('says why a save of chosen questions was refused: %s', async (message, stale, text) => {
+  const onStale = vi.fn();
+  api.post.mockResolvedValueOnce(success(semantic()));
+  render(
+    <AiDashboardPanel
+      open
+      initialDatabaseId={7}
+      initialProposal={semantic().proposal}
+      onStale={onStale}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message } } });
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByText(text);
+  expect(onStale).toHaveBeenCalledTimes(stale);
+});
 it('suggests again from the new data when the old suggestions no longer fit it', async () => {
   api.get.mockResolvedValue(success(starters));
   await creation();

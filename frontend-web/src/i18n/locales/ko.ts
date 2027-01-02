@@ -1002,6 +1002,7 @@ export default {
     startersRun: '고른 {{count}}개로 미리보기',
     startersLoading: '데이터를 훑어보고 있습니다…',
     startersFailed: '추천을 불러오지 못했습니다. 아래에 직접 적어 주세요.',
+    metricNameTaken: '예전에 지운 지표와 계산이 같아 저장하지 못했습니다. 그 지표를 쓰는 질문을 빼고 다시 골라 주세요.',
     startersRetry: '다시 미리보기',
     sourceGone: '이 데이터 소스를 더는 쓸 수 없습니다. 창을 닫고 데이터를 다시 골라 주세요.',
     startersOwn: '찾는 것이 없으면 AI에게 직접 적어 주세요',

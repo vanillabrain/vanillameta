@@ -92,8 +92,45 @@ describe('questions for someone who does not know what to ask', () => {
     'cost_center',
     'sales_region',
     '누적생산수량',
+    '매출월',
+    '매출년월',
+    '매출일자',
+    '매출구분CD',
+    '매출구분_cd',
+    '매출구분값',
+    '매출구분(1=온라인 2=매장)',
+    'sales_type_cd',
+    'sales_type2',
+    '매출처',
+    '매출지점',
+    '비용항목',
+    '비용부서',
+    '결제수단',
+    'cost_dept',
+    'sales_rep',
+    'sales_org',
   ])('does not calculate with %s', name => {
     expect(titles([number(name)])).toEqual(['건수']);
+  });
+
+  it.each([
+    '매출',
+    '매출액',
+    '금액(원)',
+    '금액(단위: 천원)',
+    '금액_원',
+    '비용합계',
+    '매출구분별금액',
+    '방문 인원수',
+    'sales_amount',
+    'amount_krw',
+    'total_boxes',
+    '노출수',
+    '신규가입수',
+    '진료비 총액',
+    'qty_sold',
+  ])('adds up %s', name => {
+    expect(titles([number(name)])[0]).toBe(/합계$/.test(name) ? name : `${name} 합계`);
   });
 
   it('still adds up an amount that is split by a kind', () => {

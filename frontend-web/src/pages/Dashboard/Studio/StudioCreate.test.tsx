@@ -931,7 +931,7 @@ it('suggests questions for the chosen data, shows the numbers of the picked ones
   await act(async () => panel.props.onStale());
   expect(reads()).toBe(before + 1);
   expect(panel.props.open).toBe(false);
-  await screen.findByText(/데이터가 바뀌어 새로 읽었습니다/);
+  await screen.findByText(/데이터나 지표가 바뀌어 새로 읽었습니다/);
   cleanup();
   // Who only reads the data cannot save a dashboard of it.
   owned = false;

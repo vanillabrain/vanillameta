@@ -280,9 +280,16 @@ function AiDashboardPanelContent({
       } else onSaved(saved.id);
     } catch (err) {
       if (token === session.current) {
-        setError(errorMessage(err));
+        const message = errorMessage(err);
+        setError(
+          message === 'METRIC_NAME_CONFLICT'
+            ? t('ai.metricNameTaken', {
+                defaultValue: 'A metric with the same calculation was deleted before. Pick other questions.',
+              })
+            : message,
+        );
         const status = (err as any)?.response?.status;
-        if (initialProposal && status === 409) onStale?.();
+        if (initialProposal && /^(SOURCE|PLAN)_CHANGED$/.test(message)) onStale?.();
         const retryable = structuredCreation && (!status || status >= 500 || status === 408 || status === 429);
         setCanSave(!!retryable);
         if (!retryable) {

@@ -835,7 +835,7 @@ export default function StudioCreate() {
           onStale={async () => {
             setChosenQuestions(null);
             if (sourceId && (await choose(sourceId)))
-              setNotice('데이터가 바뀌어 새로 읽었습니다. 아래에서 질문을 다시 골라 주세요.');
+              setNotice('데이터나 지표가 바뀌어 새로 읽었습니다. 아래에서 질문을 다시 골라 주세요.');
           }}
           onSaved={(id, intent) =>
             navigate(
