@@ -22,6 +22,7 @@ export type GovernedBlock = {
     numberNotation: 'full' | 'compact';
     suffix?: string;
     presentation?: string;
+    timeGrain?: 'week' | 'month';
   };
 };
 /** Private server recipe. Never serialize sourceId, mandatory filters or metric definitions to a member. */
@@ -177,7 +178,12 @@ export function governedPlan(
     filters,
     queries: ids.map(id => {
       const block = recipe.blocks.find(b => b.id === id)!;
-      const dimension = block.dimension ? quoteColumn(block.dimension) : '';
+      const { timeGrain } = block.display;
+      const column = block.dimension ? quoteColumn(block.dimension) : '';
+      // As the dashboard shows them: by the first day of each week or month.
+      const dimension = timeGrain
+        ? `strftime(date_trunc('${timeGrain}', ${column}), '%Y-%m-%d')`
+        : column;
       return {
         block,
         sql: `${cte} SELECT ${dimension ? dimension + ' AS dimension, ' : ''}${metricExpression(

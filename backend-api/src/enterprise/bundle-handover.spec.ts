@@ -66,6 +66,7 @@ import { inspectSourceHandover } from './source-handover-basis';
 import { AiDashboardService } from '../ai/ai-dashboard.service';
 import { StudioService } from '../dashboard-studio/studio.service';
 import { StudioRun } from '../dashboard-studio/entities/studio-run.entity';
+import { canonicalMetricSql } from '../dashboard-studio/studio-remix-template';
 import { REPORT_COMMENT_ENTITIES } from '../reports/report-comment.entity';
 const entities = [
   User,
@@ -602,6 +603,101 @@ describe('UC051 atomic source and connected Studio dashboard bundle', () => {
         before[entities.indexOf(entity)],
       );
     expect(await fileState()).toEqual(filesBefore);
+  });
+  it('accepts a chart by week of a metric with a condition, and no other SQL in its place', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'weeks.csv',
+      buffer: Buffer.from('상태,금액,날짜\n완료,10,2026-12-21\n취소,20,2026-12-22\n'),
+    });
+    const connection: any = {
+      withDuckDBSnapshot: (_id: number, run: any) => run(),
+      captureDuckDBSnapshot: async () => ({ run: async (callback: any) => callback() }),
+      duckDBVersion: async () => 'a'.repeat(64),
+      isDuckDB: async () => true,
+      queryDuckDB: (_id: number, sql: string, bindings?: any[]) =>
+        worker.query(filename, sql, bindings),
+    };
+    if (!(await db.manager.findOneBy(Component, { type: 'CHART_LINE' })))
+      await db.manager.save(Component, {
+        type: 'CHART_LINE',
+        title: 'Line',
+        option: '{}',
+        useYn: 'Y',
+      });
+    const definition = {
+      schemaVersion: 1,
+      definitionVersion: 1,
+      sourceId,
+      tableName: 'uploaded_data',
+      label: '매출',
+      aggregation: 'SUM',
+      column: '금액',
+      where: [{ column: '상태', only: ['완료'] }],
+      unit: '',
+      decimalPlaces: 0,
+      numberNotation: 'plain',
+    };
+    const metric = await db.manager.save(Metric, {
+      name: 'weekly',
+      databaseId: sourceId,
+      tableName: 'uploaded_data',
+      aggregation: MetricAggregation.SUM,
+      expression: '금액',
+      definition: JSON.stringify(definition),
+    });
+    const profile = {
+      sourceId,
+      columns: [
+        { name: '상태', type: 'VARCHAR', numeric: false, temporal: false },
+        { name: '금액', type: 'BIGINT', numeric: true, temporal: false },
+        { name: '날짜', type: 'DATE', numeric: false, temporal: true },
+      ],
+    };
+    const { id } = (
+      await new AiDashboardService({} as any, connection, db.getRepository(Dashboard)).save(
+        {
+          draft: {
+            databaseId: sourceId,
+            title: 'Weekly',
+            explanation: '',
+            widgets: [
+              {
+                title: '주별',
+                description: '매출 · 상태가 완료',
+                type: 'CHART_LINE',
+                sql: canonicalMetricSql(definition, 'CHART_LINE', '날짜', profile),
+                valueField: 'value',
+                categoryField: 'dimension',
+                timeGrain: 'week',
+              },
+            ],
+          },
+        },
+        1,
+        {
+          schemaVersion: 2,
+          kind: 'structured-bi-dashboard',
+          sourceId,
+          items: [
+            {
+              sourceId,
+              metricId: metric.id,
+              definitionVersion: 1,
+              definition,
+              dimension: '날짜',
+              chart: 'line',
+            },
+          ],
+        },
+      )
+    ).data;
+    const blockers = async () =>
+      (await inspectTransfer(db.manager, [{ kind: 'dashboard', id, title: 'Weekly' }], 1)).blockers;
+    expect(await blockers()).toEqual([]);
+    const [{ widgetId }] = await db.manager.findBy(DashboardWidget, { dashboardId: id });
+    const { datasetId } = await db.manager.findOneByOrFail(Widget, { id: widgetId });
+    await db.manager.update(Dataset, datasetId, { query: 'SELECT 1 AS value' });
+    expect(await blockers()).toEqual(['unsupported_widget']);
   });
   it('standalone helpers remain strict and reject unverified exception objects', async () => {
     const manifest = [{ kind: 'dashboard', id: 101, title: 'Board 101' }];

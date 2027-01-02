@@ -21,6 +21,7 @@ import { EnterpriseGroupDelivery } from './entities/enterprise-group-delivery.en
 import { declaredHandoverSources } from './handover-dependencies';
 import { dashboardRevision } from '../dashboard/dashboard-revision';
 import { sourceQuery, validateDraft, widgetOptions } from '../ai/dashboard-draft';
+import { buildTimeChartQuery } from '../ai/dashboard-trend';
 import { renderValidatedQueryBindings } from '../common/validated-query-bindings';
 import { validateStudioDocument } from '../dashboard-studio/studio-document';
 import { metricLinkItems } from '../ai/metric-analysis-links';
@@ -45,6 +46,28 @@ const check = (v: unknown) => {
   if (!v) throw new Error('unsupported');
 };
 const parse = (s: string) => JSON.parse(s);
+/** The SQL that a save stores for a chart by day, week or month. The column of its dates comes from its metric link. */
+function groupedSql(widget: any, dimension: string | undefined, basis: any): string {
+  if (!widget.timeGrain || widget.timeGrain === 'auto') return widget.sql;
+  const column = basis?.columns.find(c => c.column === dimension);
+  const grouped =
+    dimension &&
+    buildTimeChartQuery(
+      widget.sql,
+      widget.valueField,
+      widget.categoryField,
+      dimension,
+      widget.timeGrain,
+      [],
+      {
+        timeZone: 'UTC',
+        columnType: column?.businessType === 'date' ? 'DATE' : column?.nativeType ?? 'TIMESTAMP',
+        basis,
+      },
+    );
+  check(grouped);
+  return grouped.sql;
+}
 
 /** Metadata only. Caller fences Dashboard parents before collecting, then ALL declared Sources. */
 export async function transferSourceIds(manager: EntityManager, ids: number[]) {
@@ -268,16 +291,14 @@ export async function inspectTransfer(
         );
       } else {
         check([...refs.sourceIds].every(id => id === draft.databaseId));
-        const raw = parse(dashboard.analysisDefinition);
         // First bounded implementation: canonical scope-free AI/Studio materialization only.
-        check(!raw.widgets.some(w => w.timeGrain && w.timeGrain !== 'auto'));
         const snapshot = dashboard.structuredDefinition
           ? parse(dashboard.structuredDefinition)
           : null;
+        const items = snapshot ? metricLinkItems(snapshot, draft) : [];
         if (snapshot) {
           check(snapshot.sourceId === draft.databaseId);
           check(!snapshot.studioFilters && !snapshot.studioDateRange && !snapshot.studioConditions);
-          const items = metricLinkItems(snapshot, draft);
           check(items.length === draft.widgets.length);
           const visit = (id: number, version: number, definition: any, depth = 0) => {
             check(
@@ -364,10 +385,11 @@ export async function inspectTransfer(
               })
             : [];
           const definition = draft.widgets[i];
+          const basis = definition?.businessBasis ?? draft.businessBasis;
           const query =
             definition &&
             sourceQuery(
-              definition.sql,
+              groupedSql(definition, items[i]?.dimension, basis),
               [],
               undefined,
               undefined,
@@ -376,7 +398,7 @@ export async function inspectTransfer(
               undefined,
               undefined,
               undefined,
-              definition.businessBasis ?? draft.businessBasis,
+              basis,
             );
           if (
             !widget ||

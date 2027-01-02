@@ -23,6 +23,7 @@ import { canonicalMetricSql } from '../dashboard-studio/studio-remix-template';
 import { studioDigest } from '../dashboard-studio/studio-legacy';
 import { serializedViewWrite } from '../dashboard/view-write-queue';
 import { BiService } from './bi.service';
+import { metricCondition } from './metric-condition';
 import { toCsv } from './bi-explore-export';
 import { sourceRevision as computeSourceRevision } from './source-revision';
 import {
@@ -384,6 +385,7 @@ export class GovernanceService {
           numberNotation: w.numberNotation ?? 'full',
           suffix: w.suffix ?? '',
           presentation: w.presentation ?? 'visual',
+          ...(['week', 'month'].includes(w.timeGrain) ? { timeGrain: w.timeGrain } : {}),
         },
       };
     });
@@ -680,6 +682,7 @@ export class GovernanceService {
         title: b.title,
         kind: b.kind,
         display: b.display,
+        ...(b.metric.where ? { condition: metricCondition(b.metric) } : {}),
       })),
       capabilities: {
         ai: scope.policy.allowAi && governanceAssistantEnabled() && aiEnabled(),
@@ -718,6 +721,7 @@ export class GovernanceService {
             title: block.title,
             kind: block.kind,
             display: block.display,
+            ...(block.metric.where ? { condition: metricCondition(block.metric) } : {}),
             valueField: 'value',
             ...(block.dimension ? { categoryField: 'dimension' } : {}),
             datas: result.map(r => ({
@@ -768,7 +772,7 @@ export class GovernanceService {
           rowAxis: b.categoryField ? { dimension: r.dimension } : null,
           columnAxis: null,
           measureId: null,
-          measureLabel: b.title,
+          measureLabel: b.condition ? `${b.title} · ${b.condition}` : b.title,
           value: r.value,
         })),
       );
