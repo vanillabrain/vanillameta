@@ -83,7 +83,8 @@ function cases(sql: string): string[] {
   for (let at = 0; at < all.length; at++) {
     const word = all[at];
     if (word === '(') {
-      const aggregate = /^(SUM|COUNT|COUNT_IF|AVG|MIN|MAX|MEDIAN)$/.test(all[at - 1]) && all[at - 1];
+      const aggregate =
+        /^(SUM|COUNT|COUNT_IF|AVG|MIN|MAX|MEDIAN)$/.test(all[at - 1]) && all[at - 1];
       open.push(aggregate ? { aggregate } : {});
     } else if (word === ')') {
       const closed = open.pop();
