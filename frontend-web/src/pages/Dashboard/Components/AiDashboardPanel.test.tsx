@@ -256,6 +256,26 @@ it('UC012 connects creation proposal → preview → receipt save, retains promp
     requestId: expect.any(String),
   });
 });
+it('shows the columns of an upload by the headers of its file', async () => {
+  await creation();
+  const base = semantic();
+  const shown = {
+    ...base,
+    plan: {
+      measures: [{ ...base.plan.measures[0], definition: { label: '합계', aggregation: 'SUM', column: '__' } }],
+      dimensions: [
+        { key: 'd', column: '___', label: '___', type: 'VARCHAR' },
+        { key: 'e', column: '____', label: '고객 등급', type: 'VARCHAR' },
+      ],
+    },
+    columnLabels: { __: '금액', ___: '지점', ____: '등급' },
+  };
+  api.post.mockResolvedValueOnce(success(base)).mockResolvedValueOnce(success(shown));
+  await start();
+  expect(await screen.findByText('합계 · 기존 지표 재사용 · SUM(금액)')).toBeTruthy();
+  expect(screen.getByText('분류: 지점 · VARCHAR')).toBeTruthy();
+  expect(screen.getByText('분류: 고객 등급 · VARCHAR')).toBeTruthy();
+});
 it('UC012 retries a lost save response with exactly the same requestId and payload', async () => {
   const view = await creation();
   await createPreview();

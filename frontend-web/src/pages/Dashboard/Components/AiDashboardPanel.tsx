@@ -172,7 +172,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
         creationPublication.current = candidate.publicationRequested === true;
         setDraft(result.preview.draft);
         setPreview(result.preview);
-        setSemanticPlan(result.plan);
+        setSemanticPlan({ ...result.plan, columnLabels: result.columnLabels ?? {} });
         setCanSave(true);
         if (candidate.saveRequested === true) {
           setBusy('save');
@@ -399,11 +399,15 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
                         <p key={m.key} className="text-xs [overflow-wrap:anywhere]">
                           {`${m.definition.label} · ${
                             m.action === 'reuse' ? '기존 지표 재사용' : '저장 시 새 지표 생성'
-                          } · ${m.definition.aggregation}(${m.definition.column})`}
+                          } · ${m.definition.aggregation}(${
+                            semanticPlan.columnLabels[m.definition.column] ?? m.definition.column
+                          })`}
                         </p>
                       ))}
                       {semanticPlan.dimensions.map(d => (
-                        <p key={d.key} className="text-xs [overflow-wrap:anywhere]">{`분류: ${d.label} · ${d.type}`}</p>
+                        <p key={d.key} className="text-xs [overflow-wrap:anywhere]">{`분류: ${
+                          d.label === d.column ? semanticPlan.columnLabels[d.column] ?? d.label : d.label
+                        } · ${d.type}`}</p>
                       ))}
                     </div>
                   )}

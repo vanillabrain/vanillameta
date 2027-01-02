@@ -19,6 +19,7 @@ import {
   semanticDigest,
 } from './semantic-proposal';
 import { Database } from '../database/entities/database.entity';
+import { spokenColumns } from './spoken-columns';
 import { serializeMetadataWork } from '../common/metadata-work';
 import { catalogActorContext, assertCatalogActor } from './source-classifications';
 import {
@@ -54,6 +55,7 @@ export class SemanticProposalService {
     const profile = await this.bi.profile(sourceId, actor);
     if (!profile.supported)
       throw new BadRequestException('준비된 DuckDB 파일 소스를 선택해 주세요.');
+    const spoken = spokenColumns(profile.columns, this.bi.fileHeaders(profile));
     const basis = frozen
       ? await resolveBusinessBasis(
           this.db.manager,
@@ -92,6 +94,7 @@ export class SemanticProposalService {
     }
     const context = {
       profile,
+      spoken,
       basis,
       authority,
       source,
@@ -142,7 +145,7 @@ export class SemanticProposalService {
       parent ? { ...parent, required: [] } : undefined,
       authVersion,
     );
-    const { profile, catalog, basis } = context;
+    const { profile, catalog, basis, spoken } = context;
     if (signal?.aborted) throw new Error('LLM_REQUEST_ABORTED');
     const raw = await this.ai.callLlm(
       [
@@ -181,13 +184,13 @@ export class SemanticProposalService {
             classification,
             classificationRef,
           }) => ({
-            name,
+            name: spoken.labels.get(name) ?? name,
             type,
             numeric,
             temporal,
             ...(basis
               ? {
-                  label,
+                  label: label === name ? spoken.labels.get(name) ?? name : label,
                   description,
                   unit,
                   businessType,
@@ -201,7 +204,7 @@ export class SemanticProposalService {
         catalog: catalog.slice(0, 30).map(({ id, definitionVersion, definition }) => ({
           metricId: id,
           definitionVersion,
-          definition,
+          definition: spoken.toModel(definition),
         })),
         request: body.prompt.trim(),
       }),
@@ -213,11 +216,13 @@ export class SemanticProposalService {
     await this.guard(context, actor);
     let proposal: any;
     try {
-      proposal = JSON.parse(
-        raw
-          .trim()
-          .replace(/^```(?:json)?\s*/i, '')
-          .replace(/\s*```$/, ''),
+      proposal = spoken.fromModel(
+        JSON.parse(
+          raw
+            .trim()
+            .replace(/^```(?:json)?\s*/i, '')
+            .replace(/\s*```$/, ''),
+        ),
       );
     } catch {
       throw new BadRequestException('제안을 해석하지 못했습니다. 질문을 다시 작성해 주세요.');
@@ -236,7 +241,7 @@ export class SemanticProposalService {
       shape(proposal, ['unsupported']);
       return {
         clarification:
-          '원본 열과 지원하는 집계로 어떤 지표·분류를 만들까요? 계산 기준을 구체적으로 알려 주세요.',
+          '이 화면에서는 아직 만들 수 없는 요청입니다. 조건으로 거르기(예: 완료된 주문만), 주·월로 묶기, 열끼리 더하거나 빼는 계산은 지원하지 않습니다. 조건 없이 열의 합계·평균·건수나 두 열의 비율, 그 분류별 차트로 다시 요청해 주세요.',
       };
     }
     const intent: { saveRequested?: true; publicationRequested?: true } = {};
@@ -367,7 +372,7 @@ export class SemanticProposalService {
       if ((await this.bi.profile(initial.sourceId, actor)).dataVersion !== initial.dataVersion)
         throw new ConflictException('SOURCE_CHANGED');
       await this.guard(context, actor);
-      return { ...compiled, preview };
+      return { ...compiled, preview, columnLabels: Object.fromEntries(context.spoken.labels) };
     });
   }
 }
