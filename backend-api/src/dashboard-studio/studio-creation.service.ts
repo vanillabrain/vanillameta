@@ -30,6 +30,9 @@ import { compileConditionDefinition, conditionColumns } from '../bi/source-condi
 import { BiService } from '../bi/bi.service';
 import { isDatabaseMetric } from '../bi/database-metric';
 import { metricFields } from '../bi/metric-expression';
+import { metricColumns, metricLabel } from '../bi/metric-condition';
+import { labelledColumns, matchConditions } from '../bi/condition-values';
+import { spokenColumns } from '../bi/spoken-columns';
 import { quoteColumn } from '../ai/dashboard-draft';
 import { assertNewRatio } from '../bi/semantic-proposal';
 import { AiService } from '../ai/ai.service';
@@ -73,6 +76,11 @@ import { aiNotConfigured, failureCode, isAiRefusal, llmFailure } from '../ai/ai-
 import { aiEnabled } from '../ai/providers/ai-resolve';
 
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+/** What a model is told of a condition: where it is, not the values of the data in it. */
+const withoutValues = (metric: any) =>
+  metric?.where
+    ? { ...metric, where: metric.where.map(({ column }) => ({ column, keep: true })) }
+    : metric;
 const kinds = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
 /**
  * The VM margin demo is our own fixture, so its amount columns have known units. Trust requires the
@@ -329,13 +337,13 @@ export class StudioCreationService {
     return /환불\s*(?:률|율|비율)|refund\s*(?:rate|ratio|percentage)/i.test(prompt);
   }
   /**
-   * What the creation contract cannot express yet: a top-N cut, a share of the whole, a calendar-grain trend.
+   * What the creation contract cannot express yet: a top-N cut, a share of the whole, a trend by quarter or year.
    * Initial requests, refinements and appended blocks share this gate. Text inside quotes or backticks
-   * (a quoted label such as '월별 매출', a backticked column) is ignored, so
-   * naming a label is not the same as asking for it. Korean words match literally, so an unquoted 월별 column
-   * name is still refused; English grain words need a word boundary, so a column such as monthly_revenue is not.
-   * Daily trends, plain category totals and a span such as '가장 최근 3개월' never match. Synonyms such as
-   * 월간 or 주간 are intentionally not covered yet.
+   * (a quoted label such as '분기별 매출', a backticked column) is ignored, so
+   * naming a label is not the same as asking for it. Korean words match literally, so an unquoted 분기별 column
+   * name is still refused; English grain words need a word boundary, so a column such as yearly_revenue is not.
+   * Trends by day, week or month, plain category totals and a span such as '가장 최근 3개월' never match. Synonyms such as
+   * 연간 are intentionally not covered yet.
    */
   private unsupportedRequest(prompt: string): string[] {
     const bare = prompt.replace(/"[^"\n]*"|'[^'\n]*'|“[^”\n]*”|「[^」\n]*」|`[^`\n]*`/g, ' ');
@@ -344,8 +352,7 @@ export class StudioCreationService {
       found.push('상위 N개 제한');
     if (/전체\s*대비|비중|점유율|share\s+of\s+total|%\s*of\s*total/i.test(bare))
       found.push('전체 대비 비중');
-    if (/월별|주별|분기별|연도별|\b(?:monthly|weekly|quarterly|yearly)\b/i.test(bare))
-      found.push('월·주·분기·연도 단위 추이');
+    if (/분기별|연도별|\b(?:quarterly|yearly)\b/i.test(bare)) found.push('분기·연도 단위 추이');
     return found;
   }
   /** Literal field references only; business labels remain the semantic planner's responsibility. */
@@ -591,8 +598,8 @@ export class StudioCreationService {
         column.temporal && (column.type.toUpperCase() === 'DATE' || column.businessType === 'date'),
     );
     const alternative = dailyBasis
-      ? '날짜 열과 집계할 열을 명시해 일 단위 추이를 요청하거나, 카테고리별 합계·평균·건수를 요청해 주세요.'
-      : '카테고리별 합계·평균·건수를 요청해 주세요. 일 단위 추이가 필요하면 먼저 데이터 소스에서 날짜 열의 업무 유형과 날짜 형식을 확인해 주세요.';
+      ? '날짜 열과 집계할 열을 명시해 일·주·월 단위 추이를 요청하거나, 카테고리별 합계·평균·건수를 요청해 주세요.'
+      : '카테고리별 합계·평균·건수를 요청해 주세요. 날짜별 추이가 필요하면 먼저 데이터 소스에서 날짜 열의 업무 유형과 날짜 형식을 확인해 주세요.';
     if (unsupported.length)
       return {
         ...base,
@@ -675,13 +682,21 @@ export class StudioCreationService {
                 'There is no Commerce snapshot for this source. source.analysisContext with timeBasis daily-demo is a server-verified VM-owned synthetic demo fixture, not Commerce: each uploaded_data row is one customer/day, day is its UTC date column, and revenue, cost and profit are recorded USD amounts (profit is the fixture profit column, not a stored metric definition). Use unit "USD" with decimalPlaces 2 for those amounts, "count" or "건" for counts and "%" for percentages; never relabel another currency and never infer units for an ordinary source. Scope is all-time with no inherited filters. Do not alter existing metric references.',
               ]
             : []),
-          'Return ONLY JSON {"requiredFields":[rawColumnName,...],"title":string,"semanticProposal":[{"title":string,"kind":"BOARD_NUMERIC"|"CHART_COLUMN"|"CHART_BAR"|"CHART_LINE","metric":existingReferenceOrNewDefinition,"dimension"?:{"column":string},"presentation":"visual"|"table"|"summary"}]}. One source, 1..6 blocks. Every proposed block must explicitly declare presentation; it is a top-level sibling of kind and metric, never inside metric or a display object.',
+          'Return ONLY JSON {"requiredFields":[rawColumnName,...],"title":string,"semanticProposal":[{"title":string,"kind":"BOARD_NUMERIC"|"CHART_COLUMN"|"CHART_BAR"|"CHART_LINE","metric":existingReferenceOrNewDefinition,"dimension"?:{"column":string},"timeGrain"?:"week"|"month","presentation":"visual"|"table"|"summary"}]}. One source, 1..6 blocks. Every proposed block must explicitly declare presentation; it is a top-level sibling of kind and metric, never inside metric or a display object.',
+          'When the user asks for 주별 or 월별 on a date column, use CHART_LINE with the top-level timeGrain "week" or "month", also when they ask for a bar chart. Never put timeGrain on another kind.',
           'First identify all raw fields required by the actual user request and declare them in requiredFields, including fields that are missing. Successful semantic responses require an explicit string array; omission and null are rejected. If any requested field or business measure is unavailable or its mapping is unclear, return only {"requiredFields":[...],"clarifications":[{"id":"missingColumns","question":"explain the missing requested fields and ask for a suitable source or explicit mapping","choices":[],"affectedBlockIds":[]}]}. Never compute substitute metrics or include semanticProposal/preview in that case. The only model clarification ID is missingColumns.',
           'Existing reference is ONLY {"id":number,"definitionVersion":number}. Include every selectedMetricId at least once, retaining its exact canonical reference, either as a block reference or as a FORMULA operand. Never rewrite selected metrics.',
           'Use presentation:"visual" by default for KPI and chart blocks. A dimension is required for charts and does not imply table presentation. When the user asks for a trend/line/bar/column chart, render it as visual. Use presentation:"table" on a grouped/time block only when the user explicitly asks for a table, and presentation:"summary" on BOARD_NUMERIC without a dimension only when an aggregate text summary is requested. A report can combine KPI, visual trend, grouped customer table and aggregate summary. Summary values are rendered only from the actual metric query; never invent numeric conclusions, narrative HTML or causal claims.',
           'A source column with nonAdditive:true is either an already aggregated distinct count or a numeric/boolean lookup attribute repeated across fact rows. Never SUM, AVG, COUNT_DISTINCT, MIN/MAX, cast, divide or reweight that column as a measure. Ask for the original fact-level measure or distinct identifier in missingColumns; never substitute row counts for a global unique total. A lookup model has one output row per fact row; lookup attributes are categorical labels. Count parent entities with COUNT_DISTINCT on the actual fact key, never COUNT(*) across a one-to-many child table. A file basename is not a full file path; use the requested identity.',
           'source.modelContext describes a validated fact-to-unique-lookup snapshot. The listed lookupAttributes are already connected categorical columns in this source; use them as dimensions without asking for another raw author/provider field. Unmatched fact rows remain with NULL labels. SUM an additive fact measure grouped by those labels is supported. Do not use a lookup attribute marked nonAdditive as a measure. No parent row count is implied; distinguish active fact-key counts from all registered parent entities.',
-          'New raw-column definition: {"label":string,"aggregation":"SUM"|"AVG"|"COUNT"|"COUNT_DISTINCT"|"MIN"|"MAX"|"RATIO_SUM"|"WEIGHTED_AVG","column":rawColumn,"denominatorColumn"?:rawColumn,"weightColumn"?:rawColumn,"scale"?:1|100,"unit"?:string,"decimalPlaces"?:0..6,"numberNotation"?:"plain"|"compact"}. Use only supplied raw columns. Never return SQL, code, free-form expression strings or invented columns.',
+          'New raw-column definition: {"label":string,"aggregation":"SUM"|"AVG"|"COUNT"|"COUNT_DISTINCT"|"MIN"|"MAX"|"RATIO_SUM"|"WEIGHTED_AVG","column":rawColumn,"denominatorColumn"?:rawColumn,"weightColumn"?:rawColumn,"scale"?:1|100,"unit"?:string,"decimalPlaces"?:0..6,"numberNotation"?:"plain"|"compact","where"?:conditions}. Use only supplied raw columns. Never return SQL, code, free-form expression strings or invented columns.',
+          'where: a list of at most 3 conditions, all of which must hold. One condition is {"column":rawColumn,"only":[words]}, {"column":rawColumn,"except":[words]} or {"column":rawColumn,"min"?:number,"max"?:number}. Only for SUM, AVG, MIN, MAX, COUNT and COUNT_DISTINCT. You are not shown the values of any column. Write the value as the person said it, without its particle or ending (완료된 주문만 is "완료", 취소 빼고 is except "취소"). Never translate it, never guess a code, never add other values that might mean the same. The server finds the real value and asks the person if it is not clear.',
+          'Put a condition only on a metric that the person wants limited. Never leave out a condition that was asked for. Leave the condition out of labels and titles: the app writes it next to them. Conditions on dates (지난달만, 2026년만), on ratios or weighted averages, quarters or years as groups, text search and arithmetic between columns are unsupported: never approximate them, and return the missingColumns clarification that says so. Return it also if it is unclear which column a condition is about.',
+          ...(parent
+            ? [
+                'A condition {"column","keep":true} in currentProposal is one whose values you are not shown. Return it as it is to keep it, a condition with words to replace it, and where:[] only if the user asks to remove the conditions.',
+              ]
+            : []),
           'To compose saved measures, a new FORMULA is ONLY {"label":string,"aggregation":"FORMULA","expression":node,"decimalPlaces":0..6,"numberNotation":"plain"|"compact"}. A node is {"metricId":catalogId,"definitionVersion":catalogVersion}, {"op":"add"|"subtract","left":node,"right":node}, or {"op":"ratio","left":node,"right":node,"scale":1|100}. Use only existing non-FORMULA catalog measures, same units for both sides, depth at most4, at most6 distinct references; no operand definitions, SQL, constants, unit overrides or invented metric IDs. The server pins definitions and infers units. For (revenue-cost)/revenue, inline the subtract node; do not invent a reference to the not-yet-saved profit. Missing measures still require clarification, never substitute a ratio for an unavailable amount.',
           'Business column labels are descriptions, never SQL identifiers. Resolve ambiguous names with missingColumns. category columns (including numeric codes) are dimensions, never SUM/AVG/MIN/MAX, ratio or weight operands. date columns, including declared string dates, are temporal dimensions, never arithmetic operands. Use raw physical column names. Units apply only to monetary/additive metrics; counts and ratios retain count/percentage units.',
           'Numeric blocks have no dimension. Other blocks require a raw column dimension, CHART_LINE requires temporal. Prefer reuse of exact existing metric definitions. Do not invent a refund denominator; obey refundDenominator and use refunded_orders/paid_orders for orders, refund_amount/revenue (or amount) for amount when available. If required columns are absent, return {"clarifications":[{"id":"missingColumns","question":"explain missing raw fields","choices":[],"affectedBlockIds":[]}]} instead.',
@@ -699,11 +714,28 @@ export class StudioCreationService {
             ...(analysisContext ? { analysisContext } : {}),
             ...(modelContext ? { modelContext } : {}),
           },
-          metrics: catalog,
+          // The same condition in a new definition is the same metric, so only a selected one has to be told.
+          metrics: catalog
+            .filter(metric => !metric.definition.where || selected.includes(metric.id))
+            .map(({ condition, ...metric }) =>
+              condition
+                ? {
+                    ...metric,
+                    label: metric.definition.label,
+                    definition: withoutValues(metric.definition),
+                  }
+                : metric,
+            ),
           selectedMetricIds: selected,
           ...(parent
             ? {
-                currentProposal: { title: parent.title, semanticProposal: parent.semanticProposal },
+                currentProposal: {
+                  title: parent.title,
+                  semanticProposal: parent.semanticProposal.map(block => ({
+                    ...block,
+                    metric: withoutValues(block.metric),
+                  })),
+                },
                 targetBlockIndex: body.targetBlockIndex,
               }
             : {}),
@@ -787,8 +819,27 @@ export class StudioCreationService {
       throw new BadRequestException('블록 수는 1~6개입니다.');
     if (parent && response.semanticProposal.length !== 1)
       throw new BadRequestException('후속 질문은 선택한 블록 하나만 변경할 수 있습니다.');
+    const conditioned = await this.conditions(
+      response.semanticProposal,
+      parent?.semanticProposal[body.targetBlockIndex]?.metric,
+      prompt,
+      { ...profile, columns: effective.columns },
+    );
+    await guardBasis();
+    if (conditioned.question)
+      return {
+        ...base,
+        clarifications: [
+          {
+            id: 'missingColumns',
+            question: conditioned.question,
+            choices: [],
+            affectedBlockIds: [],
+          },
+        ],
+      };
     let blocks = await Promise.all(
-      response.semanticProposal.map((block: any) =>
+      conditioned.blocks.map((block: any) =>
         this.validateBlock(
           block,
           profile,
@@ -912,6 +963,72 @@ export class StudioCreationService {
       return value;
     });
   }
+  /**
+   * Gives the conditions of new metrics the values that the person's words mean. There is no list to choose from
+   * here, so where that is not clear the question names the real values. `before` is the metric that is replaced.
+   */
+  private async conditions(blocks: any[], before: any, prompt: string, profile: any) {
+    const wheres = new Map<string, any[]>();
+    const measures: { key: string; where: any[] }[] = [];
+    for (const [index, { metric }] of blocks.map((block, i) => [i, block ?? {}] as const)) {
+      if (!metric || metric.id !== undefined || metric.aggregation === 'FORMULA') continue;
+      const where = metric.where ?? before?.where;
+      if (!Array.isArray(where)) continue;
+      const kept = where.map(condition =>
+        condition?.keep
+          ? before?.where?.find(({ column }) => column === condition.column)
+          : metric.where
+          ? undefined
+          : condition,
+      );
+      if (where.some((condition, i) => condition?.keep && !kept[i]))
+        return {
+          blocks,
+          question: '새 블록에 걸 조건의 열과 값을 적어 다시 요청해 주세요. 예: 주문상태가 완료',
+        };
+      wheres.set(String(index), kept);
+      measures.push({ key: String(index), where: where.filter((_, i) => !kept[i]) });
+    }
+    const matched = measures.some(({ where }) => where.length)
+      ? await this.connection.withDuckDBSnapshot(profile.sourceId, () =>
+          matchConditions({
+            measures,
+            columns: labelledColumns(
+              profile.columns,
+              spokenColumns(profile.columns, this.bi.fileHeaders(profile)).labels,
+            ),
+            prompt,
+            query: (sql, bindings) => this.connection.queryDuckDB(profile.sourceId, sql, bindings),
+            isQuotedExact: true,
+          }),
+        )
+      : undefined;
+    const [choice] = matched?.choices ?? [];
+    if (matched?.question || choice)
+      return {
+        blocks,
+        question:
+          matched.question ??
+          `«${choice.label}» 열에서 «${
+            choice.word
+          }»의 값을 정하지 못했습니다. 파일에 있는 값: ${choice.values
+            .slice(0, 8)
+            .map(value => `"${String(value).slice(0, 40)}"`)
+            .join(', ')}${
+            choice.values.length > 8 ? ` 외 ${choice.values.length - 8}개` : ''
+          }. 쓸 값을 따옴표로 묶어 다시 요청해 주세요.`.slice(0, 1000),
+      };
+    return {
+      blocks: blocks.map((block, index) => {
+        const kept = wheres.get(String(index));
+        if (!kept) return block;
+        const found = [...(matched?.wheres.get(String(index)) ?? [])];
+        const { where: _, ...metric } = block.metric;
+        const where = kept.map(condition => condition ?? found.shift());
+        return { ...block, metric: { ...metric, ...(where.length ? { where } : {}) } };
+      }),
+    };
+  }
   private async validateBlock(
     block: any,
     profile: any,
@@ -921,7 +1038,7 @@ export class StudioCreationService {
     actor: number,
     basis?: BusinessBasis,
   ) {
-    this.keys(block, ['title', 'kind', 'metric', 'dimension', 'presentation']);
+    this.keys(block, ['title', 'kind', 'metric', 'dimension', 'presentation', 'timeGrain']);
     const title = text(block.title, 300);
     if (!kinds.includes(block.kind)) throw new BadRequestException('지원하지 않는 블록입니다.');
     if (
@@ -933,6 +1050,11 @@ export class StudioCreationService {
       )
     )
       throw new BadRequestException('표와 집계 요약의 지표 종류를 확인해 주세요.');
+    if (
+      block.timeGrain !== undefined &&
+      (block.kind !== 'CHART_LINE' || !['week', 'month'].includes(block.timeGrain))
+    )
+      throw new BadRequestException('주별·월별로 묶기는 날짜 열의 선 차트에서만 할 수 있습니다.');
     let metric: any;
     if (block.metric?.id !== undefined) {
       this.keys(block.metric, ['id', 'definitionVersion']);
@@ -1036,8 +1158,13 @@ export class StudioCreationService {
       blockId: 'new:' + randomUUID(),
       title,
       kind: block.kind,
-      ...(block.presentation !== undefined
-        ? { display: { presentation: block.presentation } }
+      ...(block.presentation !== undefined || block.timeGrain !== undefined
+        ? {
+            display: {
+              ...(block.presentation !== undefined ? { presentation: block.presentation } : {}),
+              ...(block.timeGrain !== undefined ? { timeGrain: block.timeGrain } : {}),
+            },
+          }
         : {}),
       ...(basis
         ? {
@@ -1071,6 +1198,7 @@ export class StudioCreationService {
       'unit',
       'decimalPlaces',
       'numberNotation',
+      'where',
     ]);
     if (
       (input.schemaVersion !== undefined && input.schemaVersion !== 1) ||
@@ -1125,7 +1253,7 @@ export class StudioCreationService {
         const dimension = b.dimension?.column;
         return {
           title: b.title,
-          description: b.metric.label,
+          description: metricLabel(b.metric),
           type: b.kind,
           sql: canonicalMetricSql(b.metric, b.kind, dimension, profile, b.dimension?.businessBasis),
           ...(b.businessBasis ? { businessBasis: b.businessBasis } : {}),
@@ -1281,11 +1409,7 @@ export class StudioCreationService {
           metric.formula.operands.flatMap(operand => this.metricColumns(operand.definition)),
         ),
       ];
-    return [
-      metric.aggregation === 'COUNT' ? undefined : metric.column,
-      metric.denominatorColumn,
-      metric.weightColumn,
-    ].filter(Boolean);
+    return metricColumns(metric);
   }
   async validateBusinessDates(blocks: any[], profile: any, context?: BusinessBasis) {
     const seen = new Set<string>();
