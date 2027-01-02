@@ -28,21 +28,28 @@ describe('spokenColumns', () => {
     expect(spoken.fromModel({ column: '*' })).toEqual({ column: '*' });
   });
 
-  it('keeps the name of a column whose header could mean another one', () => {
+  it('tells two columns apart whose headers say the same', () => {
     const spoken = spokenColumns(
-      columns('__', '___', '____', 'Total_Amount'),
+      columns('__', 'memo', '____', 'Total_Amount', '_'),
       new Map([
-        ['__', '금액'],
-        ['___', '금액'],
+        ['__', '메모'],
+        ['memo', '메모'],
         ['____', '지점이름'],
         ['Total_Amount', 'Total Amount'],
+        ['_', '%'],
       ]),
     );
-    expect(['__', '___', '____', 'Total_Amount'].map(spoken.nameOf)).toEqual([
-      '__',
-      '___',
-      '지점이름',
-      'Total_Amount',
+    expect([...spoken.labels]).toEqual([
+      ['__', '메모 (__)'],
+      ['memo', '메모 (memo)'],
+      ['____', '지점이름'],
+      ['_', '%'],
+    ]);
+    expect(spoken.fromModel({ column: '메모 (memo)' })).toEqual({ column: 'memo' });
+    // Neither is taken for one of the columns: the compiler refuses a name that the data has not.
+    expect(spoken.fromModel([{ column: '메모' }, { column: '메모 (___)' }])).toEqual([
+      { column: '메모' },
+      { column: '메모 (___)' },
     ]);
   });
 });

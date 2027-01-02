@@ -489,7 +489,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     expect(proposed.proposal.dimensions).toEqual([{ key: 'd', column: '___' }]);
     const shown: any = await proposals.preview({ proposal: proposed.proposal }, OWNER, 0);
     expect(shown.previewDigest).toBe(proposed.previewDigest);
-    expect(shown.columnLabels).toMatchObject({ __: '금액', Total_Amount: 'Total Amount' });
+    expect(shown.columnLabels).toMatchObject({ __: '금액', ___: '지점' });
     expect(shown.preview).toEqual([
       { dimension: '강남', value: 1500 },
       { dimension: '온라인', value: 500 },
