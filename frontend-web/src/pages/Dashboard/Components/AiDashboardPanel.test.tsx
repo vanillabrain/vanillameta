@@ -488,7 +488,7 @@ it('shows what the data can answer, and previews the chosen questions without as
   api.get.mockResolvedValue(success(starters));
   const view = await creation();
   const third = await screen.findByRole('checkbox', { name: '질문 3' });
-  expect(api.get).toHaveBeenCalledWith('/bi/analysis-proposals/starters', { sourceId: 7 });
+  expect(api.get).toHaveBeenCalledWith('/bi/analysis-proposals/starters', { sourceId: 7 }, { timeout: 60000 });
   expect(screen.getAllByRole('checkbox').map(box => box.getAttribute('aria-checked'))).toEqual([
     'true',
     'true',
@@ -517,6 +517,40 @@ it('shows what the data can answer, and previews the chosen questions without as
   api.post.mockResolvedValueOnce(success({ id: 21 }));
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() => expect(view.onSaved).toHaveBeenCalledWith(21));
+});
+it('shows the numbers of questions that were chosen before it opened, and says when the data has changed', async () => {
+  const proposal = semantic().proposal;
+  const open = (onStale = vi.fn()) => {
+    render(
+      <AiDashboardPanel
+        open
+        initialDatabaseId={7}
+        initialProposal={proposal}
+        onStale={onStale}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    return onStale;
+  };
+  api.post.mockResolvedValueOnce(success(semantic()));
+  const unchanged = open();
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  expect(api.post.mock.calls.map(([url, body]) => [url, body])).toEqual([['/bi/analysis-proposals/preview', { proposal }]]);
+  expect(api.get).not.toHaveBeenCalled();
+  expect(unchanged).not.toHaveBeenCalled();
+  cleanup();
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'changed' } } });
+  const changed = open();
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+});
+it('suggests again from the new data when the old suggestions no longer fit it', async () => {
+  api.get.mockResolvedValue(success(starters));
+  await creation();
+  await screen.findByRole('checkbox', { name: '질문 3' });
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'changed' } } });
+  fireEvent.click(screen.getByRole('button', { name: /I picked/ }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
 });
 it('still takes a typed request where the suggestions do not load', async () => {
   api.get.mockRejectedValue(new Error('down'));

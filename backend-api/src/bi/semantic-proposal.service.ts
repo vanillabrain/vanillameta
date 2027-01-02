@@ -277,12 +277,14 @@ export class SemanticProposalService {
     return this.connection.withDuckDBSnapshot(initial.sourceId, async () => {
       const context = await this.context(initial.sourceId, actor, undefined, authVersion);
       const { profile, basis, spoken } = context;
+      // A line is cut at 500 points, so how many dates there are has to be exact.
+      const columns = businessProfile(profile, basis).columns;
       const [distinct] = (
         await this.connection.queryDuckDB(
           profile.sourceId,
           `SELECT ${profile.columns
-            .map(({ name, temporal }, i) =>
-              temporal
+            .map(({ name }, i) =>
+              columns[i].temporal
                 ? `COUNT(DISTINCT ${quoteColumn(name)}) AS d${i}`
                 : `approx_count_distinct(${quoteColumn(name)}) AS d${i}`,
             )
@@ -294,7 +296,7 @@ export class SemanticProposalService {
         sourceRevision: profile.dataVersion,
         name: profile.name,
         rows: Number(profile.rowCount),
-        columns: businessProfile(profile, basis).columns.map((column, i) => ({
+        columns: columns.map((column, i) => ({
           ...column,
           label:
             column.label && column.label !== column.name

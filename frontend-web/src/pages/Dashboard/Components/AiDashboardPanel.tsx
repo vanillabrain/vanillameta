@@ -20,12 +20,25 @@ type Props = {
   dashboardId?: number;
   currentDraft?: any;
   initialDatabaseId?: number;
+  /** Questions that were chosen on the page that opens this: their numbers are shown at once. */
+  initialProposal?: any;
+  /** The data has changed since the questions were suggested. */
+  onStale?: () => void;
   onSaved: (id: number, intent?: { publication: true; revision?: string }) => void;
 };
 import DashboardStarters from './DashboardStarters';
 import { validDraft, validPreview, responseData, errorMessage } from '../dashboardPreview';
 
-function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, initialDatabaseId, onSaved }: Props) {
+function AiDashboardPanelContent({
+  open,
+  onClose,
+  dashboardId,
+  currentDraft,
+  initialDatabaseId,
+  initialProposal,
+  onStale,
+  onSaved,
+}: Props) {
   const { t } = useTranslation();
   const structuredCreation = dashboardId === undefined && !currentDraft;
   const [semanticPlan, setSemanticPlan] = useState<any>(null);
@@ -46,6 +59,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
   const initialDraft = useRef(currentDraft);
   initialDraft.current = currentDraft;
   const activeRequest = useRef(false);
+  const [starterRound, setStarterRound] = useState(0);
   const previewTitle = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -84,7 +98,8 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
           available.some(source => Number(source.id) === initialDatabaseId)
         ) {
           setDatabaseId(initialDatabaseId);
-        } else if (structuredCreation && available.length === 1) setDatabaseId(Number(available[0].id));
+        } else if (structuredCreation && initialDatabaseId === undefined && available.length === 1)
+          setDatabaseId(Number(available[0].id));
       })
       .catch(err => {
         if (token === session.current) setError(errorMessage(err));
@@ -219,7 +234,13 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
     } catch (err) {
       if (token === session.current) {
         setError(errorMessage(err));
-        if ((err as any)?.response?.status === 409) confirmedCreation.current = null;
+        if ((err as any)?.response?.status === 409) {
+          confirmedCreation.current = null;
+          if (chosen) {
+            setStarterRound(round => round + 1);
+            onStale?.();
+          }
+        }
       }
     } finally {
       if (token === session.current) {
@@ -228,6 +249,10 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
       }
     }
   };
+
+  useEffect(() => {
+    if (open && initialProposal && databaseId === initialProposal.sourceId) void generate(initialProposal);
+  }, [open, initialProposal, databaseId]);
 
   const persist = async (token: number, request: any, publication = false) => {
     try {
@@ -318,7 +343,7 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
               </Label>
               <Select
                 value={databaseId === '' ? '' : String(databaseId)}
-                disabled={!!busy || sourceLoading}
+                disabled={!!busy || sourceLoading || !!initialProposal}
                 onValueChange={value => {
                   setDatabaseId(Number(value));
                   creationRequest.current = null;
@@ -344,8 +369,13 @@ function AiDashboardPanelContent({ open, onClose, dashboardId, currentDraft, ini
                 {t('ai.noSources', { defaultValue: 'No data sources are available. Add a data source first.' })}
               </p>
             )}
-            {structuredCreation && databaseId && (
-              <DashboardStarters key={databaseId} sourceId={databaseId} disabled={!!busy} onChoose={generate} />
+            {structuredCreation && !initialProposal && databaseId && (
+              <DashboardStarters
+                key={`${databaseId}:${starterRound}`}
+                sourceId={databaseId}
+                disabled={!!busy}
+                onChoose={generate}
+              />
             )}
             <TextField
               id="ai-dashboard-prompt"

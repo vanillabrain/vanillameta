@@ -25,6 +25,8 @@ import {
   StudioSource,
   validateCreationProposal,
 } from './studioCreation';
+import AiDashboardPanel from '../Components/AiDashboardPanel';
+import DashboardStarters from '../Components/DashboardStarters';
 import StudioSourcePicker from './StudioSourcePicker';
 import { StudioSampleId } from './studioDemoSamples';
 import StudioSemanticReview from './StudioSemanticReview';
@@ -66,6 +68,7 @@ export default function StudioCreate() {
     [notice, setNotice] = useState('');
   const [proposal, setProposal] = useState<CreationProposal | null>(null),
     [answers, setAnswers] = useState<Record<string, string>>({});
+  const [chosenQuestions, setChosenQuestions] = useState<any>(null);
   const [refining, setRefining] = useState(false),
     [saveUncertain, setSaveUncertain] = useState(false);
   const [recovery, setRecovery] = useState<CreationConfirmation | null>(null);
@@ -669,6 +672,16 @@ export default function StudioCreate() {
                 <span className="studio-eyebrow">02 · 만들고 싶은 분석</span>
                 <h2 id="studio-request-heading">어떤 내용을 보고 싶으세요?</h2>
                 <p>총매출과 환불액, 날짜별 추세처럼 필요한 내용을 자연스럽게 적어 주세요.</p>
+                {sourceId && profile && profile.rowCount !== '0' && (
+                  <div className="mt-5">
+                    <DashboardStarters
+                      key={`${sourceId}:${profile.dataVersion}`}
+                      sourceId={sourceId}
+                      disabled={locked}
+                      onChoose={setChosenQuestions}
+                    />
+                  </div>
+                )}
                 {basis && <BusinessBasisDetails basis={basis.businessBasis} />}
                 {metrics.length > 0 && (
                   <StudioMetricPicker
@@ -813,6 +826,20 @@ export default function StudioCreate() {
             )}
           </>
         )}
+        <AiDashboardPanel
+          open={!!chosenQuestions}
+          initialDatabaseId={chosenQuestions?.sourceId}
+          initialProposal={chosenQuestions}
+          onClose={() => setChosenQuestions(null)}
+          onStale={() => sourceId && choose(sourceId)}
+          onSaved={(id, intent) =>
+            navigate(
+              intent?.publication
+                ? `/dashboard/${id}/publication${intent.revision ? `?savedRevision=${intent.revision}` : ''}`
+                : `/dashboard/${id}`,
+            )
+          }
+        />
       </main>
     </div>
   );

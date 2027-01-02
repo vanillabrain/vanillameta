@@ -25,7 +25,7 @@ const only = (proposal: any, picked: string[]) => {
 
 type Props = { sourceId: number; disabled: boolean; onChoose: (proposal: any) => void };
 
-/** For someone who does not know yet what to ask of their data. Key it by the source. */
+/** For someone who does not know yet what to ask of their data. Key it by the source and its version. */
 function DashboardStarters({ sourceId, disabled, onChoose }: Props) {
   const { t } = useTranslation();
   const [found, setFound] = useState<Starters | 'loading' | 'failed'>('loading');
@@ -33,7 +33,8 @@ function DashboardStarters({ sourceId, disabled, onChoose }: Props) {
 
   useEffect(() => {
     let current = true;
-    get('/bi/analysis-proposals/starters', { sourceId })
+    // A large file, or one that waits behind an import, takes longer than other reads.
+    get('/bi/analysis-proposals/starters', { sourceId }, { timeout: 60000 })
       .then(response => {
         if (!current) return;
         const data = responseData(response);
@@ -69,7 +70,7 @@ function DashboardStarters({ sourceId, disabled, onChoose }: Props) {
           })}
         </p>
       </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-2">
         {found.starters.map(({ key, chart, question }) => {
           const Icon = ICONS[chart];
           return (

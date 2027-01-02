@@ -54,12 +54,28 @@ describe('questions for someone who does not know what to ask', () => {
     ]);
   });
 
-  it.each(['나이', '단가', '할인율(%)', '현재고', 'bounce_rate', 'unitPrice', '처음 보는 말'])(
-    'never adds up %s',
-    name => {
-      expect(titles([number(name)])).toEqual([`${name} 평균`, '건수']);
-    },
-  );
+  it.each([
+    '나이',
+    '단가',
+    '할인율(%)',
+    '현재고',
+    'bounce_rate',
+    'unitPrice',
+    '처음 보는 말',
+    'unit_cost',
+    'cost_per_order',
+    'profit_margin',
+    'active_users',
+    '1인당매출',
+    '1인당 교육비',
+    '전년대비',
+    '회원수',
+    '시가총액',
+    '남은수량',
+    '구성비',
+  ])('never adds up %s', name => {
+    expect(titles([number(name)])).toEqual([`${name} 평균`, '건수']);
+  });
 
   it.each(['주문번호', '우편번호', 'customer_id', 'accountNo', '연도', 'year', '누적생산수량'])(
     'does not calculate with %s',
@@ -72,8 +88,18 @@ describe('questions for someone who does not know what to ask', () => {
     expect(titles([number('지연여부', 2)])).toEqual(['건수']);
   });
 
-  it('does not add up what the owner of the data says does not add up', () => {
-    expect(titles([number('금액', 80, { nonAdditive: true })])).toContain('금액 평균');
+  it('calculates nothing with a column that the server refuses to calculate', () => {
+    expect(titles([number('금액', 80, { nonAdditive: true }), text('지점', 4)])).toEqual([
+      '건수',
+      '지점별 건수',
+    ]);
+  });
+
+  it('leaves out a unit that the preview would refuse', () => {
+    const { measures } = made([
+      number('금액', 80, { unit: '아주 길게 적은 금액의 단위' }),
+    ]).proposal;
+    expect(measures[0].definition.unit).toBe('');
   });
 
   it('only counts where there is nothing to calculate', () => {

@@ -78,6 +78,7 @@ export class SemanticProposalController {
     }
   }
   @Header('Cache-Control', 'no-store')
+  @UserThrottle('read')
   @Get('starters')
   async starters(@Query('sourceId') sourceId: string, @Req() req) {
     return {
