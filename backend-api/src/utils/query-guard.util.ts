@@ -7,7 +7,7 @@ const KEYWORDS =
 const WRITE_KEYWORD = new RegExp(`^${KEYWORDS}$`, 'iu');
 // SQL Server ends 0x1F and 1e where the next letter cannot belong to them, and reads a keyword from there.
 const AFTER_NUMBER = new RegExp(
-  `(?<!${SQL_WORD_PART})(?:0x[0-9a-f]*|[0-9][0-9_]*(?:[.][0-9_]*)?e[0-9_]*)${KEYWORDS}(?!${SQL_WORD_PART})`,
+  `(?<!${SQL_WORD_PART})(?:0x[0-9a-f]*|[0-9][0-9_]*(?:[.][0-9_]*)?e[0-9_]*)(?:${KEYWORDS}|backup|restore)(?!${SQL_WORD_PART})`,
   'iu',
 );
 const WORDS = new RegExp(`${SQL_WORD_PART}+`, 'gu');
@@ -21,7 +21,9 @@ function writes(sql: string) {
     words.some(word => WRITE_KEYWORD.test(word)) ||
     // A column can be called backup. Only with one of these words is it a statement of SQL Server.
     (words.some(word => /^(backup|restore)$/i.test(word)) &&
-      words.some(word => /^(database|log|certificate|master)$/i.test(word)))
+      words.some(word =>
+        /^(database|log|tran|transaction|certificate|master|symmetric)$/i.test(word),
+      ))
   );
 }
 /** Without the semicolons and spaces at its end. A regular expression is slow on many of them. */

@@ -48,6 +48,9 @@ describe('query-guard.util', () => {
       'SELECT 1 SHUTDOWN',
       'SELECT 1 DENY SELECT ON t TO a',
       "SELECT 1 BACKUP DATABASE d TO DISK='x'",
+      "SELECT 1 BACKUP SYMMETRIC KEY k TO FILE='x'",
+      'SELECT 1ebackup database d',
+      'SELECT 0x1Frestore database d',
       'SELECT $1into 백업 FROM t',
       'SELECT 1 1exec sp_who',
     ])('쓰기/다중 쿼리 차단: %s', q => {
