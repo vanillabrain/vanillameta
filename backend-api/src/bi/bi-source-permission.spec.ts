@@ -395,6 +395,14 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     expect(await making(OWNER)).toMatchObject({ canMake: false });
   });
 
+  /** A file from before the import kept Korean: 금액 is __ in its data, also after its next upload. */
+  const importOld = (csv: string, columns: Record<string, string>) =>
+    worker.importFile(
+      { originalname: 'orders.csv', buffer: Buffer.from(csv) },
+      [],
+      Object.entries(columns).map(([name, header]) => ({ name, header, type: '' })),
+    );
+
   it('names the columns of a file as people do: as in the catalog, or else as in the file', async () => {
     const { filename } = await worker.importFile({
       originalname: 'orders.csv',
@@ -409,33 +417,31 @@ describe('UC051 source grants across Explore, catalog and export', () => {
     const names = async () =>
       (await bi.metricMaking(1, OWNER)).columns.map(({ name, label = name }) => [name, label]);
     expect(await names()).toEqual([
-      ['_______', '금액 & 세금'],
-      ['___s__', "할인's 율 · ___s__"],
+      ['금액___세금', '금액 & 세금'],
+      ['할인_s_율', "할인's 율"],
       ['plain', 'plain'],
     ]);
     const { sourceRevision, version, columns } = await catalog.read({ sourceId: 1 }, OWNER);
     const draft = { sourceId: 1, sourceRevision, version, label: 'Orders', description: '' };
     const named = columns.map(({ column }: any) => ({
       column,
-      label: column === '___s__' ? '할인율' : column,
+      label: column === '할인_s_율' ? '할인율' : column,
       description: '',
       unit: '',
     }));
     await catalog.save({ ...draft, columns: named }, OWNER);
     expect(await names()).toEqual([
-      ['_______', '금액 & 세금'],
-      ['___s__', '할인율 · ___s__'],
+      ['금액___세금', '금액 & 세금'],
+      ['할인_s_율', '할인율 · 할인_s_율'],
       ['plain', 'plain'],
     ]);
   });
 
   it('talks with the model about a dashboard in the headers of the file, and compiles the columns of the data', async () => {
-    const { filename } = await worker.importFile({
-      originalname: 'orders.csv',
-      buffer: Buffer.from(
-        '금액,지점,점수(점),점수[점],Total Amount\n1500,강남,1,2,3\n500,온라인,1,2,3\n',
-      ),
-    });
+    const { filename } = await importOld(
+      '금액,지점,점수(점),점수[점],Total Amount\n1500,강남,1,2,3\n500,온라인,1,2,3\n',
+      { __: '금액', ___: '지점' },
+    );
     const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
     await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
     const saved = await bi.createMetric({ ...metricBody(), column: '__' }, OWNER, 0);
@@ -548,9 +554,9 @@ describe('UC051 source grants across Explore, catalog and export', () => {
   };
 
   it('lists the saved metrics with the headers of their columns, to who has the source, also while a file is gone', async () => {
-    const { filename } = await worker.importFile({
-      originalname: 'orders.csv',
-      buffer: Buffer.from('금액,결제일\n1.5,2026-12-21\n'),
+    const { filename } = await importOld('금액,결제일\n1.5,2026-12-21\n', {
+      __: '금액',
+      ___: '결제일',
     });
     const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
     await db.getRepository(Database).update({ id: 1 }, { connectionConfig });
@@ -575,10 +581,7 @@ describe('UC051 source grants across Explore, catalog and export', () => {
   });
 
   it('lists the metrics soon while the file worker is busy, and asks it no more on another load', async () => {
-    const { filename } = await worker.importFile({
-      originalname: 'orders.csv',
-      buffer: Buffer.from('금액\n1.5\n'),
-    });
+    const { filename } = await importOld('금액\n1.5\n', { __: '금액' });
     const connectionConfig = JSON.stringify({ client: 'duckdb', connection: { filename } });
     const [first] = await db.getRepository(Database).findBy({ id: 1 });
     await db

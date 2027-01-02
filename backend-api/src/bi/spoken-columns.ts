@@ -14,9 +14,10 @@ const renamed = (value: any, names: Map<string, string>): any => {
 };
 
 /**
- * An upload turns 금액 into __ and 지점 into ___. A model that is told both can still miscount the underscores and
- * sum another column, so it only reads and writes the header of the file. Where that could mean something
- * else as well, such as another column or the * of a count, the place of the column follows it.
+ * An older upload turned 금액 into __ and 지점 into ___, and one now turns 금액(원) into 금액_원_. A model that is
+ * told both can still miscount the underscores and sum another column, so it only reads and writes the header of
+ * the file. Where that could mean something else as well, such as another column or the * of a count, the place of
+ * the column follows it.
  */
 export function spokenColumns(columns: { name: string }[], headers: ReadonlyMap<string, string>) {
   const uses = new Map<string, number>();

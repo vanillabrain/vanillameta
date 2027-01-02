@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import { assertReadOnlyQuery, assertSafeIdentifier } from './query-guard.util';
+import { assertReadOnlyQuery, assertSafeColumn, assertSafeIdentifier } from './query-guard.util';
 
 describe('query-guard.util', () => {
   describe('assertReadOnlyQuery', () => {
@@ -10,6 +10,8 @@ describe('query-guard.util', () => {
       'show tables',
       'EXPLAIN SELECT 1',
       'SELECT * FROM users;',
+      'SELECT sum(call수) FROM t',
+      'SELECT update일시, 수drop, _into, into2 FROM t',
     ])('읽기 쿼리 허용: %s', q => {
       expect(() => assertReadOnlyQuery(q)).not.toThrow();
     });
@@ -22,6 +24,13 @@ describe('query-guard.util', () => {
       "UPDATE users SET name = 'x'",
       'CREATE TABLE t (id int)',
       'SELECT * INTO backup FROM users',
+      'SELECT 금액 INTO\u3000백업 FROM t',
+      'SELECT 금액 INTO\u3164백업 FROM t',
+      'SELECT 금액 INTO"백업" FROM t',
+      'SELECT 1INTO 백업 FROM t',
+      'SELECT 1_000into 백업 FROM t',
+      'SELECT 1e5into 백업 FROM t',
+      'SELECT １into 백업 FROM t',
     ])('쓰기/다중 쿼리 차단: %s', q => {
       expect(() => assertReadOnlyQuery(q)).toThrow(HttpException);
     });
@@ -33,6 +42,28 @@ describe('query-guard.util', () => {
       } finally {
         delete process.env.QUERY_ALLOW_WRITE;
       }
+    });
+  });
+
+  describe('assertSafeColumn', () => {
+    it.each(['금액', 't.지점', '총_금액_원_', 'amount', 'my-db', '2024'])(
+      '쓸 수 있는 열: %s',
+      name => {
+        expect(() => assertSafeColumn(name)).not.toThrow();
+      },
+    );
+    it.each([
+      '금액) FROM a',
+      '금액 수',
+      '금액"',
+      'ʼ금액',
+      '금액\u3164',
+      '금액；',
+      '금액.',
+      '',
+      null,
+    ])('위험한 열 차단: %s', name => {
+      expect(() => assertSafeColumn(name)).toThrow(HttpException);
     });
   });
 

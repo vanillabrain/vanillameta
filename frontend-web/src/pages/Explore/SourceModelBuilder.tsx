@@ -327,7 +327,7 @@ export default function SourceModelBuilder({
                           setAttrs(current => {
                             const next = { ...current };
                             if (checked === true)
-                              next[c.name] = ('lookup_' + c.name.replace(/[^A-Za-z0-9_]/g, '_')).slice(0, 63);
+                              next[c.name] = `lookup_${c.name}`.slice(0, 63).replace(/[\uD800-\uDBFF]$/, '');
                             else delete next[c.name];
                             return next;
                           });

@@ -1,4 +1,7 @@
 import { validateSourceSql } from './dashboard-draft';
+import { isSqlWord, sqlTokens } from '../utils/column-name.util';
+
+const TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|[^\s]`);
 
 function identifier(tokens: string[]): string | undefined {
   if (tokens.length === 3 && /^source$/i.test(tokens[0]) && tokens[1] === '.')
@@ -6,7 +9,7 @@ function identifier(tokens: string[]): string | undefined {
   if (tokens.length !== 1) return undefined;
   const token = tokens[0];
   if (/^"(?:""|[^"])+"$/.test(token)) return token.slice(1, -1).replace(/""/g, '"');
-  return /^[A-Za-z_][A-Za-z_0-9]*$/.test(token) ? token : undefined;
+  return isSqlWord(token) ? token : undefined;
 }
 
 /** Prove a category is one original, non-temporal source column with one grouping key. */
@@ -22,8 +25,7 @@ export function resolveDimensionColumn(
   } catch {
     return undefined;
   }
-  const words =
-    sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[^\s]/g) || [];
+  const words = sql.match(TOKENS) || [];
   let depth = 0;
   const top = words.flatMap((word, index) => {
     const entry = depth === 0 ? [{ word, index }] : [];

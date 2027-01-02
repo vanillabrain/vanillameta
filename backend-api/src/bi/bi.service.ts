@@ -487,7 +487,7 @@ export class BiService {
         sourceId: id,
         sourceRevision: profile.dataVersion,
         businessBasis: basis ?? null,
-        businessColumns: businessProfile(profile, basis).columns.map(column => ({
+        businessColumns: this.withHeaders(profile, basis).map(column => ({
           name: column.name,
           type: column.type,
           numeric: column.numeric,
@@ -1305,16 +1305,18 @@ export class BiService {
   async metricColumns(sourceId: unknown, actor: number) {
     const profile = await this.profile(sourceId, actor);
     const basis = await captureBusinessBasis(this.db.manager, profile.sourceId, profile);
+    return {
+      name: profile.name as string,
+      columns: this.withHeaders(profile, basis) as LabelledColumn[],
+    };
+  }
+  private withHeaders(profile: any, basis?: BusinessBasis): any[] {
     const headers = this.fileHeaders(profile);
-    const labelled = businessProfile(profile, basis).columns.map(column => {
+    return businessProfile(profile, basis).columns.map(column => {
       const { name, label = name } = column;
       const header = headers.get(name);
       return label === name && header ? { ...column, label: header } : column;
     });
-    return {
-      name: profile.name as string,
-      columns: labelled as LabelledColumn[],
-    };
   }
   /** What people call the columns of these sources. A source that cannot be read now, or not soon, goes without. */
   async columnLabels(sourceIds: number[], actor: number) {
