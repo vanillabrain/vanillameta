@@ -543,6 +543,20 @@ it('shows the numbers of questions that were chosen before it opened, and says w
   api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'changed' } } });
   const changed = open();
   await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  api.post.mockResolvedValueOnce(success(semantic()));
+  fireEvent.click(await screen.findByText('Preview again'));
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  cleanup();
+  render(
+    <AiDashboardPanel
+      open
+      initialDatabaseId={99}
+      initialProposal={{ ...proposal, sourceId: 99 }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+  );
+  await screen.findByText(/can no longer be used/);
 });
 it('suggests again from the new data when the old suggestions no longer fit it', async () => {
   api.get.mockResolvedValue(success(starters));

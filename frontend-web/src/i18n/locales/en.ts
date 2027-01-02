@@ -1022,6 +1022,8 @@ export default {
     startersRun: 'Preview the {{count}} I picked',
     startersLoading: 'Looking through the data…',
     startersFailed: 'Could not load suggestions. Describe what you want below.',
+    startersRetry: 'Preview again',
+    sourceGone: 'This data source can no longer be used. Close this and pick your data again.',
     startersOwn: 'Not here? Describe it to the AI',
     dashboardPromptExample: 'e.g. Show total sales in large type, and compare sales by store in a bar chart.',
     generating: 'Generating preview…',

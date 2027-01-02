@@ -72,17 +72,36 @@ describe('questions for someone who does not know what to ask', () => {
     '회원수',
     '시가총액',
     '남은수량',
+    'standard_cost',
+    '매출채권',
     '구성비',
   ])('never adds up %s', name => {
     expect(titles([number(name)])).toEqual([`${name} 평균`, '건수']);
   });
 
-  it.each(['주문번호', '우편번호', 'customer_id', 'accountNo', '연도', 'year', '누적생산수량'])(
-    'does not calculate with %s',
-    name => {
-      expect(titles([number(name)])).toEqual(['건수']);
-    },
-  );
+  it.each([
+    '주문번호',
+    '우편번호',
+    'customer_id',
+    'accountNo',
+    '연도',
+    'year',
+    '매출구분',
+    '비용유형',
+    'payment_terms',
+    'cost_center',
+    'sales_region',
+    '누적생산수량',
+  ])('does not calculate with %s', name => {
+    expect(titles([number(name)])).toEqual(['건수']);
+  });
+
+  it('still adds up an amount that is split by a kind', () => {
+    expect(titles([number('지역매출'), number('order_status_count')])).toEqual([
+      '지역매출 합계',
+      '건수',
+    ]);
+  });
 
   it('takes a yes and a no for no amount', () => {
     expect(titles([number('지연여부', 2)])).toEqual(['건수']);

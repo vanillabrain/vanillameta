@@ -92,6 +92,8 @@ function AiDashboardPanelContent({
         if (!Array.isArray(list)) throw new Error('Could not load data sources.');
         const available = list.filter(source => source.engine === 'duckdb' && !source.configError);
         setSources(available);
+        if (initialProposal && !available.some(source => Number(source.id) === initialProposal.sourceId))
+          throw new Error(t('ai.sourceGone', { defaultValue: 'This data source can no longer be used. Pick it again.' }));
         if (
           initialDatabaseId !== undefined &&
           !initialDraft.current &&
@@ -280,6 +282,7 @@ function AiDashboardPanelContent({
       if (token === session.current) {
         setError(errorMessage(err));
         const status = (err as any)?.response?.status;
+        if (initialProposal && status === 409) onStale?.();
         const retryable = structuredCreation && (!status || status >= 500 || status === 408 || status === 429);
         setCanSave(!!retryable);
         if (!retryable) {
@@ -376,6 +379,11 @@ function AiDashboardPanelContent({
                 disabled={!!busy}
                 onChoose={generate}
               />
+            )}
+            {initialProposal && databaseId && !preview && !busy && (
+              <Button className="self-stretch sm:self-start" onClick={() => generate(initialProposal)}>
+                {t('ai.startersRetry', { defaultValue: 'Preview again' })}
+              </Button>
             )}
             <TextField
               id="ai-dashboard-prompt"

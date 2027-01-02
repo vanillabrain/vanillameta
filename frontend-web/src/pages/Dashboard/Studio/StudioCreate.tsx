@@ -672,7 +672,8 @@ export default function StudioCreate() {
                 <span className="studio-eyebrow">02 · 만들고 싶은 분석</span>
                 <h2 id="studio-request-heading">어떤 내용을 보고 싶으세요?</h2>
                 <p>총매출과 환불액, 날짜별 추세처럼 필요한 내용을 자연스럽게 적어 주세요.</p>
-                {sourceId && profile && profile.rowCount !== '0' && (
+                {/* Only the owner of the data can save a dashboard of it. */}
+                {sourceId && profile?.owned && profile.rowCount !== '0' && (
                   <div className="mt-5">
                     <DashboardStarters
                       key={`${sourceId}:${profile.dataVersion}`}
@@ -831,12 +832,18 @@ export default function StudioCreate() {
           initialDatabaseId={chosenQuestions?.sourceId}
           initialProposal={chosenQuestions}
           onClose={() => setChosenQuestions(null)}
-          onStale={() => sourceId && choose(sourceId)}
+          onStale={async () => {
+            setChosenQuestions(null);
+            if (sourceId && (await choose(sourceId)))
+              setNotice('데이터가 바뀌어 새로 읽었습니다. 아래에서 질문을 다시 골라 주세요.');
+          }}
           onSaved={(id, intent) =>
             navigate(
-              intent?.publication
-                ? `/dashboard/${id}/publication${intent.revision ? `?savedRevision=${intent.revision}` : ''}`
-                : `/dashboard/${id}`,
+              artifactLink(
+                intent?.publication
+                  ? `/dashboard/${id}/publication${intent.revision ? `?savedRevision=${intent.revision}` : ''}`
+                  : `/dashboard/${id}`,
+              ),
             )
           }
         />

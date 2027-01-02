@@ -905,11 +905,16 @@ it('connects a newly prepared source without refetching the source index', async
 
 it('suggests questions for the chosen data, shows the numbers of the picked ones, and opens what was saved', async () => {
   const fallback = mocks.get.getMockImplementation();
+  let owned = true;
   const blocks = [{ key: 'b1', measureKey: 'm1' }];
   const proposal = { sourceId: 4, measures: [{ key: 'm1' }], dimensions: [], blocks };
   const starters = [{ key: 'b1', chart: 'number', title: '금액 합계', question: '금액 합계는 얼마인가요?' }];
   mocks.get.mockImplementation(async (url: string, ...args: any[]) =>
-    url.endsWith('/starters') ? { data: { status: 'SUCCESS', data: { starters, proposal } } } : fallback(url, ...args),
+    url.endsWith('/profile')
+      ? { data: { status: 'SUCCESS', data: { ...profile(), owned } } }
+      : url.endsWith('/starters')
+      ? { data: { status: 'SUCCESS', data: { starters, proposal } } }
+      : fallback(url, ...args),
   );
   mocks.params = 'sourceId=4';
   render(<StudioCreate />);
@@ -924,14 +929,21 @@ it('suggests questions for the chosen data, shows the numbers of the picked ones
   const reads = () => mocks.get.mock.calls.filter(([url]) => url === '/bi/sources/4/profile').length;
   const before = reads();
   await act(async () => panel.props.onStale());
-  await waitFor(() => expect(reads()).toBe(before + 1));
+  expect(reads()).toBe(before + 1);
+  expect(panel.props.open).toBe(false);
+  await screen.findByText(/데이터가 바뀌어 새로 읽었습니다/);
+  cleanup();
+  // Who only reads the data cannot save a dashboard of it.
+  owned = false;
+  render(<StudioCreate />);
+  await screen.findByText(/2행 · 1개 열/);
+  expect(screen.queryByRole('checkbox', { name: '금액 합계는 얼마인가요?' })).toBeNull();
 });
 
 it('rechecks a prepared source after a profile failure without creating it again', async () => {
   let profileCalls = 0;
   mocks.get.mockImplementation(async (url: string) => {
     if (url === '/bi/sources') return { data: [{ id: 4, name: 'Orders 4', engine: 'duckdb' }] };
-    if (url.endsWith('/starters')) return { data: { starters: [], proposal: { blocks: [] } } };
     if (url.startsWith('/bi/metrics')) return { data: [] };
     profileCalls += 1;
     if (profileCalls === 1) throw { response: { status: 503 } };

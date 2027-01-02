@@ -37,6 +37,12 @@ const isCode = (label: string) =>
     /번호|코드|순위|랭킹|아이디|전화|연락처|휴대폰|핸드폰|우편|계좌|사번|학번|연번|순번|바코드|위도|경도|버전|누적|누계|환율/,
     'rank|ranking|id|ids|no|code|number|num|zip|postal|phone|tel|mobile|uuid|sku|key|barcode|index|idx|seq|lat|lng|lon|latitude|longitude|version|cumulative|running|fx',
   );
+/** 1, 2 and 3 that stand for something: 매출구분 is no amount, and 매출구분별금액 is one. */
+const isKind = (label: string) =>
+  /(구분|유형|과목|분류|종류|방법|방식|채널|지역|상태|여부|조건) $/.test(label) ||
+  / (types?|methods?|terms?|centers?|centres?|regions?|channels?|category|categories|status|brackets?|segments?|groups?|flag|kind) $/.test(
+    label,
+  );
 const isCalendarPart = (label: string) =>
   has(
     label,
@@ -55,8 +61,8 @@ const isRank = (label: string) =>
 const isAverage = (label: string) =>
   has(
     label,
-    /(인|건|개|명|회|평|시간)당 |당 ?(매출|비용|금액|수익|이익|수량|건수|생산|사용|판매|주문|방문|이용)|(단위|건별|평균|목표|기준|최대|최소|최고|최저|한도|남은|잔여|현재) ?|한도|대비|증감|성장|지수|배수|배율|함량|농도|구성비|점유|연비|마진|시가총액|자산|부채|자본|정원|용량|재직|상주|(회원|구독자|가입자|팔로워|이용자|사용자|직원|임직원|종업원|사원|학생|환자|고객|세대|가구|인구|거래처|매장|점포|활성|동시접속자|접속자) ?수$|율|률|비중|%|단가|가격|시세|점수|총점|평점|별점|평균|나이|연령|만족|추천도|온도|습도|기압|농도|전압|면적|평수|재고|잔액|잔고|잔량|보유|보증금|월세|연봉|월급|급여|시급|근속|소요|시간|기간|정가|판매가$|매입가$|원가$|키$|몸무게|체중/,
-    'per|unit|margin|growth|share|change|index|limit|remaining|capacity|quota|target|min|max|minimum|maximum|peak|cap|assets|liabilities|debt|equity|valuation|users|members|subscribers|followers|customers|employees|staff|headcount|students|population|active|dau|wau|mau|yoy|mom|qoq|%|rate|ratio|pct|percent|percentage|price|score|rating|avg|average|mean|median|age|temperature|temp|humidity|pressure|voltage|area|stock|balance|inventory|salary|wage|duration|minutes|seconds|hours|ctr|cpc|cpm|cpa|cvr|roas|roi|mrr|arr|nps|csat|height|weight|latency|speed',
+    /(인|건|개|명|회|평|시간)당 |당 ?(매출|비용|금액|수익|이익|수량|건수|생산|사용|판매|주문|방문|이용)|(단위|건별|평균|목표|기준|최대|최소|최고|최저|한도|남은|잔여|현재) ?|한도|대비|채권|외상|잉여금|미수금|증감|성장|지수|배수|배율|함량|농도|구성비|점유|연비|마진|시가총액|자산|부채|자본|정원|용량|재직|상주|(회원|구독자|가입자|팔로워|이용자|사용자|직원|임직원|종업원|사원|학생|환자|고객|세대|가구|인구|거래처|매장|점포|활성|동시접속자|접속자) ?수$|율|률|비중|%|단가|가격|시세|점수|총점|평점|별점|평균|나이|연령|만족|추천도|온도|습도|기압|농도|전압|면적|평수|재고|잔액|잔고|잔량|보유|보증금|월세|연봉|월급|급여|시급|근속|소요|시간|기간|정가|판매가$|매입가$|원가$|키$|몸무게|체중/,
+    'per|unit|standard|receivable|receivables|payable|payables|margin|growth|share|change|index|limit|remaining|capacity|quota|target|min|max|minimum|maximum|peak|cap|assets|liabilities|debt|equity|valuation|users|members|subscribers|followers|customers|employees|staff|headcount|students|population|active|dau|wau|mau|yoy|mom|qoq|%|rate|ratio|pct|percent|percentage|price|score|rating|avg|average|mean|median|age|temperature|temp|humidity|pressure|voltage|area|stock|balance|inventory|salary|wage|duration|minutes|seconds|hours|ctr|cpc|cpm|cpa|cvr|roas|roi|mrr|arr|nps|csat|height|weight|latency|speed',
   );
 const isSum = (label: string) =>
   has(
@@ -88,7 +94,8 @@ function measureOf(column: Column, rows: number): (Measure & { rank: number }) |
   const sparse = Number(column.nullCount ?? 0) > rows / 2;
   if (!column.numeric || column.nonAdditive || sparse) return;
   if (column.distinct < 2) return;
-  if (isCode(label) || isCalendarPart(label) || isPersonal(label) || isRank(label)) return;
+  if (isCode(label) || isKind(label) || isCalendarPart(label) || isPersonal(label) || isRank(label))
+    return;
   const average = isAverage(label);
   // What the name does not explain is never added up: a wrong total looks just like a right one.
   const sum = !average && isSum(label);
