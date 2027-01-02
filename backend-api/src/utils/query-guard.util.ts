@@ -1,8 +1,14 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { SQL_WORD_PART } from './column-name.util';
 
 const READONLY_START = /^\s*(select|with|show|explain|describe|desc)\b/i;
-const WRITE_KEYWORD =
-  /\b(insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock)\b/i;
+const WRITE_KEYWORDS =
+  'insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock';
+// A keyword inside a Korean word, such as the column call수, is not one for the engine either.
+const WRITE_KEYWORD = new RegExp(
+  `(?<!${SQL_WORD_PART})(${WRITE_KEYWORDS})(?!${SQL_WORD_PART})`,
+  'iu',
+);
 
 /**
  * 사용자 쿼리가 읽기 전용인지 검증

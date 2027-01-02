@@ -53,6 +53,7 @@ import { decryptConnectionConfig } from '../utils/crypto.util';
 import { Metric } from '../metric/entities/metric.entity';
 import { StudioService } from './studio.service';
 import { StudioState } from './entities/studio-state.entity';
+import { columnName } from '../utils/column-name.util';
 import {
   HUMAN_AUTHOR,
   RevisionAuthor,
@@ -348,13 +349,21 @@ export class StudioCreationService {
     return found;
   }
   /** Literal field references only; business labels remain the semantic planner's responsibility. */
-  private explicitFields(prompt: string): string[] {
+  private explicitFields(prompt: string, columns: { name: string }[]): string[] {
     const fields = new Set<string>();
+    // In "컬럼 sales를" the ASCII word is the field, but in "컬럼 sales_합계" it is only the start of a column.
+    const isStart = (match: RegExpMatchArray, word: string) =>
+      columns.some(
+        ({ name }) =>
+          name.length > word.length &&
+          prompt.startsWith(name, match.index + match[0].length - word.length),
+      );
     for (const match of prompt.matchAll(/`([A-Za-z_][A-Za-z0-9_]*)`/g)) fields.add(match[1]);
     for (const match of prompt.matchAll(
       /(?:\b(?:column|field)\b|컬럼|필드|열)\s*[:=]?\s*(?:`([^`]+)`|"([^"]+)"|'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))/gi,
     ))
-      fields.add(match[1] || match[2] || match[3] || match[4]);
+      if (!match[4] || !isStart(match, match[4]))
+        fields.add(match[1] || match[2] || match[3] || match[4]);
     // An explicit assertion that a named field is absent is also a literal reference,
     // independently of its business domain or the source's sample identity.
     for (const match of prompt.matchAll(
@@ -371,7 +380,8 @@ export class StudioCreationService {
           'values',
           'metric',
           'metrics',
-        ].includes(match[1].toLowerCase())
+        ].includes(match[1].toLowerCase()) &&
+        !isStart(match, match[1])
       )
         fields.add(match[1]);
     return [...fields];
@@ -387,7 +397,9 @@ export class StudioCreationService {
   }
   private missingFields(fields: string[], profile: any) {
     const available = new Set(profile.columns.map(column => column.name.toLowerCase()));
-    return fields.filter(field => !available.has(field.toLowerCase()));
+    return fields.filter(
+      field => ![field, columnName(field)].some(name => available.has(name.toLowerCase())),
+    );
   }
   private missingColumns(base: any, fields: string[]) {
     return {
@@ -594,7 +606,7 @@ export class StudioCreationService {
           },
         ],
       };
-    const missing = this.missingFields(this.explicitFields(prompt), profile);
+    const missing = this.missingFields(this.explicitFields(prompt, profile.columns), profile);
     if (missing.length) return this.missingColumns(base, missing);
     const denominator = this.denominator(body) ?? parent?.requestAnswers?.refundDenominator;
     if (denominator) Object.assign(base, { requestAnswers: { refundDenominator: denominator } });

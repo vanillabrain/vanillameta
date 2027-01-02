@@ -22,6 +22,7 @@ import {
   validateStudioFilters,
 } from '../dashboard-studio/studio-document';
 import { StudioDateRange, StudioFilter } from '../dashboard-studio/studio-contract';
+import { sqlTokens, startsSqlWord } from '../utils/column-name.util';
 import { DashboardDraft, positiveId, quoteColumn, validateSourceSql } from '../ai/dashboard-draft';
 
 /** One source column reused by the draft; the shape BiService.profile already returns. */
@@ -59,8 +60,7 @@ interface SqlPlan {
 }
 
 /** Same token surface as validateSourceSql, so both agree on what a draft may contain. */
-const TOKEN_RE =
-  /'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|\s+|[(),.*+\-\/%=<>!:]/g;
+const TOKEN_RE = sqlTokens(String.raw`\d+(?:\.\d+)?|\s+|[(),.*+\-\/%=<>!:]`);
 const CLAUSE_KEYWORDS = new Set('select from where group having order limit offset'.split(' '));
 const WORD_KEYWORDS = new Set(
   (
@@ -85,7 +85,7 @@ function tokenKind(text: string): TokenKind {
   if (/^\s+$/.test(text)) return 'space';
   if (text.startsWith("'")) return 'string';
   if (text.startsWith('"')) return 'quoted';
-  if (/^[A-Za-z_]/.test(text)) return 'word';
+  if (startsSqlWord(text)) return 'word';
   return /^\d/.test(text) ? 'number' : 'punct';
 }
 

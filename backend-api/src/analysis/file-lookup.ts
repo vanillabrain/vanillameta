@@ -1,4 +1,6 @@
 import { DuckDBConnection } from '@duckdb/node-api';
+import { isSqlWord } from '../utils/column-name.util';
+
 export class FileLookupError extends Error {
   readonly code = 'FILE_LOOKUP_INVALID';
 }
@@ -48,7 +50,8 @@ export function fileLookupDefinition(value: any): FileLookup {
         Object.keys(a).sort().join(',') !== 'alias,column' ||
         !field(a.column) ||
         typeof a.alias !== 'string' ||
-        !/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(a.alias),
+        a.alias.length > 63 ||
+        !isSqlWord(a.alias),
     ) ||
     (value.pathColumn !== undefined && !field(value.pathColumn)) ||
     (value.nonAdditiveColumns !== undefined &&

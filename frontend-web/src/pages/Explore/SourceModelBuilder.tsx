@@ -326,8 +326,7 @@ export default function SourceModelBuilder({
                         onCheckedChange={checked => {
                           setAttrs(current => {
                             const next = { ...current };
-                            if (checked === true)
-                              next[c.name] = ('lookup_' + c.name.replace(/[^A-Za-z0-9_]/g, '_')).slice(0, 63);
+                            if (checked === true) next[c.name] = `lookup_${c.name}`.slice(0, 63);
                             else delete next[c.name];
                             return next;
                           });

@@ -10,6 +10,7 @@ describe('query-guard.util', () => {
       'show tables',
       'EXPLAIN SELECT 1',
       'SELECT * FROM users;',
+      'SELECT sum(call수) FROM t',
     ])('읽기 쿼리 허용: %s', q => {
       expect(() => assertReadOnlyQuery(q)).not.toThrow();
     });
@@ -22,6 +23,9 @@ describe('query-guard.util', () => {
       "UPDATE users SET name = 'x'",
       'CREATE TABLE t (id int)',
       'SELECT * INTO backup FROM users',
+      'SELECT 금액 INTO\u3000백업 FROM t',
+      'SELECT 금액 INTO\u3164백업 FROM t',
+      'SELECT 금액 INTO"백업" FROM t',
     ])('쓰기/다중 쿼리 차단: %s', q => {
       expect(() => assertReadOnlyQuery(q)).toThrow(HttpException);
     });

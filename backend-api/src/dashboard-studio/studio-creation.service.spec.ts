@@ -1923,6 +1923,42 @@ describe('T6 semantic creation with real DuckDB and transactional metadata', () 
     const p = await propose({ prompt: '채널별 건수' });
     expect(p.preview).toBeDefined();
   });
+  it('takes a Korean column by its name or header, and still asks for one that is missing', async () => {
+    const { filename } = await worker.importFile({
+      originalname: 'branches.csv',
+      buffer: Buffer.from('지점,sales_합계,총 금액\n강남,1,2\n온라인,3,4\n'),
+    });
+    await db.manager.save(Database, {
+      id: 3,
+      ownerId: 7,
+      name: 'Branches',
+      connectionConfig: JSON.stringify({ client: 'duckdb', connection: { filename } }),
+      engine: 'duckdb',
+      type: 'FILE',
+    });
+    const [total, branches] = semantics().semanticProposal;
+    const metric = { ...total.metric, column: 'sales_합계' };
+    const answer = {
+      requiredFields: ['sales_합계', '지점'],
+      title: '지점별 매출',
+      semanticProposal: [
+        { ...total, metric },
+        { ...branches, metric, dimension: { column: '지점' } },
+      ],
+    };
+    llm.callLlm.mockResolvedValue(JSON.stringify(answer));
+    try {
+      const ask = (prompt: string) => propose({ sourceId: 3, prompt });
+      const made = await ask('컬럼 sales_합계를 열 `지점`으로 나눠 줘. 열 "총 금액"은 빼고');
+      expect(made.clarifications ?? []).toEqual([]);
+      expect(made.preview.widgets.map(({ datas }: any) => datas.length)).toEqual([1, 2]);
+      expect(made.preview.widgets[0].datas).toEqual([{ value: 4 }]);
+      for (const prompt of ['컬럼 sales를 더해 줘', '열 `할인`을 더해 줘'])
+        expect((await ask(prompt)).clarifications[0].id).toBe('missingColumns');
+    } finally {
+      await db.manager.delete(Database, 3);
+    }
+  });
   it('turns declared required fields absent from the source into clarification instead of substituted preview', async () => {
     llm.callLlm.mockResolvedValue(
       JSON.stringify({ ...semantics(), requiredFields: ['revenue', 'refund_amount'] }),

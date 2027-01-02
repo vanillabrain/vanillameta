@@ -607,6 +607,12 @@ describe('UC051 source file in-place handover actual HTTP and metadata', () => {
     await db.manager.update(Metric, 21, { definition: null });
     await prepare();
   });
+  it('supports a legacy Metric on a Korean column, and not on an expression', async () => {
+    await db.manager.update(Metric, 21, { definition: null, expression: '매출_원_' });
+    await prepare();
+    await db.manager.update(Metric, 21, { expression: '매출 + 1' });
+    await expect(prepare()).rejects.toThrow();
+  });
   it.each(['accept', 'execute'] as const)(
     '%s checks file replacement and source metadata after final preparation',
     async action => {
