@@ -12,7 +12,8 @@ describe('query-guard.util', () => {
       'SELECT * FROM users;',
       'SELECT sum(call수) FROM t',
       'SELECT update일시, 수drop, _into, into2 FROM t',
-      'SELECT 0x1F, 1e5, 1.5e3, 0xdeca FROM t',
+      'SELECT 0x1F, 1e5, 1.5e3, 0xdeca, 1.e5 AS b FROM t',
+      'SELECT backup, restore일시 FROM t; ; ',
       'SELECT t1.einto, a0xinto, 0x1Fintox FROM t1',
     ])('읽기 쿼리 허용: %s', q => {
       expect(() => assertReadOnlyQuery(q)).not.toThrow();
@@ -41,15 +42,22 @@ describe('query-guard.util', () => {
       'SELECT 1.5einto 백업 FROM t',
       'SELECT .5einto 백업 FROM t',
       'SELECT 1.into 백업 FROM t',
+      'SELECT 1.e5into 백업 FROM t',
+      'SELECT 1_0.e5into 백업 FROM t',
+      'SELECT 1_0einto 백업 FROM t',
+      'SELECT 1 SHUTDOWN',
+      'SELECT 1 DENY SELECT ON t TO a',
+      "SELECT 1 BACKUP DATABASE d TO DISK='x'",
       'SELECT $1into 백업 FROM t',
       'SELECT 1 1exec sp_who',
     ])('쓰기/다중 쿼리 차단: %s', q => {
       expect(() => assertReadOnlyQuery(q)).toThrow(HttpException);
     });
 
-    it('아주 긴 숫자도 바로 검사한다', () => {
+    it('아주 긴 입력도 바로 검사한다', () => {
       const started = Date.now();
       assertReadOnlyQuery(`SELECT ${'1'.repeat(200000)}, 0x${'a'.repeat(200000)}`);
+      expect(() => assertReadOnlyQuery(`SELECT ${';'.repeat(200000)}x`)).toThrow(HttpException);
       expect(Date.now() - started).toBeLessThan(1000);
     });
 
