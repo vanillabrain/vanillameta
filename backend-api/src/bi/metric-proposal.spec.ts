@@ -91,3 +91,37 @@ it('is written as a link with everything behind the #', () => {
   );
   expect(metricProposal({ ...raw, table: 'shop.salaries' }, database)).toMatch(/^table: /);
 });
+
+describe('with a condition', () => {
+  const status = { name: '주문상태', type: 'VARCHAR' };
+  const source: MetricPlaces = { ...file, columns: [amount, status] };
+  const where = [{ column: '주문상태', only: ['완료', '배송 완료'] }];
+
+  it('puts it into the link as JSON, in its one spelling', () => {
+    const proposal = metricProposal({ ...sum, where }, source);
+    if (typeof proposal === 'string') throw new Error(proposal);
+    const sorted = [{ column: '주문상태', only: ['배송 완료', '완료'] }];
+    expect(proposal.where).toEqual(sorted);
+    const fields = new URLSearchParams(proposalPath(proposal).split('#')[1]);
+    expect(JSON.parse(fields.get('where'))).toEqual(sorted);
+    expect(metricProposal({ ...sum, where: null }, source)).not.toHaveProperty('where');
+  });
+
+  it('says why it cannot be proposed', () => {
+    const proposed = (condition: object) => metricProposal({ ...sum, where: [condition] }, source);
+    expect(proposed({ column: 'secret', only: ['a'] })).toMatch(/^where: .*열을 찾지 못했습니다/);
+    expect(proposed({ column: '주문상태', only: [1] })).toMatch(/^where: .*형식과 맞지/);
+    const long = Array.from({ length: 20 }, (_, i) => `${i}${'가'.repeat(90)}`);
+    expect(proposed({ column: '주문상태', only: long })).toMatch(/^where: the link would be too/);
+    const orders = {
+      name: 'orders',
+      schemaName: 's',
+      tableName: 'orders',
+      columns: [amount as any],
+    };
+    const database = { sourceId: 3, columns: [], tables: [orders] };
+    expect(metricProposal({ ...sum, table: 'orders', where }, database)).toMatch(
+      /^where: .*company database/,
+    );
+  });
+});

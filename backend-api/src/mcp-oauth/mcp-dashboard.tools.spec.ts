@@ -229,6 +229,29 @@ describe('dashboard tools of the remote MCP server', () => {
     expect(service.preview).toHaveBeenCalledTimes(1);
   });
 
+  it('takes a line chart by week or month', async () => {
+    const { call } = await open(ALL);
+    const ask = (timeGrain: string) =>
+      call('vm_preview_dashboard', {
+        sourceId: 1,
+        title: '주별',
+        blocks: [
+          {
+            title: '주별',
+            kind: 'CHART_LINE',
+            metric: { id: 1, definitionVersion: 1 },
+            dimension: { column: '주문일' },
+            timeGrain,
+          },
+        ],
+      });
+    await ask('week');
+    expect(service.preview.mock.calls[0][1].blocks[0].timeGrain).toBe('week');
+    service.preview.mockClear();
+    await ask('quarter').catch(() => undefined);
+    expect(service.preview).not.toHaveBeenCalled();
+  });
+
   it('returns the dependencies of a refused removal as kind and count only, not retryable', async () => {
     const { call } = await open(ALL);
     service.remove.mockRejectedValue(
