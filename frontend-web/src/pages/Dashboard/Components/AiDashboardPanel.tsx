@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { TextField } from '@/components/ui/text-field';
 import { useTranslation } from 'react-i18next';
 import DatabaseService from '@/api/databaseService';
-import { metricCondition } from '@/api/metricCondition';
+import { grainText, metricCondition } from '@/api/metricCondition';
 import { post } from '@/helpers/apiHelper';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import MetricTrend from './MetricTrend';
@@ -353,7 +353,12 @@ function AiDashboardPanelContent({
         ...semanticPlan.proposal,
         blocks: semanticPlan.proposal.blocks.map(({ timeGrain, ...block }) =>
           block.key === key
-            ? { ...block, ...(grain ? { timeGrain: grain } : {}) }
+            ? {
+                ...block,
+                // «주별 매출» would name the grouping it had before.
+                title: block.title.replace(/(^|\s)(일별|주별|월별)(?=\s|$)/, `$1${grainText(grain || 'day')}`),
+                ...(grain ? { timeGrain: grain } : {}),
+              }
             : { ...block, ...(timeGrain ? { timeGrain } : {}) },
         ),
       },
@@ -579,13 +584,11 @@ function AiDashboardPanelContent({
                           />
                         </div>
                         {block && (
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-3 text-xs text-muted-foreground">
-                            <p className="min-w-0 [overflow-wrap:anywhere]">
-                              {metricCondition(
-                                semanticPlan.measures.find(({ key }) => key === block.measureKey)?.definition,
-                                labelOf,
-                              ) ?? noCondition}
-                            </p>
+                          <div className="flex flex-wrap items-end gap-x-4 gap-y-2 px-4 pb-3 text-xs text-muted-foreground">
+                            {/* The server writes a condition in the description, which the card shows. */}
+                            {!metricCondition(
+                              semanticPlan.measures.find(({ key }) => key === block.measureKey)?.definition,
+                            ) && <p>{noCondition}</p>}
                             {block.chart === 'line' && (
                               <TextField
                                 select

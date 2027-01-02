@@ -251,3 +251,12 @@ it('says how a line groups its dates, and groups them by week', async () => {
   await waitFor(() => expect(previewed()).toHaveLength(2));
   expect(previewed()[1].blocks).toEqual([{ ...line, timeGrain: 'week' }, proposal.blocks[1]]);
 });
+
+it('names the new grouping in a title that named the old one', async () => {
+  const proposal = proposalOf([sales()], [{ ...line, timeGrain: 'week', title: '주별 매출' }]);
+  await shown(proposal);
+  api.post.mockResolvedValueOnce(success(compiled(proposal)));
+  fireEvent.change(screen.getByLabelText('날짜 묶음'), { target: { value: 'month' } });
+  await waitFor(() => expect(previewed()).toHaveLength(2));
+  expect(previewed()[1].blocks).toEqual([{ ...line, timeGrain: 'month', title: '월별 매출' }]);
+});

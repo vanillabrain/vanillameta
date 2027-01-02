@@ -108,7 +108,10 @@ export default function ConditionChoices({ proposal, choices, disabled, onChoose
   const [chosen, setChosen] = useState<Record<string, Value[]>>(() =>
     choices.reduce((all, { id, selected }) => ({ ...all, [id]: selected }), {}),
   );
-  useEffect(() => title.current?.focus(), []);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    title.current?.closest('section')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, []);
   return (
     <section aria-labelledby="condition-choices" className="flex flex-col gap-3 rounded-lg border border-primary p-3 sm:p-4">
       <div>
