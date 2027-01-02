@@ -13,17 +13,26 @@ evidence and verify the actual sign-in response rather than inferring failure fr
 ## Launch
 
 ```sh
-cd backend-api && npm run seed && npm run start:local   # SQLite metadata
+# first shell
+export CLOUDWATCH_METRICS_ENABLED=false   # otherwise a local run can send metrics to your AWS account
+cd backend-api && npm run seed            # SQLite metadata
+NODE_ENV=local node --require ./scripts/typescript-api-compat.cjs ./node_modules/@nestjs/cli/bin/nest.js start
+# second shell
 cd frontend-web && npm run dev -- --host 127.0.0.1 --port 3000
 ```
 
+That is `npm run start:local` without `--watch`. In the 2027-01-02 run, watch mode restarted the API about 30 times in 4 minutes with
+no source change, and the screens under test showed connection errors.
+
 Seed before the first start. A server started on an empty database adds only `admin` / `admin123`, and
 a seed after that reports success without adding `guest`. For a run that must not touch earlier data,
-export `SQLITE_PATH` with a new file in the shell before both commands. The seed does not read it from `.env.local`.
+export `SQLITE_PATH` with a new file in the shell before the seed and the start. The seed does not read it from `.env.local`.
 
 Ready when `curl --max-time 30 -sf http://127.0.0.1:4000/v1/health` returns JSON whose `status` is `ok` and `curl --max-time 30 -s http://127.0.0.1:3000/` returns the app HTML. Launch takes about 60 seconds on a cold start.
 
-Teardown: stop only the processes this run started (the two dev sessions). Evidence survives.
+Teardown: stop only the processes this run started. Stopping the `npm` or `nest` command can leave its server
+running, so check `lsof -nP -iTCP:4000 -iTCP:3000 -sTCP:LISTEN`, confirm with `ps` that the process runs from this
+checkout, and stop it too. Uploaded files stay in `backend-api/uploads`. Evidence survives.
 
 ## Doctor
 
@@ -48,6 +57,8 @@ curl --max-time 30 -s http://127.0.0.1:4000/v1/documents/integrations -H "author
 ```
 
 UI: Playwright is installed in `frontend-web`. Use `chromium.launch()`, `getByLabel(/User ID/i)`, `getByLabel(/Password/i)`, `getByRole('button', { name: /^Login$/ })`.
+The other labels follow the browser language, and this map quotes the Korean ones: open the page with
+`newContext({ locale: 'ko-KR' })`.
 Keep returned access and enrollment tokens out of evidence files.
 
 Organization journeys need two accounts (all under `/v1`, bearer token of the account named):
@@ -73,7 +84,7 @@ to the document width.
 
 ## Cleanup
 
-Stop the two dev sessions started above. Keep the evidence directory.
+Follow the teardown under [Launch](#launch). Keep the evidence directory.
 
 ## Helpers
 

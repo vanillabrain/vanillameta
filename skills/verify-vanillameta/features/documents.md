@@ -17,7 +17,7 @@ organization, then:
 
 1. /documents/<id> shows 18,204.15. Choosing version 1 under `보관 버전` shows 16,537.01
    (`GET /v1/documents/<id>/versions/1`).
-2. `받는 사람 ID` takes the recipient's numeric user id. `초대`, then the recipient's
+2. `받는 사람 ID` takes the numeric user id of a member of the same organization. `초대`, then the recipient's
    `GET /v1/documents/<id>` returns 200 with `role` `recipient`.
 3. `회수`: the recipient gets 404 (a report returns 403), and the owner still reads it.
 4. `POST /v1/documents/<id>/summary {}` returns 400 `SUMMARY_CONSENT_REQUIRED`. A request with consent

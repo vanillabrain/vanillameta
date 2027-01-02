@@ -4,7 +4,9 @@
 Backend OAuth remote MCP at `/v1/mcp`: read reports, read and write comments, propose edits, and
 (with `shares:write`) share an owned report. With the `dashboards:*` scopes it also lists, previews,
 creates, updates, restores and deletes dashboards the account created. `comments:*` also covers dashboard
-comments. The `artifacts:*` scopes have their own skill, `verify-vanillameta-mcp`. No tool applies, saves,
+comments when granted with `dashboards:read`. `sources:read` lists and describes data sources and proposes metrics, and
+`documents:read` reads stored documents. The `artifacts:*` and `week-reports:*` scopes have their own skill,
+`verify-vanillameta-mcp`. No tool applies, saves,
 publishes or deletes a report, document or source.
 
 ## How to get to it (user POV)
@@ -21,8 +23,10 @@ export MCP_PUBLIC_API_URL=http://127.0.0.1:4000/v1
 export MCP_PUBLIC_WEB_URL=http://127.0.0.1:3000
 export CONFIG_SECRET_KEY=<local-secret>
 export MCP_OAUTH_CLIENTS_JSON='[{"id":"qa-claude","name":"QA Claude (local)","redirectUris":["http://127.0.0.1:8765/callback"],"scopes":["reports:read","comments:read","comments:write","suggestions:write","shares:write","sources:read","dashboards:read","dashboards:write","dashboards:delete"]}]'
-cd backend-api && npm run seed && npm run start:local
 ```
+
+Then launch the API and the web app as in the [skill's Launch section](../SKILL.md#launch); the consent screen is part
+of the web app. Use `127.0.0.1` everywhere: the server refuses another host name.
 
 Empty or invalid values disable MCP silently. The API URL path must be exactly `/v1` and the web
 URL must be an origin. The callback must match the registered URI exactly (scheme, host, port, path).
@@ -43,13 +47,14 @@ URL must be an origin. The callback must match the registered URI exactly (schem
 6. Drive the tools with the SDK client from `backend-api/node_modules/@modelcontextprotocol/client`
    (Streamable HTTP transport to `/v1/mcp`, `Authorization: Bearer <access token>` header).
    Write tools need `requestId` (UUID) and `confirmWrite: true` (`confirmShare: true` for sharing). Read
-   the other arguments from `tools/list`.
+   the other arguments from `tools/list`; `recipientUserIds` takes login ids, such as `reader01`, not numbers.
 
 Assert while the connection is open: `tools/list` shows only the granted scopes' tools; a comment replayed with the
 same `requestId` returns `replayed: true`; a report share repeated with the same `requestId` returns
 `outcome: "replayed"` for each recipient; a write without `confirmWrite` fails input validation; a login JWT
 on `/v1/mcp` returns 401 with `WWW-Authenticate`; an MCP token on `/v1/reports/library` returns 401;
-the owner then sees the Claude suggestion and the "Claude가 공유함" share row. Save only status codes,
+the owner then sees the comment by `AI · QA Claude (local)` and the share row
+`AI가 공유함 · QA Claude (local)`, which carry the client's registered name. Save only status codes,
 tool names, and ids; strip tokens and emails.
 
 Then end the connection, with a new approval for each way:

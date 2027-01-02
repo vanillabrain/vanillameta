@@ -1,19 +1,23 @@
 # Private reports
 
 ## Sub-features
-Freeze a KPI and chart, text and image blocks, AI body suggestion with explicit apply and undo, version history, organization sharing, comments and suggestions, deletion.
+Freeze a KPI and chart, text and image blocks, AI body suggestion with explicit apply and undo, version history, organization sharing, comments and suggestions, deletion from the list.
 
 ## How to get to it (user POV)
-`비공개 보고서 작성` in Studio opens /reports/new?dashboardId=<id>. /reports is the list, /reports/<id> the
-owner's editor, and /reports/<id>/read the reader with comments and `공유 관리`.
+`비공개 보고서 작성` in Studio opens /reports/new?dashboardId=<id>. /reports (/dashboard >
+`더 보기` > `보고서`) is the list of your own reports, and its rows open the reader. /reports/<id> is the owner's
+editor, and /reports/<id>/read the reader with comments and `공유 관리`. A recipient finds the report under
+/dashboard > `공유받음`, not in /reports.
 
 ## Driving it with Playwright
-Save a report from a dashboard with a KPI and chart, reload it, open a past version, then share with a recipient and revoke (`공유 관리` > `회수` > `확정`).
+Save a report from a dashboard with a KPI and chart, reload it, open a past version, then share with a recipient (`공유 관리` > search > `이 직원 선택` > `확정`) and revoke (`회수` > `확정`). `저장 버전`
+in the editor is a disclosure, not a button role: click it by its text.
 
 ## Gotchas
 Create the organization before the report; sharing requires both users in it. A report root needs a
 numeric KPI and a chart block from the same dashboard, saved in Studio at least once: before that save
-`GET /v1/reports/roots/<dashboardId>` returns 403. Capture it, save version 1, verify the recipient's
+`GET /v1/reports/roots/<dashboardId>` returns 403, also after an API-only save at `/v1/bi/dashboards/<id>/editor`.
+It returns 409 when the dashboard changed after its last Studio save. Capture it, save version 1, verify the recipient's
 reader/library response while shared, then revoke and assert 403. At 390 and 768 widths the
 report columns must stack without horizontal overflow. `제안 받기` makes a paid model call at once, with no
 confirmation step, so get the operator's consent before pressing it.
