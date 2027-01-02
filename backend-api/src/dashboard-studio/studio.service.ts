@@ -1908,7 +1908,16 @@ export class StudioService {
           const map = (value: string) => idMap[value] ?? value;
           const remapped = validateStudioDocument({
             ...document,
-            blocks: document.blocks.map(b => ({ ...b, id: map(b.id) })),
+            // The save wrote the condition of a metric beside what the person wrote.
+            blocks: document.blocks.map(b => ({
+              ...b,
+              id: map(b.id),
+              ...(isStudioPivot(b)
+                ? {}
+                : {
+                    description: saved.draft.widgets.find(w => w.blockId === map(b.id)).description,
+                  }),
+            })),
             layouts: Object.fromEntries(
               STUDIO_BREAKPOINTS.map(bp => [
                 bp,

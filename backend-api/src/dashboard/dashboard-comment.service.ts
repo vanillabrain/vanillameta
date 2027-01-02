@@ -251,6 +251,7 @@ export class DashboardCommentService {
           blockId: widget.blockId,
           title: widget.title,
           description: widget.description ?? '',
+          ...(widget.condition ? { condition: widget.condition } : {}),
           type: widget.type,
           valueField: widget.valueField,
           categoryField: widget.categoryField ?? null,

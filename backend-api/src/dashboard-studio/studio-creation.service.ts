@@ -29,8 +29,9 @@ import { createHash, randomUUID } from 'crypto';
 import { compileConditionDefinition, conditionColumns } from '../bi/source-condition-definition';
 import { BiService } from '../bi/bi.service';
 import { isDatabaseMetric } from '../bi/database-metric';
+import { conditionNote, describeCondition } from '../bi/condition-note';
 import { metricFields } from '../bi/metric-expression';
-import { metricColumns, metricLabel } from '../bi/metric-condition';
+import { metricColumns, metricCondition, metricLabel } from '../bi/metric-condition';
 import { labelledColumns, matchConditions } from '../bi/condition-values';
 import { spokenColumns } from '../bi/spoken-columns';
 import { quoteColumn } from '../ai/dashboard-draft';
@@ -81,6 +82,7 @@ const withoutValues = (metric: any) =>
   metric?.where
     ? { ...metric, where: metric.where.map(({ column }) => ({ column, keep: true })) }
     : metric;
+const isFormula = (metric: any) => metric.aggregation === 'FORMULA';
 const kinds = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
 /**
  * The VM margin demo is our own fixture, so its amount columns have known units. Trust requires the
@@ -694,7 +696,7 @@ export class StudioCreationService {
           'Put a condition only on a metric that the person wants limited. Never leave out a condition that was asked for. Leave the condition out of labels and titles: the app writes it next to them. Conditions on dates (지난달만, 2026년만), on ratios or weighted averages, quarters or years as groups, text search and arithmetic between columns are unsupported: never approximate them, and return the missingColumns clarification that says so. Return it also if it is unclear which column a condition is about.',
           ...(parent
             ? [
-                'A condition {"column","keep":true} in currentProposal is one whose values you are not shown. Return it as it is to keep it, a condition with words to replace it, and where:[] only if the user asks to remove the conditions.',
+                'A condition {"column","keep":true} in currentProposal is one whose values you are not shown. Return it as it is to keep it, a condition with words to replace it, and where:[] only if the user asks to remove the conditions. A reference to a saved metric or a FORMULA does not take over the condition of the block: unless the user asks to remove it, return a new definition with the kept condition instead. If the user does, put where:[] also beside the reference or in the FORMULA.',
               ]
             : []),
           'To compose saved measures, a new FORMULA is ONLY {"label":string,"aggregation":"FORMULA","expression":node,"decimalPlaces":0..6,"numberNotation":"plain"|"compact"}. A node is {"metricId":catalogId,"definitionVersion":catalogVersion}, {"op":"add"|"subtract","left":node,"right":node}, or {"op":"ratio","left":node,"right":node,"scale":1|100}. Use only existing non-FORMULA catalog measures, same units for both sides, depth at most4, at most6 distinct references; no operand definitions, SQL, constants, unit overrides or invented metric IDs. The server pins definitions and infers units. For (revenue-cost)/revenue, inline the subtract node; do not invent a reference to the not-yet-saved profit. Missing measures still require clarification, never substitute a ratio for an unavailable amount.',
@@ -824,6 +826,7 @@ export class StudioCreationService {
       parent?.semanticProposal[body.targetBlockIndex]?.metric,
       prompt,
       { ...profile, columns: effective.columns },
+      catalog,
     );
     await guardBasis();
     if (conditioned.question)
@@ -967,11 +970,35 @@ export class StudioCreationService {
    * Gives the conditions of new metrics the values that the person's words mean. There is no list to choose from
    * here, so where that is not clear the question names the real values. `before` is the metric that is replaced.
    */
-  private async conditions(blocks: any[], before: any, prompt: string, profile: any) {
+  private async conditions(
+    blocks: any[],
+    before: any,
+    prompt: string,
+    profile: any,
+    catalog: any[],
+  ) {
     const wheres = new Map<string, any[]>();
     const measures: { key: string; where: any[] }[] = [];
     for (const [index, { metric }] of blocks.map((block, i) => [i, block ?? {}] as const)) {
-      if (!metric || metric.id !== undefined || metric.aggregation === 'FORMULA') continue;
+      if (!metric) continue;
+      const isRemoved = Array.isArray(metric.where) && !metric.where.length;
+      if (before?.where && !isRemoved && (metric.id !== undefined || isFormula(metric))) {
+        const saved = catalog.find(({ id }) => id === metric.id)?.definition;
+        if (studioDigest(saved?.where ?? null) === studioDigest(before.where))
+          wheres.set(String(index), []);
+        else
+          return {
+            blocks,
+            question: `지금 숫자에는 «${conditionNote(
+              metricCondition(before),
+            )}» 조건이 걸려 있습니다. 조건을 그대로 둘지 뺄지 함께 적어 다시 요청해 주세요.`,
+          };
+      }
+      if (isFormula(metric) || metric.id !== undefined) {
+        // Beside a reference it only says what becomes of the condition before.
+        if (isRemoved) wheres.set(String(index), []);
+        continue;
+      }
       const where = metric.where ?? before?.where;
       if (!Array.isArray(where)) continue;
       const kept = where.map(condition =>
@@ -1254,6 +1281,7 @@ export class StudioCreationService {
         return {
           title: b.title,
           description: metricLabel(b.metric),
+          ...(b.metric.where ? { condition: metricCondition(b.metric) } : {}),
           type: b.kind,
           sql: canonicalMetricSql(b.metric, b.kind, dimension, profile, b.dimension?.businessBasis),
           ...(b.businessBasis ? { businessBasis: b.businessBasis } : {}),
@@ -1613,7 +1641,10 @@ export class StudioCreationService {
         ]),
       ) as typeof document.layouts;
       document.blocks.forEach((block, i) => {
-        block.description = blocks[i].description;
+        block.description = describeCondition(
+          blocks[i].description,
+          metricCondition(blocks[i].metric),
+        );
       });
       const links = await manager.find(DashboardWidget, {
         where: { dashboardId: saved.id },

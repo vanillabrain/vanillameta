@@ -267,8 +267,8 @@ export class McpDashboardService {
       blocks: (result.preview.widgets as any[]).map((widget, index) => ({
         index,
         title: widget.title,
-        // Which rows the number counts: the metric with its condition.
         description: widget.description,
+        ...(widget.condition ? { condition: widget.condition } : {}),
         type: widget.type,
         valueField: widget.valueField,
         categoryField: widget.categoryField,

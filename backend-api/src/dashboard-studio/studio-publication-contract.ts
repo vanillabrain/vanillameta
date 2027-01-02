@@ -26,6 +26,7 @@ export type PublicationSnapshot = {
     id: string;
     title: string;
     description: string;
+    condition?: string;
     kind: StudioBlockKind;
     display: StudioDisplay;
     pivot?: ReturnType<typeof import('./studio-pivot.service').studioPivotResult>;

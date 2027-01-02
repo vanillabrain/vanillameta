@@ -8,6 +8,7 @@ import type { ConditionSemantics } from '../bi/business-condition-semantics';
 import { BadRequestException } from '@nestjs/common';
 import { compileConditionDefinition, conditionColumns } from '../bi/source-condition-definition';
 import { sqlTokens, startsSqlWord } from '../utils/column-name.util';
+import { hasCases, withCondition } from '../bi/condition-note';
 import { dateRangeBounds, isoSecond, validateDateRange } from './dashboard-date-range';
 
 export const DASHBOARD_TYPES = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
@@ -23,6 +24,8 @@ export interface DashboardDraft {
     businessBasis?: BusinessBasis;
     title: string;
     description: string;
+    /** Which rows its number counts, in words. The server writes it. */
+    condition?: string;
     type: string;
     sql: string;
     valueField: string;
@@ -195,7 +198,12 @@ export function validateDraft(input: any): DashboardDraft {
         ...(w.timeGrain !== undefined ? { timeGrain: w.timeGrain } : {}),
         ...(w.blockId !== undefined ? { blockId: w.blockId } : {}),
         title: text(w.title, 300),
-        description: text(w.description, 1000, true),
+        ...withCondition(
+          { description: text(w.description, 1000, true), condition: w.condition },
+          typeof w.condition === 'string' && w.condition.length <= 4000 && hasCases(w.sql)
+            ? w.condition
+            : undefined,
+        ),
         type: w.type,
         ...(w.businessBasis !== undefined
           ? { businessBasis: normalizeBusinessBasis(w.businessBasis) }

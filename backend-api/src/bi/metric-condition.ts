@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { quoteColumn } from '../ai/dashboard-draft';
+import { sqlTokens } from '../utils/column-name.util';
 import { stringType } from './business-variable';
+import { describeCondition } from './condition-note';
 
 type Value = string | number | boolean;
 /** Which rows a metric counts. Those without a value stay in an `except` and are left out of the others. */
@@ -134,6 +136,22 @@ export function conditionSql(value: string, where: MetricCondition[]): string {
   return sql;
 }
 
+const TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|\S`);
+const LITERAL = String.raw`(?:'(?:''|[^'])*'|-?\d+(?:\.\d+)?(?:e[+-]?\d+)?|TRUE|FALSE)`;
+const CHOSEN = new RegExp(
+  String.raw`CASE WHEN ("(?:""|[^"])+") = ${LITERAL}(?: OR \1 = ${LITERAL})* THEN`,
+  'g',
+);
+/** Whether SQL does more with a column than choose rows by its values, as `only` and `except` do. */
+export const usedOutsideConditions = (sql: string, column: string) =>
+  (sql.replace(CHOSEN, 'CASE WHEN THEN').match(TOKENS) ?? []).some(
+    token =>
+      token
+        .replace(/^"([\s\S]*)"$/, '$1')
+        .replace(/""/g, '"')
+        .toLowerCase() === column.toLowerCase(),
+  );
+
 /** 이 or 가, by how the word ends. */
 const withParticle = (word: string) => {
   const last = word.charCodeAt(word.length - 1) - 0xac00;
@@ -184,12 +202,7 @@ export function metricCondition(
   });
 }
 /** How a metric is called wherever its number is shown: 합계(금액) · 주문상태가 완료. A title can hold no more. */
-export function metricLabel(
+export const metricLabel = (
   definition: any,
   labels?: (column: string) => string | undefined,
-): string {
-  const condition = metricCondition(definition, labels);
-  if (!condition) return definition.label;
-  const label = `${definition.label} · ${condition}`;
-  return label.length > 300 ? `${label.slice(0, 299)}…` : label;
-}
+): string => describeCondition(definition.label, metricCondition(definition, labels));

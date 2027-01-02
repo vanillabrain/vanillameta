@@ -9,7 +9,8 @@ import {
 import { DataSource, EntityManager, In, IsNull, Not } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { setTimeout as wait } from 'timers/promises';
-import { metricColumns, metricCondition, metricLabel } from './metric-condition';
+import { assertConditionValues } from './condition-values';
+import { MetricCondition, metricColumns, metricCondition, metricLabel } from './metric-condition';
 import { dimensionDefinition, semanticDigest, shape } from './semantic-proposal';
 import {
   BusinessBasis,
@@ -162,7 +163,7 @@ type LabelledColumn = {
   nonAdditive?: boolean;
   businessType?: string;
 };
-type MetricChange = { id: number; expectedRevision: unknown };
+type MetricChange = { id: number; expectedRevision: unknown; where?: MetricCondition[] };
 
 /** What a metric calculates, without its name and the way it is shown. */
 const calculationOf = ({ schemaName, tableName, aggregation, column, where }: any) =>
@@ -532,6 +533,7 @@ export class BiService {
     return this.createMetric(calculation, actor, authVersion, {
       id: metric.id,
       expectedRevision,
+      where,
     });
   }
   /** Saves a checked definition under the locks of the caller: as a new metric, or in the place of `change`. */
@@ -699,11 +701,14 @@ export class BiService {
     };
     let dateError: unknown;
     try {
-      await this.connection.withDuckDBSnapshot(profile.sourceId, () =>
-        validateBasisBusinessDates(profile, usedBasis, (sql, bindings) =>
-          this.connection.queryDuckDB(profile.sourceId, sql, bindings),
-        ),
-      );
+      await this.connection.withDuckDBSnapshot(profile.sourceId, async () => {
+        const query = (sql: string, bindings?: unknown[]) =>
+          this.connection.queryDuckDB(profile.sourceId, sql, bindings);
+        await validateBasisBusinessDates(profile, usedBasis, query);
+        // A new name has to be possible also when a value has left the file since.
+        if (fields.where && JSON.stringify(fields.where) !== JSON.stringify(change?.where))
+          await assertConditionValues(fields.where, query);
+      });
     } catch (error) {
       dateError = error;
     }

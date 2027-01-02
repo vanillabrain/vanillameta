@@ -46,6 +46,19 @@ const isQuoted = (prompt: string, word: string) => {
   return QUOTES.some(([open, close]) => text.includes(open + word.normalize('NFC') + close));
 };
 
+/** Whether the person said this word, and not only a longer one that ends with it: 미완료 is not 완료. */
+function isSaid(said: string, word: string) {
+  const text = folded(word);
+  const joins = /^[\p{L}\p{N}]/u.test(text);
+  // Particles and endings follow a Korean word without a space. After a Latin one or a number it goes on.
+  const goesOn = /[a-z\d]$/.test(text);
+  for (let at = said.indexOf(text); at >= 0; at = said.indexOf(text, at + 1)) {
+    const isStart = !joins || !/[\p{L}\p{N}]$/u.test(said.slice(0, at));
+    if (isStart && !(goesOn && /^[a-z\d]/.test(said.slice(at + text.length)))) return true;
+  }
+  return false;
+}
+
 /** DuckDB's decimals and whole numbers past the safe range come as text. */
 const asValue = (value: any, column: Column) =>
   conditionKind(column) === 'number' ? Number(value) : value;
@@ -58,17 +71,32 @@ const valuesOf = async (column: Column, query: Query) => {
   );
   return datas.map(({ value }) => asValue(value, column));
 };
-const spelledAs = async (column: Column, words: string[], query: Query) => {
-  const name = quoteColumn(column.name);
-  const numbers = words.map(word => Number(word.replace(/,/g, ''))).filter(Number.isFinite);
+/** The rows with one of these words in a column, or nothing where it can have none of them. */
+const spelled = (column: Column, words: string[]) => {
   const isNumber = conditionKind(column) === 'number';
-  const asked = isNumber ? numbers : words.map(folded);
-  if (!asked.length) return [];
+  const bindings: unknown[] = isNumber
+    ? words
+        .filter(word => word.trim())
+        .map(word => Number(word.replace(/,/g, '')))
+        .filter(Number.isFinite)
+    : words.map(folded);
+  return bindings.length
+    ? {
+        sql: `${isNumber ? quoteColumn(column.name) : foldedSql(column.name)} IN (${bindings
+          .map(() => '?')
+          .join(', ')})`,
+        bindings,
+      }
+    : undefined;
+};
+const spelledAs = async (column: Column, words: string[], query: Query) => {
+  const asked = spelled(column, words);
+  if (!asked) return [];
   const { datas } = await query(
-    `SELECT DISTINCT ${name} AS value FROM uploaded_data WHERE ${
-      isNumber ? name : foldedSql(column.name)
-    } IN (${asked.map(() => '?').join(', ')}) LIMIT ${MAX_VALUES}`,
-    asked,
+    `SELECT DISTINCT ${quoteColumn(column.name)} AS value FROM uploaded_data WHERE ${
+      asked.sql
+    } LIMIT ${MAX_VALUES}`,
+    asked.bindings,
   );
   return datas.map(({ value }) => asValue(value, column));
 };
@@ -150,25 +178,32 @@ export async function matchConditions(input: {
             );
         meant.forEach(value => selected.add(value));
         isFound &&= !!meant.length;
-        isSure &&= said.includes(folded(word)) && meant.length === 1 && (isMeant || !others.length);
+        isSure &&= isSaid(said, word) && meant.length === 1 && (isMeant || !others.length);
       }
       if (isLong && !isFound)
         return question(
           `«${label}» 열에서 ${spoken} 값을 찾지 못했습니다. 파일에 적힌 값 그대로 다시 적어 주세요.`,
         );
-      const others = columns.filter(
-        other => other !== column && !other.temporal && conditionKind(other) === 'string',
-      );
+      // An amount that happens to be the same number is no other meaning of a code.
+      const others = columns
+        .filter(
+          other =>
+            other !== column &&
+            (conditionKind(other) === 'string' ||
+              (conditionKind(other) === 'number' && other.businessType === 'category')),
+        )
+        .flatMap(other => {
+          const asked = spelled(other, words);
+          return asked ? [{ other, ...asked }] : [];
+        });
       if (others.length && !isNamed(prompt, column, columns)) {
-        const asked = words.map(folded);
-        const marks = asked.map(() => '?').join(', ');
         const { datas } = await query(
           `SELECT ${others
-            .map(({ name }, i) => `bool_or(${foldedSql(name)} IN (${marks})) AS c${i}`)
+            .map(({ sql }, i) => `bool_or(${sql}) AS c${i}`)
             .join(', ')} FROM uploaded_data`,
-          others.flatMap(() => asked),
+          others.flatMap(({ bindings }) => bindings),
         );
-        const also = others.filter((_, i) => datas[0][`c${i}`]);
+        const also = others.filter((_, i) => datas[0][`c${i}`]).map(({ other }) => other);
         if (also.length)
           return question(
             `${spoken} 값은 ${[...(selected.size ? [column] : []), ...also.slice(0, 3)]

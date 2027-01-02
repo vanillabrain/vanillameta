@@ -534,6 +534,7 @@ export class DashboardReuseService {
                   [
                     'title',
                     'description',
+                    'condition',
                     'type',
                     'valueField',
                     'categoryField',

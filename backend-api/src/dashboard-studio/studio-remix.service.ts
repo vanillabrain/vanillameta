@@ -11,7 +11,8 @@ import {
   sliceBusinessBasis,
   assertBusinessBasisCurrent,
 } from '../bi/semantic-business-basis';
-import { metricColumns, metricLabel, normalizeConditions } from '../bi/metric-condition';
+import { describeCondition } from '../bi/condition-note';
+import { metricColumns, metricCondition, normalizeConditions } from '../bi/metric-condition';
 import { serializeMetadataWork } from '../common/metadata-work';
 import {
   latestConditionSemantics,
@@ -549,10 +550,9 @@ export class StudioRemixService {
               }
             : {}),
           title: b.title,
-          description:
-            metric.where && b.description === metricLabel(b.metric)
-              ? metricLabel(metric)
-              : b.description,
+          description: describeCondition(b.description, metricCondition(metric), [
+            metricCondition(b.metric),
+          ]),
           kind: b.kind,
           display: { ...b.display },
           metric,
@@ -606,6 +606,7 @@ export class StudioRemixService {
       widgets: preview.widgets.map(w => ({
         title: w.title,
         description: w.description,
+        ...(w.condition ? { condition: w.condition } : {}),
         type: w.type,
         valueField: w.valueField,
         ...Object.fromEntries(

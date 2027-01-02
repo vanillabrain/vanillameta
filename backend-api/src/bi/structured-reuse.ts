@@ -3,7 +3,8 @@ import { BadRequestException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 import { metricLinkItems } from '../ai/metric-analysis-links';
 import { canonicalMetricSql } from '../dashboard-studio/studio-remix-template';
-import { metricLabel } from './metric-condition';
+import { withCondition } from './condition-note';
+import { metricCondition } from './metric-condition';
 import { normalizeFormulaUnit } from './metric-formula';
 
 type Node = { id: number; definition: any };
@@ -62,7 +63,8 @@ export function declaredReuseCurrency(snapshot: any, analysis: any): string | un
 export function renameConditions(widget: any, before: any, after: any, sql: string) {
   if (!after.where) return;
   widget.sql = sql;
-  if (widget.description === metricLabel(before)) widget.description = metricLabel(after);
+  const renamed = withCondition(widget, metricCondition(after), [metricCondition(before)]);
+  Object.assign(widget, renamed);
 }
 
 /** Copy explicit frozen canonical links, including leaf formula operands. Never infer from SQL. */

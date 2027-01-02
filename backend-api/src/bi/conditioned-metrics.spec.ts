@@ -17,6 +17,7 @@ import { DashboardRevision } from '../dashboard-studio/entities/dashboard-revisi
 import { StudioRun } from '../dashboard-studio/entities/studio-run.entity';
 import { StudioState } from '../dashboard-studio/entities/studio-state.entity';
 import { StudioCreationService } from '../dashboard-studio/studio-creation.service';
+import { sanitizeStudioSnapshot } from '../dashboard-studio/studio-snapshot';
 import { StudioService } from '../dashboard-studio/studio.service';
 import { Database } from '../database/entities/database.entity';
 import { Dataset } from '../dataset/entities/dataset.entity';
@@ -37,6 +38,7 @@ import { SourceCatalogEntry } from './entities/source-catalog-entry.entity';
 import { governedPlan } from './governed-query';
 import { metricExpression } from './metric-expression';
 import { buildReuseMetricGraph } from './reuse-metric-graph';
+import { matchConditions } from './condition-values';
 import { SemanticCreationService } from './semantic-creation.service';
 import { SemanticProposalService } from './semantic-proposal.service';
 
@@ -500,6 +502,191 @@ describe('a metric with a condition', () => {
     expect(rowsOf({ preview })[0]).toEqual([[7]]);
   });
 
+  describe('on a dashboard', () => {
+    const CONDITION = '주문상태가 완료';
+    const shownOf = async (id: number) => {
+      const { widgets } = (await dashboards.analysis(id, ME, true)).data;
+      const links = await db.manager.find(DashboardWidget, { where: { dashboardId: id } });
+      const stored = await Promise.all(
+        links.map(({ widgetId }) => db.manager.findOneByOrFail(Widget, { id: widgetId })),
+      );
+      expect(stored.map(({ description }) => description)).toEqual(
+        widgets.map(({ description }: any) => description),
+      );
+      return widgets.map(({ description, condition }: any) => [description, condition]);
+    };
+    const saveInStudio = async (id: number, description: string) => {
+      const { document, sourceRevision } = await studio.get(id, ME);
+      const changed = JSON.parse(JSON.stringify(document));
+      changed.blocks[0].description = description;
+      return studio.save(
+        id,
+        {
+          requestId: randomUUID(),
+          expectedRevision: document.revision,
+          expectedSourceRevision: sourceRevision,
+          document: changed,
+        },
+        ME,
+      );
+    };
+    const generate = async (id: number, widgets: (now: any[]) => any[], more: object = {}) => {
+      const now: any = (await dashboards.analysis(id, ME, true)).data;
+      const currentDraft = {
+        databaseId: 1,
+        title: now.title,
+        explanation: now.explanation,
+        widgets: now.widgets,
+      };
+      ai.callLlm.mockResolvedValue(
+        JSON.stringify({ ...currentDraft, widgets: widgets(now.widgets) }),
+      );
+      const asking = new AiDashboardService(
+        { callLlm: ai.callLlm, getSchemaContext: async () => ({ schemaText: '' }) } as any,
+        connection,
+        db.getRepository(Dashboard),
+        new SourceAccessService(db),
+      );
+      const { data } = (await asking.generate(
+        { databaseId: 1, dashboardId: id, currentDraft, prompt: '설명을 바꿔 줘', ...more },
+        ME,
+        undefined,
+        0,
+      )) as any;
+      return data.widgets;
+    };
+
+    it('says its condition beside what a person writes in the studio, or clears', async () => {
+      const id = await makeDashboard(done, '완료된 주문만 지점별 매출');
+      const { document } = await saveInStudio(id, '');
+      expect(document.blocks[0].description).toBe(CONDITION);
+      await saveInStudio(id, '지난주 보고용');
+      const expected = `지난주 보고용 · ${CONDITION}`;
+      expect((await shownOf(id))[0]).toEqual([expected, CONDITION]);
+      await saveInStudio(id, expected);
+      expect((await shownOf(id))[0]).toEqual([expected, CONDITION]);
+      const viewed: any = await studio.get(id, ME);
+      expect(viewed.document.blocks[0].description).toBe(expected);
+      expect(viewed.preview.widgets[0]).toMatchObject({
+        description: expected,
+        condition: CONDITION,
+      });
+      const published = sanitizeStudioSnapshot(
+        {
+          ...viewed.document,
+          blocks: viewed.document.blocks.map(b => ({ ...b, description: '' })),
+        },
+        viewed.preview,
+      );
+      expect(published.blocks[0]).toMatchObject({ description: CONDITION, condition: CONDITION });
+    });
+
+    it('says its condition whatever the model writes, and not that of a metric no longer used', async () => {
+      const id = await makeDashboard(done, '완료된 주문만 지점별 매출');
+      const plain = await addMetric({ label: '전체 매출' });
+      const rewritten = await generate(id, now =>
+        now.map(({ condition: _, ...widget }) => ({ ...widget, description: '지점별 매출입니다' })),
+      );
+      expect(rewritten.map(({ description }) => description)).toEqual(
+        Array(3).fill(`지점별 매출입니다 · ${CONDITION}`),
+      );
+      const [total] = await generate(
+        id,
+        ([{ title, description }]) => [
+          {
+            title,
+            description,
+            type: 'BOARD_NUMERIC',
+            sql: 'SELECT SUM("금액") AS value FROM source',
+            valueField: 'value',
+          },
+        ],
+        { selectedWidget: 0, selectedMetricId: plain.id },
+      );
+      expect(total).toMatchObject({ description: '매출' });
+      expect(total).not.toHaveProperty('condition');
+    });
+
+    it('keeps its condition when it is no longer linked to its metric', async () => {
+      const id = await makeDashboard(done, '완료된 주문만 지점별 매출');
+      await db.manager.update(Dashboard, id, { structuredDefinition: null });
+      const { revision: expectedRevision, ...now }: any = (await dashboards.analysis(id, ME, true))
+        .data;
+      const draft = {
+        databaseId: 1,
+        title: now.title,
+        explanation: now.explanation,
+        widgets: now.widgets.map(({ condition: _, ...widget }) => ({
+          ...widget,
+          description: '',
+        })),
+      };
+      await dashboards.save({ dashboardId: id, expectedRevision, draft }, ME);
+      expect(await shownOf(id)).toEqual(Array(3).fill([CONDITION, CONDITION]));
+    });
+  });
+
+  it('can be limited by a column that may not be added up, which still cannot be counted', async () => {
+    await addSource(14, '등급,금액,주문일\n1,10,2026-12-21\n2,20,2026-12-22\n');
+    const { connectionConfig } = await db.manager.findOneByOrFail(Database, { id: 14 });
+    const fileModel = {
+      type: 'lookup',
+      grain: 'x',
+      quality: {},
+      nonAdditiveColumns: ['등급'],
+      spec: {
+        factSourceId: 1,
+        lookupSourceId: 2,
+        definition: { factKey: 'x', attributes: [{ alias: '등급' }] },
+      },
+    };
+    await db.manager.update(Database, 14, {
+      connectionConfig: JSON.stringify({ ...JSON.parse(connectionConfig), fileModel }),
+    });
+    const { id } = await addMetric({ where: [{ column: '등급', except: [1] }] }, 14);
+    const { draft } = await bi.prepare(
+      { sourceId: 14, metricId: id, chart: 'number', title: 't' },
+      ME,
+    );
+    const { data } = await dashboards.preview({ draft }, ME);
+    expect(rowsOf({ preview: data })).toEqual([[[20]]]);
+    await expect(addMetric({ where: [{ column: '등급', min: 1 }] }, 14)).rejects.toThrow(
+      '크기를 비교',
+    );
+    draft.widgets[0].sql = 'SELECT SUM("등급") AS value FROM source';
+    await expect(dashboards.preview({ draft }, ME)).rejects.toThrow('사전의 숫자 속성');
+  });
+
+  it('is saved only with values that the file has, and renamed also without them', async () => {
+    await addSource(15, '주문상태,금액\n완료,1\n취소,2\n');
+    await expect(
+      addMetric({ where: [{ column: '주문상태', only: ['환불'] }] }, 15),
+    ).rejects.toThrow('«주문상태» 열에 없는 값입니다: «환불»');
+    const { id } = await addMetric(done, 15);
+    const metric = await db.manager.findOneByOrFail(Metric, { id });
+    const where = [{ column: '주문상태', only: ['옛 값'] }];
+    await db.manager.update(Metric, id, {
+      definition: JSON.stringify({ ...JSON.parse(metric.definition), where }),
+    });
+    const change = async (changes: object) =>
+      bi.changeMetric(
+        id,
+        {
+          ...definition({ label: '새 이름' }),
+          ...changes,
+          expectedRevision: metricDeletionRevision(
+            await db.manager.findOneByOrFail(Metric, { id }),
+          ),
+        },
+        ME,
+        0,
+      );
+    expect((await change({})).definition).toMatchObject({ label: '새 이름', where });
+    await expect(change({ where: [{ column: '주문상태', only: ['환불'] }] })).rejects.toThrow(
+      '없는 값입니다',
+    );
+  });
+
   describe('made in the studio', () => {
     const block = (changes: object, more: object = {}) => ({
       title: '주별',
@@ -565,6 +752,45 @@ describe('a metric with a condition', () => {
       expect(where(await follow('월별로 바꿔 줘', {}))).toEqual(notCancelled.where);
       expect(where(await follow('완료만 월별로 바꿔 줘', done))).toEqual(done.where);
       expect(where(await follow('조건을 빼고 월별로 바꿔 줘', { where: [] }))).toBeUndefined();
+    });
+
+    it('asks before a saved metric or a formula takes its place, unless the condition is removed', async () => {
+      const plain = await addMetric({ label: '전체 매출' });
+      const same = await addMetric(notCancelled);
+      const parent = await ask('취소 빼고 주별 매출', [block(notCancelled)]);
+      const follow = (metric: object) =>
+        ask('월별로 바꿔 줘', [{ ...block({}), metric, timeGrain: 'month' }], {
+          parentProposalId: parent.proposalId,
+          targetBlockIndex: 0,
+        });
+      const reference = ({ id }: any) => ({ id, definitionVersion: 1 });
+      const asked = await follow(reference(plain));
+      expect(asked.preview).toBeUndefined();
+      expect(asked.clarifications[0].question).toContain('«주문상태가 취소가 아닌 것» 조건');
+      const formula = { label: '합', aggregation: 'FORMULA', expression: {} };
+      expect((await follow(formula)).clarifications).toHaveLength(1);
+      expect(rowsOf(await follow(reference(same)))).toEqual([[['2026-12-01', 135]]]);
+      expect(rowsOf(await follow({ ...reference(plain), where: [] }))).toEqual([
+        [['2026-12-01', 315]],
+      ]);
+    });
+
+    it('is made by week from saved metrics alone, as an external AI does', async () => {
+      const { id } = await addMetric(notCancelled);
+      const { preview } = await studioCreation.previewSpec(
+        {
+          sourceId: 1,
+          title: '주별',
+          blocks: [{ ...block({}), metric: { id, definitionVersion: 1 } }],
+        },
+        ME,
+        0,
+      );
+      expect(preview.widgets[0].condition).toBe('주문상태가 취소가 아닌 것');
+      expect(rowsOf({ preview })[0]).toEqual([
+        ['2026-12-21', 15],
+        ['2026-12-28', 120],
+      ]);
     });
 
     it('names the values of the file when the word is none, and takes one in quotes', async () => {
@@ -685,6 +911,36 @@ describe('a metric with a condition', () => {
       expect(clarification.length).toBeLessThanOrEqual(240);
       await answer(done, 9);
       expect(await propose('주문상태가 완료인 매출', 9)).toHaveProperty('plan');
+    });
+
+    it('asks about a word that stands only inside a longer one', async () => {
+      await status(16, ['완료', '취소']);
+      await answer(done, 16);
+      const { conditionChoices } = await propose('미완료 주문만 지점별 매출', 16);
+      expect(conditionChoices[0]).toMatchObject({ word: '완료', selected: ['완료'] });
+      for (const prompt of ['완료된 주문만 매출', '미완료 말고 완료만 매출', '(완료)인 매출']) {
+        await answer(done, 16);
+        expect(await propose(prompt, 16)).toHaveProperty('plan');
+      }
+    });
+
+    it('asks for the column also when two columns of codes have the number', async () => {
+      await addSource(17, '창구,상담원,금액\n1,2,10\n2,1,20\n2,3,40\n');
+      const { columns } = await bi.profile(17, ME);
+      const match = (prompt: string, businessType: string) =>
+        matchConditions({
+          measures: [{ key: 'm', where: [{ column: '창구', only: ['2'] }] }],
+          columns: columns.map((column: any) => ({
+            ...column,
+            label: column.name,
+            ...(column.name === '금액' ? {} : { businessType }),
+          })),
+          prompt,
+          query: (sql, bindings) => connection.queryDuckDB(17, sql, bindings),
+        });
+      expect((await match('2번만 매출', 'category')).question).toContain('«창구», «상담원» 열에');
+      expect((await match('창구가 2번인 매출', 'category')).question).toBeUndefined();
+      expect((await match('2번만 매출', 'number')).question).toBeUndefined();
     });
 
     it('takes only the very value from a column with more than 200', async () => {
