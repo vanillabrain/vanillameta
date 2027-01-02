@@ -4,6 +4,7 @@ import { DuckDBInstance, DuckDBConnection, DuckDBTimestampTZValue } from '@duckd
 import { importCommerce } from './commerce-import';
 import { applyFileCorrection } from './file-correction';
 import { buildFileLookup } from './file-lookup';
+import { columnName } from '../utils/column-name.util';
 import { removeDeletionImport, removeDeletionSqlite } from './source-file-deletion';
 
 // The adapter defaults to the host offset independently of the connection's UTC setting.
@@ -203,12 +204,18 @@ parentPort.on('message', async task => {
       const columns = schema.getRowObjects();
       const replaced: { name: string; header?: string }[] = task.replaced ?? [];
       const known = replaced.filter(({ header }) => header !== undefined);
-      // A blank at either end of a header is no change, unless only that tells two columns apart.
+      // Names from before they kept Korean, and no headers to match them by: the same file has to get them again.
+      // That cannot be told from names that were ASCII in the file, which then also go on as before.
+      const isUnreadable =
+        known.length < replaced.length && replaced.every(({ name }) => /^\w+$/.test(name));
+      const tidy = (header: string) => header.trim().normalize('NFC');
+      // A blank at either end of a header, or how its Korean is composed, is no change, unless only that tells two
+      // columns apart.
       const trims = [
         known.map(({ header }) => header),
         columns.map(column => String(column.column_name)),
-      ].every(list => new Set(list.map(header => header.trim())).size === list.length);
-      const key = (header: string) => (trims ? header.trim() : header);
+      ].every(list => new Set(list.map(tidy)).size === list.length);
+      const key = (header: string) => (trims ? tidy(header) : header);
       const kept = new Map(known.map(({ name, header }) => [key(header), name]));
       const seen = new Set(known.map(({ name }) => name.toLowerCase()));
       const times = columns.filter(column => column.column_type === 'TIMESTAMP');
@@ -222,12 +229,12 @@ parentPort.on('message', async task => {
         const name = String(column.column_name);
         let safe = kept.get(key(name));
         if (!safe) {
-          safe = name.trim().replace(/[^A-Za-z0-9_]/g, '_') || `col_${index + 1}`;
-          if (/^[0-9]/.test(safe)) safe = `_${safe}`;
+          safe =
+            columnName(isUnreadable ? name.trim().replace(/\W/g, '_') : name) || `col_${index + 1}`;
           while (seen.has(safe.toLowerCase())) safe += '_';
           seen.add(safe.toLowerCase());
         }
-        if (safe !== name.trim()) headers.set(safe, name.trim().slice(0, 100));
+        if (safe !== tidy(name)) headers.set(safe, tidy(name).slice(0, 100));
         const type = String(column.column_type);
         const expression = /STRUCT|MAP|\[/.test(type)
           ? `to_json(${identifier(name)})`
@@ -251,7 +258,7 @@ parentPort.on('message', async task => {
           JSON.stringify(projection.map(({ name }) => name)),
         )}`,
       );
-      // What the column was called in the file, for people and an AI: 금액 is __ here.
+      // What the column was called in the file, for people and an AI: 금액(원) is 금액_원_ here.
       for (const [column, header] of headers)
         await connection.run(
           `COMMENT ON COLUMN uploaded_data.${identifier(column)} IS ${literal(header)}`,

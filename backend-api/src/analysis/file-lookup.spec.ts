@@ -82,6 +82,25 @@ describe('fact-preserving lookup snapshots in actual DuckDB', () => {
       { column_name: 'provider_name', comment: '기관' },
     ]);
   });
+  it('joins files with Korean columns, and refuses an alias that is not one word', async () => {
+    const fact = await create(
+      'fact',
+      `${factSql}; ALTER TABLE uploaded_data RENAME provider_id TO 기관`,
+    );
+    const lookup = await create(
+      'lookup',
+      `${lookupSql}; ALTER TABLE uploaded_data RENAME name TO 지역`,
+    );
+    const korean = (alias: string) => ({
+      ...definition,
+      factKey: '기관',
+      attributes: [{ column: '지역', alias }],
+    });
+    const { preview } = await buildFileLookup(connection, fact, lookup, korean('기관_지역'), false);
+    expect(preview[0]).toMatchObject({ 기관: 'P1', 기관_지역: '서울' });
+    for (const alias of ['기관 지역', '지역"', '지역\u3164', '１지역', '가'.repeat(64)])
+      expect(() => fileLookupDefinition(korean(alias))).toThrow();
+  });
   it('returns quality without joining or materializing duplicate lookup keys, even exact duplicate rows', async () => {
     const fact = await create('fact', factSql),
       lookup = await create(

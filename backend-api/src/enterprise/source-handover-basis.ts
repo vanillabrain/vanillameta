@@ -23,6 +23,7 @@ import { EnterpriseGroupGrant } from './entities/enterprise-group.entity';
 import { custodyMetadata, custodyRefresh, inspectHandoverCustody } from './handover-custody';
 import { transferHash, VerifiedBundleGraph, verifiedBundleGraph } from './handover-transfer-basis';
 import { resolveDeletionFilename } from '../analysis/source-file-deletion';
+import { isSqlWord } from '../utils/column-name.util';
 import { parseConnectionConfig } from '../utils/crypto.util';
 const positive = (v: any) => Number.isSafeInteger(v) && v > 0 && v < 2147483647;
 const object = (v: any) => v && typeof v === 'object' && !Array.isArray(v);
@@ -253,7 +254,7 @@ export async function inspectSourceHandover(
         else if (
           metric.tableName !== 'uploaded_data' ||
           !['SUM', 'AVG', 'COUNT', 'MIN', 'MAX', 'COUNT_DISTINCT'].includes(metric.aggregation) ||
-          !/^(\*|[A-Za-z_][A-Za-z0-9_]*)$/.test(metric.expression) ||
+          !(metric.expression === '*' || isSqlWord(metric.expression)) ||
           metric.filters ||
           metric.groupBy
         )

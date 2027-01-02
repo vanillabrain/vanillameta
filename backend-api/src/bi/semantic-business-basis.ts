@@ -356,7 +356,7 @@ export function maskBusinessDateExpressions(sql: string, supplied?: BusinessBasi
       continue;
     }
     const match =
-      (offset === 0 || !/[A-Za-z0-9_.$:"]/.test(sql[offset - 1])) &&
+      (offset === 0 || !/[\p{L}\p{M}\p{N}\p{Cs}_.$:"]/u.test(sql[offset - 1])) &&
       expressions.find(value => sql.startsWith(value.expression, offset));
     if (match) {
       result += `"${match.column.replace(/"/g, '""')}"`;

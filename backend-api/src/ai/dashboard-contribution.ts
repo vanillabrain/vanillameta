@@ -2,6 +2,7 @@ import { DashboardDraft, quoteColumn, validateSourceSql } from './dashboard-draf
 import { resolveDimensionColumn } from './dashboard-dimension';
 import { resolveTimeChartBucket } from './dashboard-trend';
 import { createHash } from 'crypto';
+import { isSqlWord, sqlTokens } from '../utils/column-name.util';
 
 export const CONTRIBUTION_UNAVAILABLE =
   '이 SQL의 집계 입력 행을 안전하게 확인할 수 없습니다. DISTINCT·HAVING·윈도 함수 또는 지원하지 않는 계산식을 확인해 주세요.';
@@ -44,13 +45,11 @@ const scalar =
 const identifier = (token: string) =>
   /^"(?:""|[^"])+"$/.test(token)
     ? token.slice(1, -1).replace(/""/g, '"')
-    : /^[A-Za-z_][A-Za-z_0-9]*$/.test(token)
+    : isSqlWord(token)
     ? token
     : undefined;
-const tokenize = (sql: string) =>
-  sql.match(
-    /'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|>=|<=|<>|!=|[^\s]/g,
-  ) || [];
+const TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|>=|<=|<>|!=|[^\s]`);
+const tokenize = (sql: string) => sql.match(TOKENS) || [];
 
 /** Small expression parser: columns only inside row arguments, aggregates only in the measure. */
 class Expression {

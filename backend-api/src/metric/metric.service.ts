@@ -7,7 +7,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { ResponseStatus } from '../common/enum/response-status.enum';
 import { YesNo } from '../common/enum/yn.enum';
 import { ConnectionService } from '../connection/connection.service';
-import { assertSafeIdentifier } from '../utils/query-guard.util';
+import { assertSafeColumn, assertSafeIdentifier } from '../utils/query-guard.util';
 import { isDatabaseMetric } from '../bi/database-metric';
 import { CreateMetricDto, MetricFilter, UpdateMetricDto } from './dto/metric.dto';
 import { Metric, MetricAggregation } from './entities/metric.entity';
@@ -265,7 +265,7 @@ export class MetricService {
 
   /**
    * 메트릭 정의를 안전한 SQL 조각으로 변환.
-   * 모든 식별자는 assertSafeIdentifier 통과 필수, 필터 값은 바인딩 처리.
+   * 모든 식별자는 assertSafeIdentifier나 assertSafeColumn 통과 필수, 필터 값은 바인딩 처리.
    */
   private buildQuery(metric: Metric): { selectExpr: string; whereClause: string; bindings: any[] } {
     assertSafeIdentifier(metric.tableName);
@@ -276,17 +276,17 @@ export class MetricService {
       metric.aggregation === MetricAggregation.COUNT
         ? 'COUNT(*)'
         : metric.aggregation === MetricAggregation.COUNT_DISTINCT
-        ? (assertSafeIdentifier(metric.expression), `COUNT(DISTINCT ${metric.expression})`)
-        : (assertSafeIdentifier(metric.expression), `${metric.aggregation}(${metric.expression})`);
+        ? (assertSafeColumn(metric.expression), `COUNT(DISTINCT ${metric.expression})`)
+        : (assertSafeColumn(metric.expression), `${metric.aggregation}(${metric.expression})`);
 
-    if (metric.groupBy) assertSafeIdentifier(metric.groupBy);
+    if (metric.groupBy) assertSafeColumn(metric.groupBy);
 
     let whereClause = '';
     const bindings: any[] = [];
     const filters = this.parseFilters(metric).filters || [];
     if (filters.length > 0) {
       const clauses = filters.map((f: MetricFilter) => {
-        assertSafeIdentifier(f.column);
+        assertSafeColumn(f.column);
         if (!ALLOWED_OPS.has(f.op)) {
           throw new Error(`unsupported operator: ${f.op}`);
         }
@@ -308,13 +308,13 @@ export class MetricService {
     if (!dto.name?.trim()) throw new Error('메트릭 이름이 필요합니다.');
     if (!dto.databaseId) throw new Error('databaseId가 필요합니다.');
     assertSafeIdentifier(dto.tableName);
-    assertSafeIdentifier(dto.expression);
-    if (dto.groupBy) assertSafeIdentifier(dto.groupBy);
+    assertSafeColumn(dto.expression);
+    if (dto.groupBy) assertSafeColumn(dto.groupBy);
     if (!Object.values(MetricAggregation).includes(dto.aggregation)) {
       throw new Error(`unsupported aggregation: ${dto.aggregation}`);
     }
     (dto.filters || []).forEach(f => {
-      assertSafeIdentifier(f.column);
+      assertSafeColumn(f.column);
       if (!ALLOWED_OPS.has(f.op)) throw new Error(`unsupported operator: ${f.op}`);
       if (f.op === 'IN' && Array.isArray(f.value) && f.value.length === 0) {
         throw new Error('IN filter requires values');

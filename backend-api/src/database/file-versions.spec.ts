@@ -160,9 +160,12 @@ describe('file version replacement', () => {
       expect(await times()).toEqual({ type: 'TIMESTAMP', at: ['2026-12-27 15:30:00'] });
     });
   });
-  describe('original headers', () => {
+  describe.each([
+    ['original headers', false],
+    ['original headers of a source from before its names kept Korean', true],
+  ])('%s', (_, isOld) => {
     type Rows = Record<string, unknown>[];
-    // 매출 becomes __ and 할인 ___, by their order alone.
+    // In an old source 매출 is __ and 할인 ___, by their order alone.
     const week = (매출: number, 할인: number) => [{ 매출, 할인, 점: 'a' }];
     const swappedWeek = (매출: number, 할인: number) => [{ 할인, 점: 'a', 매출 }];
     const csv = (rows: Rows) => ({
@@ -185,6 +188,40 @@ describe('file version replacement', () => {
     };
     const upload = async (next: AnalysisUpload) => {
       id = (await service.uploadFile(next, 7, 0)).data.id;
+      if (isOld)
+        await change(async (run, columns) => {
+          const names = new Set<string>();
+          for (const [header, column] of columns) {
+            let name = header.trim().replace(/[^A-Za-z0-9_]/g, '_');
+            while (names.has(name)) name += '_';
+            names.add(name);
+            if (name === column) continue;
+            await run(`ALTER TABLE uploaded_data RENAME "${column}" TO "${name}"`);
+            await run(`COMMENT ON COLUMN uploaded_data."${name}" IS '${header.trim()}'`);
+          }
+        });
+      saved = (await query('DESCRIBE uploaded_data'))
+        .filter(column => column.column_type === 'BIGINT' && column.column_name !== 'id')
+        .map(column => column.column_name);
+    };
+    const change = async (
+      work: (run: (sql: string) => Promise<unknown>, columns: string[][]) => Promise<void>,
+    ) => {
+      const { filename } = (await config()).connection;
+      const instance = await DuckDBInstance.create(filename);
+      const connection = await instance.connect();
+      const reader = await connection.runAndReadAll(
+        "SELECT comment FROM duckdb_tables() WHERE table_name = 'uploaded_data'",
+      );
+      const headers: string[] = JSON.parse(String(reader.getRowObjects()[0].comment));
+      const described = await connection.runAndReadAll('DESCRIBE uploaded_data');
+      const names = described.getRowObjects().map(row => String(row.column_name));
+      await work(
+        sql => connection.run(sql),
+        headers.map((header, index) => [header, names[index]]),
+      );
+      connection.closeSync();
+      instance.closeSync();
     };
     const versions = async () => (await service.fileVersions(id, 7)).data as any;
     const replace = async (next: AnalysisUpload, correction?: any) =>
@@ -192,18 +229,30 @@ describe('file version replacement', () => {
     const query = async (sql: string) =>
       (await worker.query((await config()).connection.filename, sql)).datas;
     // What saved metrics on 매출 and 할인 show: they keep the names of the first upload.
+    let saved: string[];
     const totals = async () =>
-      Object.values((await query('SELECT SUM(__) AS a, SUM(___) AS b FROM uploaded_data'))[0]);
+      Object.values(
+        (
+          await query(
+            `SELECT ${saved.map(name => `SUM("${name}") AS "${name}"`)} FROM uploaded_data`,
+          )
+        )[0],
+      );
+    it('names the columns', async () => {
+      await upload(csv(week(100, 1)));
+      expect(saved).toEqual(isOld ? ['__', '___'] : ['매출', '할인']);
+      await replace(csv(swappedWeek(200, 2)));
+      expect((await query('DESCRIBE uploaded_data')).map(column => column.column_name)).toEqual(
+        isOld ? ['__', '___', '_'] : ['매출', '할인', '점'],
+      );
+    });
     /** A file from before the import stored the headers. */
-    const withoutComments = async () => {
-      const connection = await (
-        await DuckDBInstance.create((await config()).connection.filename)
-      ).connect();
-      for (const column of ['_', '__', '___'])
-        await connection.run(`COMMENT ON COLUMN uploaded_data.${column} IS NULL`);
-      await connection.run('COMMENT ON TABLE uploaded_data IS NULL');
-      connection.closeSync();
-    };
+    const withoutComments = () =>
+      change(async (run, columns) => {
+        for (const [, column] of columns)
+          await run(`COMMENT ON COLUMN uploaded_data."${column}" IS NULL`);
+        await run('COMMENT ON TABLE uploaded_data IS NULL');
+      });
 
     it.each([
       ['CSV', csv],
@@ -238,6 +287,15 @@ describe('file version replacement', () => {
       expect(await totals()).toEqual([300, 3]);
     });
 
+    it('composed in another way are no change', async () => {
+      await upload(csv(week(100, 1)));
+      const decomposed = Object.fromEntries(
+        Object.entries(week(200, 2)[0]).map(([header, value]) => [header.normalize('NFD'), value]),
+      );
+      await replace(csv([decomposed]));
+      expect(await totals()).toEqual([200, 2]);
+    });
+
     it('that only a blank tells apart stay two columns', async () => {
       await upload(json([{ 매출: 100, '매출 ': 1, 점: 'a' }]));
       await replace(json([{ '매출 ': 2, 점: 'a', 매출: 200 }]));
@@ -253,8 +311,8 @@ describe('file version replacement', () => {
       expect(error.getResponse()).toMatchObject({
         code: 'FILE_SCHEMA_CHANGED',
         changes: {
-          removed: [{ name: '__', header: '매출', type: 'BIGINT' }],
-          added: [{ header: '이익', type: 'BIGINT' }],
+          removed: [{ name: saved[0], ...(isOld && { header: '매출' }), type: 'BIGINT' }],
+          added: [{ name: '이익', type: 'BIGINT' }],
           typeChanged: [],
         },
       });
@@ -267,7 +325,9 @@ describe('file version replacement', () => {
       expect(error.getResponse().changes).toMatchObject({
         removed: [],
         added: [],
-        typeChanged: [{ name: '__', header: '매출', from: 'BIGINT', to: 'VARCHAR' }],
+        typeChanged: [
+          { name: saved[0], ...(isOld && { header: '매출' }), from: 'BIGINT', to: 'VARCHAR' },
+        ],
       });
     });
 

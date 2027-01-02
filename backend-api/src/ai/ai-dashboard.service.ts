@@ -1184,7 +1184,7 @@ export class AiDashboardService {
     const { schemaText } = await this.ai.getSchemaContext(id);
     const counters = [
       ...schemaText.matchAll(
-        /\b([A-Za-z_][A-Za-z_0-9]*(?:_cnt|_count))\s+(?:BIGINT|INTEGER|INT|DOUBLE|DECIMAL)/gi,
+        /(?<![\p{L}\p{M}\p{Nd}_])([\p{L}_][\p{L}\p{M}\p{Nd}_]*(?:_cnt|_count))\s+(?:BIGINT|INTEGER|INT|DOUBLE|DECIMAL)/giu,
       ),
     ].map(match => match[1]);
     const requestCounter = counters.find(column => /(?:^|_)requests?_(?:cnt|count)$/i.test(column));

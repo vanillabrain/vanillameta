@@ -87,6 +87,21 @@ afterEach(() => {
   sessionStorage.clear();
   vi.restoreAllMocks();
 });
+it('names an added Korean attribute after its column', async () => {
+  const korean = [
+    { name: '지점_코드', type: 'VARCHAR' },
+    { name: '담당자', type: 'VARCHAR' },
+  ];
+  api.get.mockResolvedValue(wrap({ ...lookup, columns: korean }));
+  mount();
+  fireEvent.click(screen.getByText('자료 연결 · 키와 품질 확인'));
+  fireEvent.change(screen.getByLabelText('연결할 사전 데이터'), { target: { value: '2' } });
+  await screen.findByLabelText('사전의 유일 키');
+  for (const name of ['지점_코드', '담당자']) {
+    fireEvent.click(screen.getByRole('checkbox', { name: `추가 속성: ${name}` }));
+    expect((screen.getByLabelText(`${name} 출력 이름`) as HTMLInputElement).value).toBe(`lookup_${name}`);
+  }
+});
 it('shows unmatched quality before explicit consent, freezes one save, then offers the created source only', async () => {
   api.post.mockResolvedValueOnce(wrap(preview)).mockResolvedValueOnce(wrap({ id: 3, name: '지출 · 연결' }));
   mount();

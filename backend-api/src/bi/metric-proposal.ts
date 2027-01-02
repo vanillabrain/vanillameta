@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DatabaseTableColumns } from './database-metric';
+import { columnName } from '../utils/column-name.util';
 
 const proposalSchema = z.object({
   label: z.string().trim().min(1).max(100),
@@ -49,7 +50,7 @@ export const givenLabel = ({ name, label }: NamedColumn) =>
 
 /**
  * What people read for a column that they named: that name, with its own only where that says something or tells two
- * apart. An upload turns 금액 into __.
+ * apart. An upload turns 금액(원) into 금액_원_, and once turned it into _____.
  */
 export function shownName(
   { name, label }: NamedColumn,
@@ -57,7 +58,8 @@ export function shownName(
 ): string | undefined {
   if (!label || label === name) return undefined;
   const isAlone = columns.filter(other => (other.label || other.name) === label).length === 1;
-  return isAlone && /^[_\d]+$/.test(name) ? label : `${label} · ${name}`;
+  const saysMore = !/^[_\d]+$/.test(name) && name !== columnName(label);
+  return isAlone && !saysMore ? label : `${label} · ${name}`;
 }
 
 /** What an AI was told of a source: the columns of a file, or the tables that the metrics of a company database use. */

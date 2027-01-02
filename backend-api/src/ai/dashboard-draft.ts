@@ -7,6 +7,7 @@ import {
 import type { ConditionSemantics } from '../bi/business-condition-semantics';
 import { BadRequestException } from '@nestjs/common';
 import { compileConditionDefinition, conditionColumns } from '../bi/source-condition-definition';
+import { sqlTokens, startsSqlWord } from '../utils/column-name.util';
 import { dateRangeBounds, isoSecond, validateDateRange } from './dashboard-date-range';
 
 export const DASHBOARD_TYPES = ['BOARD_NUMERIC', 'CHART_COLUMN', 'CHART_BAR', 'CHART_LINE'];
@@ -46,15 +47,13 @@ function text(value: unknown, max: number, empty = false): string {
   return value;
 }
 
+const SOURCE_TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|\s+|[(),.*+\-\/%=<>!:]`);
 /** Deliberately small SELECT grammar: one source relation, no CTEs/subqueries or arbitrary functions. */
 export function validateSourceSql(sql: string, businessBasis?: BusinessBasis): string {
   text(sql, 10000);
   const original = sql;
   sql = maskBusinessDateExpressions(sql, businessBasis);
-  const tokens =
-    sql.match(
-      /'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|\s+|[(),.*+\-\/%=<>!:]/g,
-    ) || [];
+  const tokens = sql.match(SOURCE_TOKENS) || [];
   if (tokens.join('') !== sql || /--|\/\*|\*\//.test(sql))
     throw new BadRequestException('invalid SQL tokens');
   const words = tokens.filter(t => !/^\s+$/.test(t));
@@ -113,7 +112,7 @@ export function validateSourceSql(sql: string, businessBasis?: BusinessBasis): s
     const groupingKeyword = /^(select|where|and|or|not|when|then|else|having|by)$/;
     if (
       words[i + 1] === '(' &&
-      /^[a-z_"']/i.test(words[i]) &&
+      (startsSqlWord(words[i]) || /^["']/.test(words[i])) &&
       !functions.has(normalized[i]) &&
       !groupingKeyword.test(normalized[i])
     ) {

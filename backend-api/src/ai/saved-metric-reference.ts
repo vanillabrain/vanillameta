@@ -1,5 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { validateDraft } from './dashboard-draft';
+import { sqlTokens } from '../utils/column-name.util';
+
+const TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|[^\s]`);
 
 export interface SavedMetricReference {
   id: number;
@@ -9,9 +12,11 @@ export interface SavedMetricReference {
 
 /** Replace only the named aggregate projection; retain user filters, category expressions and sort. */
 function canonicalProjection(sql: string, field: string, expression: string) {
-  const tokens = [
-    ...sql.matchAll(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[^\s]/g),
-  ].map(m => ({ text: m[0], start: m.index, end: m.index + m[0].length }));
+  const tokens = [...sql.matchAll(TOKENS)].map(m => ({
+    text: m[0],
+    start: m.index,
+    end: m.index + m[0].length,
+  }));
   let depth = 0,
     start = 1;
   const replacements: Array<{ start: number; end: number }> = [];

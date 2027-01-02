@@ -57,6 +57,7 @@ it('shows the stored name of a column only where it says something or tells two 
       { name: '__2', label: '금액' },
     ]),
   ).toEqual(['금액 · __', '금액 · __2']);
+  expect(labels([{ name: '금액_원_', label: '금액(원)' }])).toEqual(['금액(원)']);
   expect(labels([{ name: '__', label: 'amount' }, { name: 'amount' }])).toEqual([
     'amount · __',
     undefined,

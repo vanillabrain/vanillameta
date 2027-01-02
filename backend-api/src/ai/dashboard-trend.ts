@@ -1,6 +1,16 @@
 import { BusinessBasis, businessDateExpressions } from '../bi/semantic-business-basis';
 import { quoteColumn, validateSourceSql } from './dashboard-draft';
 import { validateBusinessTimeZone } from './dashboard-date-range';
+import { SQL_WORD, isSqlWord, sqlTokens, startsSqlWord } from '../utils/column-name.util';
+
+const TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|[^\s]`);
+const TEMPORAL_TOKENS = sqlTokens(String.raw`[^\s]`);
+const ALL_TOKENS = sqlTokens(String.raw`\s+|.`);
+const ALL_NUMBER_TOKENS = sqlTokens(String.raw`\d+(?:\.\d+)?|\s+|.`);
+const alias = (name: string) =>
+  new RegExp(String.raw`\s+[Aa][Ss]\s+(${name}|${SQL_WORD})\s*$`, 'u');
+const ANY_ALIAS = alias(String.raw`"(?:""|[^"])*"`);
+const WORD_ALIAS = alias(`"${SQL_WORD}"`);
 
 type BusinessTime = { timeZone: string; columnType: string; basis?: BusinessBasis };
 const frozenDateExpression = (column: string, business?: BusinessTime) =>
@@ -22,12 +32,12 @@ function temporalProjection(
   businessExpression?: string,
 ) {
   const normalized = (value: string) =>
-    (value.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|[^\s]/g) || [])
+    (value.match(TEMPORAL_TOKENS) || [])
       .map(token => (token.startsWith("'") || token.startsWith('"') ? token : token.toLowerCase()))
       .join(' ');
   const direct = (value: string) => {
     const name = normalized(quoteColumn(column));
-    const bare = /^[A-Za-z_][A-Za-z_0-9]*$/.test(column) ? column.toLowerCase() : undefined;
+    const bare = isSqlWord(column) ? column.toLowerCase() : undefined;
     return (
       businessExpression
         ? [normalized(businessExpression)]
@@ -109,7 +119,7 @@ export function buildTrendQuery(
   if (!['hour', 'day', 'week', 'month'].includes(grain)) return undefined;
   if (business?.timeZone !== undefined && business.timeZone !== 'UTC' && grain === 'hour')
     return undefined;
-  const tokens = sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\s+|./g) || [];
+  const tokens = sql.match(ALL_TOKENS) || [];
   if (tokens.join('') !== sql) return undefined;
   let offset = 0;
   const words = tokens
@@ -128,7 +138,7 @@ export function buildTrendQuery(
   const fromStart = words[fromIndex].index;
   const projection = sql.slice(selectStart, fromStart).trim();
   if (lower.includes('over')) return undefined;
-  const aliasMatch = /\s+AS\s+("(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*)\s*$/i.exec(projection);
+  const aliasMatch = ANY_ALIAS.exec(projection);
   if (!aliasMatch) return undefined;
   const alias = aliasMatch[1].replace(/^"|"$/g, '').replace(/""/g, '"');
   if (alias !== valueField) return undefined;
@@ -181,7 +191,7 @@ export function buildTimeChartQuery(
     !categoryField ||
     ![categoryField, valueField].every(
       name =>
-        /^[A-Za-z_][A-Za-z_0-9]*$/.test(name) &&
+        isSqlWord(name) &&
         !/^(select|from|source|where|group|by|order|limit|having|offset|as|over)$/i.test(name),
     ) ||
     categoryField.toLowerCase() === valueField.toLowerCase()
@@ -192,8 +202,7 @@ export function buildTimeChartQuery(
   } catch {
     return undefined;
   }
-  const tokens =
-    sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|\s+|./g) || [];
+  const tokens = sql.match(ALL_NUMBER_TOKENS) || [];
   let offset = 0;
   let depth = 0;
   const words = tokens
@@ -234,7 +243,7 @@ export function buildTimeChartQuery(
     sql.slice(commas[0].index + 1, top[from].index),
   ];
   const parsed = projections.map(projection => {
-    const match = /\s+AS\s+("[A-Za-z_][A-Za-z_0-9]*"|[A-Za-z_][A-Za-z_0-9]*)\s*$/i.exec(projection);
+    const match = WORD_ALIAS.exec(projection);
     return match
       ? { expression: projection.slice(0, match.index).trim(), alias: match[1].replace(/"/g, '') }
       : undefined;
@@ -243,11 +252,7 @@ export function buildTimeChartQuery(
   const value = parsed.find(projection => projection?.alias === valueField);
   if (!category || !value) return undefined;
   const normalized = (expression: string) =>
-    (
-      expression.match(
-        /'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[^\s]/g,
-      ) || []
-    )
+    (expression.match(TOKENS) || [])
       .map(token => (token.startsWith("'") || token.startsWith('"') ? token : token.toLowerCase()))
       .join(' ');
   const categoryTime = temporalProjection(
@@ -303,10 +308,7 @@ export function buildTimeChartQuery(
     )
       return undefined;
   }
-  const expressionTokens =
-    value.expression.match(
-      /'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\d+(?:\.\d+)?|[^\s]/g,
-    ) || [];
+  const expressionTokens = value.expression.match(TOKENS) || [];
   const aggregate = /^(sum|count|avg|min|max|count_if)$/i;
   const scalar = /^(round|coalesce|nullif|abs|floor|ceil|cast|try_cast|if)$/i;
   const keywords = /^(case|when|then|else|end|null|true|false|and|or|not|is)$/i;
@@ -322,7 +324,7 @@ export function buildTimeChartQuery(
       }
       stack.push(aggregate.test(fn));
     } else if (token === ')') stack.pop();
-    else if (/^[A-Za-z_"]/.test(token)) {
+    else if (startsSqlWord(token) || token.startsWith('"')) {
       if (expressionTokens[i + 1] === '(') {
         if (!aggregate.test(token) && !scalar.test(token)) return undefined;
       } else if (!stack.includes(true) && !keywords.test(token)) return undefined;
@@ -365,7 +367,7 @@ export function resolveTimeChartBucket(
   basis?: BusinessBasis,
 ): TimeBucket | undefined {
   if (!categoryField) return undefined;
-  const tokens = sql.match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[A-Za-z_][A-Za-z_0-9]*|\s+|./g) || [];
+  const tokens = sql.match(ALL_TOKENS) || [];
   let depth = 0;
   let offset = 0;
   let start = 0;
@@ -382,7 +384,7 @@ export function resolveTimeChartBucket(
     offset += token.length;
   }
   const expression = projections.flatMap(projection => {
-    const match = /\s+AS\s+("[A-Za-z_][A-Za-z_0-9]*"|[A-Za-z_][A-Za-z_0-9]*)\s*$/i.exec(projection);
+    const match = WORD_ALIAS.exec(projection);
     return match && match[1].replace(/"/g, '') === categoryField
       ? [projection.slice(0, match.index)]
       : [];
