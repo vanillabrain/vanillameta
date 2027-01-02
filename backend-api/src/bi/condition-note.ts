@@ -83,13 +83,12 @@ function cases(sql: string): string[] {
   for (let at = 0; at < all.length; at++) {
     const word = all[at];
     if (word === '(') {
-      const aggregate = /^(SUM|COUNT|AVG|MIN|MAX|MEDIAN)$/.test(all[at - 1]) && all[at - 1];
+      const aggregate = /^(SUM|COUNT|COUNT_IF|AVG|MIN|MAX|MEDIAN)$/.test(all[at - 1]) && all[at - 1];
       open.push(aggregate ? { aggregate } : {});
     } else if (word === ')') {
       const closed = open.pop();
       if (closed?.aggregate && !closed.conditioned) found.add('TOTAL');
-      else if (closed?.conditioned && !closed.aggregate && open.length)
-        open[open.length - 1].conditioned = true;
+      else if (closed?.conditioned && open.length) open[open.length - 1].conditioned = true;
     } else if (word === 'WHEN' && start < 0) start = all[at - 1] === 'CASE' ? at - 1 : at;
     else if (word === 'THEN' && start >= 0) {
       if (all[at + 1] === 'NULL' && all[at + 2] === 'ELSE') at += 2;

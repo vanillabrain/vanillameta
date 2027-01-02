@@ -68,6 +68,8 @@ it('knows a number that still counts like one before, and shows no condition tha
   for (const [value, same] of [
     [`SUM("금액") - SUM(CASE WHEN "주문상태" = '완료' THEN "금액" ELSE 0 END)`, false],
     [`100 * SUM(CASE WHEN "주문상태" = '완료' THEN "금액" END) / COUNT(*)`, false],
+    [`SUM(CASE WHEN "주문상태" = '완료' THEN "금액" END) / COUNT_IF("금액" > 0)`, false],
+    [`SUM(SUM(CASE WHEN "주문상태" = '완료' THEN "금액" END)) OVER (ORDER BY "지점")`, true],
     [`ROUND(SUM(COALESCE((CASE WHEN "주문상태" = '완료' THEN "금액" END), 0)), 1)`, true],
     [`SUM(CASE WHEN "주문상태" = '완료' THEN "금액" ELSE 0.0 END)`, true],
   ] as const) {
