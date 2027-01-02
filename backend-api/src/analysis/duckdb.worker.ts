@@ -205,6 +205,7 @@ parentPort.on('message', async task => {
       const replaced: { name: string; header?: string }[] = task.replaced ?? [];
       const known = replaced.filter(({ header }) => header !== undefined);
       // Names from before they kept Korean, and no headers to match them by: the same file has to get them again.
+      // That cannot be told from names that were ASCII in the file, which then also go on as before.
       const isUnreadable =
         known.length < replaced.length && replaced.every(({ name }) => /^\w+$/.test(name));
       const tidy = (header: string) => header.trim().normalize('NFC');

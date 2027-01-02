@@ -17,6 +17,7 @@ import { Dataset } from '../dataset/entities/dataset.entity';
 import { CompanySettings } from '../enterprise/entities/company-settings.entity';
 import { EnterpriseMembership } from '../enterprise/entities/enterprise-membership.entity';
 import { Metric } from '../metric/entities/metric.entity';
+import { MetricService } from '../metric/metric.service';
 import { SourceAccessService } from '../ownership/source-access.service';
 import { UserMapping } from '../user/entities/user-mapping.entity';
 import { User } from '../user/entities/user.entity';
@@ -277,6 +278,32 @@ describe('a file with Korean headers', () => {
       )
     ).data;
     expect(datas.map((row: any) => row.금액).sort()).toEqual([20, 80]);
+  });
+
+  it('has metrics that someone adds by typing the name of a column', async () => {
+    const metrics = new MetricService(db.getRepository(Metric), connection);
+    const made: any = await metrics.create(
+      {
+        name: '강남 금액',
+        databaseId: 1,
+        tableName: 'uploaded_data',
+        aggregation: 'SUM',
+        expression: '금액',
+        groupBy: '지점',
+        filters: [{ column: '금액', op: '>', value: 0 }],
+      } as any,
+      ME,
+      0,
+    );
+    expect(made).toMatchObject({ status: 'SUCCESS' });
+    const { data }: any = await metrics.evaluate(made.data.id);
+    const [total] = (
+      await connection.queryDuckDB(1, 'SELECT sum(금액) AS v FROM uploaded_data WHERE 금액 > 0')
+    ).datas;
+    expect(data.result.length).toBeGreaterThan(1);
+    expect(data.result.reduce((sum: number, { value }: any) => sum + Number(value), 0)).toBe(
+      Number(total.v),
+    );
   });
 
   it('has widgets that the company-wide query guard lets through, also with a keyword in a Korean word', async () => {

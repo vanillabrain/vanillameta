@@ -1,14 +1,15 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { SQL_WORD_PART } from './column-name.util';
+import { SQL_WORD_PART, isSqlWord } from './column-name.util';
 
 const READONLY_START = /^\s*(select|with|show|explain|describe|desc)\b/i;
-const WRITE_KEYWORDS =
-  'insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock';
-// A keyword inside a Korean word, such as the column call수, is not one for the engine either.
-const WRITE_KEYWORD = new RegExp(
-  `(?<!${SQL_WORD_PART})(${WRITE_KEYWORDS})(?!${SQL_WORD_PART})`,
-  'iu',
-);
+const WRITE_KEYWORD =
+  /^(insert|update|delete|drop|alter|truncate|create|replace|merge|grant|revoke|call|exec|execute|vacuum|attach|detach|into|lock|unlock)$/iu;
+const WORDS = new RegExp(`${SQL_WORD_PART}+`, 'gu');
+// A word starts with a letter or _, so a keyword can follow a number without a space.
+const NUMBER = /^[\p{M}\p{Nd}][\p{M}\p{Nd}_]*(?:e[\p{Nd}_]+)?/iu;
+/** A keyword inside a Korean word, such as the column call수, is not one for the engine either. */
+const writes = (sql: string) =>
+  (sql.match(WORDS) ?? []).some(word => WRITE_KEYWORD.test(word.replace(NUMBER, '')));
 
 /**
  * 사용자 쿼리가 읽기 전용인지 검증
@@ -26,7 +27,7 @@ export function assertReadOnlyQuery(query: string) {
     cleaned.length === 0 ||
     cleaned.includes(';') ||
     !READONLY_START.test(cleaned) ||
-    WRITE_KEYWORD.test(cleaned)
+    writes(cleaned)
   ) {
     throw new HttpException('only read-only queries are allowed', HttpStatus.BAD_REQUEST);
   }
@@ -39,4 +40,14 @@ export function assertSafeIdentifier(name: string) {
   if (!/^[A-Za-z0-9_$.-]+$/.test(String(name || ''))) {
     throw new HttpException('invalid table name', HttpStatus.BAD_REQUEST);
   }
+}
+
+/** A column that goes into SQL without quotes. An uploaded file can have Korean ones. */
+export function assertSafeColumn(name: string) {
+  if (
+    !String(name || '')
+      .split('.')
+      .every(isSqlWord)
+  )
+    assertSafeIdentifier(name);
 }
