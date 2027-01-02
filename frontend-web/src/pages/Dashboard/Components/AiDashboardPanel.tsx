@@ -289,7 +289,8 @@ function AiDashboardPanelContent({
             : message,
         );
         const status = (err as any)?.response?.status;
-        if (initialProposal && /^(SOURCE|PLAN)_CHANGED$/.test(message)) onStale?.();
+        // Every other conflict means that what was chosen no longer fits the data.
+        if (initialProposal && status === 409 && message !== 'METRIC_NAME_CONFLICT') onStale?.();
         const retryable = structuredCreation && (!status || status >= 500 || status === 408 || status === 429);
         setCanSave(!!retryable);
         if (!retryable) {

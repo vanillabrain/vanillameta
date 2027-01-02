@@ -68,6 +68,8 @@ describe('questions for someone who does not know what to ask', () => {
     'active_users',
     '1인당매출',
     '1인당 교육비',
+    '금액(1인당)',
+    '비용(건당)',
     '전년대비',
     '회원수',
     '시가총액',
@@ -109,6 +111,7 @@ describe('questions for someone who does not know what to ask', () => {
     'cost_dept',
     'sales_rep',
     'sales_org',
+    'amount_bucket',
   ])('does not calculate with %s', name => {
     expect(titles([number(name)])).toEqual(['건수']);
   });

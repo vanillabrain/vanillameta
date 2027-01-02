@@ -560,6 +560,7 @@ it('shows the numbers of questions that were chosen before it opened, and says w
 });
 it.each([
   ['PLAN_CHANGED', 1, /PLAN_CHANGED/],
+  ['원본이 변경되었습니다. 다시 제안·미리보기해 주세요.', 1, /원본이 변경되었습니다/],
   ['METRIC_NAME_CONFLICT', 0, /was deleted before/],
 ])('says why a save of chosen questions was refused: %s', async (message, stale, text) => {
   const onStale = vi.fn();
