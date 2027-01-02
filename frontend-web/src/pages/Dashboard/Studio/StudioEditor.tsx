@@ -28,6 +28,7 @@ import { Link as RouterLink, useLocation, useParams } from 'react-router-dom';
 import { artifactListNavigation } from '@/helpers/artifactNavigation';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import { analysisOptions } from '../analysisOptions';
+import { grainText } from '@/api/metricCondition';
 import { formatMetric, localizedMetricSuffix } from '@/utils/formatMetric';
 import MetricTrend from '../Components/MetricTrend';
 import StudioCanvas, { studioItemHeight } from './StudioCanvas';
@@ -44,7 +45,7 @@ import StudioEvidence from './StudioEvidence';
 import StudioShell, { StudioDesignDocument, StudioProductContext } from './StudioShell';
 import { applyStudioOperation, createStudioState, studioReducer } from './studioReducer';
 import { studioOrderOperations } from './studioEditing';
-import { StudioDefinitions } from './studioAdapter';
+import { basisOfBlock, StudioDefinitions } from './studioAdapter';
 import {
   studioAssert,
   studioClone,
@@ -1042,6 +1043,17 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
     if (applyOperations(operations)) setMessage('현재 화면 크기의 블록 순서를 변경했습니다.');
   };
 
+  const basisOf = (block: StudioBlock) =>
+    block.kind === definitions.entries[block.definitionKey]?.widget?.type &&
+    !(aiRows.scope === (previewScope?.key ?? '') && aiRows.rows[block.id + '|' + (block.display.timeGrain ?? 'auto')])
+      ? definitions.entries[block.definitionKey]?.metricBasis
+      : undefined;
+  /** Where its basis is not known, the description is what can name a condition. */
+  const noteOf = (block: StudioBlock) => {
+    const basis = basisOfBlock(block, state.present.sourceId, basisOf(block));
+    const condition = basis ? basis.definition.condition : block.measureRefs.length ? block.description : undefined;
+    return [grainText(block.kind === 'CHART_LINE' && block.display.timeGrain), condition].filter(Boolean).join(' · ');
+  };
   const renderBlock = (block: StudioBlock) => {
     const confirmed = previewScope?.key ?? '';
     const aiRow = aiRows.scope === confirmed ? aiRows.rows[block.id + '|' + (block.display.timeGrain ?? 'auto')] : undefined;
@@ -1747,6 +1759,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
               onSelect={blockId => dispatch({ type: 'select', blockId })}
               onSettings={() => dispatch({ type: 'panel', panel: 'settings' })}
               renderBlock={renderBlock}
+              noteOf={noteOf}
             />
           </>
         }
@@ -1761,16 +1774,7 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
                   ? resolveBlockPreview({ block: selected, definitions, preview })?.pivot?.kpis
                   : undefined
               }
-              metricBasis={
-                selected &&
-                selected.kind === definitions.entries[selected.definitionKey]?.widget?.type &&
-                !(
-                  aiRows.scope === (previewScope?.key ?? '') &&
-                  aiRows.rows[selected.id + '|' + (selected.display.timeGrain ?? 'auto')]
-                )
-                  ? definitions.entries[selected.definitionKey]?.metricBasis
-                  : undefined
-              }
+              metricBasis={selected ? basisOf(selected) : undefined}
               onOperation={operation}
               canDuplicate={state.present.blocks.length < MAX_STUDIO_BLOCKS}
               onDuplicate={() => {

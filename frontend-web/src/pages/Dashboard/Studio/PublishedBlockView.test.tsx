@@ -46,3 +46,11 @@ it('displays Korean count units without mutating the publication and retains Eng
   view.rerender(<PublishedBlockView block={b} />);
   expect(screen.getByText('2 count')).toBeTruthy();
 });
+it('says how a line groups its dates and which rows it counts, once', () => {
+  const weekly = { ...block([]), display: { timeGrain: 'week' }, condition: '주문상태가 완료' };
+  const view = render(<PublishedBlockView block={weekly} />);
+  expect(screen.getByText('주별 · 주문상태가 완료')).toBeTruthy();
+  view.rerender(<PublishedBlockView block={{ ...weekly, description: '매출 · 주문상태가 완료' }} />);
+  expect(screen.getByText('매출 · 주문상태가 완료')).toBeTruthy();
+  expect(screen.getByText('주별')).toBeTruthy();
+});

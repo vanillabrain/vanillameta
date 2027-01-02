@@ -982,3 +982,13 @@ it('closes an open Assistant once the reader loses the right to use it', async (
   expect(screen.queryByTestId('assistant-panel')).toBeNull();
   expect(onAssistantOpenChange).toHaveBeenLastCalledWith(false);
 });
+it('says the condition of a metric on a chart as well as on a number', async () => {
+  const data = preview(10);
+  const widget = { ...data.widgets[0], description: '매출 · 주문상태가 완료' };
+  await mount({
+    ...data,
+    widgets: [widget, { ...widget, type: 'CHART_BAR', categoryField: 'store', datas: [{ requests: 4 }] }],
+  });
+  expect(screen.getByText('전체 기간 · 필터 없음 · 매출 · 주문상태가 완료')).toBeTruthy();
+  expect(screen.getByText('전체 기간 · 필터 없음 · 매출 · 주문상태가 완료 · 1개 항목')).toBeTruthy();
+});

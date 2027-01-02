@@ -26,3 +26,21 @@ it('takes no field that a proposal does not have, and nothing for no link', () =
   expect(proposalIn('')).toBeNull();
   expect(proposalIn('#%')).toBe('broken');
 });
+
+it('keeps which rows count, and breaks rather than lose it', () => {
+  const where = [
+    { column: '상태', only: ['완료 & #1', true] },
+    { column: '금액', min: 1 },
+  ];
+  const file = { sourceId: 3, label: '매출', unit: '원', aggregation: 'SUM' as const, column: '금액', decimalPlaces: 0 };
+  const path = proposalPath({ ...file, where });
+  expect(path).toContain(`&${new URLSearchParams({ where: JSON.stringify(where) })}`);
+  expect(proposalIn(path.slice(path.indexOf('#')))).toEqual({ ...file, where });
+  const link = (text: string, fields: object = file) =>
+    proposalIn(`${proposalPath(fields as typeof file).split('/data/metric')[1]}&where=${encodeURIComponent(text)}`);
+  ['', '[', '[]', '{}', '[{"column":"상태"}]', '[{"column":"상태","only":[]}]', '[{"column":"상태","is":1}]'].forEach(text =>
+    expect(link(text)).toBe('broken'),
+  );
+  // A company database takes no condition yet.
+  expect(link(JSON.stringify(where), metric)).toBe('broken');
+});

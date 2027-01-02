@@ -275,6 +275,7 @@ export function remixPreviewBlocks(p: RemixPreview): PublishedBlock[] {
     id: w.blockId ?? retained[index]?.id ?? String(index),
     title: w.title ?? retained[index]?.title ?? '집계 결과',
     description: w.description ?? '',
+    condition: w.condition,
     kind: w.type,
     valueField: w.valueField,
     categoryField: w.categoryField,
@@ -285,6 +286,7 @@ export function remixPreviewBlocks(p: RemixPreview): PublishedBlock[] {
       numberNotation: w.numberNotation === 'compact' ? 'compact' : 'full',
       prefix: w.prefix ?? '',
       suffix: w.suffix ?? '',
+      ...(w.timeGrain ? { timeGrain: w.timeGrain } : {}),
     },
     ...(w.trend ? { trend: w.trend } : {}),
   }));

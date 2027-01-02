@@ -342,11 +342,17 @@ export const validateStudioDefinitions = (input: unknown): StudioDefinitions => 
         'scale',
         'unit',
         'businessBasis',
+        'where',
+        'condition',
       ]);
       for (const [field, value] of Object.entries(basis.definition))
         if (field !== 'businessBasis')
           studioAssert(
-            field === 'scale' ? typeof value === 'number' && Number.isFinite(value) : typeof value === 'string',
+            field === 'where'
+              ? Array.isArray(value)
+              : field === 'scale'
+              ? typeof value === 'number' && Number.isFinite(value)
+              : typeof value === 'string',
             '저장 지표 기준 필드가 올바르지 않습니다.',
           );
     }

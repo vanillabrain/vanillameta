@@ -24,6 +24,8 @@ type Props = {
   onSettings: (id: string) => void;
   /** Actual aggregated renderer for the product route. The design preview leaves it undefined. */
   renderBlock?: (block: StudioBlock) => React.ReactNode;
+  /** Which rows a block counts and how it groups its dates, under its title. */
+  noteOf?: (block: StudioBlock) => string;
 };
 export default function StudioCanvas({
   document,
@@ -33,6 +35,7 @@ export default function StudioCanvas({
   onSelect,
   onSettings,
   renderBlock,
+  noteOf,
   readOnly = false,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -99,6 +102,7 @@ export default function StudioCanvas({
             {ordered.map(g => {
               const block = document.blocks.find(b => b.id === g.id);
               if (!block) return null;
+              const note = noteOf?.(block);
               const scale = block.definitionKey === 'refund' ? 0.04 : block.definitionKey === 'net' ? 0.96 : 1;
               const value = 48260000 * scale;
               const formatted = formatMetric(String(Math.round(value)), block.display);
@@ -130,7 +134,14 @@ export default function StudioCanvas({
                     >
                       <GripVertical size={20} aria-hidden="true" />
                     </button>
-                    <h3>{block.title}</h3>
+                    <div className="flex-1">
+                      <h3>{block.title}</h3>
+                      {note && (
+                        <p className="truncate leading-tight" title={note}>
+                          {note}
+                        </p>
+                      )}
+                    </div>
                     <Button
                       variant="ghost"
                       size="icon-sm"

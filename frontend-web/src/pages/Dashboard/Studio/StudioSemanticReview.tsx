@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import React, { useId } from 'react';
 import StudioMetricBasis from './StudioMetricBasis';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
+import { grainText, metricCondition } from '@/api/metricCondition';
 import { formatMetric, localizedMetricSuffix } from '@/utils/formatMetric';
 import { analysisOptions } from '../analysisOptions';
 import { CreationProposal } from './studioCreation';
@@ -25,6 +26,7 @@ export default function StudioSemanticReview({ proposal }: { proposal: CreationP
         {proposal.semanticProposal.map((item, index) => {
           const row = proposal.preview?.widgets[index];
           const metric = item.metric;
+          const grain = grainText(item.display?.timeGrain);
           const suffix = localizedMetricSuffix(row?.suffix, i18n?.resolvedLanguage || i18n?.language);
           const value = row?.datas[0]?.[row.valueField];
           return (
@@ -39,7 +41,8 @@ export default function StudioSemanticReview({ proposal }: { proposal: CreationP
                     {metric.aggregation ?? '저장된 계산'}
                     {metric.column ? '(' + metric.column + ')' : ''}
                   </>
-                )}
+                )}{' '}
+                · {metricCondition(metric) ?? '조건 없음'}
               </p>
               <details className="min-w-0 text-xs text-muted-foreground">
                 <summary
@@ -56,6 +59,7 @@ export default function StudioSemanticReview({ proposal }: { proposal: CreationP
                   {item.dimension.businessBasis?.columns.find(c => c.column === item.dimension?.column)?.label ??
                     item.dimension.column}{' '}
                   · {item.dimension.column} · {item.dimension.type}
+                  {grain && ` · ${grain}`}
                 </p>
               )}
               {!row ? (

@@ -393,6 +393,7 @@ function DashboardAssistantContent({
                 <div className={cn('min-w-0', w.type === 'BOARD_NUMERIC' ? 'h-[150px]' : 'h-[280px]')}>
                   <WidgetViewer
                     title={w.title}
+                    description={w.description}
                     widgetType={w.type}
                     widgetOption={analysisOptions(w, w.numberNotation || 'compact')}
                     dataSet={w.datas}

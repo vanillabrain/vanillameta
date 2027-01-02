@@ -23,6 +23,8 @@ export type PublishedBlock = {
   id: string;
   title: string;
   description: string;
+  /** Which rows its metric counts, where the description may not say so. */
+  condition?: string;
   kind: string;
   pivot?: StudioPivotResult;
   display: StudioDisplay;

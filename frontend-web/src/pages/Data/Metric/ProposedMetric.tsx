@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 
 import type { ListedMetric } from '@/api/companyMetricService';
+import { metricCondition } from '@/api/metricCondition';
 import { MetricProposal, calculationOf, metricMaking } from '@/api/metricProposal';
 import { commentFailure } from '@/components/comments/commentModel';
 import { Button } from '@/components/ui/button';
@@ -31,13 +32,18 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade, onShow }: Props) => 
     queryFn: ({ signal }) => metricMaking(proposal.sourceId, signal),
   });
   const { name, owner, supported, canMake, columns } = making.data ?? {};
-  const columnLabel = columns?.find(column => column.name === proposal.column)?.label;
+  const labelOf = (name?: string) => columns?.find(column => column.name === name)?.label;
 
   if (making.data && canMake)
     return (
       <CompanyMetricForm
         scope={scope}
-        given={{ proposal, name: making.data.name, columns: making.data.columns }}
+        given={{
+          proposal,
+          condition: metricCondition(proposal, labelOf),
+          name: making.data.name,
+          columns: making.data.columns,
+        }}
         onClose={onClose}
         onMade={onMade}
         onShow={onShow}
@@ -63,7 +69,7 @@ const ProposedMetric = ({ proposal, scope, onClose, onMade, onShow }: Props) => 
           <div className="break-words">
             <p className="font-medium">{proposal.label}</p>
             <p className="text-muted-foreground">
-              {name} · {calculationOf(t, { ...proposal, columnLabel })}
+              {name} · {calculationOf(t, { ...proposal, columnLabel: labelOf(proposal.column) }, labelOf)}
             </p>
           </div>
           <Notice>{owner ? t('metric.proposal.askOwner', { owner }) : t('metric.proposal.noOwner')}</Notice>

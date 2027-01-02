@@ -4,6 +4,7 @@ import SegmentPivot from '../../Explore/SegmentPivot';
 import { studioPivotMetricText } from './studioPivot';
 import StudioReport from './StudioReport';
 import { Button } from '@/components/ui/button';
+import { grainText } from '@/api/metricCondition';
 import { formatMetric, localizedMetricSuffix } from '@/utils/formatMetric';
 import WidgetViewer from '@/widget/wrapper/WidgetViewer';
 import LineChart from '@/widget/modules/linechart/LineChart';
@@ -17,6 +18,11 @@ export function PublishedBlockView({ block }: { block: PublishedBlock }) {
     ...block.display,
     suffix: localizedMetricSuffix(block.display?.suffix, i18n?.resolvedLanguage || i18n?.language),
   };
+  const note = [
+    grainText(block.kind === 'CHART_LINE' && block.display?.timeGrain),
+    // The description that the server writes has it already.
+    block.condition && !block.description?.includes(block.condition) ? block.condition : undefined,
+  ].filter(Boolean);
   const [showRows, setShowRows] = useState(false);
   const format = (value: unknown) => (value === null || value === undefined ? '—' : formatMetric(value, display).text);
   const fields = [block.categoryField, block.valueField].filter((value): value is string => typeof value === 'string');
@@ -30,6 +36,7 @@ export function PublishedBlockView({ block }: { block: PublishedBlock }) {
           {block.description}
         </p>
       )}
+      {note.length > 0 && <p className="studio-published-description">{note.join(' · ')}</p>}
       {block.kind === 'SEGMENT_PIVOT' ? (
         <div className="studio-pivot-body">
           <SegmentPivot embedded result={block.pivot} metricText={studioPivotMetricText(formatMetric)} />

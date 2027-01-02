@@ -1,6 +1,7 @@
 import { BusinessBasis } from '@/api/businessBasis';
 import BusinessBasisDetails from '../../Explore/BusinessBasisDetails';
 import React from 'react';
+import { metricCondition, MetricCondition } from '@/api/metricCondition';
 export type MetricBasisDefinition = {
   businessBasis?: BusinessBasis | null;
   aggregation?: string;
@@ -9,12 +10,15 @@ export type MetricBasisDefinition = {
   weightColumn?: string;
   scale?: number;
   unit?: string;
+  where?: MetricCondition[];
+  /** The same in the words of the server. */
+  condition?: string;
 };
 /** Read the proposal's own definition; never infer defaults or fetch a newer metric. */
 export default function StudioMetricBasis({ definition }: { definition?: MetricBasisDefinition }) {
   if (typeof definition?.aggregation !== 'string' || !definition.aggregation.trim())
     return <p>계산 기준을 확인하지 못했습니다.</p>;
-  const fields: Array<[Exclude<keyof MetricBasisDefinition, 'businessBasis'>, string]> = [
+  const fields: Array<[Exclude<keyof MetricBasisDefinition, 'businessBasis' | 'where' | 'condition'>, string]> = [
     ['aggregation', '집계 방식'],
     ['column', '대상 열'],
   ];
@@ -38,6 +42,10 @@ export default function StudioMetricBasis({ definition }: { definition?: MetricB
           </div>
         );
       })}
+      <div className="flex min-w-0 flex-wrap gap-x-2">
+        <dt>조건</dt>
+        <dd>{definition.condition ?? metricCondition(definition) ?? '조건 없음'}</dd>
+      </div>
       <div className="flex min-w-0 flex-wrap gap-x-2">
         <dt>단위</dt>
         <dd>{typeof definition.unit === 'string' && definition.unit.trim() ? definition.unit : '미지정'}</dd>

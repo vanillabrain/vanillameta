@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { z } from 'zod';
 import { commentFailure } from '@/components/comments/commentModel';
+import type { MetricCondition } from '@/api/metricCondition';
 import { get, post, put } from '@/helpers/apiHelper';
 import { metricArtifactsSchema, metricDeletionDependencyLabels } from '@/api/metricDeletionService';
 
@@ -28,6 +29,8 @@ export type CompanyMetric = Partial<CompanyTable> & {
   column?: string;
   unit: string;
   decimalPlaces: number;
+  /** Of a proposal. A change that leaves it out keeps the one that the metric has. */
+  where?: MetricCondition[];
 };
 
 /** A row of the metric list; the definition is JSON there. */
@@ -54,8 +57,9 @@ export async function saveCompanyMetric(
   const saved = change
     ? await put(`/bi/metrics/${change.id}`, { ...body, expectedRevision: change.expectedRevision }, { timeout: TIMEOUT_MS })
     : await post('/bi/metrics', body, { timeout: TIMEOUT_MS });
-  const { id, definition } = saved.data.data;
-  return { id: z.number().parse(id), name: metric.label, definition: JSON.stringify(definition) };
+  // The label of the server says the condition of a metric too.
+  const { id, label, definition } = saved.data.data;
+  return { id: z.number().parse(id), name: label ?? metric.label, definition: JSON.stringify(definition) };
 }
 
 const definition = z.object({
@@ -66,6 +70,8 @@ const definition = z.object({
   column: z.string().optional(),
   unit: z.string().nullish(),
   decimalPlaces: z.number().optional(),
+  where: z.array(z.custom<MetricCondition>()).optional(),
+  businessBasis: z.any(),
 });
 const kinds = Object.keys(metricDeletionDependencyLabels) as (keyof typeof metricDeletionDependencyLabels)[];
 const changeImpact = z.object({

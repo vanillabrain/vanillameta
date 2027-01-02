@@ -76,3 +76,10 @@ it('rejects A historical values from another view revision and numbers on a fail
   failed.records[0].outcome = 'failed';
   expect(() => validateReports([failed], catalog)).toThrow();
 });
+it('names the rows that a number counts, where it is chosen and where it is reported', async () => {
+  calls.orgGet.mockResolvedValue([record()]);
+  const blocks = [{ ...catalog.blocks[0], condition: '주문상태가 완료' }];
+  render(<ConditionReports orgId={1} dashboardId={21} catalog={{ ...catalog, blocks }} />);
+  expect(screen.getByRole('option', { name: '총매출 · 주문상태가 완료' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: /총매출 · 주문상태가 완료 · 초과 4000/ })).toBeTruthy();
+});

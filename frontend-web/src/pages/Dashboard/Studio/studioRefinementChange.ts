@@ -1,5 +1,6 @@
 import isEqual from 'lodash/isEqual';
 import omit from 'lodash/omit';
+import { grainText, metricCondition } from '@/api/metricCondition';
 import { CreationMetric, CreationSemantic } from './studioCreation';
 import { KIND_LABELS } from './StudioInspector';
 
@@ -18,12 +19,15 @@ const calculation = (metric: CreationMetric) => {
   if (metric.denominatorColumn) parts.push(`분모 ${metric.denominatorColumn}`);
   if (metric.weightColumn) parts.push(`가중치 ${metric.weightColumn}`);
   if (metric.scale !== undefined) parts.push(`배율 ${metric.scale}`);
+  const condition = metricCondition(metric);
+  if (condition) parts.push(condition);
   return [saved, parts.join(' · ')].filter(Boolean).join(' · ');
 };
+const grain = (block: CreationSemantic) => grainText(block.display?.timeGrain) ?? '자동';
 const dimension = (block: CreationSemantic) => block.dimension?.column ?? '없음';
 // The server nests it as block.display.presentation (studio-creation.service.ts validateBlock).
 const presentation = (block: CreationSemantic) => {
-  const value = (block.display as { presentation?: unknown } | undefined)?.presentation;
+  const value = block.display?.presentation;
   return typeof value === 'string' ? PRESENTATION_LABELS[value] ?? value : '';
 };
 
@@ -46,6 +50,7 @@ export function describeBlockChange(
     changes.push(from === to ? `계산 세부 설정(${to})` : `계산 ${from} → ${to}`);
   }
   if (dimension(before) !== dimension(after)) changes.push(`차원 ${dimension(before)} → ${dimension(after)}`);
+  if (grain(before) !== grain(after)) changes.push(`날짜 묶음 ${grain(before)} → ${grain(after)}`);
   if (presentation(before) !== presentation(after))
     changes.push(`표시 방식 ${presentation(before) || '없음'} → ${presentation(after) || '없음'}`);
   if (!changes.length) return null;

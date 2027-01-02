@@ -8,6 +8,7 @@ import { Notice } from '@/components/ui/notice';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { get, post } from '@/helpers/apiHelper';
 import { metricArtifactsSchema } from '@/api/metricDeletionService';
+import { canHaveCondition, metricCondition } from '@/api/metricCondition';
 import { metricMaking } from '@/api/metricProposal';
 import MetricArtifacts from '@/pages/Data/Metric/MetricArtifacts';
 import { errorMessage, responseData, validPreview } from '../dashboardPreview';
@@ -239,6 +240,7 @@ export default function MetricCalculationEditor({
     />
   );
   const target = preview?.widgets[selectedWidget];
+  const condition = metricCondition(metric?.definition, name => labels[name]);
   return (
     <Dialog
       open={open}
@@ -300,6 +302,14 @@ export default function MetricCalculationEditor({
               '가중치 컬럼',
               columns.filter(c => c.numeric),
             )}
+          {condition && (
+            <Notice severity={canHaveCondition(calculation.aggregation) ? 'info' : 'warning'}>
+              조건: {condition}.{' '}
+              {canHaveCondition(calculation.aggregation)
+                ? '계산식을 바꿔도 이 조건은 그대로 남습니다.'
+                : '합계 비율과 가중 평균에는 조건을 걸 수 없습니다. 다른 집계 방식을 골라 주세요.'}
+            </Notice>
+          )}
           <Button variant="ghost" disabled={busy} onClick={loadImpact} className="self-start">
             같은 지표를 쓰는 분석 확인
           </Button>
@@ -363,6 +373,7 @@ export default function MetricCalculationEditor({
               <div className={target.type === 'BOARD_NUMERIC' ? 'h-[150px]' : 'h-[280px]'}>
                 <WidgetViewer
                   title={target.title}
+                  description={target.description}
                   widgetType={target.type}
                   widgetOption={analysisOptions(target, target.numberNotation || 'compact')}
                   dataSet={target.datas}
@@ -395,6 +406,7 @@ export default function MetricCalculationEditor({
                           <div className={w.type === 'BOARD_NUMERIC' ? 'h-[150px]' : 'h-[280px]'}>
                             <WidgetViewer
                               title={w.title}
+                              description={w.description}
                               widgetType={w.type}
                               widgetOption={analysisOptions(w, w.numberNotation || 'compact')}
                               dataSet={w.datas}

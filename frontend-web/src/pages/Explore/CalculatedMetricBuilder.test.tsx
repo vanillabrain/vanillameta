@@ -109,3 +109,12 @@ it.each([
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(props.onCreated).not.toHaveBeenCalled();
 });
+it('does not offer a metric with a condition, and says why it is not there', () => {
+  const where = [{ column: '상태', only: ['완료'] }];
+  const conditioned = { id: 5, label: '완료 매출', definitionVersion: 1, definition: { aggregation: 'SUM', where } };
+  const view = render(<CalculatedMetricBuilder {...props} metrics={[...props.metrics, conditioned]} />);
+  expect(screen.queryByRole('option', { name: /완료 매출/ })).toBeNull();
+  expect(screen.getByText(/조건이 있는 지표는 아직 계산에 넣을 수 없어/)).toBeTruthy();
+  view.rerender(<CalculatedMetricBuilder {...props} />);
+  expect(screen.queryByText(/조건이 있는 지표는/)).toBeNull();
+});

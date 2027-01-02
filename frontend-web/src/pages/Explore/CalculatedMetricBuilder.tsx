@@ -6,7 +6,12 @@ import { Notice } from '@/components/ui/notice';
 import { TextField } from '@/components/ui/text-field';
 import { formatMetric } from '@/utils/formatMetric';
 
-type SavedMetric = { id: number; label: string; definitionVersion: number; definition: { aggregation: string } };
+type SavedMetric = {
+  id: number;
+  label: string;
+  definitionVersion: number;
+  definition: { aggregation: string; where?: unknown };
+};
 type Reference = { metricId: number; definitionVersion: number };
 type Formula =
   | Reference
@@ -37,7 +42,8 @@ export default function CalculatedMetricBuilder({
   disabled: boolean;
   onCreated: (metric: any) => void;
 }) {
-  const available = metrics.filter(metric => metric.definition.aggregation !== 'FORMULA');
+  const available = metrics.filter(({ definition }) => definition.aggregation !== 'FORMULA' && !definition.where);
+  const isConditioned = metrics.some(({ definition }) => definition.where);
   const [name, setName] = useState('');
   const [operation, setOperation] = useState('difference');
   const [left, setLeft] = useState('');
@@ -185,6 +191,7 @@ export default function CalculatedMetricBuilder({
       <p className="text-xs text-muted-foreground">
         같은 단위끼리의 차이·비율만 지원합니다. 다른 계산 지표의 재참조는 아직 지원하지 않습니다. 소스 교체·복제 지원 여부는
         블록별로 확인합니다.
+        {isConditioned && ' 조건이 있는 지표는 아직 계산에 넣을 수 없어 목록에 없습니다.'}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={disabled || busy || !expression || !name.trim()} onClick={() => void run(false)}>

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 
 import { ListedMetric, metricChangeImpact, metricFailure } from '@/api/companyMetricService';
+import { metricCondition } from '@/api/metricCondition';
 import { metricMaking } from '@/api/metricProposal';
 import { Button } from '@/components/ui/button';
 import { DialogFooter } from '@/components/ui/dialog';
@@ -84,6 +85,7 @@ const ChangeMetric = ({ metric, scope, onClose, onMade }: Props) => {
         given={{
           name: making.name,
           columns: making.columns,
+          condition: metricCondition(definition, name => making.columns?.find(one => one.name === name)?.label),
           proposal: {
             sourceId: metric.databaseId,
             ...(schemaName && { schemaName, tableName }),

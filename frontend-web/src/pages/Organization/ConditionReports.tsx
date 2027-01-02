@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { withCondition } from '@/api/metricCondition';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { Notice } from '@/components/ui/notice';
@@ -195,7 +196,7 @@ export default function ConditionReports({
                 .filter(b => b.kind === 'BOARD_NUMERIC')
                 .map(b => (
                   <option key={b.id} value={b.id}>
-                    {b.title}
+                    {withCondition(b.title, b.condition)}
                   </option>
                 ))}
             </TextField>
@@ -259,7 +260,8 @@ export default function ConditionReports({
             ) : (
               <>
                 <h3 className="break-words text-sm font-medium">
-                  {j.title} · {j.operator === 'gt' ? '초과' : '미만'} {j.threshold}
+                  {withCondition(j.title, catalog.blocks.find(b => b.id === j.blockId)?.condition)} ·{' '}
+                  {j.operator === 'gt' ? '초과' : '미만'} {j.threshold}
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   {j.active ? `예약 중 · 다음 확인 ${j.nextAt}` : '중지됨'} · {j.intervalSeconds}초 간격

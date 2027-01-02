@@ -52,6 +52,7 @@ const blockSchema = z
     id: z.string(),
     title: z.string(),
     description: z.string(),
+    condition: z.string().optional(),
     kind: z.enum(['BOARD_NUMERIC', 'CHART_BAR', 'CHART_COLUMN', 'CHART_LINE']),
     display: z
       .object({

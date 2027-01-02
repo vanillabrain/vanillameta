@@ -10,7 +10,7 @@ export type ViewCatalog = {
   viewRevision: string;
   scope: string;
   columns: { name: string; type: string }[];
-  blocks: { id: string; title: string; kind: string; display: PublishedBlock['display'] }[];
+  blocks: { id: string; title: string; kind: string; display: PublishedBlock['display']; condition?: string }[];
   capabilities: { ai: boolean; export: boolean; edit: false };
 };
 export type ViewFilter = { column: string; values: (string | number | boolean | null)[] };
@@ -68,6 +68,7 @@ export const governedScalar = (x: unknown) =>
   typeof x === 'boolean' ||
   (typeof x === 'number' && Number.isFinite(x));
 const text = (v: unknown, max = 300) => typeof v === 'string' && v.length <= max;
+const conditionValid = (v: unknown) => v === undefined || text(v, 10000);
 export function validateViewCatalog(v: any, dashboardId: number): ViewCatalog {
   if (
     v?.dashboardId !== dashboardId ||
@@ -83,7 +84,11 @@ export function validateViewCatalog(v: any, dashboardId: number): ViewCatalog {
     !v.blocks.length ||
     v.blocks.length > 6 ||
     !v.blocks.every(
-      b => text(b.id, 100) && text(b.title) && ['BOARD_NUMERIC', 'CHART_LINE', 'CHART_COLUMN', 'CHART_BAR'].includes(b.kind),
+      b =>
+        text(b.id, 100) &&
+        text(b.title) &&
+        conditionValid(b.condition) &&
+        ['BOARD_NUMERIC', 'CHART_LINE', 'CHART_COLUMN', 'CHART_BAR'].includes(b.kind),
     ) ||
     typeof v.capabilities?.ai !== 'boolean' ||
     typeof v.capabilities?.export !== 'boolean' ||
@@ -103,6 +108,7 @@ export function validateViewResult(v: any, catalog: ViewCatalog): ViewResult {
       b =>
         catalog.blocks.some(c => c.id === b.id && c.kind === b.kind) &&
         text(b.title) &&
+        conditionValid(b.condition) &&
         b.valueField === 'value' &&
         (b.categoryField === undefined || b.categoryField === 'dimension') &&
         Array.isArray(b.datas) &&

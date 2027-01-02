@@ -1,5 +1,6 @@
 import isEqual from 'lodash/isEqual';
 import { BusinessBasis, assertOptionalBusinessBasis, assertDefaultDateColumn } from '@/api/businessBasis';
+import { MetricCondition } from '@/api/metricCondition';
 import { get, post } from '@/helpers/apiHelper';
 import { studioAssert } from './studioDocument';
 import { uploadQuotaMessage } from './studioUploadQuota';
@@ -40,6 +41,7 @@ export type CreationMetric = {
   unit?: string;
   decimalPlaces?: number;
   numberNotation?: string;
+  where?: MetricCondition[];
   [key: string]: unknown;
 };
 export type CreationSemantic = {
@@ -49,6 +51,7 @@ export type CreationSemantic = {
   title: string;
   kind: string;
   metric: CreationMetric;
+  display?: { timeGrain?: string; [key: string]: unknown };
   dimension?: { column: string; type: string; schemaVersion: string; businessBasis?: BusinessBasis | null };
   [key: string]: unknown;
 };
