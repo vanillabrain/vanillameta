@@ -25,6 +25,13 @@ vi.mock('react-router-dom', () => ({
   useSearchParams: () => [new URLSearchParams(mocks.params)],
   Link: ({ children, ...props }: any) => <a href={props.to}>{children}</a>,
 }));
+const panel = vi.hoisted(() => ({ props: null as any }));
+vi.mock('../Components/AiDashboardPanel', () => ({
+  default: (props: any) => {
+    panel.props = props;
+    return null;
+  },
+}));
 vi.mock('@/widget/wrapper/WidgetViewer', () => ({ default: () => <div>Chart</div> }));
 const profile = (id = 4) => ({
   sourceId: id,
@@ -894,6 +901,43 @@ it('connects a newly prepared source without refetching the source index', async
   expect(listCalls).toBe(1);
   expect(mocks.post).toHaveBeenCalledTimes(1);
   expect(mocks.get.mock.calls.some(([url]) => url === '/bi/sources/6/profile')).toBe(true);
+});
+
+it('suggests questions for the chosen data, shows the numbers of the picked ones, and opens what was saved', async () => {
+  const fallback = mocks.get.getMockImplementation();
+  let owned = true;
+  const blocks = [{ key: 'b1', measureKey: 'm1' }];
+  const proposal = { sourceId: 4, measures: [{ key: 'm1' }], dimensions: [], blocks };
+  const starters = [{ key: 'b1', chart: 'number', title: '금액 합계', question: '금액 합계는 얼마인가요?' }];
+  mocks.get.mockImplementation(async (url: string, ...args: any[]) =>
+    url.endsWith('/profile')
+      ? { data: { status: 'SUCCESS', data: { ...profile(), owned } } }
+      : url.endsWith('/starters')
+      ? { data: { status: 'SUCCESS', data: { starters, proposal } } }
+      : fallback(url, ...args),
+  );
+  mocks.params = 'sourceId=4';
+  render(<StudioCreate />);
+  await screen.findByRole('checkbox', { name: '금액 합계는 얼마인가요?' });
+  expect(panel.props.open).toBe(false);
+  await waitFor(() => expect((screen.getByRole('button', { name: /I picked/ }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: /I picked/ }));
+  expect(panel.props).toMatchObject({ open: true, initialDatabaseId: 4, initialProposal: proposal });
+  expect(mocks.post).not.toHaveBeenCalled();
+  panel.props.onSaved(21);
+  expect(mocks.navigate).toHaveBeenCalledWith('/dashboard/21');
+  const reads = () => mocks.get.mock.calls.filter(([url]) => url === '/bi/sources/4/profile').length;
+  const before = reads();
+  await act(async () => panel.props.onStale());
+  expect(reads()).toBe(before + 1);
+  expect(panel.props.open).toBe(false);
+  await screen.findByText(/데이터나 지표가 바뀌어 새로 읽었습니다/);
+  cleanup();
+  // Who only reads the data cannot save a dashboard of it.
+  owned = false;
+  render(<StudioCreate />);
+  await screen.findByText(/2행 · 1개 열/);
+  expect(screen.queryByRole('checkbox', { name: '금액 합계는 얼마인가요?' })).toBeNull();
 });
 
 it('rechecks a prepared source after a profile failure without creating it again', async () => {

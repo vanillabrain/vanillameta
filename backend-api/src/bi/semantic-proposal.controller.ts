@@ -1,6 +1,6 @@
 import { UserThrottle, UserThrottleGuard } from '../common/throttle/user-throttle.guard';
 import { SemanticCreationService } from './semantic-creation.service';
-import { Body, Controller, Header, Post, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { SemanticProposalService } from './semantic-proposal.service';
 
@@ -76,6 +76,19 @@ export class SemanticProposalController {
       req.off('aborted', abort);
       res.off('close', close);
     }
+  }
+  @Header('Cache-Control', 'no-store')
+  @UserThrottle('read')
+  @Get('starters')
+  async starters(@Query('sourceId') sourceId: string, @Req() req) {
+    return {
+      status: 'SUCCESS',
+      data: await this.service.starters(
+        sourceId,
+        req.user.accessKeyData.id,
+        req.user.accessKeyData.authVersion ?? 0,
+      ),
+    };
   }
   @Header('Cache-Control', 'no-store')
   @Post('preview')

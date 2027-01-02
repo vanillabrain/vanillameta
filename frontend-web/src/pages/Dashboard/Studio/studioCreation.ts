@@ -24,6 +24,7 @@ export type SourceProfile = {
   rowCount: string;
   columns: SourceColumn[];
   supported?: boolean;
+  owned?: boolean;
   dataVersion?: string;
 };
 export type CreationMetric = {

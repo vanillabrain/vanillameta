@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import AiDashboardPanel from './AiDashboardPanel';
 import { installRadixBrowserAPIs, selectRadixOption } from './dashboardTestUtils';
-const api = vi.hoisted(() => ({ post: vi.fn(), sources: vi.fn() }));
-vi.mock('@/helpers/apiHelper', () => ({ post: api.post }));
+const api = vi.hoisted(() => ({ post: vi.fn(), get: vi.fn(), sources: vi.fn() }));
+vi.mock('@/helpers/apiHelper', () => ({ post: api.post, get: api.get }));
 vi.mock('@/api/databaseService', () => ({ default: { selectDatabaseList: api.sources } }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, options: any) => options?.defaultValue || key }),
@@ -25,6 +25,7 @@ const success = (data: any) => ({ data: { status: 'SUCCESS', data } });
 const sourceTrigger = () => screen.getByRole('combobox', { name: 'Data source' }) as HTMLButtonElement;
 beforeEach(() => {
   vi.clearAllMocks();
+  api.get.mockResolvedValue(success({ starters: [], proposal: { blocks: [] } }));
   api.sources.mockResolvedValue(success([{ id: 7, name: 'Sales', engine: 'duckdb' }]));
 });
 afterEach(() => {
@@ -266,6 +267,7 @@ it('shows the columns of an upload by the headers of its file', async () => {
       dimensions: [
         { key: 'd', column: '___', label: '___', type: 'VARCHAR' },
         { key: 'e', column: '____', label: '고객 등급', type: 'VARCHAR' },
+        { key: 'f', column: 'constructor', label: 'constructor', type: 'VARCHAR' },
       ],
     },
     columnLabels: { __: '금액', ___: '지점', ____: '등급' },
@@ -275,6 +277,7 @@ it('shows the columns of an upload by the headers of its file', async () => {
   expect(await screen.findByText('합계 · 기존 지표 재사용 · SUM(금액)')).toBeTruthy();
   expect(screen.getByText('분류: 지점 · VARCHAR')).toBeTruthy();
   expect(screen.getByText('분류: 고객 등급 · VARCHAR')).toBeTruthy();
+  expect(screen.getByText('분류: constructor · VARCHAR')).toBeTruthy();
 });
 it('UC012 retries a lost save response with exactly the same requestId and payload', async () => {
   const view = await creation();
@@ -460,4 +463,141 @@ it('UC023 cancellation ignores a late save intent before any save request', asyn
   await act(async () => finish(success({ ...semantic(), saveRequested: true, publicationRequested: true })));
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(view.onSaved).not.toHaveBeenCalled();
+});
+const starters = {
+  starters: ['number', 'bar', 'line', 'bar', 'bar'].map((chart, i) => ({
+    key: `b${i + 1}`,
+    chart,
+    title: `제목 ${i + 1}`,
+    question: `질문 ${i + 1}`,
+  })),
+  proposal: {
+    ...semantic().proposal,
+    measures: [{ key: 'm1' }, { key: 'm2' }],
+    dimensions: [{ key: 'd1' }, { key: 'd2' }],
+    blocks: [
+      { key: 'b1', measureKey: 'm1' },
+      { key: 'b2', measureKey: 'm1', dimensionKey: 'd1' },
+      { key: 'b3', measureKey: 'm2', dimensionKey: 'd2' },
+      { key: 'b4', measureKey: 'm1', dimensionKey: 'd1' },
+      { key: 'b5', measureKey: 'm1', dimensionKey: 'd1' },
+    ],
+  },
+};
+it('shows what the data can answer, and previews the chosen questions without asking a model', async () => {
+  api.get.mockResolvedValue(success(starters));
+  const view = await creation();
+  const third = await screen.findByRole('checkbox', { name: '질문 3' });
+  expect(api.get).toHaveBeenCalledWith('/bi/analysis-proposals/starters', { sourceId: 7 }, { timeout: 60000 });
+  expect(screen.getAllByRole('checkbox').map(box => box.getAttribute('aria-checked'))).toEqual([
+    'true',
+    'true',
+    'true',
+    'true',
+    'false',
+  ]);
+  fireEvent.click(third);
+  api.post.mockResolvedValueOnce(success(semantic()));
+  fireEvent.click(screen.getByRole('button', { name: /I picked/ }));
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  expect(api.post.mock.calls).toEqual([
+    [
+      '/bi/analysis-proposals/preview',
+      {
+        proposal: {
+          ...starters.proposal,
+          measures: [{ key: 'm1' }],
+          dimensions: [{ key: 'd1' }],
+          blocks: starters.proposal.blocks.filter(({ key }) => ['b1', 'b2', 'b4'].includes(key)),
+        },
+      },
+      expect.anything(),
+    ],
+  ]);
+  api.post.mockResolvedValueOnce(success({ id: 21 }));
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(view.onSaved).toHaveBeenCalledWith(21));
+});
+it('shows the numbers of questions that were chosen before it opened, and says when the data has changed', async () => {
+  const proposal = semantic().proposal;
+  const open = (onStale = vi.fn()) => {
+    render(
+      <AiDashboardPanel
+        open
+        initialDatabaseId={7}
+        initialProposal={proposal}
+        onStale={onStale}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />,
+    );
+    return onStale;
+  };
+  api.post.mockResolvedValueOnce(success(semantic()));
+  const unchanged = open();
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  expect(api.post.mock.calls.map(([url, body]) => [url, body])).toEqual([['/bi/analysis-proposals/preview', { proposal }]]);
+  expect(api.get).not.toHaveBeenCalled();
+  expect(unchanged).not.toHaveBeenCalled();
+  cleanup();
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'changed' } } });
+  const changed = open();
+  await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  api.post.mockResolvedValueOnce(success(semantic()));
+  fireEvent.click(await screen.findByText('Preview again'));
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  cleanup();
+  render(
+    <AiDashboardPanel
+      open
+      initialDatabaseId={99}
+      initialProposal={{ ...proposal, sourceId: 99 }}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+  );
+  await screen.findByText(/can no longer be used/);
+});
+it.each([
+  ['PLAN_CHANGED', 1, /PLAN_CHANGED/],
+  ['원본이 변경되었습니다. 다시 제안·미리보기해 주세요.', 1, /원본이 변경되었습니다/],
+  ['METRIC_NAME_CONFLICT', 0, /was deleted before/],
+])('says why a save of chosen questions was refused: %s', async (message, stale, text) => {
+  const onStale = vi.fn();
+  api.post.mockResolvedValueOnce(success(semantic()));
+  render(
+    <AiDashboardPanel
+      open
+      initialDatabaseId={7}
+      initialProposal={semantic().proposal}
+      onStale={onStale}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect((screen.getByText('Save') as HTMLButtonElement).disabled).toBe(false));
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message } } });
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByText(text);
+  expect(onStale).toHaveBeenCalledTimes(stale);
+});
+it('suggests again from the new data when the old suggestions no longer fit it', async () => {
+  api.get.mockResolvedValue(success(starters));
+  await creation();
+  await screen.findByRole('checkbox', { name: '질문 3' });
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'changed' } } });
+  fireEvent.click(screen.getByRole('button', { name: /I picked/ }));
+  await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2));
+});
+it('still takes a typed request where the suggestions do not load', async () => {
+  api.get.mockRejectedValue(new Error('down'));
+  await creation();
+  await screen.findByText(/Could not load suggestions/);
+  await createPreview();
+  expect(api.post.mock.calls[0][0]).toBe('/bi/analysis-proposals');
+});
+it('suggests nothing while an existing dashboard is edited', async () => {
+  await mount();
+  await selectRadixOption(sourceTrigger(), 'Sales');
+  expect(api.get).not.toHaveBeenCalled();
 });
