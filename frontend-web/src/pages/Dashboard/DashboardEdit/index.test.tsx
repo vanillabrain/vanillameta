@@ -1668,3 +1668,14 @@ it('says which rows a chart counts, follows its metric, and never sends the word
   await choose('1번 차트 저장된 지표', '매출');
   expect(screen.queryByText(condition)).toBeNull();
 });
+it('leaves the condition out of the title of an added chart, which stays when its metric changes', async () => {
+  const condition = '주문상태가 완료';
+  const label = `매출 · ${condition}`;
+  const definition = { ...editor.metrics[0].definition, label: '매출' };
+  api.get.mockResolvedValue(success({ ...editor, metrics: [editor.metrics[0], { id: 11, label, condition, definition }] }));
+  await mount();
+  await choose('추가할 저장된 지표', label);
+  fireEvent.click(screen.getByRole('button', { name: '지표 차트 추가' }));
+  expect(screen.getByRole('heading', { name: '2번 차트 · 매출' })).toBeTruthy();
+  expect(screen.getByText(condition)).toBeTruthy();
+});

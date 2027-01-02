@@ -1048,10 +1048,13 @@ function StudioWorkspace({ dashboardId, initial, onReplace, onCheckSave, storage
     !(aiRows.scope === (previewScope?.key ?? '') && aiRows.rows[block.id + '|' + (block.display.timeGrain ?? 'auto')])
       ? definitions.entries[block.definitionKey]?.metricBasis
       : undefined;
-  /** Where its basis is not known, the description is what can name a condition. */
+  /** Where its basis is not known, the server's words or the description name a condition. */
   const noteOf = (block: StudioBlock) => {
     const basis = basisOfBlock(block, state.present.sourceId, basisOf(block));
-    const condition = basis ? basis.definition.condition : block.measureRefs.length ? block.description : undefined;
+    const condition = basis
+      ? basis.definition.condition
+      : definitions.entries[block.definitionKey]?.widget?.condition ??
+        (block.measureRefs.length ? block.description : undefined);
     return [grainText(block.kind === 'CHART_LINE' && block.display.timeGrain), condition].filter(Boolean).join(' · ');
   };
   const renderBlock = (block: StudioBlock) => {

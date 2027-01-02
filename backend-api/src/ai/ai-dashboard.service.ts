@@ -70,7 +70,7 @@ import {
   preserveMetricLinks,
 } from './metric-analysis-links';
 import { metricExpression, metricFields } from '../bi/metric-expression';
-import { conditionedLike, withCondition } from '../bi/condition-note';
+import { conditionNote, conditionedLike, withCondition } from '../bi/condition-note';
 import {
   conditionColumns,
   metricCondition,
@@ -1346,12 +1346,16 @@ export class AiDashboardService {
         parsed.widgets = parsed.widgets.map((widget, index) => {
           const reference = metricReferences.find(({ widgetIndex }) => widgetIndex === index);
           const metric = savedMetrics.find(({ id: saved }) => saved === reference?.metricId);
+          // What a person wrote about SQL that stays is theirs, such as the WHERE of an older chart.
+          const written = current?.widgets.find(
+            ({ blockId, sql }) => blockId === widget.blockId && sql === widget.sql,
+          )?.description;
           return withCondition(
             widget,
             metric
               ? metricCondition(metric.definition)
               : conditionedLike(widget, current?.widgets)?.condition,
-            known,
+            known.filter(each => !each || !written?.includes(conditionNote(each))),
           );
         });
         if (

@@ -26,6 +26,12 @@ it('puts another condition in the place of the one before, or none', () => {
   });
 });
 
+it.each([DONE, '지점이 강남'])('leaves only %j of two conditions', one => {
+  const both = `${DONE} · 지점이 강남`;
+  expect(describeCondition(`매출 · ${both}`, one, [both, DONE])).toBe(`매출 · ${one}`);
+  expect(describeCondition(`매출 · ${one}`, both, [one])).toBe(`매출 · ${both}`);
+});
+
 it('keeps a description within its limit, and the condition in it', () => {
   const shown = describeCondition('가'.repeat(1000), DONE);
   expect(shown).toHaveLength(1000);
@@ -38,6 +44,15 @@ it('knows a number that still counts like one before, and shows no condition tha
   const before = [{ blockId: 'a', sql, condition: DONE }];
   expect(conditionedLike({ sql }, before)?.condition).toBe(DONE);
   expect(conditionedLike({ sql: sql.replace('완료', '취소') }, before)).toBeUndefined();
+  const except = sql.replace('THEN "금액"', 'THEN NULL ELSE "금액"');
+  expect(conditionedLike({ sql: except }, before)).toBeUndefined();
+  const both = sql.replace('THEN "금액"', `THEN CASE WHEN "지점" = '강남' THEN "금액" END`);
+  expect(conditionedLike({ sql: both }, before)).toBeUndefined();
+  expect(conditionedLike({ sql }, [{ sql: both, condition: DONE }])).toBeUndefined();
+  const word = (value: string) => sql.replace('완료', value);
+  expect(
+    conditionedLike({ sql: word('a THEN b') }, [{ sql: word('a THEN c'), condition: DONE }]),
+  ).toBeUndefined();
   const plain = 'SELECT SUM("금액") AS value FROM source';
   const draft = (one: string) => ({
     databaseId: 1,

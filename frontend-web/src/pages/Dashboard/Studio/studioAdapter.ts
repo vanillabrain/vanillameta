@@ -28,6 +28,7 @@ type LegacyWidget = {
   blockId?: string;
   title: string;
   description: string;
+  condition?: string;
   type: StudioBlockKind;
   sql: string;
   valueField: string;

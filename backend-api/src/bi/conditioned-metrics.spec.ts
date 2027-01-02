@@ -607,6 +607,48 @@ describe('a metric with a condition', () => {
       expect(total).not.toHaveProperty('condition');
     });
 
+    it('does not say 취소 is left out when the model counts only 취소', async () => {
+      const id = await makeDashboard(notCancelled, '취소 빼고 지점별 매출');
+      const sql = `SELECT SUM(CASE WHEN "주문상태" = '취소' THEN "금액" END) AS value FROM source`;
+      const [total, ...others] = await generate(id, ([first, ...rest]) => [
+        { ...first, title: '취소 매출', sql },
+        ...rest,
+      ]);
+      expect(total).not.toHaveProperty('condition');
+      expect(total.description).toBe('매출');
+      expect(others[0].condition).toBe('주문상태가 취소가 아닌 것');
+    });
+
+    it('leaves what a person wrote about a chart of their own when another one is changed', async () => {
+      const id = await makeDashboard({}, '매출');
+      await addMetric({ label: '완료 매출', ...done });
+      const now: any = (await dashboards.analysis(id, ME, true)).data;
+      const own = {
+        ...now.widgets[0],
+        description: `매출 · ${CONDITION}`,
+        sql: `SELECT SUM("금액") AS value FROM source WHERE "주문상태" = '완료'`,
+      };
+      await dashboards.save(
+        {
+          dashboardId: id,
+          expectedRevision: now.revision,
+          draft: {
+            databaseId: 1,
+            title: now.title,
+            explanation: '',
+            widgets: [own, ...now.widgets.slice(1)],
+          },
+        },
+        ME,
+      );
+      const changed = await generate(id, ([first, second, ...rest]) => [
+        first,
+        { ...second, title: '지점' },
+        ...rest,
+      ]);
+      expect(changed[0].description).toBe(`매출 · ${CONDITION}`);
+    });
+
     it('keeps its condition when it is no longer linked to its metric', async () => {
       const id = await makeDashboard(done, '완료된 주문만 지점별 매출');
       await db.manager.update(Dashboard, id, { structuredDefinition: null });

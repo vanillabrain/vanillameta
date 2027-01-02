@@ -459,6 +459,7 @@ function AiDashboardPanelContent({
                 setPrompt(event.target.value);
                 creationRequest.current = null;
                 setCanSave(false);
+                setChoices(null);
               }}
               placeholder={t('ai.dashboardPromptExample', {
                 defaultValue: 'Show total requests, average bid floor, and requests by device.',

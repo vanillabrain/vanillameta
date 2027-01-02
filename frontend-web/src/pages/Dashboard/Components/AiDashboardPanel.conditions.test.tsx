@@ -165,6 +165,17 @@ it('asks which values a word means, and shows the numbers of those without askin
   expect(screen.getAllByText('상태가 결제완료 또는 배송완료').length).toBeGreaterThan(0);
 });
 
+it('takes the choice away when the question is written again', async () => {
+  const choice = { id: 'c1', column: '상태', label: '주문상태', kind: 'only', word: '완료', selected: [] };
+  await ask({
+    proposal: proposalOf([sales([{ column: '상태', only: [] }])]),
+    conditionChoices: [{ ...choice, values: ['결제완료', '배송완료'], measureKeys: ['sales'] }],
+  });
+  expect(await screen.findByText('어떤 값을 말씀하셨나요?')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('분석하거나 수정할 내용'), { target: { value: '지점별 매출' } });
+  expect(screen.queryByText('어떤 값을 말씀하셨나요?')).toBeNull();
+});
+
 it('ticks what the word already means, and leaves those out for an except', async () => {
   const proposal = proposalOf([sales([{ column: '상태', except: ['취소'] }])]);
   await ask({

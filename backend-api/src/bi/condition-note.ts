@@ -36,8 +36,14 @@ export function describeCondition(
   stale: (string | undefined)[] = [],
 ): string {
   const note = condition && conditionNote(condition);
-  let text = note ? replaceNote(description, note, PLACE) : description;
-  for (const old of [condition, ...stale]) if (old) text = withoutNote(text, conditionNote(old));
+  let text = description;
+  // The longest first: «완료 · 강남» has «완료» in it, whichever of them is the one to stay.
+  for (const each of [condition, ...stale]
+    .flatMap(one => (one ? [conditionNote(one)] : []))
+    .sort((a, b) => b.length - a.length)) {
+    if (each === note && !text.includes(PLACE)) text = replaceNote(text, each, PLACE);
+    text = withoutNote(text, each);
+  }
   if (!note) return text;
   if (text.includes(PLACE)) return text.replace(PLACE, () => note);
   if (!text.trim()) return note;
@@ -58,7 +64,14 @@ export function withCondition<T extends Conditioned>(
   } as T;
 }
 
-const cases = (sql: string): string[] => String(sql).match(/CASE WHEN [\s\S]*?THEN/gi) ?? [];
+/** Each condition once, with what tells only (THEN x) from except (THEN NULL ELSE x). A value can have THEN in it. */
+const cases = (sql: string): string[] => [
+  ...new Set(
+    String(sql).match(/CASE WHEN (?:'[^']*'|"[^"]*"|[^'"])*?\bTHEN\b(?: NULL ELSE\b)?/gi) ?? [],
+  ),
+];
+const sameCases = (one: string, other: string) =>
+  cases(one).sort().join('\n') === cases(other).sort().join('\n');
 /** Whether SQL can have a condition at all: one that someone only claims is not shown. */
 export const hasCases = (sql: string) => cases(sql).length > 0;
 /** The widget that this one still counts like: without a linked metric, its condition is known only from there. */
@@ -67,8 +80,5 @@ export const conditionedLike = <T extends { sql: string; blockId?: string; condi
   previous: T[] = [],
 ): T | undefined =>
   previous
-    .filter(
-      ({ sql, condition }) =>
-        condition && hasCases(sql) && cases(sql).every(part => String(widget.sql).includes(part)),
-    )
+    .filter(({ sql, condition }) => condition && hasCases(sql) && sameCases(sql, widget.sql))
     .sort((a, b) => Number(b.blockId === widget.blockId) - Number(a.blockId === widget.blockId))[0];

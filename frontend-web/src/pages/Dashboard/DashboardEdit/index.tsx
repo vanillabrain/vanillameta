@@ -33,7 +33,7 @@ type Metric = {
   id: number;
   label: string;
   condition?: string;
-  definition: { unit: string; decimalPlaces: number; numberNotation: 'plain' | 'compact' };
+  definition: { label?: string; unit: string; decimalPlaces: number; numberNotation: 'plain' | 'compact' };
 };
 type Rect = { x: number; y: number; w: number; h: number };
 type LayoutMode = 'mobile' | 'tablet' | 'desktop';
@@ -537,7 +537,8 @@ function DashboardEditContent() {
         metricId: metric.id,
         condition: metric.condition,
         metricAvailable: true,
-        title: metric.label,
+        // The label names the condition too, which goes with the metric and not with the title.
+        title: metric.definition.label ?? metric.label,
         chart: 'number',
         unit: metric.definition.unit ?? '',
         decimalPlaces: metric.definition.decimalPlaces ?? 0,
